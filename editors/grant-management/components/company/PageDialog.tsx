@@ -112,6 +112,7 @@ export function PageDialog({
               </span>
               <div className="gm-row">
                 <Button
+                  iconOnly
                   aria-label={text.previousPage}
                   disabled={shown <= 1}
                   onClick={() => setShown(shown - 1)}
@@ -119,6 +120,7 @@ export function PageDialog({
                   <ChevronLeft size={16} aria-hidden />
                 </Button>
                 <Button
+                  iconOnly
                   aria-label={text.nextPage}
                   disabled={shown >= found.pages}
                   onClick={() => setShown(shown + 1)}

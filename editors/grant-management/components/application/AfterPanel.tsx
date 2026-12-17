@@ -270,6 +270,7 @@ export function AfterPanel({ ctx }: { ctx: ScreenContext }) {
                 </div>
                 <div className="gm-row">
                   <Button
+                    iconOnly
                     kind="quiet"
                     aria-label={t.lessonEdit}
                     disabled={ctx.busy}
@@ -278,6 +279,7 @@ export function AfterPanel({ ctx }: { ctx: ScreenContext }) {
                     <Pencil size={15} aria-hidden />
                   </Button>
                   <Button
+                    iconOnly
                     kind="quiet"
                     aria-label={t.lessonRemove}
                     disabled={ctx.busy}

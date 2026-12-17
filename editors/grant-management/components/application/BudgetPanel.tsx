@@ -128,6 +128,7 @@ export function BudgetPanel({ ctx }: { ctx: ScreenContext }) {
                     {editOff === "" && (
                       <div className="gm-app-laptop gm-row">
                         <Button
+                          iconOnly
                           kind="quiet"
                           aria-label={fill(t.budgetEditLine, {
                             line: each.category,
@@ -138,6 +139,7 @@ export function BudgetPanel({ ctx }: { ctx: ScreenContext }) {
                           <Pencil size={15} aria-hidden />
                         </Button>
                         <Button
+                          iconOnly
                           kind="quiet"
                           aria-label={fill(t.budgetRemoveLine, {
                             line: each.category,

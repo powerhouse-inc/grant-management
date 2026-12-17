@@ -141,16 +141,19 @@ export function CompanySizeBadge({ value }: { value: CompanySize }) {
 
 export function Button({
   kind = "secondary",
+  iconOnly = false,
   className = "",
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   kind?: "primary" | "secondary" | "quiet" | "danger";
+  iconOnly?: boolean;
 }) {
   return (
     <button
       type="button"
       className={"gm-btn " + className}
       data-kind={kind}
+      data-icon-only={iconOnly || undefined}
       {...rest}
     />
   );
@@ -220,6 +223,7 @@ export function Dialog({
       <div className="gm-between">
         <h2 id={id}>{title}</h2>
         <Button
+          iconOnly
           kind="quiet"
           aria-label={strings.shell.closeDialog}
           onClick={close}
