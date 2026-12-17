@@ -61,6 +61,7 @@
         "@powerhousedao/connect-core": "6.3.0-dev.27",
         "@powerhousedao/reactor-api": "6.3.0-dev.27",
         "@powerhousedao/reactor-browser": "6.3.0-dev.27",
+        "@powerhousedao/shared": "6.3.0-dev.27",
         "@tanstack/react-router": "^1.170.41",
         "document-model": "6.3.0-dev.27",
         "graphql": "^16",
