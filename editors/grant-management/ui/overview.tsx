@@ -88,11 +88,9 @@ export function OverviewFocus({
         </h2>
         {dates.slice(0, 3).map((date) => (
           <button type="button" key={date.id} onClick={date.open}>
-            <span>
-              <span className="gm-agenda-date">{date.when}</span>{" "}
-              <span className="gm-note"> · {date.kind}</span>
-            </span>
+            <span className="gm-agenda-date">{date.when}</span>
             <strong>{date.title}</strong>
+            <span className="gm-note">{date.kind}</span>
             <ChevronRight size={16} aria-hidden />
           </button>
         ))}

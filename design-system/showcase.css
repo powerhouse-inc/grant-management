@@ -122,13 +122,6 @@ body {
 .gm-notice-bar {
   margin-bottom: var(--gm-4);
 }
-.gm-priority-card {
-  border-color: var(--gm-red);
-  border-width: 1.5px;
-}
-.gm-failed-sources {
-  border-color: color-mix(in srgb, var(--gm-red) 45%, var(--gm-line));
-}
 .gm-grid-two {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

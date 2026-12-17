@@ -1759,7 +1759,7 @@ export function Screens({
         <OverviewFocus dates={dates}>
           {/* ONE THING FIRST — Overdue decision stays pinned at the top */}
           {pinnedOverdue ? (
-            <Panel className="gm-stack gm-priority-card">
+            <Panel className="gm-stack">
               <div className="gm-between">
                 <div className="gm-row gm-wrap-row">
                   <span className="gm-badge" data-tone="red">
@@ -1788,7 +1788,6 @@ export function Screens({
                 </span>
               </p>
               <DeadlineDisplay deadline={pinnedOverdue.deadline} />
-              <p className="gm-note">{strings.now.overduePinnedNote}</p>
               <div className="gm-actions">
                 <Button
                   kind="primary"
@@ -2133,7 +2132,7 @@ export function Screens({
         </Panel>
 
         {/* Failed sources — ALWAYS stays visible */}
-        <Panel className="gm-stack gm-failed-sources">
+        <Panel className="gm-stack">
           <div className="gm-between">
             <div className="gm-row">
               <WifiOff size={18} aria-hidden />

@@ -169,10 +169,9 @@ export const strings = {
     localZone: "(Ljubljana)",
     replyDue: "Reply due",
     closing: "Call closes",
+    expiry: "File expires",
     oneThingFirst: "Up next",
     overdueBadge: "Overdue decision",
-    overduePinnedNote:
-      "Overdue decisions stay pinned at the top of Now until a decider records Go or No-go.",
     funderRequests: "Funder requests",
     upcomingDeadlines: "Upcoming deadlines",
     proposedResults: "Proposed results to confirm",
@@ -274,8 +273,7 @@ export const strings = {
       untitledCompany: "A company",
       untitledSource: "A source",
       watchTitle: "Watch",
-      decisionOverdue:
-        "The go or no-go was due on {day}. It stays here until a person who may decide records it with a reason.",
+      decisionOverdue: "A decider must record Go or No-go and give a reason.",
       decideBy: "The go or no-go is due on {day}.",
       cutOff: "The call closes soon and the application has not been sent.",
       proposedResult:

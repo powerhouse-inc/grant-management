@@ -621,17 +621,17 @@
   font-size: var(--gm-small);
 }
 .grant-management .gm-agenda strong {
-  font-weight: 610;
+  font-weight: 640;
   font-size: var(--gm-body);
 }
 .grant-management .gm-agenda button svg {
   grid-column: 2;
-  grid-row: 1/3;
+  grid-row: 1/4;
   align-self: center;
   color: var(--gm-muted);
 }
 .grant-management .gm-agenda-date {
-  color: var(--gm-link);
+  color: var(--gm-muted);
   font-weight: 620;
   font-variant-numeric: tabular-nums;
 }

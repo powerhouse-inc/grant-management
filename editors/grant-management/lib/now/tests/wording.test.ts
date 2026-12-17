@@ -92,14 +92,14 @@ describe("describeNow", () => {
     ).toBe("Lumen Tools d.o.o.");
   });
 
-  it("says an overdue decision stays until a decider records it", () => {
+  it("explains who can resolve an overdue decision without repeating its date", () => {
     const words = describeNow(
       item("DECISION_OVERDUE", { dueAt: "2026-11-01T00:00:00.000Z" }),
       context,
     );
     expect(words.label).toBe("Overdue decision");
     expect(words.text).toBe(
-      "The go or no-go was due on 1 Nov 2026. It stays here until a person who may decide records it with a reason.",
+      "A decider must record Go or No-go and give a reason.",
     );
     expect(words.action).toBe("Open call to decide");
   });

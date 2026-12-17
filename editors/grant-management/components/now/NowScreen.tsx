@@ -258,22 +258,26 @@ export function NowScreen({
 
     const body = (
       <>
-        <div className="gm-between">
-          <div className="gm-row gm-wrap-row">
-            <span className="gm-badge" data-tone={tone}>
-              <Icon size={14} aria-hidden />
-              {first
-                ? `${strings.now.oneThingFirst} · ${words.label}`
-                : words.label}
-            </span>
-            {problem && <SourceProblemBadge value={problem} />}
+        {(first ||
+          item.kind !== "DECISION_OVERDUE" ||
+          companies.length > 1) && (
+          <div className="gm-between">
+            <div className="gm-row gm-wrap-row">
+              <span className="gm-badge" data-tone={tone}>
+                <Icon size={14} aria-hidden />
+                {first
+                  ? `${strings.now.oneThingFirst} · ${words.label}`
+                  : words.label}
+              </span>
+              {problem && <SourceProblemBadge value={problem} />}
+            </div>
+            {company && companies.length > 1 && (
+              <span className="gm-note">
+                {fill(strings.now.forCompany, { company })}
+              </span>
+            )}
           </div>
-          {company && (
-            <span className="gm-note">
-              {fill(strings.now.forCompany, { company })}
-            </span>
-          )}
-        </div>
+        )}
         <Heading tabIndex={-1} data-now-kind={item.kind}>
           {words.title}
         </Heading>
@@ -293,9 +297,6 @@ export function NowScreen({
         {item.kind === "UNDO" && (
           <p className="gm-note">{strings.now.noUndoHere}</p>
         )}
-        {item.kind === "DECISION_OVERDUE" && first && (
-          <p className="gm-note">{strings.now.overduePinnedNote}</p>
-        )}
         <div className="gm-actions">
           {item.kind === "SUGGESTION" && item.applicationId !== null && (
             <Button onClick={() => setAsking({ kind: "TURN_DOWN", item })}>
@@ -309,11 +310,7 @@ export function NowScreen({
           )}
           {route && (
             <Button
-              kind={
-                first || item.kind === "DECISION_OVERDUE"
-                  ? "primary"
-                  : "secondary"
-              }
+              kind={first ? "primary" : "secondary"}
               onClick={() => go(route)}
             >
               {words.action}
@@ -326,25 +323,13 @@ export function NowScreen({
 
     if (first) {
       return (
-        <Panel
-          key={item.key}
-          className={
-            "gm-stack-sm gm-now-first" +
-            (item.kind === "DECISION_OVERDUE" ? " gm-now-overdue" : "")
-          }
-        >
+        <Panel key={item.key} className="gm-stack-sm gm-now-first">
           {body}
         </Panel>
       );
     }
     return (
-      <article
-        key={item.key}
-        className={
-          "gm-list-item gm-stack-sm" +
-          (item.kind === "DECISION_OVERDUE" ? " gm-now-overdue" : "")
-        }
-      >
+      <article key={item.key} className="gm-list-item gm-stack-sm gm-now-task">
         {body}
       </article>
     );
@@ -390,7 +375,14 @@ export function NowScreen({
         {
           id: item.key,
           title: words.title,
-          kind: words.label,
+          kind:
+            item.kind === "FUNDER_REQUEST"
+              ? strings.now.replyDue
+              : item.kind === "EVIDENCE_EXPIRING"
+                ? strings.now.expiry
+                : item.what === "CUT_OFF"
+                  ? strings.now.closing
+                  : words.label,
           when,
           open: () => go(route),
         },
@@ -538,7 +530,7 @@ export function NowScreen({
           )}
 
           {layout.failedSources.length > 0 ? (
-            <Panel className="gm-stack gm-now-sources">
+            <Panel className="gm-stack">
               <div className="gm-between">
                 <div className="gm-row">
                   <WifiOff size={18} aria-hidden />

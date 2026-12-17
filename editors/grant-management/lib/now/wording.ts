@@ -131,7 +131,7 @@ export function describeNow(
     case "DECISION_OVERDUE":
       return plain(
         now.kinds.DECISION_OVERDUE,
-        fill(words.decisionOverdue, { day }),
+        words.decisionOverdue,
         actions.decide,
       );
     case "DEADLINE":

@@ -362,16 +362,31 @@
 /* End of company. */
 
 /* Now */
-.grant-management .gm-now-first {
-  border-width: 1.5px;
-  border-color: var(--gm-primary);
+.grant-management .gm-now .gm-list-item {
+  background: var(--gm-surface);
 }
-.grant-management .gm-now-overdue {
-  border-width: 1.5px;
-  border-color: var(--gm-red);
+.grant-management .gm-now .gm-now-task {
+  padding: var(--gm-4);
+  border-radius: var(--gm-radius);
 }
-.grant-management .gm-now-sources {
-  border-color: color-mix(in srgb, var(--gm-red) 45%, var(--gm-line));
+.grant-management .gm-now .gm-now-task .gm-actions {
+  margin-top: 0;
+}
+@container (min-width: 720px) {
+  .grant-management .gm-now .gm-now-task {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--gm-2) var(--gm-5);
+  }
+  .grant-management .gm-now-task > :not(.gm-actions) {
+    grid-column: 1;
+  }
+  .grant-management .gm-now-task > .gm-actions {
+    grid-column: 2;
+    grid-row: 1 / span 5;
+    align-self: center;
+    max-width: 260px;
+  }
 }
 .grant-management .gm-now :where(h2, h3) {
   overflow-wrap: anywhere;
