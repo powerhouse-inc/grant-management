@@ -76,6 +76,7 @@ describe("Power BD conversion", () => {
       sourceId: "opp-harbour-2027",
       title: "Harbour Open Tools 2027",
       powerBdUrl: `${LINK_BASE}/opp-harbour-2027`,
+      recordFile: null,
       details: {
         externalId: "opp-harbour-2027",
         title: "Harbour Open Tools 2027",
@@ -112,6 +113,7 @@ describe("Power BD conversion", () => {
           timeZone: "UTC",
         },
       ],
+      conditions: [],
     });
 
     const actions = powerBdLeadActions(converted);
@@ -123,6 +125,49 @@ describe("Power BD conversion", () => {
     ]);
     expect(actions[0]?.input).toEqual(converted.details);
     expect(actions[1]?.input).toEqual(converted.dates[0]);
+  });
+
+  it("maps Power BD conditions to corrected call conditions with a Power BD record file", () => {
+    const converted = convertPowerBdOpportunity(
+      opportunity("opp-cond", {
+        name: "Harbour Call",
+        conditions: [
+          { id: "c1", kind: "LEGAL_FORM", text: "Be registered in the EU." },
+          { id: "c2", kind: "PURPOSE", text: "   " },
+          { id: "c3", kind: "COUNTRY", text: "Partner from Slovenia." },
+        ],
+      }),
+      { linkBase: LINK_BASE },
+    );
+    expect(converted.conditions).toEqual([
+      { id: "powerbd-opp-cond-condition-1", number: "BD-1", text: "Be registered in the EU." },
+      { id: "powerbd-opp-cond-condition-2", number: "BD-2", text: "Partner from Slovenia." },
+    ]);
+    expect(converted.recordFile).toEqual({
+      id: "powerbd-record-opp-cond",
+      name: "Power BD record",
+      url: `${LINK_BASE}/opp-cond`,
+    });
+    const actions = powerBdLeadActions(converted);
+    expect(actions.map((action) => action.type)).toEqual([
+      "ADD_CALL_FILE",
+      "CORRECT_DETAILS",
+      "ADD_ITEM",
+      "ADD_ITEM",
+    ]);
+    expect(actions[2]?.input).toEqual({
+      condition: {
+        id: "powerbd-opp-cond-condition-1",
+        number: "BD-1",
+        text: "Be registered in the EU.",
+        appliesTo: "EVERYONE",
+        checkedBy: "DOCUMENT",
+        source: {
+          fileId: "powerbd-record-opp-cond",
+          words: "Be registered in the EU.",
+        },
+      },
+    });
   });
 
   it("leaves out missing facts and keeps an expected opening as a day", () => {
@@ -155,7 +200,10 @@ describe("Power BD conversion", () => {
       title: "Untitled funding opportunity",
       status: "UPCOMING",
       rolling: false,
+      url: "https://portal.example/apply",
     });
+    expect(converted.recordFile).toBeNull();
+    expect(converted.conditions).toEqual([]);
     expect(converted.dates).toEqual([
       {
         id: "powerbd-opens-opp-watch",
@@ -174,12 +222,22 @@ describe("Power BD conversion", () => {
     ]);
   });
 
-  it("falls back for an unknown status and keeps a no-go call open", () => {
+  it("falls back for an unknown status and keeps our own decisions open", () => {
     const noGo = convertPowerBdOpportunity(
       opportunity("opp-no-go", { name: "District Heat", status: "NO_GO" }),
       { linkBase: LINK_BASE },
     );
     expect(noGo.details.status).toBe("OPEN");
+    const withdrawn = convertPowerBdOpportunity(
+      opportunity("opp-withdrawn", { name: "Old Call", status: "WITHDRAWN" }),
+      { linkBase: LINK_BASE },
+    );
+    expect(withdrawn.details.status).toBe("OPEN");
+    const deciding = convertPowerBdOpportunity(
+      opportunity("opp-deciding", { name: "Deciding Call", status: "DECIDING" }),
+      { linkBase: LINK_BASE },
+    );
+    expect(deciding.details.status).toBe("OPEN");
 
     const converted = convertPowerBdOpportunity(
       opportunity("opp-odd", {

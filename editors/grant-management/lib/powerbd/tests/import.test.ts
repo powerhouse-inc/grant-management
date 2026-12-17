@@ -21,6 +21,8 @@ const lead: ConvertedPowerBdLead = {
       timeZone: "Europe/Vienna",
     },
   ],
+  recordFile: null,
+  conditions: [],
 };
 
 const ok = <T>(value: T) => Promise.resolve({ ok: true as const, value });

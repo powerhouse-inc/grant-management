@@ -230,15 +230,22 @@ The mapping keeps:
   label as the call programme;
 - the funder contact's name as the funder, and the opportunity's URL as the
   call link when `whereToApply` is a web link;
-- `amount` as both the smallest and largest grant; statuses `WATCHING`,
-  `TO_EVALUATE` and `DECIDING` become `UPCOMING`, `PREPARING`, `SUBMITTED`,
-  `NEXT_STAGE` and `NO_GO` become `OPEN`, and awarded, rejected and withdrawn
-  outcomes become `CLOSED`. A no-go stays open because it is our decision,
-  not the funder closing the call;
+- `amount` as both the smallest and largest grant; `WATCHING` becomes
+  `UPCOMING`; `TO_EVALUATE`, `DECIDING`, `PREPARING`, `SUBMITTED`,
+  `NEXT_STAGE`, `NO_GO` and `WITHDRAWN` become `OPEN`; and awarded or
+  rejected outcomes become `CLOSED`. A no-go or withdrawal is our decision,
+  not the funder closing the call, so those leads remain in the Calls list;
 - `roundOpenedAt` or, when absent, `expectedOpening` as the opening date;
   cut-off, letter-of-intent and full-proposal steps as deadlines; and
   expected-result steps as result dates. Internal stage and interview steps
-  are not call dates and are left out.
+  are not call dates and are left out;
+- Power BD conditions as person-corrected call conditions numbered `BD-1`,
+  `BD-2`, and so on, citing a `Power BD record` file that links to the
+  opportunity. They can then be judged and worked on like any condition.
+
+Power BD fields with no place in a Grant Call are left out: fit, owner,
+internal go/no-go history, submissions, next steps, instrument and
+confidential items. Confidential items are never copied.
 
 ## Knowledge vault
 

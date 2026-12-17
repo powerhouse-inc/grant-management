@@ -1,11 +1,10 @@
 /**
  * Turning a Power BD funding opportunity into a Grant Call, and the actions
- * that write it. The browser's Settings panel and the one-time command line
- * migration use the same mapping: the lead's title, funder, programme,
- * amounts, status and dates, with the fields and dates marked as set by a
- * person so later jobs leave them alone.
+ * that write it. The lead's title, funder, programme, amounts, status and
+ * dates are mapped, with the fields and dates marked as set by a person so
+ * later jobs leave them alone.
  *
- * The Power BD record is never changed. Each migrated call keeps a link to
+ * The Power BD record is never changed. Each imported call keeps a link to
  * it, stored as a relationship by the caller.
  */
 import type { Action } from "document-model";
@@ -25,16 +24,17 @@ export type DateKind = "OPENS" | "CUT_OFF" | "RESULT";
 /** Power BD status to the call's public status. */
 const CALL_STATUS: Readonly<Record<string, CallStatus>> = {
   WATCHING: "UPCOMING",
-  TO_EVALUATE: "UPCOMING",
-  DECIDING: "UPCOMING",
+  TO_EVALUATE: "OPEN",
+  DECIDING: "OPEN",
   PREPARING: "OPEN",
   SUBMITTED: "OPEN",
   NEXT_STAGE: "OPEN",
   AWARDED: "CLOSED",
   REJECTED: "CLOSED",
-  WITHDRAWN: "CLOSED",
-  // A no-go is our decision about the opportunity, not the funder closing the
-  // call. It stays OPEN so the imported lead remains in the Calls list.
+  // Withdrawing or saying no-go is our decision about the opportunity, not
+  // the funder closing the call. Those stay OPEN so imported leads remain in
+  // the Calls list.
+  WITHDRAWN: "OPEN",
   NO_GO: "OPEN",
 };
 
@@ -73,9 +73,13 @@ function dayIsoOf(value: unknown): string | null {
 function webLinkOf(value: unknown): string | null {
   const text = textOrNull(value);
   if (text === null) return null;
+  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(text)
+    ? text
+    : `https://${text}`;
   try {
-    const url = new URL(text);
-    return ["http:", "https:"].includes(url.protocol) ? text : null;
+    const url = new URL(candidate);
+    if (!["http:", "https:"].includes(url.protocol)) return null;
+    return candidate;
   } catch {
     return null;
   }
@@ -109,12 +113,21 @@ export type PowerBdCallDate = {
   timeZone: string;
 };
 
+export type PowerBdCallCondition = {
+  id: string;
+  number: string;
+  text: string;
+};
+
 export type ConvertedPowerBdLead = {
   sourceId: string;
   title: string;
   powerBdUrl: string;
+  /** The call file that links back to the Power BD record, when conditions cite it. */
+  recordFile: { id: string; name: string; url: string } | null;
   details: PowerBdCallDetails;
   dates: PowerBdCallDate[];
+  conditions: PowerBdCallCondition[];
 };
 
 export type PowerBdSourceDocument = { id: string; state?: unknown };
@@ -230,19 +243,71 @@ export function convertPowerBdOpportunity(
   }
   dates.sort((a, b) => a.at.localeCompare(b.at));
 
+  const conditions: PowerBdCallCondition[] = [];
+  const rawConditions = Array.isArray(s.conditions) ? s.conditions : [];
+  for (const rawCondition of rawConditions) {
+    const condition = asObject(rawCondition);
+    const text = textOrNull(condition.text);
+    if (text === null) continue;
+    const index = conditions.length + 1;
+    conditions.push({
+      id: `powerbd-${document.id}-condition-${index}`,
+      number: `BD-${index}`,
+      text,
+    });
+  }
+
+  const powerBdUrl = `${linkBase}/${encodeURIComponent(document.id)}`;
   return {
     sourceId: document.id,
     title,
-    powerBdUrl: `${linkBase}/${encodeURIComponent(document.id)}`,
+    powerBdUrl,
+    recordFile:
+      conditions.length > 0
+        ? {
+            id: `powerbd-record-${document.id}`,
+            name: "Power BD record",
+            url: powerBdUrl,
+          }
+        : null,
     details,
     dates,
+    conditions,
   };
 }
 
-/** The call actions that write a migrated lead: details first, then its dates. */
+/** The call actions that write a migrated lead: details, dates and conditions. */
 export function powerBdLeadActions(lead: ConvertedPowerBdLead): Action[] {
-  return [
-    GrantCall.actions.correctDetails(lead.details),
-    ...lead.dates.map((date) => GrantCall.actions.addDate(date)),
-  ];
+  const actions: Action[] = [];
+  if (lead.recordFile !== null) {
+    actions.push(
+      GrantCall.actions.addCallFile({
+        id: lead.recordFile.id,
+        name: lead.recordFile.name,
+        url: lead.recordFile.url,
+      }),
+    );
+  }
+  actions.push(GrantCall.actions.correctDetails(lead.details));
+  for (const date of lead.dates) {
+    actions.push(GrantCall.actions.addDate(date));
+  }
+  for (const condition of lead.conditions) {
+    actions.push(
+      GrantCall.actions.addItem({
+        condition: {
+          id: condition.id,
+          number: condition.number,
+          text: condition.text,
+          appliesTo: "EVERYONE",
+          checkedBy: "DOCUMENT",
+          source: {
+            fileId: lead.recordFile?.id ?? "",
+            words: condition.text,
+          },
+        },
+      }),
+    );
+  }
+  return actions;
 }
