@@ -52,7 +52,7 @@ describe("makeDriveWrite", () => {
     const dispatch = write.dispatcher("d-1");
     expect(write.dispatcher("d-1")).toBe(dispatch);
     dispatch(action("a"), onErrors);
-    dispatch(undefined as never);
+    dispatch(undefined);
     await Promise.resolve();
     await Promise.resolve();
     expect(p.write).not.toHaveBeenCalled();

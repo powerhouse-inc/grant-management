@@ -17,6 +17,7 @@ import {
 } from "@powerhousedao/shared/document-drive";
 import { generateId, setName, type PHDocument } from "document-model";
 import { documentModels } from "../../../document-models/document-models.js";
+import { graphqlUrlOf } from "../lib/server.js";
 import type {
   DriveSource,
   LiveDrive,
@@ -28,12 +29,17 @@ import type {
  */
 const clients = new Map<string, GraphQLReactorClient>();
 
-/** The server's client, signed with the person's Renown identity. */
+/**
+ * The server's client, signed with the person's Renown identity. It is kept
+ * apart from `lib/server.ts`'s client because the drive's reads have no
+ * request deadline (a large drive takes longer than one), but it finds the
+ * same server: the one that holds the drive, which `lib/server.ts` is told.
+ */
 export function serverClient(base: string): GraphQLReactorClient {
   let client = clients.get(base);
   if (!client) {
     client = new GraphQLReactorClient({
-      url: `${base}/graphql`,
+      url: graphqlUrlOf(base),
       tokenProvider: ambientRenownTokenProvider,
       signer: ambientRenownSigner,
       documentModels: [...baseDocumentModels, ...documentModels],

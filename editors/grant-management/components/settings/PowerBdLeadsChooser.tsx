@@ -137,7 +137,9 @@ export function PowerBdLeadsChooser({
   const backend = useDriveBackend();
   const refreshDrive = useRefreshDrive();
   const { createDocument } = useDriveCreate();
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [selected, setSelected] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<ServerProblem | undefined>();
   const { unfinished, setUnfinished } = data;
@@ -230,7 +232,9 @@ export function PowerBdLeadsChooser({
           tone="red"
           role="alert"
           icon={<ShieldAlert size={18} aria-hidden />}
-          action={<Button onClick={data.reload}>{strings.common.tryAgain}</Button>}
+          action={
+            <Button onClick={data.reload}>{strings.common.tryAgain}</Button>
+          }
         >
           {data.problem.message}
         </Callout>
@@ -260,11 +264,9 @@ export function PowerBdLeadsChooser({
         <p className="gm-note">{text.powerBdEmpty}</p>
       )}
 
-      {leads !== undefined &&
-        leads.length > 0 &&
-        selectable.length === 0 && (
-          <p className="gm-note">{text.powerBdAllImported}</p>
-        )}
+      {leads !== undefined && leads.length > 0 && selectable.length === 0 && (
+        <p className="gm-note">{text.powerBdAllImported}</p>
+      )}
 
       {selectable.length > 1 && (
         <div className="gm-actions">

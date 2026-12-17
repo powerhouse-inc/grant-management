@@ -6,6 +6,12 @@ export {
   type BrowserKeyStore,
 } from "./browser-key.js";
 export {
+  actionsRefusal,
+  alwaysAsks,
+  CHAT_ACTION_TYPES,
+  signerRefusal,
+} from "./chat-actions.js";
+export {
   chatWay,
   type ChatWay,
   type OwnKeyShown,
@@ -28,6 +34,7 @@ export { chatInstructions, type InstructionFacts } from "./instructions.js";
 export {
   keptConversations,
   STOPPED_BY_RELOAD,
+  type ApprovalPolicy,
   type ConversationView,
   type KeptConversation,
   type KeptConversations,
@@ -49,6 +56,12 @@ export {
   type ChoiceStorage,
   type PersonChoice,
 } from "./person-choice.js";
+export {
+  NOTHING_KNOWN,
+  readableVaultNotes,
+  type ChatPrivacy,
+  type EvidenceLabels,
+} from "./private-data.js";
 export { redactToolResult } from "./redact.js";
 export {
   serverToolClient,
@@ -59,6 +72,7 @@ export {
   grantChatTools,
   readsTheVault,
   type ChatTool,
+  type FoundRecord,
   type OwnTools,
 } from "./tools.js";
 export { routeVaultCall, type VaultDrives } from "./vault-drive.js";

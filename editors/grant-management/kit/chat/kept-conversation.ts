@@ -6,9 +6,17 @@
  * Connect) and came back empty. This keeps it outside React: it lives as long
  * as the page does, so an answer still coming keeps coming and an approval
  * keeps waiting while the app is closed, and a copy in the browser's storage
- * brings it back after a reload. The copy leaves out what is long or heavy:
- * long tool results and images, which the model can ask for again. A few
- * conversations are kept, the oldest dropped first.
+ * brings it back after a reload. The copy keeps the person's messages and
+ * the model's, and leaves out every tool result (what the records and the
+ * vault said, which may name people or quote what only people read) and
+ * images; the model can ask for them again. A few conversations are kept,
+ * the oldest dropped first, and only for a signed-in person, with the
+ * connection that answered them: another answerer starts afresh.
+ *
+ * Approvals: the agent asks for every write, and this decides which asks
+ * the person sees. With auto-approve on, or after "approve all", an
+ * ordinary write is approved here at once; a decision or permission
+ * (`alwaysAsks`) always waits for the person's click.
  *
  * The events and the way they become messages are the stack's own
  * (`useReactorChat` in reactor-browser).
@@ -58,19 +66,44 @@ export interface TurnStart {
 
 export type StartTurn = (turn: TurnStart) => Promise<TurnAgent>;
 
+/** Which of the agent's asks the person sees; the agent itself asks for every write. */
+export interface ApprovalPolicy {
+  /** Whether ordinary writes run without asking, read at each ask. */
+  autoApprove: () => boolean;
+  /** Whether a call always waits for the person's click. */
+  alwaysAsks: (toolName: string, args: unknown) => boolean;
+}
+
+/** Without a policy every write waits for a click. */
+const ASK_EVERY_TIME: ApprovalPolicy = {
+  autoApprove: () => false,
+  alwaysAsks: () => true,
+};
+
 export interface KeptConversation {
   /** What it shows now: the same object until something changes. */
   view: () => ConversationView;
   /** Called after every change; returns the way to stop. */
   subscribe: (listener: () => void) => () => void;
   /** Sends a message; resolves when its answer has ended. */
-  send: (text: string, images: ChatImage[], start: StartTurn) => Promise<void>;
+  send: (
+    text: string,
+    images: ChatImage[],
+    start: StartTurn,
+    approvals?: ApprovalPolicy,
+  ) => Promise<void>;
   stop: () => void;
   approve: (toolCallId: string) => void;
   approveAll: () => void;
   reject: (toolCallId: string) => void;
   /** Ends the conversation and removes its kept copy. */
   clear: () => void;
+  /**
+   * The connection answering, by an id naming its server and model. A
+   * conversation another one answered is cleared first, so its history never
+   * goes to another server.
+   */
+  answeredBy: (connectionId: string) => void;
 }
 
 export interface KeptConversations {
@@ -78,6 +111,8 @@ export interface KeptConversations {
   of: (drive: string, person: string) => KeptConversation;
   /** Stops the answers still coming for anyone but this person. */
   haltOthers: (person: string) => void;
+  /** Ends everyone else's conversations here and removes every kept copy but this person's. */
+  forgetOthers: (person: string) => void;
 }
 
 export interface KeptLimits {
@@ -85,7 +120,7 @@ export interface KeptLimits {
   conversations: number;
   /** The most one kept copy may take, in characters. */
   chars: number;
-  /** A tool result or input longer than this is left out of the copy. */
+  /** A tool input longer than this is left out of the copy. */
   resultChars: number;
 }
 
@@ -93,7 +128,7 @@ const LIMITS: KeptLimits = { conversations: 6, chars: 300_000, resultChars: 4_00
 
 /** In a step whose result was left out of the kept copy. */
 export const RESULT_NOT_KEPT =
-  "Too long to keep once the page closed. Ask again to see it.";
+  "Not kept once the page closed. Ask again to see it.";
 /** Where an image was, in a kept copy. */
 export const IMAGE_NOT_KEPT =
   "An image was attached here. Images are not kept once the page closes.";
@@ -117,6 +152,8 @@ const VERSION = 1;
 /** The kept copy of one conversation. */
 interface Copy {
   v: typeof VERSION;
+  /** The connection that answered it, when known. */
+  connection?: string;
   /** An answer was still coming when it was kept. */
   streaming: boolean;
   messages: ChatMessage[];
@@ -134,10 +171,13 @@ export function keptConversations({
   storage,
   newId = () => crypto.randomUUID(),
   limits,
+  keeps = () => true,
 }: {
   storage: () => ChoiceStorage | undefined;
   newId?: () => string;
   limits?: Partial<KeptLimits>;
+  /** Whether this person's conversations are kept in the browser; never when signed out. */
+  keeps?: (person: string) => boolean;
 }): KeptConversations {
   const limit = { ...LIMITS, ...limits };
   const shelf = shelfIn(storage, limit);
@@ -147,7 +187,10 @@ export function keptConversations({
       const key = `${PREFIX}${drive}:${person}`;
       let entry = open.get(key);
       if (!entry) {
-        entry = { person, chat: conversation(key, shelf, limit, newId) };
+        entry = {
+          person,
+          chat: conversation(key, keeps(person) ? shelf : NO_SHELF, limit, newId),
+        };
         open.set(key, entry);
       }
       return entry.chat;
@@ -155,6 +198,14 @@ export function keptConversations({
     haltOthers(person) {
       for (const entry of open.values())
         if (entry.person !== person) entry.chat.stop();
+    },
+    forgetOthers(person) {
+      for (const [key, entry] of open)
+        if (entry.person !== person) {
+          entry.chat.clear();
+          open.delete(key);
+        }
+      shelf.dropAllBut(`:${person}`);
     },
   };
 }
@@ -178,15 +229,20 @@ function conversation(
   let busy = false;
   // Counts the Clears: an answer from before one changes nothing.
   let epoch = 0;
+  // The connection that answered, from the kept copy until one is named.
+  let connection = restored.connection;
+  // This answer's approval policy, and whether the person approved all of it.
+  let approvals = ASK_EVERY_TIME;
+  let approvingAll = false;
   const pending = new Set<string>();
   const listeners = new Set<() => void>();
 
   /** Keeps a copy as it is now, or removes it when there is nothing, or too much, to keep. */
   function save() {
     if (view.messages.length === 0) return shelf.remove(key);
-    let text = JSON.stringify(copyOf(view, history, limit.resultChars));
+    let text = JSON.stringify(copyOf(view, history, limit.resultChars, connection));
     if (text.length > limit.chars)
-      text = JSON.stringify(copyOf(view, history, 0));
+      text = JSON.stringify(copyOf(view, history, 0, connection));
     if (text.length > limit.chars) shelf.remove(key);
     else shelf.write(key, text);
   }
@@ -242,6 +298,16 @@ function conversation(
           ]),
         });
       case "approval-request":
+        if (
+          !approvals.alwaysAsks(event.name, event.args) &&
+          (approvingAll || approvals.autoApprove())
+        ) {
+          // Approved without a card. The agent listens for the answer once
+          // this event returns.
+          const asking = agent;
+          queueMicrotask(() => asking?.approve(event.toolCallId));
+          return;
+        }
         pending.add(event.toolCallId);
         return show({
           messages: inStep(event.toolCallId, { state: "awaiting-approval" }),
@@ -277,16 +343,33 @@ function conversation(
     }
   }
 
+  function clear() {
+    epoch++;
+    busy = false;
+    abort?.abort();
+    agent?.reset();
+    agent = null;
+    abort = null;
+    assistantId = null;
+    history = [];
+    chatImages = [];
+    pending.clear();
+    approvingAll = false;
+    show(EMPTY);
+  }
+
   return {
     view: () => view,
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    async send(text, images, start) {
+    async send(text, images, start, policy = ASK_EVERY_TIME) {
       const trimmed = text.trim();
       if ((!trimmed && images.length === 0) || busy) return;
       busy = true;
+      approvals = policy;
+      approvingAll = false;
       const turn = epoch;
       show({ error: null }, false);
       const controller = new AbortController();
@@ -346,21 +429,19 @@ function conversation(
     },
     stop: () => abort?.abort(),
     approve: (toolCallId) => agent?.approve(toolCallId),
-    approveAll: () => agent?.approveAll(),
-    reject: (toolCallId) => agent?.reject(toolCallId),
-    clear() {
-      epoch++;
-      busy = false;
-      abort?.abort();
-      agent?.reset();
-      agent = null;
-      abort = null;
-      assistantId = null;
-      history = [];
-      chatImages = [];
-      pending.clear();
-      show(EMPTY);
+    approveAll() {
+      // Every ordinary write of this answer; a decision still waits for its own click.
+      approvingAll = true;
+      for (const asked of view.pendingApprovals)
+        if (!approvals.alwaysAsks(asked.name, asked.args))
+          agent?.approve(asked.toolCallId);
     },
+    reject: (toolCallId) => agent?.reject(toolCallId),
+    answeredBy(connectionId) {
+      if (connection !== connectionId && view.messages.length > 0) clear();
+      connection = connectionId;
+    },
+    clear,
   };
 }
 
@@ -368,12 +449,19 @@ const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
 /** The conversation a kept copy holds; an answer it cut off comes back stopped, and says so. */
-function restore(
-  copy: Copy | undefined,
-): { view: ConversationView; history: ModelMessage[] } {
+function restore(copy: Copy | undefined): {
+  view: ConversationView;
+  history: ModelMessage[];
+  connection?: string;
+} {
   if (!copy) return { view: EMPTY, history: [] };
+  const connection = copy.connection;
   if (!copy.streaming)
-    return { view: { ...EMPTY, messages: copy.messages }, history: copy.history };
+    return {
+      view: { ...EMPTY, messages: copy.messages },
+      history: copy.history,
+      connection,
+    };
   const messages = copy.messages
     .map((m) => ({
       ...m,
@@ -388,6 +476,7 @@ function restore(
   return {
     view: { ...EMPTY, messages, error: STOPPED_BY_RELOAD },
     history: copy.history,
+    connection,
   };
 }
 
@@ -395,14 +484,19 @@ function restore(
 const longer = (value: unknown, chars: number) =>
   ((JSON.stringify(value) as string | undefined)?.length ?? 0) > chars;
 
-/** What is kept of a conversation: no images, and no tool input or result longer than `chars`. */
+/**
+ * What is kept of a conversation: the person's messages and the model's,
+ * without images, tool results, or a tool input longer than `chars`.
+ */
 function copyOf(
   view: ConversationView,
   history: ModelMessage[],
   chars: number,
+  connection: string | undefined,
 ): Copy {
   return {
     v: VERSION,
+    ...(connection === undefined ? {} : { connection }),
     streaming: view.isStreaming,
     messages: view.messages.map((message) => ({
       ...message,
@@ -412,9 +506,7 @@ function copyOf(
         return {
           ...part,
           args: longer(part.args, chars) ? { note: RESULT_NOT_KEPT } : part.args,
-          ...(part.result !== undefined && longer(part.result, chars)
-            ? { result: notKept(part.result) }
-            : {}),
+          ...(part.result !== undefined ? { result: notKept(part.result) } : {}),
         };
       }),
     })),
@@ -423,7 +515,7 @@ function copyOf(
         return {
           ...message,
           content: message.content.map((part) =>
-            part.type === "tool-result" && longer(part.output, chars)
+            part.type === "tool-result"
               ? {
                   ...part,
                   output: { type: "text" as const, value: RESULT_LEFT_OUT },
@@ -446,7 +538,7 @@ function copyOf(
 }
 
 /**
- * What stands in a kept copy for a result too long to keep: the note, and the
+ * What stands in a kept copy for a tool's result: the note, and the vault
  * documents it named (id, title, type), so the answer's citations still show
  * their titles once the page closes.
  */
@@ -466,6 +558,9 @@ function parse(raw: string): Copy | undefined {
       Array.isArray(copy.history)
       ? {
           v: VERSION,
+          ...(typeof copy.connection === "string"
+            ? { connection: copy.connection }
+            : {}),
           streaming: copy.streaming === true,
           messages: copy.messages,
           history: copy.history,
@@ -480,7 +575,17 @@ interface Shelf {
   read: (key: string) => Copy | undefined;
   write: (key: string, text: string) => void;
   remove: (key: string) => void;
+  /** Removes every kept copy whose key does not end with `ending`. */
+  dropAllBut: (ending: string) => void;
 }
+
+/** Where a conversation that is not kept goes: nowhere. */
+const NO_SHELF: Shelf = {
+  read: () => undefined,
+  write: () => undefined,
+  remove: () => undefined,
+  dropAllBut: () => undefined,
+};
 
 /**
  * The kept copies in the browser's storage, with a list of them, the most
@@ -552,6 +657,13 @@ function shelfIn(
     },
     remove(key) {
       attempt((s) => drop(s, key));
+    },
+    dropAllBut(ending) {
+      attempt((s) => {
+        const list = listIn(s);
+        for (const key of list) if (!key.endsWith(ending)) s.removeItem(key);
+        s.setItem(INDEX, JSON.stringify(list.filter((key) => key.endsWith(ending))));
+      });
     },
   };
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   useAttachments,
@@ -14,6 +14,7 @@ import { isDayString, toMidnightUtc } from "../lib/dates.js";
 import { formatDispatchErrors, formatUploadTrouble } from "../lib/errors.js";
 import {
   isAlwaysPrivateKind,
+  isNeutralPersonalFileName,
   nextPersonalFileName,
   normalizeUploadFile,
   sameFileTitles,
@@ -32,8 +33,10 @@ type EvidenceAction = ActionOf<typeof GrantEvidence>;
 
 type UploadEvidenceDialogProps = {
   driveId: string;
-  companyFolderId: string | null;
-  existingDocumentNames: readonly string[];
+  /** The company's folder. Evidence outside it would belong to no company. */
+  companyFolderId: string;
+  /** The names of the personal files in the drive, so a new one gets the next neutral name. */
+  personalFileNames: readonly string[];
   /** The company's evidence, so a file already kept is noticed before it is added twice. */
   existingEvidence: readonly KeptFile[];
   onClose: () => void;
@@ -44,11 +47,13 @@ type UploadEvidenceDialogProps = {
  * `grant-management/evidence` document and dispatches `setFile` with its kind,
  * confidential and personal labels in one action, and asks for the file to be
  * read. The reading is asked for last, once the server holds the bytes.
+ * A try again after a failure writes to the document the first try made, and
+ * cancelling deletes a document that never got its file.
  */
 export function UploadEvidenceDialog({
   driveId,
   companyFolderId,
-  existingDocumentNames,
+  personalFileNames,
   existingEvidence,
   onClose,
 }: UploadEvidenceDialogProps) {
@@ -74,10 +79,21 @@ export function UploadEvidenceDialog({
   const [error, setError] = useState<string>();
   // The names of the evidence that already holds the chosen file, once that is known.
   const [sameFile, setSameFile] = useState<string[] | null>(null);
+  // The document an earlier try made but couldn't finish, and the name it was given.
+  const unfinished = useRef<{ id: string; name: string } | null>(null);
 
   const alwaysPrivate = isAlwaysPrivateKind(kind);
   const effectivePersonal = alwaysPrivate || personal;
   const effectiveConfidential = effectivePersonal || confidential;
+  /** Closes, deleting a document an earlier try made but couldn't finish. */
+  function cancel() {
+    const left = unfinished.current;
+    unfinished.current = null;
+    reset();
+    onClose();
+    if (left !== null) void write.remove(left.id).catch(() => undefined);
+  }
+
   const busy =
     savingDocument ||
     stage === "hashing" ||
@@ -136,12 +152,11 @@ export function UploadEvidenceDialog({
       setError(strings.company.chooseKindRequired);
       return;
     }
-    if (issuedDay && !isDayString(issuedDay)) {
-      setError(strings.company.dateOrderError);
-      return;
-    }
-    if (expiryDay && !isDayString(expiryDay)) {
-      setError(strings.company.dateOrderError);
+    if (
+      (issuedDay && !isDayString(issuedDay)) ||
+      (expiryDay && !isDayString(expiryDay))
+    ) {
+      setError(strings.company.dayInvalid);
       return;
     }
     if (issuedDay && expiryDay && expiryDay < issuedDay) {
@@ -191,15 +206,29 @@ export function UploadEvidenceDialog({
       // 2. Create the evidence document in the company folder with a neutral
       //    name for personal files so the real filename stays inside the document.
       setSavingDocument(true);
+      const earlier = unfinished.current;
       const docName = effectivePersonal
-        ? nextPersonalFileName(existingDocumentNames)
+        ? earlier !== null && isNeutralPersonalFileName(earlier.name)
+          ? earlier.name
+          : nextPersonalFileName(personalFileNames)
         : title.trim() || selectedFile.name;
 
-      const createdId = await createDocument(
-        docName,
-        GrantEvidence.documentModel.global.id,
-        companyFolderId,
-      );
+      let createdId: string;
+      if (earlier === null) {
+        createdId = await createDocument(
+          docName,
+          GrantEvidence.documentModel.global.id,
+          companyFolderId,
+        );
+        unfinished.current = { id: createdId, name: docName };
+      } else {
+        // A try again goes on with the document the first try made.
+        createdId = earlier.id;
+        if (earlier.name !== docName) {
+          await write.rename(createdId, docName);
+          unfinished.current = { id: createdId, name: docName };
+        }
+      }
 
       // 3. Dispatch setFile with kind, confidential and personal in one action.
       const actions: EvidenceAction[] = [
@@ -261,6 +290,7 @@ export function UploadEvidenceDialog({
       );
 
       if (!rejectedMessage) {
+        unfinished.current = null;
         reset();
         onClose();
       }
@@ -284,10 +314,7 @@ export function UploadEvidenceDialog({
           : strings.company.uploadDialogTitle
       }
       close={() => {
-        if (!busy) {
-          reset();
-          onClose();
-        }
+        if (!busy) cancel();
       }}
     >
       {confirmNotConfStep ? (
@@ -512,13 +539,7 @@ export function UploadEvidenceDialog({
           )}
 
           <div className="gm-actions">
-            <Button
-              disabled={busy}
-              onClick={() => {
-                reset();
-                onClose();
-              }}
-            >
+            <Button disabled={busy} onClick={cancel}>
               {strings.common.cancel}
             </Button>
             <Button

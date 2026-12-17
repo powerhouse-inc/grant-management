@@ -98,7 +98,10 @@ export async function addFiles(
   }
 
   // One write for each action, so each one that lands is known.
-  if ((input.link && !progress.linkAdded) || (input.file && !progress.copyAdded)) {
+  if (
+    (input.link && !progress.linkAdded) ||
+    (input.file && !progress.copyAdded)
+  ) {
     ports.onStep?.("ADD_FILE");
   }
   if (input.link && !progress.linkAdded) {

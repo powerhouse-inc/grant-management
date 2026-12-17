@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   aiMayWrite,
   callRule,
+  callRuleInput,
   callRuleSetBy,
   isStricter,
   rulingAiRule,
@@ -11,6 +12,7 @@ import {
   applicationFor,
   applicationName,
   applicationsOfCall,
+  deleteRefusal,
   peopleWithAddress,
   pickApplication,
   setCallInput,
@@ -30,7 +32,15 @@ import {
   storedDay,
 } from "../text.js";
 import type { ApplicationDocument, Stage } from "../types.js";
-import { aCall, condition, date, NOW, quote, requirement } from "./fixtures.js";
+import {
+  aCall,
+  condition,
+  date,
+  GUIDE,
+  NOW,
+  quote,
+  requirement,
+} from "./fixtures.js";
 
 describe("the rule on AI", () => {
   it("knows which rule is stricter", () => {
@@ -105,6 +115,61 @@ describe("the rule on AI", () => {
       rule: "ALLOWED",
       application: null,
       oursLooser: false,
+    });
+  });
+});
+
+describe("the funder's rule as a person sets it", () => {
+  const withFile = aCall({
+    files: [
+      {
+        id: GUIDE,
+        name: "Guide",
+        url: null,
+        copy: null,
+        copiedAt: null,
+        pages: null,
+        problem: null,
+      },
+    ],
+    aiRule: { rule: "DISCLOSE", source: quote("Say where AI helped.", 6) },
+  });
+  const form = {
+    rule: "DISCLOSE" as const,
+    fileId: GUIDE,
+    page: "6",
+    words: "Say where AI helped.",
+  };
+
+  it("sends nothing when the rule and its words are as the call has them", () => {
+    expect(callRuleInput(withFile, form)).toEqual({ ok: true, value: null });
+    expect(
+      callRuleInput(aCall(), { ...form, rule: "NOT_STATED", words: "" }),
+    ).toEqual({ ok: true, value: null });
+  });
+
+  it("sends the rule and its words when either changed", () => {
+    expect(callRuleInput(withFile, { ...form, rule: "BANNED" })).toEqual({
+      ok: true,
+      value: {
+        rule: "BANNED",
+        source: { fileId: GUIDE, page: 6, words: "Say where AI helped." },
+      },
+    });
+    expect(callRuleInput(withFile, { ...form, page: "", words: " " })).toEqual({
+      ok: true,
+      value: { rule: "DISCLOSE" },
+    });
+  });
+
+  it("refuses words it would have to drop, and a page that is no page", () => {
+    expect(callRuleInput(aCall(), { ...form, fileId: "" })).toEqual({
+      ok: false,
+      problem: "NO_FILE",
+    });
+    expect(callRuleInput(withFile, { ...form, page: "0" })).toEqual({
+      ok: false,
+      problem: "PAGE",
     });
   });
 });
@@ -256,6 +321,16 @@ describe("the applicant", () => {
     expect(
       applicationsOfCall(applications, "call-1").map((each) => each.header.id),
     ).toEqual(["a-new", "a-old"]);
+  });
+
+  it("refuses to delete a call while an application points to it", () => {
+    expect(deleteRefusal(applications, "call-1")).toContain(
+      "2 applications point to this call",
+    );
+    expect(deleteRefusal(applications, "call-2")).toContain(
+      "An application points to this call",
+    );
+    expect(deleteRefusal(applications, "call-3")).toBeNull();
   });
 
   it("finds the application of a call and a company", () => {
@@ -588,6 +663,22 @@ describe("readCallState", () => {
     expect(call?.criteria[0]).toMatchObject({ name: "Impact", maxPoints: 30 });
     expect(call?.changes[0]).toMatchObject({ what: "Opened.", before: null });
     expect(call?.pastAwards[0]).toMatchObject({ company: "Harbour Works" });
+  });
+
+  it("keeps a test of every fact a condition may test, and drops an unknown one", () => {
+    const tested = (fact: string) =>
+      readCallState({
+        conditions: [
+          {
+            id: "c1",
+            number: "1",
+            text: "Small enough",
+            test: { fact, op: "AT_MOST", values: ["43000000"] },
+          },
+        ],
+      })?.conditions[0]?.test?.fact ?? null;
+    expect(tested("BALANCE_SHEET_TOTAL")).toBe("BALANCE_SHEET_TOTAL");
+    expect(tested("PROFIT")).toBeNull();
   });
 
   it("shows an item whose quote is missing as having no words", () => {

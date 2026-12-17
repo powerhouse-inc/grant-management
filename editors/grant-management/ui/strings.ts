@@ -101,6 +101,8 @@ export const strings = {
     seenOn: "Seen",
     pageLabel: "Page",
     funderTime: "Funder time",
+    bothTime: "Funder time and ours",
+    timeZone: "Time zone",
     ourTime: "Our time",
     timeNotGiven: "time not given",
     noDeadline: "no deadline",
@@ -338,16 +340,11 @@ export const strings = {
     oneThingFirst: "Up next",
     overdueBadge: "Overdue decision",
     funderRequests: "Funder requests",
-    upcomingDeadlines: "Upcoming deadlines",
     proposedResults: "Proposed results to confirm",
     missedGrants: "Missed grants to explain",
-    expiringEvidence: "Expiring evidence",
     openQuestions: "Questions for you",
     suggestions: "Suggested calls",
-    suggestionsLimitNote: "At most five suggestions are shown at once.",
     failedSources: "Failed sources",
-    failedSourcesNote:
-      "Failed or suspiciously empty sources stay visible here. They are never shown as no new calls.",
     lastWorked: "Last worked",
     aiLimitTitle: "Monthly AI spending limit reached",
     aiLimitNote:
@@ -367,13 +364,11 @@ export const strings = {
     explainMissedAction: "Save explanation",
     confirmResultAction: "Confirm result",
     reviewCallAction: "Open call to decide",
-    answerQuestionAction: "Answer question",
     openSettingsAction: "Open Settings",
     powerBdLeadsTitle: "Leads in Power BD",
     powerBdLeadsOne: "1 funding lead in Power BD is not in this drive yet.",
     powerBdLeadsMany: "{count} funding leads in Power BD are not in this drive yet.",
     powerBdLeadsAction: "Choose leads",
-    openCompanyAction: "Update evidence",
     markReviewedAction: "Mark reviewed",
     loading: "Loading what needs you…",
     retry: "Try again",
@@ -395,7 +390,6 @@ export const strings = {
     explainMissedNote:
       "The reason is kept with the application, so the next plan can avoid it.",
     explainMissedDone: "Explanation saved.",
-    reasonLabel: "Reason",
     kinds: {
       FUNDER_REQUEST: "Funder request",
       DECISION_OVERDUE: "Overdue decision",
@@ -513,10 +507,8 @@ export const strings = {
   },
   calls: {
     title: "Calls",
-    subtitle: "Open calls, by deadline.",
     loading: "Loading calls…",
-    searchLabel: "Find a call",
-    searchPlaceholder: "Words in the title, funder, programme or summary",
+    searchLabel: "Find a call by title, funder, programme or summary",
     searchAction: "Search",
     showLabel: "Which calls",
     showOpen: "Open",
@@ -526,10 +518,11 @@ export const strings = {
       "Calls that are closed, cancelled or past their last deadline, the most recent first.",
     emptyClosed: "No call of this drive is over yet.",
     emptyClosedSearch: "No closed call matches these words.",
-    summaryByAi: "Summary written by AI",
+    summaryByAi: "AI summary",
+    aiRule: "AI rule · {rule}",
     suggestionsOff:
       "Suggestions are off, so no call is put forward. The list is in order of deadline.",
-    orderNote: "In order of deadline. Suggested calls appear on Now.",
+    orderNote: "Open calls, by deadline. Suggested calls appear on Now.",
     emptyOpen: "No open call matches these words.",
     emptyOpenNoSearch:
       "No open calls yet. Watch adds them each day, and you can add one on Now.",
@@ -540,8 +533,8 @@ export const strings = {
     ruledOutHeading: "Why we can't apply",
     ruledOutForSome: "Not for every company",
     deadlineUnknown: "Deadline not read yet",
-    hasApplication: "We have an application",
-    openAction: "Open",
+    hasApplication: "Our application",
+    openAction: "Open call",
     untitled: "Call without a title yet",
     unnamedCompany: "A company",
     notRead: "Not read yet",
@@ -563,8 +556,8 @@ export const strings = {
       pastAward: "A past award rules {company} out: {awards}.",
       pastAwardUnnamed: "A past award rules {company} out.",
       pastAwardCondition: "See condition {number}.",
+      pastAwardWithCondition: "{reason} {see}",
     },
-    notBuilt: "This screen is not built yet.",
   },
   applications: {
     title: "Applications",
@@ -622,13 +615,26 @@ export const strings = {
     ownShareLabel: "Our own share",
     totalCostLabel: "Project cost",
     grantShareLabel: "Funder share",
-    readingStatus: "Call reading",
     confirmReading: "Confirm reading",
     correctReading: "Correct reading",
     conditionsHeading: "Conditions",
     pastAwardsHeading: "Past awards from this funder",
     pastAwardsEmpty: "No past awards recorded for this funder yet.",
     decisionHeading: "Go or no-go decision",
+    sections: "Sections",
+    overview: "Overview",
+    readingLabel: "Reading",
+    datesAndFiles: "Dates and files",
+    requirementsLabel: "Requirements",
+    criteriaLabel: "Criteria",
+    historyLabel: "History",
+    changesLabel: "What changed",
+    chooseApplicant: "Choose company",
+    noApplication: "No application yet",
+    reviewReading: "Check the reading before deciding Go.",
+    nextDecision: "Decide whether to apply.",
+    ruleDetails: "Rule details",
+    goToDecision: "Go to the decision",
     decisionReasonLabel: "Reason for decision",
     decideGo: "Decide Go — start application",
     decideNoGo: "Decide No-go",
@@ -661,6 +667,7 @@ export const strings = {
     // The reading
     versionLine: "Version {version} of the call",
     languagesLine: "written in {languages}",
+    readingConfirmedBadge: "Reading confirmed",
     readingUnconfirmedBadge: "Reading not confirmed",
     readingNotRead:
       "Nobody has read this call's files yet. Ask for a reading under Files.",
@@ -686,7 +693,13 @@ export const strings = {
     noCurrency: "{amount} (currency not given)",
     noLowerLimit: "no lower limit",
     noUpperLimit: "no upper limit",
-    fitByJob: "A job's note",
+    fitYes: "A job thinks it fits",
+    fitNo: "A job thinks it doesn't fit",
+    fitOlder:
+      "The job wrote this for an earlier version of the call. It may no longer hold.",
+    summaryByAi: "Summary written by AI",
+    summaryByAiCorrected: "Summary written by AI, corrected by a person",
+    detailsByPerson: "A person corrected: {fields}",
     checkOutdatedTitle: "The call changed since the reading was confirmed",
     checkOutdated:
       "{by} confirmed an earlier version on {day}. Read what changed, then confirm again.",
@@ -795,12 +808,11 @@ export const strings = {
       ADD_FILE: "The file was not added to the call.",
       ASK_READING: "The file is in, but the reading was not asked for.",
     },
+    addFileFailedLine: "{step} {problem}",
     fileAdded: "The file was added to the call.",
     downloadCopy: "Download",
     downloadCopyOf: "Download our copy of {name}",
     downloadFailed: "Our copy could not be downloaded: {reason}",
-    noFileToRead:
-      "Add the funder's file first: a call can't be fetched or read without one.",
 
     // Requests
     requestReadingRunning: "The call is being read",
@@ -920,7 +932,9 @@ export const strings = {
     checkedFunderRecords: "in the funder's own records",
     checkedByLine: "The funder checks this {how}",
     groupLine: 'group "{group}"',
-    codeCanDecide: "code can decide it from the company's facts",
+    testLine: "Code checks: {fact} {op} {values}",
+    testLineYear: "Code checks: {fact} in {year} {op} {values}",
+    testBetweenValues: "{low} and {high}",
     judgedByCode: "Judged by code",
     judgedByModel: "Judged by a model",
     judgedByPerson: "Judged by a person",
@@ -967,6 +981,7 @@ export const strings = {
     mandatory: "Must be handed in",
     optional: "Optional",
     limitLine: "At most {limit} {unit}",
+    limitNoUnit: "Limit {limit}, unit not given",
     copiesLine: "{copies} needed",
     maxAgeLine: "No older than {days} days",
     thresholdLine: "An application needs {points} points in all.",
@@ -1026,7 +1041,7 @@ export const strings = {
     formLine: "Funder's form: {form}",
     fieldLimit: "Limit",
     fieldLimitUnit: "Limit counted in",
-    noLimitUnit: "No limit",
+    noLimitUnit: "Unit not given",
     fieldCopies: "How many are needed",
     fieldMaxAge: "Oldest allowed, in days",
     fieldFormats: "File formats",
@@ -1043,6 +1058,7 @@ export const strings = {
     factSize: "Size of the company",
     factEmployees: "Employees",
     factTurnover: "Turnover",
+    factBalanceSheetTotal: "Balance sheet total",
     factShareCapital: "Share capital",
     factResearchStaff: "Research staff",
     factEarlierAward: "Earlier award",
@@ -1052,6 +1068,25 @@ export const strings = {
     opAtMost: "at most",
     opBetween: "between",
     formItemNumberNeeded: "Enter the item's number as the call prints it.",
+    dateQuoted: "The funder: “{words}”",
+    dateLabelNoTime: "{day}, {noTime}",
+    dateWhenTimed: "{funder} · {ours}",
+    dateWhenDayOnly: "{day} ({zone}) · {noTime}",
+    dateLabelWithTime: "{day}, {time} ({zone})",
+    changeOnDay: "{day}: {what}",
+    deleteCall: "Delete this call",
+    deleteCallTitle: "Delete “{title}”?",
+    deleteCallBody:
+      "The call, its dates, files and conditions are deleted for everyone. This can't be brought back.",
+    deleteCallConfirm: "Delete the call",
+    deleteCallKeep: "Keep it",
+    deleteRefusedOne:
+      "An application points to this call. Withdraw or delete it first, so it doesn't lose its call.",
+    deleteRefusedMany:
+      "{count} applications point to this call. Withdraw or delete them first, so they don't lose their call.",
+    callDeleted: "The call is deleted.",
+    historyHeading: "What changed in the call",
+    historyEmpty: "Nothing has changed in the call since it was first read.",
     formNumberTaken:
       "Another {name} already has the number {number}. Give this one its own number.",
     formNumberTakenGone:
@@ -1177,6 +1212,29 @@ export const strings = {
   },
   application: {
     title: "Application",
+    sections: {
+      label: "Application sections",
+      brief: "Brief",
+      rows: "Items",
+      checks: "Checks",
+      package: "Package",
+      after: "After submission",
+      missed: "Missed deadline",
+      confirmed: "{confirmed} of {total} confirmed",
+      blocking: "{count} blocking",
+      current: "{count} current",
+    },
+    aiDetails: "AI rule and usage",
+    nextAction: {
+      decide: "Go to decision",
+      brief: "Go to brief",
+      item: "Go to item",
+      checks: "Go to checks",
+      package: "Go to package",
+      request: "Go to requests",
+      result: "Go to result",
+      missed: "Go to missed deadline",
+    },
     selectApplication: "Select application",
     stagesHeading: "Stages",
     briefHeading: "Project brief",
@@ -1223,7 +1281,7 @@ export const strings = {
     saved: "Saved.",
     notSet: "not set",
     openCall: "Open the call",
-    goThere: "Go there",
+    goThere: "View request",
     stageDue: "due {day}",
     amountInvalid: "Enter an amount, such as 12500 or 12 500,50.",
     dayInvalid: "Enter a full date.",
@@ -1250,8 +1308,7 @@ export const strings = {
     refreshWorking: "Matching the application to its call again…",
     refreshDidNotFinish: "Matching the call again didn't finish.",
     deadlinePassed: "The deadline has passed.",
-    partnerNote:
-      "We are a partner. We prepare our share and hand it to {lead}, who submits.",
+    partnerNote: "We prepare our share and hand it to {lead}, who submits.",
     partnerLeadUnknown: "the lead",
     noGoTitle: "No-go",
     decisionBy: "{reason} · {by}, {at}",
@@ -2018,6 +2075,35 @@ export const strings = {
       "A personal file is deleted when its keeping period ends. Un-ticking Personal cancels that: the file stays until someone deletes it. It stays confidential until you mark it otherwise.",
     unmarkPersonalAccept: "Yes, it is not personal",
     unmarkPersonalKeep: "Keep it personal",
+    overviewLabel: "Where this company stands",
+    overviewConfirmed: "Facts confirmed",
+    overviewConfirmedValue: "{n} of {total}",
+    overviewToConfirm: "Facts to confirm",
+    overviewMissing: "Facts not recorded",
+    overviewFiles: "Files to check",
+    overviewFilesHint:
+      "Expired, expiring soon, or holding details AI proposed.",
+    sectionsLabel: "Sections of the company record",
+    toConfirmHeading: "Waiting for a person to confirm",
+    toConfirmNote:
+      "Check each value against its source, then confirm it or correct it.",
+    factGroups: {
+      IDENTITY: "Identity and registration",
+      PLACE: "Where it is",
+      SIZE: "Activity and size",
+      MONEY: "Finances",
+      OTHER: "Other facts",
+    },
+    correctFactNamed: "Correct {fact}",
+    removeFactNamed: "Remove {fact}",
+    editNamed: "Edit {name}",
+    removeNamed: "Remove {name}",
+    editEvidenceNamed: "Edit evidence: {title}",
+    downloadNamed: "Download {title}",
+    deleteEvidenceNamed: "Delete file: {title}",
+    deleteCompanyZoneHeading: "Delete this company",
+    deleteCompanyZoneNote:
+      "Deletes the company for everyone, with its facts, signers and past awards. Its evidence files must go first, and no application may apply as it.",
     fileProblems: {
       empty: "The file is empty.",
       oldDoc: "An old .doc file. Upload a DOCX or PDF copy as well.",
@@ -2084,6 +2170,13 @@ export const strings = {
   },
   settings: {
     title: "Settings",
+    sectionLabel: "Settings section",
+    peopleSection: "People & access",
+    sourcesSection: "Sources",
+    aiSection: "AI spending & suggestions",
+    privacySection: "Privacy & erasures",
+    checkSources: "Check sources",
+    personAction: "{action} · {name}",
     documentName: "Grant Settings",
     accessHeading: "Access",
     accessNote:
@@ -2100,6 +2193,10 @@ export const strings = {
     accessLevelHint:
       "Edit is needed to work on grants. View is for reading only; Manage also lets them change this list.",
     accessLevelFor: "Access for {who}",
+    accessOwnLocked:
+      "Your own access can't be changed here, so you can't lock yourself out. Another admin can change it.",
+    accessLastAdminLocked:
+      "The only admin keeps Manage, so someone can still change this list. Give another person Manage first.",
     accessAdded: "Added {day} by {by}",
     accessSaved: "Access saved.",
     accessRemoved: "Access removed.",
@@ -2216,8 +2313,6 @@ export const strings = {
     keptEmpty: "Nothing is kept from models yet.",
     keptAddButton: "Keep from models",
     keptDialogTitle: "Keep from AI models",
-    keptDocumentIdLabel: "Document id (optional)",
-    keptDocumentIdPlaceholder: "Paste a document id",
     keptTextLabel: "Text to keep from models (optional)",
     keptTextPlaceholder: "Exact text or topic note to keep from AI models",
     keptNeedOne: "Give a document id, a text, or both.",
@@ -2258,7 +2353,6 @@ export const strings = {
     erasureHelp:
       "These files were deleted. Ask an admin to erase each document by its ID. Confirm only after the admin has verified erasure.",
     erasureDone: "Confirm erasure",
-    erasureConfirm: "Has an admin verified permanent erasure of this document?",
     aiLimitInvalid: "Enter a number of euros, zero or more.",
     peopleSyncNote:
       "Every application keeps its own copy of this list, closed ones too. A change here is sent to each of them.",
@@ -2307,8 +2401,6 @@ export const strings = {
       "Code checks every day whether the page changed. Only then does AI list the calls on it.",
     sourceReaderCordisNote:
       "A list of who won, for recording results and past awards. It gives no calls.",
-    sourceGivesLabel: "What it gives",
-    sourceGivesCalls: "Calls",
     sourceGivesWinners: "Winners",
     sourceTitleRequired: "Give the source a name.",
     sourceUrlInvalid:
@@ -2331,8 +2423,6 @@ export const strings = {
     sourceLastWorked: "Last worked {when}",
     sourceNeverWorked: "It has never worked.",
     sourceLastWorkedUnknown: "When it last worked is not known.",
-    sourceAddedToast:
-      "Source added. Its first check comes with the next daily run.",
     sourceTrapEuPortal:
       "Its deadlines give a day and no time, and now and then it lists a call whose deadlines have all passed.",
     sourceTrapNlnet:
@@ -2421,7 +2511,7 @@ export const strings = {
     unreachableTitle: "The agent cannot be reached",
     unreachableRetry: "Trying again by itself…",
     autoOn:
-      "Auto-approve is on: changes run without asking. Turn it off in Set-up.",
+      "Auto-approve is on: ordinary changes run without asking; your decisions and deletes still ask. Turn it off in Set-up.",
     autoOff:
       "Anything that changes a record asks you first, the steps that are yours included.",
     welcome: {
@@ -2434,10 +2524,11 @@ export const strings = {
       readsNoVault:
         "It reads this drive. No vault is named in Settings, so it can't read vault notes.",
       autoOn:
-        "Auto-approve is on, so it changes records and takes the steps you ask for without asking you first.",
+        "Auto-approve is on, so it makes ordinary changes you ask for without asking you first. Your decisions and deletes still ask.",
       autoOff: "Anything that changes a record asks you first.",
       promise:
         "Your approval governs every change, and Grant Management has no undo controls.",
+      kept: "While you are signed in, this browser keeps your conversation, without what the records said, and forgets it when you sign out. Keys you add stay in this browser.",
     },
     suggestions: [
       "What needs my attention?",
@@ -2500,7 +2591,7 @@ export const strings = {
       removeInfo: "Removing it stops the agent until a new key is set.",
       autoApprove: "Auto-approve",
       autoHelp:
-        "When on, the agent changes records and takes the steps you ask for without asking you first. It is yours alone, in this browser.",
+        "When on, the agent makes ordinary changes you ask for without asking you first. Your decisions, Settings, privacy labels and deletes always ask. It is yours alone, in this browser.",
     },
     ownKey: {
       title: "Your OpenRouter key",
@@ -2564,7 +2655,8 @@ export const strings = {
       errors: {
         unreachable: "The server didn’t answer.",
         refused: "The server refused access. Check the key.",
-        invalid: "Enter a valid server address.",
+        invalid:
+          "Enter a valid server address. A server on another machine needs https.",
         failed: "The server couldn’t list its models.",
         model: "Enter a valid model ID.",
       },

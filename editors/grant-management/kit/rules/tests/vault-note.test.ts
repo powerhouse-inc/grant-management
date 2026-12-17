@@ -30,21 +30,17 @@ describe("isVaultNote", () => {
         status: "CANONICAL",
       }),
     ).toBe(false);
-    expect(
-      isVaultNote({ documentType: "bai/moc", status: "MOC" }),
-    ).toBe(false);
-    expect(
-      isVaultNote({ documentType: "bai/tension", status: "OPEN" }),
-    ).toBe(false);
+    expect(isVaultNote({ documentType: "bai/moc", status: "MOC" })).toBe(false);
+    expect(isVaultNote({ documentType: "bai/tension", status: "OPEN" })).toBe(
+      false,
+    );
     expect(
       isVaultNote({ documentType: "bai/observation", status: "PENDING" }),
     ).toBe(false);
     expect(
       isVaultNote({ documentType: "powerhouse/scopeofwork", status: "SCOPE" }),
     ).toBe(false);
-    expect(
-      isVaultNote({ documentType: "bai/wbs", status: "WBS" }),
-    ).toBe(false);
+    expect(isVaultNote({ documentType: "bai/wbs", status: "WBS" })).toBe(false);
   });
 
   it("refuses notes not yet approved or no longer current", () => {
@@ -53,9 +49,9 @@ describe("isVaultNote", () => {
         false,
       );
     }
-    expect(
-      isVaultNote({ documentType: null, status: "CANONICAL" }),
-    ).toBe(false);
+    expect(isVaultNote({ documentType: null, status: "CANONICAL" })).toBe(
+      false,
+    );
     expect(isVaultNote({})).toBe(false);
   });
 });

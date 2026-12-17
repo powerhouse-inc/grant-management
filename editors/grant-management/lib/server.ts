@@ -32,15 +32,10 @@ import {
 } from "./powerbd/convert.js";
 import { strings } from "../ui/strings.js";
 import { inOrder } from "../kit/live-drive/in-order.js";
-import { formatRefusals } from "./errors.js";
+import { formatRefusals, refusalSentence } from "./errors.js";
 
 export type ServerProblem = {
-  kind:
-    | "NOT_SIGNED_IN"
-    | "FORBIDDEN"
-    | "OFFLINE"
-    | "REJECTED"
-    | "OTHER";
+  kind: "NOT_SIGNED_IN" | "FORBIDDEN" | "OFFLINE" | "REJECTED" | "OTHER";
   message: string;
 };
 
@@ -191,7 +186,11 @@ export function problemOf(error: unknown, signedIn: boolean): ServerProblem {
   }
 
   const first = errors.find((entry) => entry.message)?.message;
-  return { kind: "OTHER", message: first ?? (message || text.other) };
+  const said = first ?? message;
+  // A reducer's refusal that came without its code is still said in plain words.
+  const refusal = said ? refusalSentence(said, { signedIn }) : undefined;
+  if (refusal !== undefined) return { kind: "REJECTED", message: refusal };
+  return { kind: "OTHER", message: said || text.other };
 }
 
 const clients = new Map<string, GraphQLReactorClient>();
@@ -215,12 +214,31 @@ function browserClient(graphqlUrl: string): GraphQLReactorClient {
   return client;
 }
 
+/** A server's GraphQL address from its base address, such as `https://host` or `https://host/graphql`. */
+export function graphqlUrlOf(base: string): string {
+  const trimmed = base.trim().replace(/\/+$/, "");
+  return /\/graphql$/.test(trimmed) ? trimmed : `${trimmed}/graphql`;
+}
+
+/** The base address of the server that holds the open drive, as the drive's data found it. */
+let openDriveServer: string | undefined;
+
+/**
+ * Says which server holds the drive the app has open. The drive's data finds
+ * it through Connect's directory by the drive's own id; queries and writes
+ * here then go to that same server, so a call is never written to another.
+ */
+export function setOpenDriveServer(base: string | undefined): void {
+  openDriveServer = base;
+}
+
 /** The ports of the running app: Connect's own directory, sign-in and attachments. */
 export const browserPorts: ServerPorts = {
   graphqlUrl: async () => {
+    if (openDriveServer) return graphqlUrlOf(openDriveServer);
     const store = getPHStore();
     try {
-      // The server that holds the open company drive also holds the calls drive.
+      // Before the drive is placed: the server that holds the selected drive.
       const found = await resolveSwitchboard(store?.switchboards, {
         documentId: store?.selectedDriveId,
       });
@@ -228,11 +246,7 @@ export const browserPorts: ServerPorts = {
     } catch (error) {
       // A host from before the directory sets one address for the whole app.
       const configured = store?.switchboardUrl;
-      if (configured) {
-        return /\/graphql\/?$/.test(configured)
-          ? configured.replace(/\/$/, "")
-          : `${configured.replace(/\/$/, "")}/graphql`;
-      }
+      if (configured) return graphqlUrlOf(configured);
       throw error;
     }
   },
@@ -379,10 +393,7 @@ export async function vaultQuery<T>(
   const routes =
     remembered === undefined
       ? [...VAULT_ROUTES]
-      : [
-          remembered,
-          ...VAULT_ROUTES.filter((route) => route !== remembered),
-        ];
+      : [remembered, ...VAULT_ROUTES.filter((route) => route !== remembered)];
   for (let at = 0; at < routes.length; at += 1) {
     const route = routes[at];
     let url: string;
@@ -431,10 +442,12 @@ type FoundDocument = {
 
 type FindDocumentsAnswer = {
   findDocuments?: {
-    items?: {
-      id?: unknown;
-      state?: unknown;
-    }[] | null;
+    items?:
+      | {
+          id?: unknown;
+          state?: unknown;
+        }[]
+      | null;
     hasNextPage?: boolean | null;
     cursor?: string | null;
   } | null;
@@ -494,12 +507,14 @@ async function parentDriveOf(
   try {
     const answer = await client.request<{
       documentIncomingRelationships?: {
-        items?: {
-          id?: unknown;
-          name?: unknown;
-          slug?: unknown;
-          documentType?: unknown;
-        }[] | null;
+        items?:
+          | {
+              id?: unknown;
+              name?: unknown;
+              slug?: unknown;
+              documentType?: unknown;
+            }[]
+          | null;
       } | null;
     }>(PARENT_DRIVE_QUERY, { id: documentId });
     const parent = (answer.documentIncomingRelationships?.items ?? []).find(

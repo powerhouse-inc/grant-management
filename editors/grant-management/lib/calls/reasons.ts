@@ -51,7 +51,10 @@ export function reasonText(
       ? fill(text.pastAward, { company, awards: awards.join("; ") })
       : fill(text.pastAwardUnnamed, { company });
   return reason.conditionNumber
-    ? `${base} ${fill(text.pastAwardCondition, { number: reason.conditionNumber })}`
+    ? fill(text.pastAwardWithCondition, {
+        reason: base,
+        see: fill(text.pastAwardCondition, { number: reason.conditionNumber }),
+      })
     : base;
 }
 

@@ -13,8 +13,7 @@ export type ConfirmedForm = {
 };
 
 export type ReadForm =
-  | { readable: true; text: string }
-  | { readable: false; problem: string };
+  { readable: true; text: string } | { readable: false; problem: string };
 
 const NUMBER = /\d[\d.,   ]*\d|\d/g;
 

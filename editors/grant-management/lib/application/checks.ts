@@ -39,6 +39,8 @@ export function ruleEvidence(
     byId[each.id] = {
       kind: each.state.kind ?? null,
       fileName: each.state.file?.name ?? null,
+      // A finding never names a personal file.
+      personal: each.state.personal,
       issuer: each.state.issuer ?? null,
       issuedOn: each.state.issuedOn ?? null,
       validUntil: each.state.validUntil ?? null,

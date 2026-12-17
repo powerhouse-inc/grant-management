@@ -10,6 +10,7 @@ import {
   validateFactValue,
 } from "../lib/companies.js";
 import { Button, Callout, Dialog } from "../ui/components.js";
+import { readNumber } from "../lib/numbers.js";
 import { strings } from "../ui/strings.js";
 import { companySizes, factKeys } from "../ui/vocabulary.js";
 import type { CompanySize, FactKey } from "../ui/vocabulary.js";
@@ -78,8 +79,9 @@ export function FactDialog({
     let parsedYear: number | undefined;
     const trimmedYear = yearText.trim();
     if (trimmedYear) {
-      const n = Number(trimmedYear);
-      if (!Number.isInteger(n) || n < 1800 || n > 2200) {
+      const read = readNumber(trimmedYear, "WHOLE");
+      const n = read.ok ? read.value : null;
+      if (n === null || n < 1800 || n > 2200) {
         setFormError(strings.company.factInvalidYear);
         return;
       }

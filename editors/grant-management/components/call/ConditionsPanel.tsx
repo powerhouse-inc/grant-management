@@ -15,7 +15,9 @@ import type {
   Tally,
 } from "../../lib/call/judgements.js";
 import type { Allowed } from "../../lib/call/stage-actions.js";
+import { testInWords } from "../../lib/call/test-words.js";
 import { fill, ourDay } from "../../lib/call/text.js";
+import { isPowerBdNote } from "../../lib/powerbd/convert.js";
 import type {
   CallFile,
   Condition,
@@ -113,6 +115,7 @@ function ConditionCard({
   files,
   callId,
   mayJudge,
+  writeOff,
   evidenceName,
   onJudge,
   onCorrect,
@@ -124,6 +127,8 @@ function ConditionCard({
   callId: string;
   /** Null when there is no application to judge for yet. */
   mayJudge: Allowed | null;
+  /** Why the call can't be corrected now, such as being signed out. */
+  writeOff: string | undefined;
   evidenceName: (documentId: string) => string | undefined;
   onJudge: (condition: Condition, outcome: Outcome | "") => void;
   onCorrect: (condition: Condition) => void;
@@ -190,7 +195,9 @@ function ConditionCard({
       )}
 
       <div className="gm-stack-sm">
-        <span className="gm-note">{text.callSays}</span>
+        {!isPowerBdNote(condition.source) && (
+          <span className="gm-note">{text.callSays}</span>
+        )}
         <QuoteBlock
           quote={condition.source}
           files={files}
@@ -202,8 +209,10 @@ function ConditionCard({
           {condition.group
             ? ` · ${fill(text.groupLine, { group: condition.group })}`
             : ""}
-          {condition.test ? ` · ${text.codeCanDecide}` : ""}
         </p>
+        {condition.test && (
+          <p className="gm-note">{testInWords(condition.test)}</p>
+        )}
       </div>
 
       <div className="gm-condition-actions">
@@ -214,7 +223,12 @@ function ConditionCard({
               {judgement ? text.judgeAgain : text.judge}
             </Button>
           )}
-          <Button kind="quiet" onClick={() => onCorrect(condition)}>
+          <Button
+            kind="quiet"
+            disabled={writeOff !== undefined}
+            title={writeOff}
+            onClick={() => onCorrect(condition)}
+          >
             <Pencil size={15} aria-hidden />
             {text.correctItem}
           </Button>
@@ -238,6 +252,7 @@ export function ConditionsPanel({
   files,
   callId,
   mayJudge,
+  writeOff,
   evidenceName,
   onJudge,
   onCorrect,
@@ -253,6 +268,8 @@ export function ConditionsPanel({
   files: readonly CallFile[];
   callId: string;
   mayJudge: Allowed | null;
+  /** Why the call can't be corrected now, such as being signed out. */
+  writeOff: string | undefined;
   evidenceName: (documentId: string) => string | undefined;
   onJudge: (condition: Condition, outcome: Outcome | "") => void;
   onCorrect: (condition: Condition) => void;
@@ -262,10 +279,15 @@ export function ConditionsPanel({
   return (
     <section className="gm-stack-sm" aria-labelledby="gm-call-conditions">
       <div className="gm-between">
-        <h2 id="gm-call-conditions">
+        <h2 tabIndex={-1} id="gm-call-conditions">
           {text.conditionsHeading} ({items.length})
         </h2>
-        <Button kind="quiet" onClick={onAdd}>
+        <Button
+          kind="quiet"
+          disabled={writeOff !== undefined}
+          title={writeOff}
+          onClick={onAdd}
+        >
           <Plus size={15} aria-hidden />
           {text.addCondition}
         </Button>
@@ -335,6 +357,7 @@ export function ConditionsPanel({
             files={files}
             callId={callId}
             mayJudge={mayJudge}
+            writeOff={writeOff}
             evidenceName={evidenceName}
             onJudge={onJudge}
             onCorrect={onCorrect}

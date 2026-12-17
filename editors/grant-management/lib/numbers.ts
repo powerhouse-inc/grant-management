@@ -1,5 +1,5 @@
 /**
- * Reading a number a person typed into a form of the Call screen. People
+ * Reading a number a person typed into a form of any screen. People
  * write `50000`, `50 000`, `50,000`, `50.000`, `12.500,50` or `12,500.50`
  * for the same kind of amount, so the separators are read from their
  * places, not from one locale. Input that could mean two numbers is
@@ -42,7 +42,8 @@ export function readNumber(typed: string, kind: NumberKind): ReadNumber {
   if (text === "") return { ok: true, value: null };
   if (!/^\d(?:[\d.,\s']*\d)?$/.test(text)) return notANumber;
 
-  const marks = [...text].filter((each) => !/\d/.test(each));
+  // The text holds only digits and ASCII marks here, so splitting it is safe.
+  const marks = text.split("").filter((each) => !/\d/.test(each));
   if (marks.length === 0) return { ok: true, value: Number(text) };
 
   const points = marks.filter((each) => each === ".").length;

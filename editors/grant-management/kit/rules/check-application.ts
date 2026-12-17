@@ -150,7 +150,11 @@ export function checkApplication(input: CheckInput): CodeFinding[] {
       }
       const file = input.evidence[evidenceId];
       files.push(file);
-      const named = { file: file.fileName, personal: file.personal === true };
+      // A personal file's name never goes into a finding, not even its values.
+      const named =
+        file.personal === true
+          ? { file: null, personal: true }
+          : { file: file.fileName, personal: false };
       if (
         file.validUntil != null &&
         file.validUntil.slice(0, 10) < deadlineDay

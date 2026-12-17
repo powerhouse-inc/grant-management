@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import {
   LEVELS,
+  lockOf,
   peopleWithoutEdit,
   readAddress,
   rosterRows,
@@ -31,6 +32,17 @@ function nameOf(row: RosterRow, people: readonly SettingsPerson[]): string {
       (person) => person.address?.toLowerCase() === row.address.toLowerCase(),
     )?.name ?? row.short
   );
+}
+
+/** The words for a row the screen won't let you change or remove. */
+function lockedBecause(
+  row: RosterRow,
+  rows: readonly RosterRow[],
+): string | undefined {
+  const lock = lockOf(row, rows);
+  if (lock === "OWN") return text.accessOwnLocked;
+  if (lock === "LAST_ADMIN") return text.accessLastAdminLocked;
+  return undefined;
 }
 
 /**
@@ -94,7 +106,8 @@ export function AccessPanel({
 
   const rows = rosterRows(grants, auth.address);
   // Everyone on the people list needs Edit here to work on grants.
-  const withoutEdit = state === "ready" ? peopleWithoutEdit(people, grants) : [];
+  const withoutEdit =
+    state === "ready" ? peopleWithoutEdit(people, grants) : [];
 
   async function giveEdit(address: string) {
     if (!base || busy) return;
@@ -134,7 +147,7 @@ export function AccessPanel({
   }
 
   async function handleLevel(row: RosterRow, next: Level) {
-    if (!base || busy || row.level === next) return;
+    if (!base || busy || row.level === next || lockedBecause(row, rows)) return;
     setProblem(undefined);
     setBusy(true);
     const answer = await grantAccess(base, driveId, row.address, next);
@@ -149,7 +162,7 @@ export function AccessPanel({
   }
 
   async function handleRemove() {
-    if (!base || !removing) return;
+    if (!base || !removing || lockedBecause(removing, rows)) return;
     setRemoveError(undefined);
     setBusy(true);
     const answer = await revokeAccess(base, driveId, removing.address);
@@ -165,7 +178,7 @@ export function AccessPanel({
 
   return (
     <Panel className="gm-stack">
-      <div className="gm-between">
+      <div className="gm-between gm-settings-head">
         <div>
           <h2>{text.accessHeading}</h2>
           <p className="gm-note">{text.accessNote}</p>
@@ -253,9 +266,10 @@ export function AccessPanel({
       )}
 
       {state === "ready" && rows.length > 0 && (
-        <div className="gm-stack-sm">
+        <div className="gm-settings-rows">
           {rows.map((row) => {
             const name = nameOf(row, people);
+            const locked = lockedBecause(row, rows);
             return (
               <article key={row.address} className="gm-list-item gm-stack-sm">
                 <div className="gm-between">
@@ -278,13 +292,16 @@ export function AccessPanel({
                         by: row.grantedBy,
                       })}
                     </p>
+                    {locked !== undefined && (
+                      <p className="gm-note">{locked}</p>
+                    )}
                   </div>
-                  <div className="gm-row gm-wrap-row">
+                  <div className="gm-row gm-wrap-row gm-settings-actions">
                     <select
                       aria-label={fill(text.accessLevelFor, {
                         who: name,
                       })}
-                      disabled={busy}
+                      disabled={busy || locked !== undefined}
                       value={row.level}
                       onChange={(e) =>
                         void handleLevel(row, e.target.value as Level)
@@ -298,7 +315,7 @@ export function AccessPanel({
                     </select>
                     <Button
                       kind="danger"
-                      disabled={busy}
+                      disabled={busy || locked !== undefined}
                       onClick={() => {
                         setRemoveError(undefined);
                         setRemoving(row);

@@ -93,7 +93,7 @@ export function ApplicantPanel({
   return (
     <Panel className="gm-stack">
       <div className="gm-between">
-        <h2 className="gm-row">
+        <h2 id="gm-call-applicant" tabIndex={-1} className="gm-row">
           <Building2 size={18} aria-hidden />
           {text.applicantHeading}
         </h2>

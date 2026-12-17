@@ -1,0 +1,193 @@
+/* Route changes focus the page heading for screen readers. It isn't a tab stop. */
+.grant-management h1[tabindex="-1"]:focus-visible {
+  outline: none;
+}
+.grant-management .ds-title h1 + .gm-note {
+  margin-block-start: var(--gm-2);
+}
+
+.grant-management .gm-calls {
+  --gm-control: 44px;
+}
+.grant-management .gm-call-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--gm-4);
+}
+.grant-management .gm-call-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--gm-2);
+  margin: 0;
+}
+.grant-management .gm-call-search label {
+  grid-column: 1 / -1;
+}
+.grant-management .gm-call-filters .gm-segment {
+  margin-block-end: -3px;
+}
+.grant-management .gm-call-filters button {
+  min-height: var(--gm-control);
+}
+.grant-management .gm-stage-heading {
+  margin-bottom: var(--gm-2);
+}
+.grant-management .gm-stage-heading span {
+  padding: 0 var(--gm-2);
+  background: var(--gm-soft);
+  border-radius: var(--gm-radius-sm);
+  font-size: var(--gm-caption);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.grant-management .gm-record {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(36%, 312px);
+  align-items: start;
+  gap: var(--gm-4);
+  padding: var(--gm-3) var(--gm-8) var(--gm-3) 0;
+  border-top: 1px solid var(--gm-line);
+}
+.grant-management .gm-application-row {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) min(32%, 300px);
+  align-items: center;
+}
+.grant-management .gm-application-row .gm-record-main:only-child {
+  grid-column: 1 / -1;
+}
+.grant-management .gm-record-main,
+.grant-management .gm-record-side,
+.grant-management .gm-record .gm-deadline {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--gm-1);
+  min-width: 0;
+}
+.grant-management .gm-record-side,
+.grant-management .gm-record .gm-deadline {
+  align-items: flex-end;
+  text-align: end;
+}
+.grant-management .gm-record .gm-deadline > .gm-badge {
+  order: -1;
+}
+.grant-management .gm-record .gm-deadline-times {
+  color: var(--gm-muted);
+}
+.grant-management .gm-record .gm-deadline-times strong {
+  font-weight: 550;
+  color: var(--gm-text);
+}
+.grant-management .gm-record :is(.gm-money, .gm-badge) {
+  white-space: normal;
+  max-width: 100%;
+}
+.grant-management .gm-record .gm-money {
+  color: var(--gm-text);
+}
+.grant-management .gm-record .gm-wrap-row {
+  row-gap: var(--gm-1);
+}
+.grant-management .gm-record h2 {
+  font-size: var(--gm-lead);
+}
+.grant-management .gm-record-open {
+  padding: 0;
+  text-align: start;
+  letter-spacing: inherit;
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-record-open svg {
+  position: absolute;
+  inset-inline-end: var(--gm-2);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--gm-link);
+}
+/* Stretch just the title action. The remaining information keeps its own semantics. */
+.grant-management .gm-record-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.grant-management .gm-record-open:focus-visible {
+  outline: none;
+}
+.grant-management .gm-record-open:focus-visible::after {
+  outline: 3px solid var(--gm-ring);
+  outline-offset: 2px;
+  border-radius: var(--gm-radius-sm);
+}
+.grant-management .gm-record:has(.gm-record-open:is(:hover, :focus-visible)) {
+  background: var(--gm-soft);
+}
+.grant-management .gm-record-open:is(:hover, :focus-visible),
+.grant-management .gm-record-next svg {
+  color: var(--gm-link);
+}
+.grant-management .gm-record-summary .gm-badge {
+  vertical-align: middle;
+  padding: 2px var(--gm-2);
+  margin-inline-end: var(--gm-2);
+}
+.grant-management .gm-record-summary {
+  text-wrap: pretty;
+}
+.grant-management .gm-call-reasons {
+  margin-block-start: var(--gm-1);
+}
+
+@container work (max-width: 880px) {
+  .grant-management .gm-application-row {
+    grid-template-columns: minmax(0, 1fr) 40%;
+    row-gap: var(--gm-2);
+  }
+  .grant-management .gm-record-next {
+    grid-column: 1;
+  }
+  .grant-management .gm-application-row .gm-record-side {
+    grid-area: 1 / 2 / span 2;
+  }
+}
+@container work (max-width: 700px) {
+  .grant-management .gm-record {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--gm-2);
+    padding-inline-end: 0;
+  }
+  .grant-management .gm-record :is(h2, h3) {
+    width: 100%;
+    padding-inline-end: var(--gm-6);
+  }
+  .grant-management .gm-record-side,
+  .grant-management .gm-record .gm-deadline {
+    align-items: flex-start;
+    text-align: start;
+  }
+  .grant-management .gm-record .gm-deadline {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    column-gap: var(--gm-2);
+  }
+  .grant-management .gm-record-open svg {
+    inset-inline-end: 0;
+    top: var(--gm-3);
+    transform: none;
+  }
+  .grant-management .gm-call-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .grant-management .gm-call-filters .gm-segment {
+    width: 100%;
+    margin: 0;
+  }
+  .grant-management .gm-call-filters button {
+    flex: auto;
+  }
+}

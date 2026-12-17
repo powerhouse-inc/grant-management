@@ -1,5 +1,5 @@
 import { ExternalLink, History } from "lucide-react";
-import { fill, money, ourDay } from "../../lib/call/text.js";
+import { fill, ourDay, plainNumber } from "../../lib/call/text.js";
 import type {
   GrantsEarlierDecision,
   GrantsPastAward,
@@ -37,14 +37,12 @@ function dayOf(decision: GrantsEarlierDecision): string | null {
 export function HistoryPanel({
   pastAwards,
   earlierDecisions,
-  currency,
   companyName,
   shownApplicationId,
   onShowApplication,
 }: {
   pastAwards: readonly GrantsPastAward[];
   earlierDecisions: readonly GrantsEarlierDecision[];
-  currency: string | null;
   companyName: (companyId: string | null) => string | null;
   shownApplicationId: string | null;
   onShowApplication: (decision: GrantsEarlierDecision) => void;
@@ -55,7 +53,7 @@ export function HistoryPanel({
   return (
     <div className="gm-call-two">
       <Panel className="gm-stack-sm">
-        <h2 className="gm-row">
+        <h2 id="gm-call-history" tabIndex={-1} className="gm-row">
           <History size={18} aria-hidden />
           {text.earlierHeading}
         </h2>
@@ -110,8 +108,10 @@ export function HistoryPanel({
                 <div className="gm-between">
                   <strong>{award.company}</strong>
                   {award.amount != null && (
+                    // The award's source gives no currency, and it need
+                    // not be this call's, so the number stands alone.
                     <span className="gm-money">
-                      {money(award.amount, currency)}
+                      {plainNumber(award.amount)}
                     </span>
                   )}
                 </div>

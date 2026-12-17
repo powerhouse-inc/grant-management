@@ -24,7 +24,7 @@ const autoApprove = personChoice(AUTO_APPROVE, browserStorage);
  * service that allows it lets reach the chat (a local Vetra), it is this
  * browser's.
  */
-const SIGNED_OUT = "signed-out";
+export const SIGNED_OUT = "signed-out";
 
 /** Whose chat choices and key apply: the signed-in address, or this browser's. */
 export const usePerson = () => useUser()?.address ?? SIGNED_OUT;

@@ -1,10 +1,10 @@
 /**
  * The people-only and decider-only actions from the Grant Application and
- * Grant Settings models, in the team's words. In the chat they are ordinary
- * writes: the agent takes one only when the person asks, names it first, and
- * the approval card (or the person's request, under auto-approve) is their
- * approval. Operation permissions and the reducer's signature checks still
- * apply, since the agent signs with the person's key.
+ * Grant Settings models, in the team's words. In the chat the agent takes one
+ * only when the person asks and names it first, and it always waits for the
+ * person's click on the approval card, whatever auto-approve says
+ * (chat-actions.ts). Operation permissions and the reducer's signature checks
+ * still apply, since the agent signs with the person's key.
  */
 
 /** The people-only and decider-only actions most often needed. */

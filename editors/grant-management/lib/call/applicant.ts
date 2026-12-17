@@ -1,11 +1,12 @@
 /**
  * Who applies to a call: finding the application for a call and a company,
  * and starting one when there is none. Starting creates the application in
- * the company drive and ties it to the call with `setCall`, which copies
- * the people who may act on it.
+ * the company's folder of the Grant Management drive (ADR 0004) and ties it
+ * to the call with `setCall`, which copies the people who may act on it.
  */
 import { strings } from "../../ui/strings.js";
 import { aimedCutOff, defaultDecideBy } from "./cut-off.js";
+import { fill } from "./text.js";
 import type {
   AllowedPerson,
   ApplicationDocument,
@@ -24,6 +25,24 @@ export function applicationsOfCall(
     .toSorted((a, b) =>
       b.header.createdAtUtcIso.localeCompare(a.header.createdAtUtcIso),
     );
+}
+
+/**
+ * Why the call can't be deleted, or null when it can: an application
+ * pointing to it would lose its call, so the call stays while one does.
+ */
+export function deleteRefusal(
+  applications: readonly ApplicationDocument[],
+  callId: string,
+): string | null {
+  const count = applicationsOfCall(applications, callId).length;
+  if (count === 0) return null;
+  return fill(
+    count === 1
+      ? strings.call.deleteRefusedOne
+      : strings.call.deleteRefusedMany,
+    { count },
+  );
 }
 
 /** The application that considers this call for this company, if there is one. */
@@ -114,7 +133,7 @@ export function applicationName(
 }
 
 export type StartPorts = {
-  /** Creates an empty application in the company drive and gives its id. */
+  /** Creates an empty application in the company's folder and gives its id. */
   createApplication(
     name: string,
   ): Promise<{ ok: true; id: string } | { ok: false; message: string }>;

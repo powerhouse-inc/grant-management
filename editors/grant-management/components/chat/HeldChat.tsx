@@ -7,7 +7,7 @@
  */
 import { ChatPanel, type AiConnection } from "@powerhousedao/reactor-browser/ai";
 import { Info, Lock, Shield } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { strings } from "../../ui/strings.js";
 import type { ChatSlots } from "./ChatHolder.js";
@@ -36,17 +36,15 @@ export default function HeldService({ driveId, slots, onService }: Props) {
   const person = usePerson();
   useEffect(() => onService(service), [onService, service]);
   useEffect(() => () => onService(undefined), [onService]);
-  // Changing the answerer clears the conversation, as Billing does; the
-  // person's switches (auto-approve, view, spot) stay.
+  // Changing the answerer clears the conversation, as Billing does, and so
+  // does a kept copy another answerer gave, after a reload too; the person's
+  // switches (auto-approve, view, spot) stay.
   const connectionId = service.connection
     ? `${service.connection.baseUrl}|${service.connection.model}`
     : undefined;
-  const previousConnection = useRef<string | undefined>(undefined);
   useEffect(() => {
-    const before = previousConnection.current;
-    previousConnection.current = connectionId;
-    if (before !== undefined && before !== connectionId)
-      keptChats.of(driveId, person).clear();
+    if (connectionId !== undefined)
+      keptChats.of(driveId, person).answeredBy(connectionId);
   }, [driveId, person, connectionId]);
   // The service answered and is no longer this person's (their key removed):
   // an answer still coming stops. The conversation stays for when it is back.
@@ -99,6 +97,10 @@ function Welcome({
         <li className="gm-reassure">
           <Lock size={14} aria-hidden />
           {text.promise}
+        </li>
+        <li className="gm-reassure">
+          <Lock size={14} aria-hidden />
+          {text.kept}
         </li>
       </ul>
     </div>

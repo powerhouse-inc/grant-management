@@ -9,6 +9,7 @@ import {
   lineInput,
   liveBudget,
 } from "../../lib/application/budget.js";
+import { saidFinding } from "../../lib/application/finding-words.js";
 import { fill, formatAmount, parseAmount } from "../../lib/application/text.js";
 import type { BudgetLine } from "../../lib/application/types.js";
 import {
@@ -26,12 +27,18 @@ import { LaptopOnly, Problem, WhyOff, offText } from "./parts.js";
 const t = strings.application;
 
 /** A finding of the budget check, worked out on every change and shown where it applies. */
-function BudgetFinding({ finding }: { finding: CodeFinding }) {
+function BudgetFinding({
+  finding,
+  currency,
+}: {
+  finding: CodeFinding;
+  currency: string | null | undefined;
+}) {
   return (
     <p className="gm-app-budget-finding" role="status">
       {finding.blocks && <Badge entry={findingBlocking} />}
       <MakerBadge value="CODE" />
-      <span>{finding.text}</span>
+      <span>{saidFinding(finding, currency)}</span>
     </p>
   );
 }
@@ -127,18 +134,28 @@ export function BudgetPanel({ ctx }: { ctx: ScreenContext }) {
             <tbody>
               {state.budget.map((each) => (
                 <tr key={each.id}>
-                  <th scope="row">{each.category}</th>
-                  <td>{each.description}</td>
-                  <td className="gm-money gm-app-num">{money(each.amount)}</td>
-                  <td>
+                  <th scope="row" data-label={t.budgetCategory}>
+                    {each.category}
+                  </th>
+                  <td data-label={t.budgetDescription}>{each.description}</td>
+                  <td
+                    className="gm-money gm-app-num"
+                    data-label={t.budgetAmount}
+                  >
+                    {money(each.amount)}
+                  </td>
+                  <td data-label={t.budgetEligible}>
                     {each.eligible ? t.budgetEligibleYes : t.budgetEligibleNo}
                   </td>
-                  <td>
+                  <td className="gm-app-budget-actions">
                     {editOff === "" && (
                       <div className="gm-app-laptop gm-row">
                         <Button
                           iconOnly
                           kind="quiet"
+                          title={fill(t.budgetEditLine, {
+                            line: each.category,
+                          })}
                           aria-label={fill(t.budgetEditLine, {
                             line: each.category,
                           })}
@@ -150,6 +167,9 @@ export function BudgetPanel({ ctx }: { ctx: ScreenContext }) {
                         <Button
                           iconOnly
                           kind="quiet"
+                          title={fill(t.budgetRemoveLine, {
+                            line: each.category,
+                          })}
                           aria-label={fill(t.budgetRemoveLine, {
                             line: each.category,
                           })}
@@ -169,7 +189,11 @@ export function BudgetPanel({ ctx }: { ctx: ScreenContext }) {
       )}
 
       {live.aboutBudget.map((finding) => (
-        <BudgetFinding key={finding.check + finding.text} finding={finding} />
+        <BudgetFinding
+          key={finding.check + finding.text}
+          finding={finding}
+          currency={currency}
+        />
       ))}
 
       <dl className="gm-properties gm-app-sums">
@@ -231,7 +255,11 @@ export function BudgetPanel({ ctx }: { ctx: ScreenContext }) {
           />
         </label>
         {live.aboutRequest.map((finding) => (
-          <BudgetFinding key={finding.check + finding.text} finding={finding} />
+          <BudgetFinding
+            key={finding.check + finding.text}
+            finding={finding}
+            currency={currency}
+          />
         ))}
         {editOff === "" && changed && (
           <div className="gm-actions">

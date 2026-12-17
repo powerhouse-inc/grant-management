@@ -1,27 +1,30 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import {
-  usePHToast,
-  useRenownAuth,
-} from "@powerhousedao/reactor-browser";
+import { usePHToast, useRenownAuth } from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
 import { GrantCompany } from "document-models/grant-company";
 import { ShieldAlert } from "lucide-react";
+import { companyNameTaken } from "../lib/companies.js";
+import type { DriveCompanyEntry } from "../lib/companies.js";
 import { formatDispatchErrors } from "../lib/errors.js";
 import { Button, Callout, Dialog } from "../ui/components.js";
 import { useDriveCreate, useDriveWrite } from "./data/driveData.js";
 import { strings } from "../ui/strings.js";
 
 type CreateCompanyDialogProps = {
+  /** The companies there are, so a second one can't take a name already used. */
+  companies: readonly Pick<DriveCompanyEntry, "displayName">[];
   onCreated: (companyDocumentId: string) => void;
   onClose: () => void;
 };
 
 /**
  * Creates a company folder, a `grant-management/company` document inside it,
- * and sets the company's initial NAME fact.
+ * and sets the company's initial NAME fact. A try again after a failure goes
+ * on with the folder and the document already made, so none is made twice.
  */
 export function CreateCompanyDialog({
+  companies,
   onCreated,
   onClose,
 }: CreateCompanyDialogProps) {
@@ -34,6 +37,12 @@ export function CreateCompanyDialog({
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  // What an earlier try already made, so a retry resumes instead of making it again.
+  const made = useRef<{
+    folderId?: string;
+    companyId?: string;
+    factId?: string;
+  }>({});
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -43,20 +52,27 @@ export function CreateCompanyDialog({
       setError(strings.company.companyNameRequired);
       return;
     }
+    if (
+      made.current.companyId === undefined &&
+      companyNameTaken(trimmed, companies)
+    ) {
+      setError(strings.company.companyNameTaken);
+      return;
+    }
 
     setSaving(true);
     try {
-      const folderId = await createFolder(trimmed);
-      const companyId = await createDocument(
+      const folderId = (made.current.folderId ??= await createFolder(trimmed));
+      const companyId = (made.current.companyId ??= await createDocument(
         trimmed,
         GrantCompany.documentModel.global.id,
         folderId,
-      );
+      ));
 
       let rejectedError: string | undefined;
       await write.dispatchTo(
         GrantCompany.actions.setFact({
-          id: generateId(),
+          id: (made.current.factId ??= generateId()),
           key: "NAME",
           value: trimmed,
           source: {

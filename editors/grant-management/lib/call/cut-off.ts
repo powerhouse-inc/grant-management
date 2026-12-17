@@ -6,7 +6,8 @@
 import { pickCutOff } from "../../kit/index/call-row.js";
 import { deadline } from "../../kit/rules/deadline.js";
 import { decideByDefault } from "../../kit/rules/decide-by-default.js";
-import type { CallState, CutOff } from "./types.js";
+import { dayPart } from "../dates.js";
+import type { ApplicationState, CallState, CutOff } from "./types.js";
 
 type DatedCall = Pick<CallState, "dates">;
 
@@ -80,4 +81,28 @@ export function hasPassed(
 ): boolean {
   const due = deadline(cutOff, { now });
   return due.kind === "DATED" && due.passed;
+}
+
+/**
+ * The decide-by form while a call is considered: whether a person picks the
+ * deadline to aim for, and whether saving would change nothing. A person may
+ * keep the usual day as their own choice, so the form is unchanged only once
+ * a person chose that day for that deadline.
+ */
+export function decideByForm(
+  application: Pick<ApplicationState, "cutOff" | "decideBy" | "decideByChosen">,
+  cutOffs: readonly CutOff[],
+  picked: { day: string; dateId: string },
+): { chooseCutOff: boolean; unchanged: boolean } {
+  const sameCutOff = (application.cutOff?.dateId ?? "") === picked.dateId;
+  return {
+    chooseCutOff:
+      cutOffs.length > 1 ||
+      (cutOffs.length === 1 && application.cutOff == null),
+    unchanged:
+      application.decideByChosen === true &&
+      application.decideBy != null &&
+      dayPart(application.decideBy) === picked.day &&
+      sameCutOff,
+  };
 }

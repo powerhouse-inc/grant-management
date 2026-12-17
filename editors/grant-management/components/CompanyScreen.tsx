@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   useAttachments,
   usePHToast,
@@ -8,10 +8,10 @@ import { generateId } from "document-model";
 import type { ActionOf } from "document-model";
 import { GrantApplication } from "document-models/grant-application";
 import { GrantCompany } from "document-models/grant-company";
+import { GrantEvidence } from "document-models/grant-evidence";
+import { GrantSettings } from "document-models/grant-settings";
 import {
   Building2,
-  CircleCheck,
-  FilePenLine,
   Pencil,
   Plus,
   ShieldAlert,
@@ -27,12 +27,21 @@ import type {
   EvidenceDocument,
 } from "../lib/companies.js";
 import {
+  evidenceOutsideCompanies,
   evidenceTitle,
-  factSourceView,
+  formatFactValue,
+  planFactSave,
   primaryFactForKey,
 } from "../lib/companies.js";
+import { fill } from "../lib/call/text.js";
+import {
+  arrangeFacts,
+  companyCounts,
+  filesNeedingLookFirst,
+} from "../lib/company-view.js";
 import { formatDay, formatDayHere, todayHere } from "../lib/dates.js";
 import { formatDispatchErrors } from "../lib/errors.js";
+import { usedByNames } from "../lib/evidence.js";
 import type { ApplicationUse } from "../lib/evidence.js";
 import type { SettingsPerson } from "../lib/settings.js";
 import { displayActor } from "../lib/settings.js";
@@ -40,22 +49,21 @@ import {
   Button,
   Callout,
   CompanySizeBadge,
-  ConfirmationMarker,
   Dialog,
   Panel,
-  Segment,
 } from "../ui/components.js";
 import { strings } from "../ui/strings.js";
-import {
-  euros,
-  factKeys,
-  isCompanySize,
-  sourceKinds,
-} from "../ui/vocabulary.js";
+import { euros, isCompanySize, sourceKinds } from "../ui/vocabulary.js";
 import { AwardDialog } from "./AwardDialog.js";
 import type { AwardFormValues } from "./AwardDialog.js";
+import { CompanyOverview, SectionLinks } from "./company/CompanyOverview.js";
+import type { CompanySection } from "./company/CompanyOverview.js";
+import { DeleteCompanyDialog } from "./company/DeleteCompanyDialog.js";
+import { DeleteEvidenceDialog } from "./company/DeleteEvidenceDialog.js";
 import { EvidenceRow } from "./company/EvidenceRow.js";
-import { FactSource } from "./company/FactSource.js";
+import { FactRow, factTitle } from "./company/FactRow.js";
+import type { SeePage } from "./company/FactRow.js";
+import type { CitableFile } from "./company/SourceFields.js";
 import { FindFacts } from "./company/FindFacts.js";
 import { PageDialog } from "./company/PageDialog.js";
 import { CreateCompanyDialog } from "./CreateCompanyDialog.js";
@@ -78,7 +86,6 @@ type CompanyScreenProps = {
   selectedCompanyId: string | null;
   onSelectCompany: (companyDocumentId: string) => void;
   people: readonly SettingsPerson[];
-  allDriveNodeNames: readonly string[];
 };
 
 export function CompanyScreen({
@@ -87,7 +94,6 @@ export function CompanyScreen({
   selectedCompanyId,
   onSelectCompany,
   people,
-  allDriveNodeNames,
 }: CompanyScreenProps) {
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -125,6 +131,7 @@ export function CompanyScreen({
 
         {createOpen && (
           <CreateCompanyDialog
+            companies={companies}
             onCreated={onSelectCompany}
             onClose={() => setCreateOpen(false)}
           />
@@ -143,11 +150,11 @@ export function CompanyScreen({
         onSelectCompany={onSelectCompany}
         onOpenCreateCompany={() => setCreateOpen(true)}
         people={people}
-        allDriveNodeNames={allDriveNodeNames}
       />
 
       {createOpen && (
         <CreateCompanyDialog
+          companies={companies}
           onCreated={onSelectCompany}
           onClose={() => setCreateOpen(false)}
         />
@@ -163,24 +170,27 @@ type CompanyDetailProps = {
   onSelectCompany: (companyDocumentId: string) => void;
   onOpenCreateCompany: () => void;
   people: readonly SettingsPerson[];
-  allDriveNodeNames: readonly string[];
 };
 
-function factTitle(fact: CompanyFact): string {
-  if (fact.key === "OTHER" && fact.label?.trim()) {
-    return fact.label.trim();
-  }
-  return factKeys[fact.key];
-}
-
-function sourceSummary(source: CompanyFact["source"]): string {
+/** An award's source in one line: its kind, the evidence file by its title, the page, the link and the day it was seen. */
+function sourceSummary(
+  source: CompanyFact["source"],
+  evidence: readonly EvidenceDocument[],
+): string {
   const parts: string[] = [sourceKinds[source.kind]];
+  if (source.kind === "EVIDENCE" && source.documentId) {
+    const doc = evidence.find((each) => each.header.id === source.documentId);
+    parts.push(
+      doc === undefined
+        ? strings.company.sourceDocumentGone
+        : evidenceTitle(doc),
+    );
+  }
   if (source.page != null)
     parts.push(`${strings.common.pageLabel} ${source.page}`);
   if (source.url) parts.push(source.url);
-  if (source.documentId) parts.push(source.documentId);
   const seenDay = formatDayHere(source.seenAt);
-  if (seenDay) parts.push(seenDay);
+  if (seenDay) parts.push(`${strings.common.seenOn} ${seenDay}`);
   return parts.join(" · ");
 }
 
@@ -198,7 +208,6 @@ function CompanyDetail({
   onSelectCompany,
   onOpenCreateCompany,
   people,
-  allDriveNodeNames,
 }: CompanyDetailProps) {
   const [liveCompanyDoc, dispatch] = useEditorRecord<
     typeof entry.company,
@@ -221,20 +230,61 @@ function CompanyDetail({
 
   // What the deletion rule needs of every application in the drive.
   const driveDocuments = useDriveDocuments();
-  const applications = useMemo<ApplicationUse[]>(
+  const applicationDocs = useMemo(
     () =>
-      (driveDocuments ?? [])
-        .filter(GrantApplication.utils.isDocumentOfType)
-        .map((doc) => ({
-          id: doc.header.id,
-          name: doc.header.name.trim() || strings.company.untitledApplication,
-          closedOn: doc.state.global.closedOn,
-          keepFilesUntil: doc.state.global.keepFilesUntil,
-          result: doc.state.global.result,
-          rows: doc.state.global.rows,
-        })),
+      (driveDocuments ?? []).filter(GrantApplication.utils.isDocumentOfType),
     [driveDocuments],
   );
+  const applications = useMemo<ApplicationUse[]>(
+    () =>
+      applicationDocs.map((doc) => ({
+        id: doc.header.id,
+        name: doc.header.name.trim() || strings.company.untitledApplication,
+        stage: doc.state.global.stage,
+        closedOn: doc.state.global.closedOn,
+        keepFilesUntil: doc.state.global.keepFilesUntil,
+        result: doc.state.global.result,
+        rows: doc.state.global.rows,
+        judgements: doc.state.global.judgements,
+        packages: doc.state.global.packages,
+      })),
+    [applicationDocs],
+  );
+  // Every evidence file in the drive: a source may cite another company's file.
+  const allEvidence = useMemo(
+    () => (driveDocuments ?? []).filter(GrantEvidence.utils.isDocumentOfType),
+    [driveDocuments],
+  );
+  const looseEvidence = useMemo(
+    () => evidenceOutsideCompanies(companies, allEvidence),
+    [companies, allEvidence],
+  );
+  const personalFileNames = useMemo(
+    () =>
+      allEvidence
+        .filter((doc) => doc.state.global.personal)
+        .map((doc) => doc.header.name),
+    [allEvidence],
+  );
+  const citableFiles = useMemo<CitableFile[]>(() => {
+    const ours = new Set(entry.evidence.map((doc) => doc.header.id));
+    return [
+      ...entry.evidence,
+      ...allEvidence.filter((doc) => !ours.has(doc.header.id)),
+    ].map((doc) => ({
+      id: doc.header.id,
+      title: evidenceTitle(doc),
+      otherCompany: !ours.has(doc.header.id),
+    }));
+  }, [entry.evidence, allEvidence]);
+  const settingsId =
+    (driveDocuments ?? []).find(GrantSettings.utils.isDocumentOfType)?.header
+      .id ?? null;
+  const applyingAsThis = applicationDocs
+    .filter((doc) => doc.state.global.companyId === entry.company.header.id)
+    .map(
+      (doc) => doc.header.name.trim() || strings.company.untitledApplication,
+    );
 
   const sizeFact = primaryFactForKey(state.facts, "SIZE");
   const countryFact = primaryFactForKey(state.facts, "COUNTRY");
@@ -260,16 +310,14 @@ function CompanyDetail({
     null,
   );
 
-  const [seeingPage, setSeeingPage] = useState<{
-    documentId: string;
-    title: string;
-    page: number;
-    quote: string | null;
-  } | null>(null);
+  const [seeingPage, setSeeingPage] = useState<SeePage | null>(null);
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [editingEvidence, setEditingEvidence] =
     useState<EvidenceDocument | null>(null);
+  const [deletingEvidence, setDeletingEvidence] =
+    useState<EvidenceDocument | null>(null);
+  const [deletingCompany, setDeletingCompany] = useState(false);
 
   function runCompanyAction(
     actionOrActions: CompanyAction | CompanyAction[],
@@ -296,82 +344,42 @@ function CompanyDetail({
   }
 
   function handleSaveFact(values: FactFormValues) {
-    const now = new Date().toISOString();
-    const source = {
-      kind: "PERSON" as const,
-      quote: values.quote,
-      seenAt: now,
-    };
-
-    if (factDialog?.mode === "edit") {
-      const existing = factDialog.fact;
-      if (existing.confirmedBy != null) {
-        // Per ADR 0013, a confirmed fact does not change in place: remove it
-        // first and set a new fact with a fresh id. Value shape is validated in
-        // FactDialog before this batch is dispatched.
-        runCompanyAction(
-          [
-            GrantCompany.actions.removeFact({ id: existing.id }),
-            GrantCompany.actions.setFact({
-              id: generateId(),
-              key: values.key,
-              label: values.label,
-              year: values.year,
-              value: values.value,
-              source,
-            }),
-          ],
-          () => setFactDialog(null),
-          (message) => setDialogError(message),
-        );
-        return;
-      }
-
-      runCompanyAction(
-        GrantCompany.actions.setFact({
-          id: existing.id,
-          key: values.key,
-          label: values.label,
-          year: values.year,
-          value: values.value,
-          source,
-        }),
-        () => setFactDialog(null),
-        (message) => setDialogError(message),
-      );
+    // Nothing changed sends nothing, so a confirmed fact keeps its
+    // confirmation. A confirmed fact that changes is replaced in one step
+    // (ADR 0013), and a model's value keeps its source and its mark.
+    const plan = planFactSave(
+      factDialog?.mode === "edit" ? factDialog.fact : undefined,
+      values,
+      { id: generateId(), now: new Date().toISOString() },
+    );
+    if (plan.kind === "NOTHING") {
+      setFactDialog(null);
+      toast?.(strings.company.nothingChanged, { type: "info" });
       return;
     }
-
     runCompanyAction(
-      GrantCompany.actions.setFact({
-        id: generateId(),
-        key: values.key,
-        label: values.label,
-        year: values.year,
-        value: values.value,
-        source,
-      }),
+      GrantCompany.actions.setFact(plan.input),
       () => setFactDialog(null),
       (message) => setDialogError(message),
     );
   }
 
   function handleSaveAward(values: AwardFormValues) {
-    const id =
-      awardDialog?.mode === "edit" ? awardDialog.award.id : generateId();
+    const existing = awardDialog?.mode === "edit" ? awardDialog.award : null;
     runCompanyAction(
       GrantCompany.actions.setAward({
-        id,
+        id: existing?.id ?? generateId(),
         programme: values.programme,
         project: values.project,
         awardedOn: values.awardedOn,
         amount: values.amount,
         currency: values.currency,
-        source: {
-          kind: "PERSON",
-          quote: values.quote,
-          seenAt: new Date().toISOString(),
-        },
+        // A source left as it was stays exactly as it was.
+        source: values.source ??
+          existing?.source ?? {
+            kind: "PERSON",
+            seenAt: new Date().toISOString(),
+          },
       }),
       () => setAwardDialog(null),
       (message) => setDialogError(message),
@@ -417,49 +425,177 @@ function CompanyDetail({
       ? strings.company.filesCountOne
       : `${entry.evidence.length} ${strings.company.filesCountMany}`;
 
+  // A company holds tens of facts and files: arranging them each render is cheap.
+  const arranged = arrangeFacts(state.facts);
+  const counts = companyCounts(
+    state.facts,
+    entry.evidence.map((ev) => ev.state.global),
+    today,
+  );
+  const orderedEvidence = filesNeedingLookFirst(
+    entry.evidence,
+    (ev) => ev.state.global,
+    today,
+  );
+
+  // Section links and the overview move focus to a heading on this screen.
+  const idBase = useId();
+  const targetId = (name: string) => `${idBase}-${name}`;
+  function goTo(name: string) {
+    const target = document.getElementById(targetId(name));
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({
+      block: "start",
+      behavior: still ? "auto" : "smooth",
+    });
+  }
+  const sections: CompanySection[] = [
+    {
+      id: "facts",
+      label: strings.company.factsHeading,
+      count: state.facts.length,
+    },
+    {
+      id: "files",
+      label: strings.company.evidenceHeading,
+      count: entry.evidence.length,
+    },
+    ...(looseEvidence.length > 0
+      ? [
+          {
+            id: "loose",
+            label: strings.company.looseEvidenceHeading,
+            count: looseEvidence.length,
+          },
+        ]
+      : []),
+    {
+      id: "signers",
+      label: strings.company.signersHeading,
+      count: state.signers.length,
+    },
+    {
+      id: "awards",
+      label: strings.company.awardsHeading,
+      count: state.awards.length,
+    },
+  ];
+
+  function openCorrect(fact: CompanyFact) {
+    setDialogError(undefined);
+    setFactDialog({ mode: "edit", fact });
+  }
+  function confirmFact(fact: CompanyFact) {
+    runCompanyAction(GrantCompany.actions.confirmFact({ id: fact.id }));
+  }
+  function renderFact(fact: CompanyFact) {
+    return (
+      <FactRow
+        key={fact.id}
+        fact={fact}
+        evidence={allEvidence}
+        confirmedByName={
+          fact.confirmedBy != null
+            ? displayActor(people, fact.confirmedBy)
+            : undefined
+        }
+        onSeePage={setSeeingPage}
+        onCorrect={openCorrect}
+        onRemove={setRemovingFact}
+        onConfirm={confirmFact}
+      />
+    );
+  }
+  function renderEvidence(ev: EvidenceDocument) {
+    return (
+      <EvidenceRow
+        key={ev.header.id}
+        doc={ev}
+        today={today}
+        nowMs={nowMs}
+        applications={applications}
+        signedIn={signedIn}
+        canDownload={Boolean(attachments)}
+        onEdit={() => setEditingEvidence(ev)}
+        onDownload={() => void handleDownloadEvidence(ev)}
+        onDelete={() => setDeletingEvidence(ev)}
+        onError={(message) => {
+          setError(message);
+          toast?.(message, { type: "error" });
+        }}
+        onSaved={(message) => toast?.(message, { type: "success" })}
+      />
+    );
+  }
+
   return (
-    <div className="gm-stack">
-      <div className="gm-between ds-title">
-        <div>
+    <div className="gm-stack gm-co">
+      <header className="gm-between ds-title gm-co-head">
+        <div className="gm-co-id">
           <h1 tabIndex={-1}>{entry.displayName}</h1>
-          {subtitleParts.length > 0 && (
-            <p className="gm-note">{subtitleParts.join(" · ")}</p>
-          )}
+          {(sizeFact && isCompanySize(sizeFact.value)) ||
+          subtitleParts.length > 0 ? (
+            <div className="gm-row gm-wrap-row">
+              {sizeFact && isCompanySize(sizeFact.value) ? (
+                <CompanySizeBadge value={sizeFact.value} />
+              ) : null}
+              {subtitleParts.length > 0 ? (
+                <span className="gm-note">{subtitleParts.join(" · ")}</span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
-        <div className="gm-row gm-wrap-row">
-          {sizeFact && isCompanySize(sizeFact.value) && (
-            <CompanySizeBadge value={sizeFact.value} />
-          )}
+        <div className="gm-row gm-wrap-row gm-co-head-actions">
           <Button onClick={onOpenCreateCompany}>
             <Plus size={16} aria-hidden />
             {strings.company.createCompany}
           </Button>
-          <Button kind="primary" onClick={() => setUploadOpen(true)}>
+          <Button
+            kind="primary"
+            disabled={entry.folderId === null}
+            onClick={() => setUploadOpen(true)}
+          >
             <Upload size={16} aria-hidden />
             {strings.company.uploadFile}
           </Button>
         </div>
-      </div>
+      </header>
 
-      {companies.length > 1 && (
-        <Segment
-          label={strings.company.selectCompany}
-          items={companies.map((c) => c.displayName)}
-          value={entry.displayName}
-          change={(name) => {
-            const match = companies.find((c) => c.displayName === name);
-            if (match) onSelectCompany(match.company.header.id);
-          }}
-        />
-      )}
+      {companies.length > 1 ? (
+        // Chosen by id: two companies may go by the same name.
+        <div
+          className="gm-segment"
+          role="group"
+          aria-label={strings.company.selectCompany}
+        >
+          {companies.map((each) => (
+            <button
+              type="button"
+              key={each.company.header.id}
+              aria-pressed={each.company.header.id === entry.company.header.id}
+              onClick={() => onSelectCompany(each.company.header.id)}
+            >
+              {each.displayName}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
-      {!signedIn && (
+      {entry.folderId === null ? (
+        <Callout tone="amber" icon={<TriangleAlert size={18} aria-hidden />}>
+          {strings.company.noFolderUpload}
+        </Callout>
+      ) : null}
+
+      {!signedIn ? (
         <Callout tone="amber" icon={<TriangleAlert size={18} aria-hidden />}>
           {strings.common.signInNotice}
         </Callout>
-      )}
+      ) : null}
 
-      {error && (
+      {error ? (
         <Callout
           tone="red"
           role="alert"
@@ -467,12 +603,18 @@ function CompanyDetail({
         >
           {error}
         </Callout>
-      )}
+      ) : null}
+
+      <CompanyOverview counts={counts} onJump={goTo} />
+
+      <SectionLinks sections={sections} onGo={goTo} />
 
       {/* Company facts */}
-      <section className="gm-stack-sm">
+      <section className="gm-co-section" aria-labelledby={targetId("facts")}>
         <div className="gm-between">
-          <h2>{strings.company.factsHeading}</h2>
+          <h2 id={targetId("facts")} tabIndex={-1}>
+            {strings.company.factsHeading}
+          </h2>
           <Button
             onClick={() => {
               setDialogError(undefined);
@@ -484,160 +626,115 @@ function CompanyDetail({
           </Button>
         </div>
 
-        <FindFacts
-          facts={state.facts}
-          factsAskedAt={state.factsAskedAt}
-          nowMs={nowMs}
-          onAsk={() =>
-            runCompanyAction(
-              GrantCompany.actions.requestFacts({
-                at: new Date().toISOString(),
-              }),
-            )
-          }
-        />
+        <div id={targetId("missing")} tabIndex={-1} className="gm-co-target">
+          <FindFacts
+            facts={state.facts}
+            factsAskedAt={state.factsAskedAt}
+            factsOutcome={state.factsOutcome}
+            nowMs={nowMs}
+            onAsk={() =>
+              runCompanyAction(
+                GrantCompany.actions.requestFacts({
+                  at: new Date().toISOString(),
+                }),
+              )
+            }
+          />
+        </div>
 
         {state.facts.length === 0 ? (
           <Panel>
             <p className="gm-note">{strings.company.noFacts}</p>
           </Panel>
-        ) : (
-          state.facts.map((fact) => {
-            const confirmed = fact.confirmedBy != null;
-            const source = factSourceView(fact, entry.evidence);
-            const pageOf = source.pageOf;
-            const page = source.page;
-            return (
-              <Panel
-                key={fact.id}
-                unconfirmed={!confirmed}
-                className="gm-stack-sm"
+        ) : null}
+
+        {arranged.toConfirm.length > 0 ? (
+          <section
+            className="gm-co-waiting"
+            aria-labelledby={targetId("toConfirm")}
+          >
+            <div className="gm-stack-sm">
+              <h3 id={targetId("toConfirm")} tabIndex={-1}>
+                {strings.company.toConfirmHeading}
+              </h3>
+              <p className="gm-note">{strings.company.toConfirmNote}</p>
+            </div>
+            <ul className="gm-co-facts">
+              {arranged.toConfirm.map(renderFact)}
+            </ul>
+          </section>
+        ) : null}
+
+        {arranged.groups.length > 0 ? (
+          <Panel className="gm-co-register">
+            {arranged.groups.map(({ group, facts }) => (
+              <section
+                key={group}
+                className="gm-co-group"
+                aria-labelledby={targetId(`group-${group}`)}
               >
-                <div className="gm-between">
-                  <div className="gm-row gm-wrap-row">
-                    <h3>{factTitle(fact)}</h3>
-                    {fact.year != null && (
-                      <span className="gm-note">
-                        {strings.company.yearLabel} {fact.year}
-                      </span>
-                    )}
-                  </div>
-                  <ConfirmationMarker
-                    confirmed={confirmed}
-                    confirmedBy={
-                      confirmed
-                        ? displayActor(people, fact.confirmedBy)
-                        : undefined
-                    }
-                    maker={source.foundByModel ? "MODEL" : undefined}
-                  />
-                </div>
-
-                <p className="gm-fact-val">{fact.value}</p>
-
-                <FactSource
-                  view={source}
-                  onSeePage={
-                    pageOf !== null && page !== null
-                      ? () =>
-                          setSeeingPage({
-                            documentId: pageOf,
-                            title:
-                              source.documentTitle ??
-                              strings.company.evidenceHeading,
-                            page,
-                            quote: source.quote,
-                          })
-                      : undefined
-                  }
-                />
-
-                {source.foundByModel && !confirmed && (
-                  <p className="gm-note">{strings.company.foundByAiNote}</p>
-                )}
-
-                <div className="gm-actions">
-                  <Button kind="danger" onClick={() => setRemovingFact(fact)}>
-                    <Trash2 size={15} aria-hidden />
-                    {strings.company.removeFact}
-                  </Button>
-                  <Button
-                    onClick={() => {
-                      setDialogError(undefined);
-                      setFactDialog({ mode: "edit", fact });
-                    }}
-                  >
-                    <FilePenLine size={15} aria-hidden />
-                    {strings.company.correctFact}
-                  </Button>
-                  {!confirmed && (
-                    <Button
-                      kind="primary"
-                      onClick={() =>
-                        runCompanyAction(
-                          GrantCompany.actions.confirmFact({ id: fact.id }),
-                        )
-                      }
-                    >
-                      <CircleCheck size={15} aria-hidden />
-                      {strings.company.confirmFact}
-                    </Button>
-                  )}
-                </div>
-              </Panel>
-            );
-          })
-        )}
+                <h3 id={targetId(`group-${group}`)}>
+                  {strings.company.factGroups[group]}
+                </h3>
+                <ul className="gm-co-facts">{facts.map(renderFact)}</ul>
+              </section>
+            ))}
+          </Panel>
+        ) : null}
       </section>
 
       {/* Evidence files */}
-      <Panel className="gm-stack">
+      <section className="gm-co-section" aria-labelledby={targetId("files")}>
         <div className="gm-between">
-          <h2>{strings.company.evidenceHeading}</h2>
           <div className="gm-row gm-wrap-row">
+            <h2 id={targetId("files")} tabIndex={-1}>
+              {strings.company.evidenceHeading}
+            </h2>
             <span className="gm-note">{evidenceCountLabel}</span>
-            <Button onClick={() => setUploadOpen(true)}>
-              <Upload size={15} aria-hidden />
-              {strings.company.uploadFile}
-            </Button>
           </div>
+          <Button
+            disabled={entry.folderId === null}
+            onClick={() => setUploadOpen(true)}
+          >
+            <Upload size={15} aria-hidden />
+            {strings.company.uploadFile}
+          </Button>
         </div>
 
         {entry.evidence.length === 0 ? (
-          <p className="gm-note">{strings.company.noEvidence}</p>
+          <Panel>
+            <p className="gm-note">{strings.company.noEvidence}</p>
+          </Panel>
         ) : (
-          <div className="gm-stack-sm">
-            {entry.evidence.map((ev) => (
-              <EvidenceRow
-                key={ev.header.id}
-                doc={ev}
-                today={today}
-                nowMs={nowMs}
-                applications={applications}
-                signedIn={signedIn}
-                canDownload={Boolean(attachments)}
-                onEdit={() => setEditingEvidence(ev)}
-                onDownload={() => void handleDownloadEvidence(ev)}
-                onError={(message) => {
-                  setError(message);
-                  toast?.(message, { type: "error" });
-                }}
-                onSaved={(message) => toast?.(message, { type: "success" })}
-              />
-            ))}
+          <div className="gm-co-files">
+            {orderedEvidence.map(renderEvidence)}
           </div>
         )}
 
-        {entry.evidence.some((ev) => ev.state.global.personal) && (
+        {entry.evidence.some((ev) => ev.state.global.personal) ? (
           <p className="gm-note">{strings.company.deletionByJobNote}</p>
-        )}
-      </Panel>
+        ) : null}
+      </section>
+
+      {looseEvidence.length > 0 ? (
+        <section className="gm-co-section" aria-labelledby={targetId("loose")}>
+          <div className="gm-stack-sm">
+            <h2 id={targetId("loose")} tabIndex={-1}>
+              {strings.company.looseEvidenceHeading}
+            </h2>
+            <p className="gm-note">{strings.company.looseEvidenceNote}</p>
+          </div>
+          <div className="gm-co-files">{looseEvidence.map(renderEvidence)}</div>
+        </section>
+      ) : null}
 
       {/* Signers and Past awards */}
       <div className="gm-grid-two">
         <Panel className="gm-stack-sm">
           <div className="gm-between">
-            <h2>{strings.company.signersHeading}</h2>
+            <h2 id={targetId("signers")} tabIndex={-1} className="gm-co-target">
+              {strings.company.signersHeading}
+            </h2>
             <Button
               onClick={() => {
                 setDialogError(undefined);
@@ -652,40 +749,52 @@ function CompanyDetail({
           {state.signers.length === 0 ? (
             <p className="gm-note">{strings.company.noSigners}</p>
           ) : (
-            state.signers.map((sig) => (
-              <div key={sig.id} className="gm-list-item gm-stack-sm">
-                <div className="gm-between">
-                  <div>
+            <ul className="gm-co-mini-list">
+              {state.signers.map((sig) => (
+                <li key={sig.id} className="gm-co-mini">
+                  <div className="gm-co-mini-body">
                     <strong>{sig.name}</strong>
-                    {sig.role && <p className="gm-note">{sig.role}</p>}
+                    {sig.role ? <p className="gm-note">{sig.role}</p> : null}
                   </div>
-                  <div className="gm-row">
+                  <div className="gm-co-actions">
                     <Button
+                      kind="quiet"
+                      iconOnly
+                      aria-label={fill(strings.company.editNamed, {
+                        name: sig.name,
+                      })}
+                      title={strings.common.edit}
                       onClick={() => {
                         setDialogError(undefined);
                         setSignerDialog({ mode: "edit", signer: sig });
                       }}
                     >
-                      <Pencil size={15} aria-hidden />
-                      {strings.common.edit}
+                      <Pencil size={16} aria-hidden />
                     </Button>
                     <Button
-                      kind="danger"
+                      kind="quiet"
+                      iconOnly
+                      className="gm-co-remove"
+                      aria-label={fill(strings.company.removeNamed, {
+                        name: sig.name,
+                      })}
+                      title={strings.common.remove}
                       onClick={() => setRemovingSigner(sig)}
                     >
-                      <Trash2 size={15} aria-hidden />
-                      {strings.common.remove}
+                      <Trash2 size={16} aria-hidden />
                     </Button>
                   </div>
-                </div>
-              </div>
-            ))
+                </li>
+              ))}
+            </ul>
           )}
         </Panel>
 
         <Panel className="gm-stack-sm">
           <div className="gm-between">
-            <h2>{strings.company.awardsHeading}</h2>
+            <h2 id={targetId("awards")} tabIndex={-1} className="gm-co-target">
+              {strings.company.awardsHeading}
+            </h2>
             <Button
               onClick={() => {
                 setDialogError(undefined);
@@ -700,52 +809,83 @@ function CompanyDetail({
           {state.awards.length === 0 ? (
             <p className="gm-note">{strings.company.noAwards}</p>
           ) : (
-            state.awards.map((award) => {
-              const amountLabel = formatAwardAmount(award);
-              return (
-                <div key={award.id} className="gm-list-item gm-stack-sm">
-                  <div className="gm-between">
-                    <strong>{award.project}</strong>
-                    {amountLabel && (
-                      <span className="gm-money">{amountLabel}</span>
-                    )}
-                  </div>
-                  <p className="gm-note">
-                    {award.programme} · {formatDay(award.awardedOn)} ·{" "}
-                    {sourceSummary(award.source)}
-                  </p>
-                  {award.source.quote && (
-                    <p className="gm-note">“{award.source.quote}”</p>
-                  )}
-                  <div className="gm-actions">
-                    <Button
-                      onClick={() => {
-                        setDialogError(undefined);
-                        setAwardDialog({ mode: "edit", award });
-                      }}
-                    >
-                      <Pencil size={15} aria-hidden />
-                      {strings.common.edit}
-                    </Button>
-                    <Button
-                      kind="danger"
-                      onClick={() => setRemovingAward(award)}
-                    >
-                      <Trash2 size={15} aria-hidden />
-                      {strings.common.remove}
-                    </Button>
-                  </div>
-                </div>
-              );
-            })
+            <ul className="gm-co-mini-list">
+              {state.awards.map((award) => {
+                const amountLabel = formatAwardAmount(award);
+                return (
+                  <li key={award.id} className="gm-co-mini">
+                    <div className="gm-co-mini-body">
+                      <div className="gm-between">
+                        <strong>{award.project}</strong>
+                        {amountLabel ? (
+                          <span className="gm-money">{amountLabel}</span>
+                        ) : null}
+                      </div>
+                      <p className="gm-note">
+                        {award.programme} · {formatDay(award.awardedOn)} ·{" "}
+                        {sourceSummary(award.source, allEvidence)}
+                      </p>
+                      {award.source.quote ? (
+                        <blockquote className="gm-co-quote">
+                          “{award.source.quote}”
+                        </blockquote>
+                      ) : null}
+                    </div>
+                    <div className="gm-co-actions">
+                      <Button
+                        kind="quiet"
+                        iconOnly
+                        aria-label={fill(strings.company.editNamed, {
+                          name: award.project,
+                        })}
+                        title={strings.common.edit}
+                        onClick={() => {
+                          setDialogError(undefined);
+                          setAwardDialog({ mode: "edit", award });
+                        }}
+                      >
+                        <Pencil size={16} aria-hidden />
+                      </Button>
+                      <Button
+                        kind="quiet"
+                        iconOnly
+                        className="gm-co-remove"
+                        aria-label={fill(strings.company.removeNamed, {
+                          name: award.project,
+                        })}
+                        title={strings.common.remove}
+                        onClick={() => setRemovingAward(award)}
+                      >
+                        <Trash2 size={16} aria-hidden />
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </Panel>
       </div>
+
+      {/* Deleting the company sits apart from the daily work, behind its own confirmation. */}
+      <section className="gm-co-danger" aria-labelledby={targetId("delete")}>
+        <div className="gm-stack-sm">
+          <h2 id={targetId("delete")}>
+            {strings.company.deleteCompanyZoneHeading}
+          </h2>
+          <p className="gm-note">{strings.company.deleteCompanyZoneNote}</p>
+        </div>
+        <Button kind="danger" onClick={() => setDeletingCompany(true)}>
+          <Trash2 size={16} aria-hidden />
+          {strings.company.deleteCompanyAction}
+        </Button>
+      </section>
 
       {/* Dialogs */}
       {factDialog && (
         <FactDialog
           existing={factDialog.mode === "edit" ? factDialog.fact : undefined}
+          files={citableFiles}
           externalError={dialogError}
           onSave={handleSaveFact}
           onClose={() => setFactDialog(null)}
@@ -759,7 +899,8 @@ function CompanyDetail({
         >
           <div className="gm-stack">
             <p>
-              <strong>{factTitle(removingFact)}</strong>: {removingFact.value}
+              <strong>{factTitle(removingFact)}</strong>:{" "}
+              {formatFactValue(removingFact)}
             </p>
             <p className="gm-note">{strings.company.removeFactBody}</p>
             <div className="gm-actions">
@@ -785,6 +926,7 @@ function CompanyDetail({
       {awardDialog && (
         <AwardDialog
           existing={awardDialog.mode === "edit" ? awardDialog.award : undefined}
+          files={citableFiles}
           externalError={dialogError}
           onSave={handleSaveAward}
           onClose={() => setAwardDialog(null)}
@@ -865,11 +1007,11 @@ function CompanyDetail({
         </Dialog>
       )}
 
-      {uploadOpen && (
+      {uploadOpen && entry.folderId !== null && (
         <UploadEvidenceDialog
           driveId={driveId}
           companyFolderId={entry.folderId}
-          existingDocumentNames={allDriveNodeNames}
+          personalFileNames={personalFileNames}
           existingEvidence={entry.evidence.map((ev) => ({
             ref: ev.state.global.file?.ref ?? null,
             title: evidenceTitle(ev),
@@ -891,8 +1033,27 @@ function CompanyDetail({
       {editingEvidence && (
         <EditEvidenceDialog
           evidenceDoc={editingEvidence}
-          existingDocumentNames={allDriveNodeNames}
+          personalFileNames={personalFileNames}
           onClose={() => setEditingEvidence(null)}
+        />
+      )}
+
+      {deletingEvidence && (
+        <DeleteEvidenceDialog
+          doc={deletingEvidence}
+          usedBy={usedByNames(deletingEvidence.header.id, applications)}
+          settingsId={settingsId}
+          onClose={() => setDeletingEvidence(null)}
+        />
+      )}
+
+      {deletingCompany && (
+        <DeleteCompanyDialog
+          companyId={entry.company.header.id}
+          name={entry.displayName}
+          usedBy={applyingAsThis}
+          files={entry.evidence.length}
+          onClose={() => setDeletingCompany(false)}
         />
       )}
     </div>

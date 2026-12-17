@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { GrantApplication } from "document-models/grant-application";
+import { saidFinding } from "../../lib/application/finding-words.js";
 import type { Finding } from "../../lib/application/types.js";
 import {
   Badge,
@@ -59,7 +60,7 @@ export function FindingLine({
         {finding.blocks && open && <Badge entry={findingBlocking} />}
         <MakerBadge value={finding.from} />
       </div>
-      <p>{finding.text}</p>
+      <p>{saidFinding(finding, ctx.call?.currency)}</p>
       {finding.quote != null && finding.quote !== "" && (
         <blockquote className="gm-app-quote">“{finding.quote}”</blockquote>
       )}

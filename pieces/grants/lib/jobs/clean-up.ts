@@ -18,7 +18,7 @@ import {
   type FileUse,
 } from "../../../../editors/grant-management/kit/rules/delete-on.js";
 import {
-  fileUseOf as useOf,
+  fileUseOf as ruleFileUse,
   filesUsedBy,
 } from "../../../../editors/grant-management/kit/rules/files-used-by.js";
 import { inZone } from "../../../../editors/grant-management/kit/rules/zones.js";
@@ -54,7 +54,7 @@ export type CleanUpResult = {
  */
 export function fileUseOf(application: Doc<ApplicationState>): FileUse {
   const { state } = application;
-  const use = useOf({ ...state, id: application.id });
+  const use = ruleFileUse({ ...state, id: application.id });
   return isOpen(state) ? { ...use, closedOn: null } : use;
 }
 

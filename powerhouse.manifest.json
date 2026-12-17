@@ -64,5 +64,19 @@
       "name": "Grants"
     }
   ],
-  "config": []
+  "config": [
+    {
+      "name": "PH_PRIVACY_ENABLED",
+      "type": "boolean",
+      "description": "Turns on the Switchboard's privacy plugin, so Clean up can ask the server to erase a deleted personal file. Needs authentication with an admin in ADMINS, and @powerhousedao/switchboard/plugins/privacy in the host's plugins. Off, Clean up leaves an admin reminder to erase by hand.",
+      "required": false,
+      "default": "false"
+    },
+    {
+      "name": "PH_PRIVACY_DEPLOYMENT_SECRET",
+      "type": "secret",
+      "description": "At least 32 random bytes (openssl rand -hex 32) for the privacy plugin. Required when PH_PRIVACY_ENABLED is on.",
+      "required": false
+    }
+  ]
 }

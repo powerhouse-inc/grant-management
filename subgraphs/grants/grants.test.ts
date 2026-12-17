@@ -563,7 +563,12 @@ describe("grantsCalls", () => {
   it("lists the calls that are over when asked, and keeps them out of the open list", async () => {
     const world = await createWorld();
     await seed(world);
-    world.put("call-3", CALL, callState({ title: "Closed Round", status: "CLOSED" }), null);
+    world.put(
+      "call-3",
+      CALL,
+      callState({ title: "Closed Round", status: "CLOSED" }),
+      null,
+    );
     await world.indexed();
 
     const open = await grantsCalls(world.host, { driveId: DRIVE });
@@ -672,7 +677,10 @@ describe("grantsCall", () => {
       }),
     );
     world.put("application-now", APPLICATION, applicationState());
-    world.powerBdLinks.set("call-1", "https://connect.example/d/powerhouse/opp-1");
+    world.powerBdLinks.set(
+      "call-1",
+      "https://connect.example/d/powerhouse/opp-1",
+    );
     await world.indexed();
 
     const call = await grantsCall(world.host, {
@@ -717,9 +725,7 @@ describe("grantsCall", () => {
     expect(call?.state).toMatchObject({
       requirements: [{ id: "requirement-1" }],
     });
-    expect(call?.powerBdUrl).toBe(
-      "https://connect.example/d/powerhouse/opp-1",
-    );
+    expect(call?.powerBdUrl).toBe("https://connect.example/d/powerhouse/opp-1");
     expect(JSON.stringify(call)).not.toMatch(/score|91|12,/);
   });
 

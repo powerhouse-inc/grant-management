@@ -266,8 +266,13 @@ export async function results(ports: ResultsPorts): Promise<ResultsResult> {
 
   const projects: WonProject[] = [];
   const participants: Participant[] = [];
+  // A source with no reader is kept by hand: nothing checks it, so it is
+  // never recorded as failing. One with a reader this job can't use is.
   const sources = (await all(ports, TYPES.source, driveId)).filter(
-    (source) => source.state.active && source.state.gives === "WINNERS",
+    (source) =>
+      source.state.active &&
+      source.state.gives === "WINNERS" &&
+      source.state.reader != null,
   );
   for (const source of sources) {
     const { read: found, problem } = await readSource(ports, source, topics);

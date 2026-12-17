@@ -19,6 +19,8 @@ export const DEFAULT_SMTP_HOST: string;
 export const DEFAULT_SMTP_PORT: number;
 export const DEFAULT_MAIL_FROM: string;
 export const LOCAL_TOKEN: string;
+export const PLACEHOLDER_KEY_LABEL: string;
+export const REPLICA_JITTER_MS: number;
 export const SMTP_VERSION_WAIT_MS: number;
 export const WORKFLOWS: Array<{
   key: string;
@@ -37,6 +39,7 @@ export const WORKFLOWS: Array<{
 export type WorkflowSettings = {
   enabled: boolean;
   openMode: boolean;
+  turnOn: boolean;
   egress: boolean;
   modelEndpoint: string;
   modelName: string;
@@ -58,26 +61,24 @@ export type WorkflowSettings = {
 
 export function settingsFrom(
   env: NodeJS.ProcessEnv,
-  defaults?: { origin?: string; appUrl?: string },
+  defaults?: { origin?: string; appUrl?: string; signed?: boolean },
 ): WorkflowSettings;
 export function envWithDotEnv(
   path: string,
   env?: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv;
+export function localGraphqlUrl(server: {
+  port: number;
+  host?: string;
+  basePath?: string;
+  https?: boolean;
+}): string;
 
 export type Gql = (
   query: string,
   variables?: Record<string, unknown>,
 ) => Promise<any>;
 export type Op = { type: string; input: unknown };
-export type Marker = {
-  workflowsDriveId?: string;
-  grantsConnectionId?: string;
-  reactorConnectionId?: string;
-  smtpConnectionId?: string;
-  workflows?: Record<string, string>;
-};
-
 export type ActionSigner = {
   user: { address: string; networkId: string; chainId: number };
   app: { name: string; key: string };
@@ -88,11 +89,24 @@ export type ActionSigner = {
 };
 
 export function client(url: string, token?: string): Gql;
+export function tokenClaims(
+  token: string,
+  now?: number,
+): { iss?: unknown; sub?: unknown; exp?: unknown; [claim: string]: unknown };
+export function didOfP256Jwk(jwk: { x?: unknown; y?: unknown }): string;
 export function publisherSigner(options: {
   token: string;
   keypairPath?: string;
   env?: NodeJS.ProcessEnv;
+  now?: number;
 }): Promise<ActionSigner>;
+export function switchboardIdentity(
+  gql: Gql,
+): Promise<{ key: string | null; address: string | null }>;
+export function assertPublisherIsNotSwitchboard(
+  signer: ActionSigner,
+  server: { key: string | null; address: string | null },
+): void;
 export function readDocument(
   gql: Gql,
   idOrSlug: string,
@@ -125,6 +139,7 @@ export function grantsConnectionOps(
   name?: string,
 ): Op[];
 export function reactorConnectionOps(name?: string): Op[];
+export function withStatus(ops: Op[], turnOn: boolean): Op[];
 export function smtpConnectionOps(
   settings: WorkflowSettings,
   name?: string,
@@ -134,13 +149,14 @@ export function seedWorkflows(options: {
   graphqlUrl: string;
   origin: string;
   appUrl?: string;
-  markerPath: string;
   env?: NodeJS.ProcessEnv;
   token?: string;
   keypairPath?: string;
   signer?: ActionSigner;
+  signed?: boolean;
   log?: (line: string) => void;
   waitMs?: number;
+  jitterMs?: number;
   force?: boolean;
 }): Promise<{
   outcome: "skipped" | "exists" | "created";
@@ -150,4 +166,6 @@ export function seedWorkflows(options: {
   smtpConnectionId?: string;
   workflows?: Record<string, string>;
   createdWorkflows?: string[];
+  missing?: string[];
+  turnedOn?: boolean;
 }>;

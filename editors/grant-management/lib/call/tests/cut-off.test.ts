@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   aimedCutOff,
   cutOffsOf,
+  decideByForm,
   defaultDecideBy,
   hasPassed,
   laterCutOffs,
@@ -100,5 +101,52 @@ describe("hasPassed", () => {
     expect(hasPassed(cutOff, NOW)).toBe(false);
     expect(hasPassed(cutOff, "2027-05-14T15:00:01.000Z")).toBe(true);
     expect(hasPassed(null, NOW)).toBe(false);
+  });
+});
+
+describe("decideByForm", () => {
+  const [first, second] = cutOffsOf(call);
+  const aiming = (more: object = {}) => ({
+    cutOff: first,
+    decideBy: "2027-04-30T00:00:00.000Z",
+    decideByChosen: false,
+    ...more,
+  });
+  const picked = { day: "2027-04-30", dateId: "spring" };
+
+  it("lets a person pick the deadline when the call gives more than one", () => {
+    expect(decideByForm(aiming(), [first, second], picked).chooseCutOff).toBe(
+      true,
+    );
+    expect(decideByForm(aiming(), [first], picked).chooseCutOff).toBe(false);
+  });
+
+  it("lets a person pick the call's one deadline when none is aimed for yet", () => {
+    expect(
+      decideByForm(aiming({ cutOff: null }), [first], picked).chooseCutOff,
+    ).toBe(true);
+    expect(
+      decideByForm(aiming({ cutOff: null }), [], picked).chooseCutOff,
+    ).toBe(false);
+  });
+
+  it("lets the usual day be saved as a person's choice", () => {
+    expect(decideByForm(aiming(), [first], picked).unchanged).toBe(false);
+  });
+
+  it("has nothing to save once a person chose that day for that deadline", () => {
+    const chosen = aiming({ decideByChosen: true });
+    expect(decideByForm(chosen, [first], picked).unchanged).toBe(true);
+    expect(
+      decideByForm(chosen, [first], { ...picked, day: "2027-05-01" }).unchanged,
+    ).toBe(false);
+    expect(
+      decideByForm(chosen, [first, second], { ...picked, dateId: "autumn" })
+        .unchanged,
+    ).toBe(false);
+    expect(
+      decideByForm(aiming({ decideByChosen: true, decideBy: null }), [], picked)
+        .unchanged,
+    ).toBe(false);
   });
 });

@@ -292,6 +292,7 @@ export function AfterPanel({
                     iconOnly
                     kind="quiet"
                     aria-label={t.lessonEdit}
+                    title={t.lessonEdit}
                     disabled={ctx.busy || ctx.allowed.person !== null}
                     onClick={() => setOpen({ kind: "LESSON", lesson })}
                   >
@@ -301,6 +302,7 @@ export function AfterPanel({
                     iconOnly
                     kind="quiet"
                     aria-label={t.lessonRemove}
+                    title={t.lessonRemove}
                     disabled={ctx.busy || ctx.allowed.person !== null}
                     onClick={() => setOpen({ kind: "REMOVE_LESSON", lesson })}
                   >
@@ -943,17 +945,17 @@ function ResultView({
                 );
                 return (
                   <tr key={each.id}>
-                    <th scope="row">
+                    <th scope="row" data-label={t.resultCriterion}>
                       {scored?.name || scored?.number || t.criterionUnknown}
                     </th>
-                    <td className="gm-app-num">
+                    <td className="gm-app-num" data-label={t.resultPoints}>
                       {each.points == null
                         ? "—"
                         : scored?.maxPoints == null
                           ? each.points
                           : `${each.points} / ${scored.maxPoints}`}
                     </td>
-                    <td>{each.comment ?? ""}</td>
+                    <td data-label={t.resultComment}>{each.comment ?? ""}</td>
                   </tr>
                 );
               })}

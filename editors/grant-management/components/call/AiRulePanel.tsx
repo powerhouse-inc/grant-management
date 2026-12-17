@@ -1,4 +1,4 @@
-import { Bot, ShieldOff, UserCheck } from "lucide-react";
+import { Bot, ChevronDown, ShieldOff, UserCheck } from "lucide-react";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { callRuleInput, callRuleSetBy } from "../../lib/call/ai-rule.js";
@@ -11,20 +11,19 @@ import type {
   ApplicationState,
   CallState,
 } from "../../lib/call/types.js";
-import {
-  AiRuleBadge,
-  AiRuleBanner,
-  Button,
-  Callout,
-  Dialog,
-  Panel,
-} from "../../ui/components.js";
+import { AiRuleBadge, Button, Callout, Dialog } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { aiRules } from "../../ui/vocabulary.js";
 import { Locked, QuoteBlock, Refused } from "./shared.js";
 import type { Run } from "./shared.js";
 
 const text = strings.call;
+const ruleNotes = {
+  ALLOWED: strings.aiBanner.allowedBody,
+  BANNED: strings.aiBanner.bannedBody,
+  DISCLOSE: strings.aiBanner.discloseBody,
+  NOT_STATED: strings.aiBanner.notStatedBody,
+};
 const RULES = Object.keys(aiRules) as AiRuleKind[];
 
 export type { CallRuleInput };
@@ -160,6 +159,7 @@ export function AiRulePanel({
   onSetCallRule,
   onSetApplicationRule,
   onOpenPage,
+  writeOff,
 }: {
   call: CallState;
   callId: string;
@@ -172,6 +172,8 @@ export function AiRulePanel({
   onSetCallRule: (input: CallRuleInput) => Promise<boolean>;
   onSetApplicationRule: (rule: AiRuleKind) => Promise<boolean>;
   onOpenPage: (page: PageRef, words: string) => void;
+  /** Why the call can't be written now, such as being signed out. */
+  writeOff: string | undefined;
 }) {
   const [editingCallRule, setEditingCallRule] = useState(false);
   const [confirmingBan, setConfirmingBan] = useState(false);
@@ -190,14 +192,13 @@ export function AiRulePanel({
 
   return (
     <section className="gm-stack-sm" aria-label={text.aiHeading}>
-      <AiRuleBanner rule={ruling.call} />
-
       {ruling.funderBans && (
         <Callout
           tone="red"
           icon={<ShieldOff size={18} aria-hidden />}
           title={text.aiFunderBanTitle}
         >
+          <p>{strings.aiBanner.bannedBody}</p>
           {ruling.banFoundByReading
             ? text.aiFunderBanByReading
             : text.aiFunderBanByPerson}
@@ -221,7 +222,27 @@ export function AiRulePanel({
           </Callout>
         )}
 
-      <Panel className="gm-stack">
+      <details className="gm-call-rule">
+        <summary className="gm-row">
+          <strong>{text.aiRuleLabel}</strong>
+          <AiRuleBadge value={ruling.rule} />
+          {setBy === "READING" && (
+            <span
+              className="gm-row gm-call-rule-source"
+              title={text.aiSetByReading}
+            >
+              <Bot aria-hidden />
+              <span className="gm-call-sr">{text.aiSetByReading}</span>
+            </span>
+          )}
+          <span className="gm-row">
+            {text.ruleDetails}
+            <ChevronDown aria-hidden />
+          </span>
+        </summary>
+        {!ruling.funderBans && (
+          <p className="gm-note">{ruleNotes[ruling.call]}</p>
+        )}
         <div className="gm-call-two">
           <div className="gm-stack-sm">
             <div className="gm-between">
@@ -256,7 +277,8 @@ export function AiRulePanel({
             <Refused message={callRun.error} />
             <div className="gm-actions">
               <Button
-                disabled={callRun.busy}
+                disabled={callRun.busy || writeOff !== undefined}
+                title={writeOff}
                 onClick={() => {
                   callRun.setError(undefined);
                   setEditingCallRule(true);
@@ -327,7 +349,7 @@ export function AiRulePanel({
             )}
           </div>
         </div>
-      </Panel>
+      </details>
 
       {editingCallRule && (
         <CallRuleDialog

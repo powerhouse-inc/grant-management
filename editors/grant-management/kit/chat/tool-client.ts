@@ -19,6 +19,7 @@ import type {
 } from "@powerhousedao/reactor";
 import type { ReactorToolClient } from "@powerhousedao/reactor-mcp/tools";
 import { moveNode } from "@powerhousedao/shared/document-drive";
+import { inOrder } from "../live-drive/in-order.js";
 
 /** What the Switchboard's client offers (reactor-browser's `GraphQLReactorClient`). */
 export type ServerClient = Pick<
@@ -91,11 +92,31 @@ function addFileOn(server: ServerClient): IDriveWriteClient["addFile"] {
   };
 }
 
-/** The reactor tools' client, on the Switchboard's client and Connect's models. */
+/**
+ * The reactor tools' client, on the Switchboard's client and Connect's models.
+ *
+ * A change is sent only while `writeRefusal` gives none: the server signs an
+ * unsigned action itself, and a reducer would take the agent's change for a
+ * job's (ADR 0005), so nothing is written while signed out, nor by anyone
+ * other than the person the turn began with. The actions of one write keep
+ * the order the agent gave (`inOrder`).
+ */
 export function serverToolClient(
   server: ServerClient,
   models: ModelLookups,
+  writeRefusal: () => string | null = () => null,
 ): ReactorToolClient {
+  /** Throws why nothing may be written now. */
+  const mayWrite = () => {
+    const why = writeRefusal();
+    if (why) throw new Error(why);
+  };
+  const guarded =
+    <A extends unknown[], R>(write: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      mayWrite();
+      return write(...args);
+    };
   return {
     get: bound(server, "get"),
     find: bound(server, "find"),
@@ -114,16 +135,19 @@ export function serverToolClient(
       "getDocumentModelModuleForDocument",
     ),
     write: {
-      create: bound(server.write, "create"),
-      execute: bound(server.write, "execute"),
-      deleteDocument: bound(server.write, "deleteDocument"),
-      createEmpty: async (documentModelType, options, signal) =>
+      create: guarded(bound(server.write, "create")),
+      execute: guarded((documentIdentifier, branch, actions, signal) =>
+        server.write.execute(documentIdentifier, branch, inOrder(actions), signal),
+      ),
+      deleteDocument: guarded(bound(server.write, "deleteDocument")),
+      createEmpty: guarded(async (documentModelType, options, signal) =>
         server.write.create(
           await server.newDocument(documentModelType, options, signal),
           options?.parentIdentifier,
           signal,
         ),
-      drives: { addFile: addFileOn(server) },
+      ),
+      drives: { addFile: guarded(addFileOn(server)) },
     },
   };
 }

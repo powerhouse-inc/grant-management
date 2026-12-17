@@ -6,9 +6,11 @@
 import { getPHStore } from "@powerhousedao/reactor-browser";
 import { reactorTools, toMcpTool } from "@powerhousedao/reactor-mcp/tools";
 import {
+  CHAT_ACTION_TYPES,
   grantHistoryTools,
   historySource,
   serverToolClient,
+  type FoundRecord,
   type HistoryClient,
   type ModelLookups,
   type OwnTools,
@@ -36,22 +38,48 @@ const MODEL_READS = [
 ] as const satisfies readonly (keyof ModelLookups)[];
 const HISTORY_READS = ["get", "getOutgoingRelationships", "getOperations"] as const satisfies readonly (keyof HistoryClient)[];
 
-/** Grant Management's own tools for the open drive; resolved at each message, so the latest names apply. */
+/** A record by id or slug, on the client that holds the drive; null when it has none. */
+function finder(client: Pick<HistoryClient, "get">) {
+  return async (identifier: string): Promise<FoundRecord | null> => {
+    try {
+      const { header } = await client.get(identifier);
+      return { id: header.id, documentType: header.documentType };
+    } catch {
+      return null;
+    }
+  };
+}
+
+/**
+ * Grant Management's own tools for the open drive; resolved at each message,
+ * so the latest names apply. `writeRefusal` says why nothing may be written
+ * now (nobody, or someone else, signed in).
+ */
 export function ownTools(
   backend: DriveBackend | undefined,
   driveId: string,
   nameFor: (address: string) => string | undefined,
+  writeRefusal: () => string | null,
 ): OwnTools {
   if (backend) {
     const server = serverClient(backend.base);
-    const client = serverToolClient(server, connectClient<ModelLookups>(MODEL_READS));
+    const client = serverToolClient(
+      server,
+      connectClient<ModelLookups>(MODEL_READS),
+      writeRefusal,
+    );
     return {
-      reactor: reactorTools().map((tool) => toMcpTool(tool, { client })),
+      // The reactor refuses any other operation too (UNDO, REDO, PRUNE, the drive's).
+      reactor: reactorTools({ allowedActionTypes: CHAT_ACTION_TYPES }).map((tool) =>
+        toMcpTool(tool, { client }),
+      ),
       grant: grantHistoryTools(historySource(server, driveId, nameFor), driveId),
+      resolve: finder(server),
     };
   }
   const connect = connectClient<HistoryClient>(HISTORY_READS);
   return {
     grant: grantHistoryTools(historySource(connect, driveId, nameFor), driveId),
+    resolve: finder(connect),
   };
 }

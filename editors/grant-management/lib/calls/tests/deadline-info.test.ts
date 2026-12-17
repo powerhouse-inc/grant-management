@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { amountText } from "../amounts.js";
-import { deadlineInfo } from "../deadline-info.js";
+import { deadlineInfo, sharedDeadlineTime } from "../deadline-info.js";
 
 const NOW = "2026-12-17T09:00:00.000Z";
 
@@ -101,6 +101,36 @@ describe("deadlineInfo", () => {
   });
 });
 
+describe("sharedDeadlineTime", () => {
+  function shared(timeZone: string, timeKnown = true) {
+    const due = deadlineInfo(
+      { at: "2027-01-15T17:00:00.000Z", timeKnown, timeZone },
+      { now: NOW, ourZone: "Europe/Ljubljana" },
+    );
+    if (!due) throw Error("Expected a deadline");
+    return sharedDeadlineTime(due);
+  }
+
+  it("shows a shared zone once, with a time only when supplied", () => {
+    expect(shared("Europe/Ljubljana")).toBe(
+      "15 Jan 2027, 18:00 (Europe/Ljubljana)",
+    );
+    expect(shared("Europe/Ljubljana", false)).toBe(
+      "15 Jan 2027 (Europe/Ljubljana)",
+    );
+  });
+
+  it("keeps both zones even at the same offset or without a time", () => {
+    expect(shared("Europe/Lisbon")).toBeNull();
+    expect(shared("Europe/Brussels")).toBeNull();
+    expect(shared("Europe/Brussels", false)).toBeNull();
+  });
+
+  it("leaves rolling calls alone", () => {
+    expect(sharedDeadlineTime({ kind: "no_deadline" })).toBeNull();
+  });
+});
+
 describe("amountText", () => {
   const amounts = (
     amountMin: number | null,
@@ -121,9 +151,7 @@ describe("amountText", () => {
   });
 
   it("says so when the call names no currency, never taking euros", () => {
-    expect(amounts(null, 1000, null)).toBe(
-      "Up to 1,000 (currency not given)",
-    );
+    expect(amounts(null, 1000, null)).toBe("Up to 1,000 (currency not given)");
     expect(amounts(5000, 5000, " ")).toBe("5,000 (currency not given)");
   });
 

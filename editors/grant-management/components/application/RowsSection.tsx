@@ -18,6 +18,7 @@ import {
   requestState,
   toMidnightUtc,
 } from "../../lib/dates.js";
+import { readNumber } from "../../lib/numbers.js";
 import { Button, Callout, Dialog, Panel } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { aiRules, requirementKinds } from "../../ui/vocabulary.js";
@@ -231,11 +232,9 @@ function ExtraItemDialog({
       setProblem(t.extraTextRequired);
       return;
     }
-    const wholeLimit = limit.trim() === "" ? null : Number(limit);
-    if (
-      wholeLimit !== null &&
-      (!Number.isInteger(wholeLimit) || wholeLimit <= 0)
-    ) {
+    const readLimit = readNumber(limit, "WHOLE");
+    const wholeLimit = readLimit.ok ? readLimit.value : null;
+    if (!readLimit.ok || (wholeLimit !== null && wholeLimit <= 0)) {
       setProblem(t.extraLimitInvalid);
       return;
     }

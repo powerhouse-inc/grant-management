@@ -49,8 +49,7 @@ export function GoneItemsPanel({
             <li key={item.id} className="gm-between">
               <div className="gm-stack-sm">
                 <span>
-                  <span className="gm-num">{item.number}</span>{" "}
-                  {item.text}
+                  <span className="gm-num">{item.number}</span> {item.text}
                 </span>
                 <span className="gm-row gm-wrap-row">
                   <span className="gm-badge" data-tone="slate">

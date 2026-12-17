@@ -43,10 +43,12 @@ export function AiUses({ ctx }: { ctx: ScreenContext }) {
                       : ctx.items.find((each) => each.row.id === use.rowId);
                   return (
                     <tr key={use.id}>
-                      <td>{formatDayTime(use.at)}</td>
-                      <td>{t.aiPurposes[use.purpose]}</td>
-                      <td>{use.model}</td>
-                      <td>
+                      <td data-label={t.aiUseWhen}>{formatDayTime(use.at)}</td>
+                      <td data-label={t.aiUseWhat}>
+                        {t.aiPurposes[use.purpose]}
+                      </td>
+                      <td data-label={t.aiUseModel}>{use.model}</td>
+                      <td data-label={t.aiUseItem}>
                         {item === undefined
                           ? t.aiUseWholeApplication
                           : itemLine(item)}

@@ -1,0 +1,257 @@
+/* Call detail. Size the layout to the space left by the sidebar and chat. */
+.grant-management .gm-call {
+  container: call / inline-size;
+  --gm-control: 44px;
+  --call-offset: 72px;
+}
+.gm-call .gm-call-header {
+  gap: var(--gm-1);
+}
+.gm-call .gm-call-header .gm-btn {
+  margin-left: calc(-1 * var(--gm-2));
+}
+.gm-call :is([tabindex="-1"], button, a, summary, input, select, textarea) {
+  scroll-margin-block-start: var(--call-offset);
+}
+.gm-call :is(.gm-badge, .gm-money) {
+  max-width: 100%;
+  white-space: normal;
+}
+.gm-call :is(a, summary) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gm-2);
+  min-height: 44px;
+  cursor: pointer;
+}
+.gm-call :is(a, summary):hover {
+  color: var(--gm-link);
+  text-decoration: underline;
+  text-underline-offset: var(--gm-1);
+}
+
+/* Jump links keep the decision in reach without taking the reader out of the call. */
+.gm-call-nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--gm-2);
+  padding-block: var(--gm-2);
+  border-block: 1px solid var(--gm-line);
+  background: var(--gm-surface);
+  font-size: var(--gm-small);
+  font-weight: 550;
+}
+.gm-call-nav .gm-btn {
+  flex-shrink: 0;
+  max-width: 60%;
+}
+.gm-call-nav details {
+  display: none;
+}
+.gm-call-links {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  gap: var(--gm-2);
+  padding-right: var(--gm-3);
+}
+.gm-call-nav summary {
+  color: var(--gm-link);
+}
+.gm-call-nav details > div {
+  position: absolute;
+  inset: 100% 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: var(--gm-2) var(--gm-4);
+  gap: 0 var(--gm-3);
+  max-height: 55dvh;
+  overflow: auto;
+  background: var(--gm-surface);
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  box-shadow: var(--gm-shadow);
+}
+.gm-call summary::-webkit-details-marker {
+  display: none;
+}
+.gm-call-rule {
+  background: var(--gm-rail);
+  border-radius: var(--gm-radius);
+  padding-inline: var(--gm-4);
+}
+.gm-call-rule > summary {
+  width: 100%;
+  flex-wrap: wrap;
+  font-size: var(--gm-small);
+}
+.gm-call-rule > summary > .gm-row:last-child {
+  color: var(--gm-link);
+  margin-left: auto;
+}
+.gm-call-rule[open] > summary > .gm-row:last-child svg,
+.gm-call-nav details[open] > summary svg:last-child {
+  transform: rotate(180deg);
+}
+.gm-call-rule-source {
+  color: var(--gm-purple-ink);
+}
+.gm-call-rule > .gm-call-two {
+  padding-block: var(--gm-4);
+}
+.gm-call-rule h2 {
+  font-size: var(--gm-lead);
+}
+
+.gm-call-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 34%);
+  align-items: start;
+  gap: var(--gm-5);
+}
+.gm-call-rail {
+  grid-area: 1 / 2;
+  position: sticky;
+  top: var(--call-offset);
+  max-height: calc(100dvh - var(--call-offset) - 80px);
+  overflow: auto;
+  border-radius: var(--gm-radius-lg);
+}
+.gm-call-overview {
+  padding: var(--gm-4);
+  font-variant-numeric: tabular-nums;
+}
+.gm-call-overview:not(.gm-unconfirmed) {
+  background: var(--gm-rail);
+}
+.gm-call-overview > div + div {
+  margin-top: var(--gm-4);
+  padding-top: var(--gm-4);
+  border-top: 1px solid var(--gm-line);
+}
+.gm-call-overview h2 {
+  font-size: var(--gm-lead);
+}
+.gm-call-overview .gm-deadline {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.gm-call-overview .gm-deadline-times {
+  gap: var(--gm-2);
+}
+.gm-call-overview .gm-deadline-times strong {
+  display: block;
+}
+.gm-call-overview dl > div:first-child {
+  font-size: var(--gm-lead);
+  font-weight: 600;
+}
+.gm-call-overview dl > div:first-child dd {
+  font-size: var(--gm-title);
+}
+/* Let a long funder time zone use the whole row. */
+.gm-call #gm-call-decision .gm-call-inline > label:has(select) {
+  flex-basis: 100%;
+}
+.gm-call-body {
+  container: call-body / inline-size;
+}
+.gm-call .gm-call-reading {
+  gap: var(--gm-3);
+}
+.gm-call-reading .gm-stack-sm > .gm-badge {
+  align-self: flex-start;
+}
+.gm-call details.gm-condition {
+  display: block;
+  padding-block: var(--gm-2);
+}
+.gm-call details.gm-condition > summary {
+  display: flex;
+}
+.gm-call details.gm-condition > summary::after {
+  content: "";
+  width: var(--gm-2);
+  height: var(--gm-2);
+  margin: 0 var(--gm-1) var(--gm-1) auto;
+  border: solid var(--gm-muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  flex: none;
+}
+.gm-call details.gm-condition[open] > summary::after {
+  transform: rotate(225deg);
+}
+.gm-call .gm-call-two {
+  align-items: stretch;
+}
+.gm-call .gm-btn {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+@container call (max-width: 990px) {
+  .gm-call-nav details {
+    display: block;
+  }
+  .gm-call-links {
+    display: none;
+  }
+}
+@container call (max-width: 860px) {
+  .gm-call-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--gm-4);
+  }
+  .gm-call-rail {
+    grid-area: auto;
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+}
+@container call (max-width: 700px) {
+  .gm-call .gm-call-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container call-body (max-width: 560px) {
+  .gm-call .gm-call-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container call (max-width: 480px) {
+  .gm-call .gm-call-header h1 {
+    font-size: var(--gm-title);
+    min-height: 0;
+  }
+  .gm-call-rule > summary {
+    padding-block: var(--gm-1);
+  }
+  .gm-call-nav .gm-btn,
+  .gm-call-rule {
+    padding-inline: var(--gm-2);
+  }
+  .gm-call-overview > div + div {
+    margin-top: var(--gm-3);
+    padding-top: var(--gm-3);
+  }
+  .gm-call .gm-call-summary {
+    gap: var(--gm-2);
+  }
+  .gm-call #gm-call-decision .gm-between > .gm-wrap-row,
+  .gm-call #gm-call-decision .gm-btn {
+    width: 100%;
+  }
+}
+@media (max-height: 560px) {
+  .gm-call-rail {
+    position: static;
+    max-height: none;
+  }
+}

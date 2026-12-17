@@ -7,8 +7,8 @@ import { GrantSettings } from "document-models/grant-settings";
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronDown,
   FileText,
-  Handshake,
   Mail,
   RefreshCw,
   ShieldOff,
@@ -62,8 +62,10 @@ import type {
   GrantsLessonsData,
 } from "../../lib/grants-types.js";
 import { useGrantsQuery } from "../../lib/use-grants.js";
+import type { CallFocus } from "../../lib/routes.js";
 import {
   AiRuleBanner,
+  AiRuleBadge,
   Button,
   Callout,
   DeadlineDisplay,
@@ -81,13 +83,14 @@ import {
   useEditorRecord,
 } from "../data/driveData.js";
 import { AfterPanel } from "./AfterPanel.js";
+import { ApplicationSections } from "./ApplicationSections.js";
 import { AiUses } from "./AiUses.js";
 import { BriefPanel } from "./BriefPanel.js";
 import type { EarlierBrief } from "./BriefPanel.js";
 import { BudgetPanel } from "./BudgetPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
 import type { ScreenContext } from "./context.js";
-import { signerName } from "./labels.js";
+import { itemLine, signerName } from "./labels.js";
 import { PackagePanel } from "./PackagePanel.js";
 import { MissedPanel } from "./MissedPanel.js";
 import { CallWords, Problem, WhyOff, jumpTo, offText } from "./parts.js";
@@ -105,7 +108,12 @@ const CALL_REFRESH_MS = 120_000;
 type Props = {
   driveId: string;
   applicationId: string;
-  onOpenCall: (callId: string, applicationId: string) => void;
+  /** Opens the call; on the decision when the person is sent there to decide. */
+  onOpenCall: (
+    callId: string,
+    applicationId: string,
+    focus?: CallFocus,
+  ) => void;
   onBack: () => void;
 };
 
@@ -117,7 +125,12 @@ type Props = {
 export function ApplicationScreen(props: {
   driveId: string;
   applicationId: string;
-  onOpenCall: (callId: string, applicationId: string) => void;
+  /** Opens the call; on the decision when the person is sent there to decide. */
+  onOpenCall: (
+    callId: string,
+    applicationId: string,
+    focus?: CallFocus,
+  ) => void;
   onBack: () => void;
 }) {
   const documents = useDriveDocuments();
@@ -127,7 +140,7 @@ export function ApplicationScreen(props: {
 
   if (found === undefined) {
     return (
-      <div className="gm-stack">
+      <div className="gm-stack gm-application">
         <div className="ds-title">
           <h1 tabIndex={-1}>{t.title}</h1>
         </div>
@@ -297,6 +310,7 @@ function ApplicationView({
         ? ("funded" as const)
         : ("not_funded" as const);
   const showRows = started || state.rows.length > 0;
+  const showPackage = showRows || state.packages.length > 0;
   const showChecks =
     stage === "PREPARING" ||
     stage === "ANSWERING" ||
@@ -316,6 +330,28 @@ function ApplicationView({
       stage === "WITHDRAWN" ||
       state.lessons.length > 0);
 
+  const tracker = (
+    <StageTracker
+      steps={steps}
+      current={stage}
+      role={state.role}
+      decision={decision}
+    />
+  );
+  const next = nextThing(state, items, { aiOffered: offered });
+  const requests = openRequests(state);
+  const nextItem =
+    "rowId" in next
+      ? items.find((item) => item.row.id === next.rowId)
+      : undefined;
+  const sections = {
+    showRows,
+    showChecks,
+    showPackage,
+    showAfter,
+    showLessonsOnly,
+  };
+
   return (
     <div className="gm-stack gm-application">
       <header className="gm-stack-sm">
@@ -331,37 +367,72 @@ function ApplicationView({
             </Button>
           )}
         </div>
-        <div className="ds-title">
-          <h1 tabIndex={-1}>{title}</h1>
-          <p className="gm-note">
-            {[call?.funder, call?.programme, drive.companyName]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </div>
-        <div className="gm-row gm-wrap-row">
-          <StageBadge value={stage} role={state.role} decision={decision} />
-          <RoleBadge value={state.role} />
-          {state.role === "PARTNER" && state.leadName != null && (
-            <span className="gm-note">
-              {t.partnerLeadNote}: {state.leadName}
-            </span>
+        <div className="gm-app-title">
+          <div className="ds-title">
+            <h1 tabIndex={-1}>{title}</h1>
+            <p className="gm-note">
+              {[call?.funder, call?.programme, drive.companyName]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          </div>
+          {(stage === "CONSIDERING" || stage === "PREPARING") && (
+            <DeadlineDisplay deadline={deadlineInfo(state.cutOff, now)} />
           )}
+        </div>
+
+        <div className="gm-app-timeline">{tracker}</div>
+        <div className="gm-app-meta">
+          <details className="gm-app-history gm-app-details">
+            <summary>
+              <StageBadge value={stage} role={state.role} decision={decision} />
+              {t.stagesHeading}
+              <ChevronDown aria-hidden />
+            </summary>
+            {tracker}
+          </details>
+          <div className="gm-row gm-wrap-row gm-app-role">
+            <RoleBadge value={state.role} />
+            {state.role === "PARTNER" && state.leadName != null && (
+              <span className="gm-note">
+                {t.partnerLeadNote}: {state.leadName}
+              </span>
+            )}
+            {state.role === "PARTNER" && started && (
+              <span className="gm-note">
+                {fill(t.partnerNote, {
+                  lead: state.leadName ?? t.partnerLeadUnknown,
+                })}
+              </span>
+            )}
+          </div>
+          <details className="gm-app-details gm-app-policy">
+            <summary>
+              <AiRuleBadge value={aiRule} />
+              {t.aiDetails}
+              <ChevronDown aria-hidden />
+            </summary>
+            <div className="gm-stack-sm">
+              {aiRule !== "BANNED" && <AiRuleBanner rule={aiRule} />}
+              {call?.aiRule?.source != null && (
+                <>
+                  <strong>{t.aiFunderWords}</strong>
+                  <CallWords call={call} quote={call.aiRule.source} />
+                </>
+              )}
+              <p className="gm-note">
+                {fill(t.aiWhoMayChange, {
+                  names: deciderNames(state.people).join(", ") || t.why.nobody,
+                })}
+              </p>
+              <AiUses ctx={ctx} />
+            </div>
+          </details>
         </div>
       </header>
 
-      <div className="gm-stack-sm">
-        <StageTracker
-          steps={steps}
-          current={stage}
-          role={state.role}
-          decision={decision}
-        />
-        {(stage === "CONSIDERING" || stage === "PREPARING") && (
-          <DeadlineDisplay deadline={deadlineInfo(state.cutOff, now)} />
-        )}
-      </div>
-
+      {aiRule === "BANNED" && <AiRuleBanner rule={aiRule} />}
+      {banNotCopied(state, call) && <ApplyBan ctx={ctx} />}
       {!signedIn && (
         <Callout tone="amber" icon={<TriangleAlert size={18} aria-hidden />}>
           {strings.common.signInNotice}
@@ -382,32 +453,7 @@ function ApplicationView({
         reload={callQuery.reload}
       />
 
-      <section className="gm-stack-sm" aria-label={t.aiHeading}>
-        <AiRuleBanner rule={aiRule} />
-        {call?.aiRule?.source != null && (
-          <details className="gm-app-details">
-            <summary>{t.aiFunderWords}</summary>
-            <CallWords call={call} quote={call.aiRule.source} />
-          </details>
-        )}
-        <p className="gm-note">
-          {fill(t.aiWhoMayChange, {
-            names: deciderNames(state.people).join(", ") || t.why.nobody,
-          })}
-        </p>
-        {banNotCopied(state, call) && <ApplyBan ctx={ctx} />}
-        <AiUses ctx={ctx} />
-      </section>
-
       <Waiting ctx={ctx} />
-
-      {state.role === "PARTNER" && started && (
-        <Callout tone="slate" icon={<Handshake size={18} aria-hidden />}>
-          {fill(t.partnerNote, {
-            lead: state.leadName ?? t.partnerLeadUnknown,
-          })}
-        </Callout>
-      )}
       {stage === "PREPARING" && deadlinePassed(state.cutOff, now) && (
         <Callout
           tone="red"
@@ -437,23 +483,26 @@ function ApplicationView({
           })}
         </Callout>
       )}
-      {stage === "MISSED" && <MissedPanel ctx={ctx} />}
       {stage === "WITHDRAWN" && (
         <Callout tone="slate" title={t.withdrawnTitle}>
           {fill(t.withdrawnOn, { day: formatDayHere(state.closedOn) })}
         </Callout>
       )}
-      {openRequests(state).map((request) => (
+      {requests.map((request) => (
         <Callout
           key={request.id}
           tone="amber"
           icon={<Mail size={18} aria-hidden />}
           title={t.requestOpenTitle}
           action={
-            <Button onClick={() => jumpTo("gm-app-after")}>
-              {t.goThere}
-              <ArrowRight size={15} aria-hidden />
-            </Button>
+            // The primary action already makes this jump when answering a single request.
+            next.kind === "ANSWER_REQUEST" &&
+            requests.length === 1 ? undefined : (
+              <Button onClick={() => jumpTo("gm-app-after")}>
+                {t.goThere}
+                <ArrowRight size={15} aria-hidden />
+              </Button>
+            )
           }
         >
           <DeadlineDisplay
@@ -470,25 +519,34 @@ function ApplicationView({
         </Callout>
       ))}
 
-      <NextStep
-        next={nextThing(state, items, { aiOffered: offered })}
-        openCall={
-          callId === null ? null : () => onOpenCall(callId, applicationId)
-        }
-      />
+      <div className="gm-app-layout">
+        <aside className="gm-stack-sm gm-app-guide">
+          <NextStep
+            next={next}
+            item={nextItem && itemLine(nextItem)}
+            openCall={
+              callId === null
+                ? null
+                : () => onOpenCall(callId, applicationId, "decision")
+            }
+          />
+          <ApplicationSections state={state} {...sections} />
+        </aside>
 
-      <BriefPanel ctx={ctx} earlierBriefs={drive.earlierBriefs} />
-      {showRows && <RowsSection ctx={ctx} />}
-      {showRows && <BudgetPanel ctx={ctx} />}
-      {showChecks && <ChecksPanel ctx={ctx} packages={packages} />}
-      {(started || state.packages.length > 0 || state.rows.length > 0) && (
-        <PackagePanel ctx={ctx} packages={packages} />
-      )}
-      {showAfter && <AfterPanel ctx={ctx} />}
-      {showLessonsOnly && <AfterPanel ctx={ctx} lessonsOnly />}
-      {(stage === "CONSIDERING" || stage === "NO_GO") && (
-        <DeleteApplication ctx={ctx} title={title} onDeleted={onBack} />
-      )}
+        <div className="gm-stack gm-app-work">
+          {stage === "MISSED" && <MissedPanel ctx={ctx} />}
+          <BriefPanel ctx={ctx} earlierBriefs={drive.earlierBriefs} />
+          {showRows && <RowsSection ctx={ctx} />}
+          {showRows && <BudgetPanel ctx={ctx} />}
+          {showChecks && <ChecksPanel ctx={ctx} packages={packages} />}
+          {showPackage && <PackagePanel ctx={ctx} packages={packages} />}
+          {showAfter && <AfterPanel ctx={ctx} />}
+          {showLessonsOnly && <AfterPanel ctx={ctx} lessonsOnly />}
+          {(stage === "CONSIDERING" || stage === "NO_GO") && (
+            <DeleteApplication ctx={ctx} title={title} onDeleted={onBack} />
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -798,26 +856,29 @@ const NEXT_TEXT: Record<NextThing["kind"], string> = {
 };
 
 /** Where on the screen the next thing is. Null when there is nowhere to go. */
-function placeOf(next: NextThing): string | null {
+function placeOf(next: NextThing) {
+  const label = t.nextAction;
   switch (next.kind) {
     case "WRITE_BRIEF":
     case "CONFIRM_BRIEF":
-      return "gm-app-brief";
+      return { id: "gm-app-brief", label: label.brief };
     case "ANSWER_QUESTION":
     case "WRITE_ROW":
     case "CONFIRM_ROW":
-      return `gm-app-row-${next.rowId}`;
     case "FIX_BLOCKER":
-      return next.rowId === null ? "gm-app-checks" : `gm-app-row-${next.rowId}`;
+      return next.rowId === null
+        ? { id: "gm-app-checks", label: label.checks }
+        : { id: `gm-app-row-${next.rowId}`, label: label.item };
     case "BUILD_PACKAGE":
     case "RECORD_SUBMISSION":
-      return "gm-app-package";
+      return { id: "gm-app-package", label: label.package };
     case "ANSWER_REQUEST":
+      return { id: "gm-app-after", label: label.request };
     case "CONFIRM_PROPOSED_RESULT":
     case "SET_KEEP_FILES":
-      return "gm-app-after";
+      return { id: "gm-app-after", label: label.result };
     case "EXPLAIN_MISSED":
-      return "gm-app-missed";
+      return { id: "gm-app-missed", label: label.missed };
     case "DECIDE":
     case "WAIT_FOR_RESULT":
     case "NOTHING":
@@ -828,9 +889,11 @@ function placeOf(next: NextThing): string | null {
 /** The one thing that waits for a person, with a way to get to it. */
 function NextStep({
   next,
+  item,
   openCall,
 }: {
   next: NextThing;
+  item: string | undefined;
   openCall: (() => void) | null;
 }) {
   if (next.kind === "NOTHING") return null;
@@ -838,18 +901,23 @@ function NextStep({
   const action =
     next.kind === "DECIDE" && openCall !== null ? (
       <Button kind="primary" onClick={openCall}>
-        {t.openCall}
+        {t.nextAction.decide}
         <ArrowRight size={15} aria-hidden />
       </Button>
     ) : place !== null ? (
-      <Button kind="primary" onClick={() => jumpTo(place)}>
-        {t.goThere}
+      <Button kind="primary" onClick={() => jumpTo(place.id)}>
+        {place.label}
         <ArrowRight size={15} aria-hidden />
       </Button>
     ) : undefined;
   return (
-    <Callout tone="blue" title={t.next.heading} action={action}>
-      {NEXT_TEXT[next.kind]}
-    </Callout>
+    <section className="gm-app-next gm-stack-sm">
+      <h2>{t.next.heading}</h2>
+      <div>
+        <p>{NEXT_TEXT[next.kind]}</p>
+        {item && <p className="gm-note">{item}</p>}
+      </div>
+      {action}
+    </section>
   );
 }

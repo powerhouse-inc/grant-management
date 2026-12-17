@@ -1,7 +1,6 @@
 import { FileSearch } from "lucide-react";
 import type { FactSourceView } from "../../lib/companies.js";
 import { formatDayHere } from "../../lib/dates.js";
-import { Button } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { sourceKinds } from "../../ui/vocabulary.js";
 
@@ -15,7 +14,8 @@ type FactSourceProps = {
 
 /**
  * Where a fact came from: the document, the page and the exact words, with
- * a way to see the page when it is one of the company's evidence files.
+ * a way to see the page when it is one of the company's evidence files. One
+ * line for the source, one short line for the words.
  */
 export function FactSource({ view, onSeePage }: FactSourceProps) {
   const parts: string[] = [sourceKinds[view.kind]];
@@ -32,23 +32,22 @@ export function FactSource({ view, onSeePage }: FactSourceProps) {
   if (seen) parts.push(`${strings.common.seenOn} ${seen}`);
 
   return (
-    <div className="gm-stack-sm gm-fact-source">
+    <div className="gm-co-source">
       <p className="gm-note">
         {text.sourceLabel}: {parts.join(" · ")}
+        {onSeePage ? (
+          <>
+            {" "}
+            <button type="button" className="gm-co-link" onClick={onSeePage}>
+              <FileSearch size={14} aria-hidden />
+              {text.seePage}
+            </button>
+          </>
+        ) : null}
       </p>
-      {view.quote && (
-        <figure className="gm-citation">
-          <blockquote>“{view.quote}”</blockquote>
-        </figure>
-      )}
-      {onSeePage && (
-        <div className="gm-row">
-          <Button onClick={onSeePage}>
-            <FileSearch size={15} aria-hidden />
-            {text.seePage}
-          </Button>
-        </div>
-      )}
+      {view.quote ? (
+        <blockquote className="gm-co-quote">“{view.quote}”</blockquote>
+      ) : null}
     </div>
   );
 }

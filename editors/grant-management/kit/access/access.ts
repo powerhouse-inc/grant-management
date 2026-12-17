@@ -64,7 +64,8 @@ export function rosterRows(
         level: g.permission,
         label: strings.access.levels[g.permission],
         isYou: address === mine,
-        grantedBy: granter === mine ? strings.access.you : shortAddress(granter),
+        grantedBy:
+          granter === mine ? strings.access.you : shortAddress(granter),
         grantedAt: g.createdAt,
       };
     })
@@ -127,7 +128,9 @@ export function readAnswer(status: number, body: unknown): Answer {
   if (status === 401)
     return { error: strings.access.notSignedIn, forbidden: true };
   if (status < 200 || status >= 300)
-    return { error: strings.access.httpStatus.replace("{status}", String(status)) };
+    return {
+      error: strings.access.httpStatus.replace("{status}", String(status)),
+    };
   const json = (body ?? {}) as GraphQLBody;
   const first = json.errors?.[0];
   if (first)
@@ -198,11 +201,28 @@ export function gateVerdict(
 
 /** Whether the person may change the drive, from the server's own answer. */
 export function mayChange(answer: Answer): boolean | undefined {
-  const value = (
-    answer.data as { canExecuteOperation?: unknown } | undefined
-  )?.canExecuteOperation;
+  const value = (answer.data as { canExecuteOperation?: unknown } | undefined)
+    ?.canExecuteOperation;
   return typeof value === "boolean" ? value : undefined;
 }
 
 /** What a view-only member is told when they try to change something. */
 export const VIEW_ONLY = strings.access.viewOnly;
+
+/** Why a roster row may not be changed or removed. */
+export type Lock = "OWN" | "LAST_ADMIN";
+
+/**
+ * Why a row's access may not be changed or removed, or undefined when it may:
+ * your own row (you would lock yourself out) and the only admin's (nobody could
+ * change the list any more). Only the screen keeps to this; the server does not.
+ */
+export function lockOf(
+  row: Pick<RosterRow, "isYou" | "level">,
+  rows: readonly Pick<RosterRow, "level">[],
+): Lock | undefined {
+  if (row.isYou) return "OWN";
+  const admins = rows.filter((each) => each.level === "ADMIN").length;
+  if (row.level === "ADMIN" && admins <= 1) return "LAST_ADMIN";
+  return undefined;
+}

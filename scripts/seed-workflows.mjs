@@ -1,45 +1,59 @@
 #!/usr/bin/env node
-// Give a running local Switchboard all Grant Management workflows and their
-// connections by hand: what `bun run vetra` and a switchboard host do at start
+// Give a running Switchboard the Grant Management workflows and their
+// connections by hand: what the switchboard host's plugin does at start
 // (hosts/switchboard/plugins/grants-workflows.js). Reads the same variables from .env.
 //
 //   node scripts/seed-workflows.mjs [--url http://localhost:7179] [--force]
-//     [--token <bearer>] [--keypair .ph/.keypair.json]
+//     [--token <publisher bearer>] [--keypair <publisher keypair file>]
+//     [--app-url https://connect.example/d/grant-management] [--turn-on]
 //
-// With sign-in on, the token and CLI keypair publish the workflows signed in.
-// --force creates what was deleted again (the start-up plugin never does).
-import { join } from "node:path";
+// --token or --keypair signs as the publisher, whatever .env says about open
+// mode; the token defaults to GRANTS_PUBLISHER_TOKEN and the keypair to
+// GRANTS_PUBLISHER_KEYPAIR. Against a Switchboard elsewhere (Docker, a server)
+// pass --url and sign. --force creates what is missing although other Grant
+// workflows exist (the start-up plugin never does). --turn-on switches signed
+// workflows on (GRANTS_SEED_TURN_ON=1).
+import { join, resolve } from "node:path";
 import config from "../powerhouse.config.json" with { type: "json" };
-import {
-  envWithDotEnv,
-  seedWorkflows,
-} from "./lib/seed-workflows.mjs";
+import { envWithDotEnv, seedWorkflows } from "./lib/seed-workflows.mjs";
 
 const defaultPort = config.reactor?.port ?? 4001;
 const argOf = (/** @type {string} */ name) => {
   const at = process.argv.indexOf(name);
   return at > 0 && process.argv[at + 1] ? process.argv[at + 1] : undefined;
 };
-const origin = (
-  argOf("--url") ?? `http://localhost:${defaultPort}`
-).replace(/\/+$/, "");
+const origin = (argOf("--url") ?? `http://localhost:${defaultPort}`).replace(
+  /\/+$/,
+  "",
+);
 
 // The Switchboard read .env when it started; read the same file, without overriding the shell.
-const env = envWithDotEnv(join(process.cwd(), ".env"));
+const fileEnv = envWithDotEnv(join(process.cwd(), ".env"));
+const appUrl = argOf("--app-url");
+const env = {
+  ...fileEnv,
+  ...(appUrl !== undefined ? { GRANTS_APP_URL: appUrl } : {}),
+  ...(process.argv.includes("--turn-on") ? { GRANTS_SEED_TURN_ON: "1" } : {}),
+};
 
-const token = argOf("--token") ?? env.PH_ACCESS_TOKEN;
-const keypairPath = argOf("--keypair");
-const result = await seedWorkflows({
-  graphqlUrl: `${origin}/graphql`,
-  origin,
-  appUrl: `http://localhost:${config.vetra?.connectPort ?? 3001}`,
-  markerPath: join(process.cwd(), ".ph", "grants-workflows.json"),
-  env,
-  ...(token !== undefined ? { token } : {}),
-  ...(keypairPath !== undefined
-    ? { keypairPath: join(process.cwd(), keypairPath) }
-    : {}),
-  waitMs: 10_000,
-  force: process.argv.includes("--force"),
-});
-console.log(JSON.stringify(result));
+const tokenArg = argOf("--token");
+const keypairArg = argOf("--keypair");
+try {
+  const result = await seedWorkflows({
+    graphqlUrl: `${origin}/graphql`,
+    origin,
+    appUrl: `http://localhost:${config.vetra?.connectPort ?? 3001}`,
+    env,
+    signed: tokenArg !== undefined || keypairArg !== undefined,
+    ...(tokenArg !== undefined ? { token: tokenArg } : {}),
+    ...(keypairArg !== undefined ? { keypairPath: resolve(keypairArg) } : {}),
+    waitMs: 10_000,
+    force: process.argv.includes("--force"),
+  });
+  console.log(JSON.stringify(result));
+} catch (error) {
+  console.error(
+    `[grants-workflows] ${error instanceof Error ? error.message : String(error)}`,
+  );
+  process.exitCode = 1;
+}

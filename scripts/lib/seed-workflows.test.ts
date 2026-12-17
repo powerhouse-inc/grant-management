@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CONNECTORS,
@@ -12,15 +12,22 @@ import {
   DEFAULT_SMTP_PORT,
   LOCAL_TOKEN,
   PIECES,
+  PLACEHOLDER_KEY_LABEL,
   WORKFLOWS,
+  assertPublisherIsNotSwitchboard,
+  didOfP256Jwk,
   envWithDotEnv,
+  execute,
+  client,
   grantsConnectionConfig,
+  localGraphqlUrl,
   publisherSigner,
   reactorConnectionOps,
   seedWorkflows,
   settingsFrom,
   smtpConnectionOps,
-  type Marker,
+  tokenClaims,
+  withStatus,
 } from "./seed-workflows.mjs";
 
 type Action = {
@@ -40,16 +47,23 @@ type Action = {
 type Doc = {
   id: string;
   documentType: string;
+  nodeName?: string;
   state: { global: Record<string, any> };
+};
+type Job = {
+  key: string;
+  documentIdOrSlug: string;
+  actions: Action[];
 };
 type Vars = {
   id?: string;
   type?: string;
-  actions?: Action[];
+  jobs?: Job[];
   value?: string;
   doc?: string;
   name?: string;
   label?: string;
+  ref?: string;
 };
 
 type DriveNode = {
@@ -66,76 +80,176 @@ const versions: Record<string, string | undefined> = {
   [PIECES.smtp]: "0.6.0",
 };
 
-function fakeSwitchboard(
-  docs: Doc[] = [],
-  pieceVersions: Record<string, string | undefined> = versions,
-) {
-  const nodes: DriveNode[] = docs
-    .filter(
-      (doc) =>
-        doc.documentType === "powerhouse/connection" ||
-        doc.documentType === "powerhouse/workflow",
-    )
-    .map((doc) => ({
+const SWITCHBOARD_DID = "did:key:zSwitchboard";
+
+type FakeOptions = {
+  pieceVersions?: Record<string, string | undefined>;
+  runtime?: boolean;
+  identity?: { key: string | null; address: string | null };
+  /** A reducer's refusal of one action, by document and type. */
+  reject?: (documentId: string, action: Action) => string | undefined;
+  /** An action reported as applied that changes nothing. */
+  lose?: (documentId: string, action: Action) => boolean;
+  secretRecords?: Record<string, { label: string; version: number }>;
+  /** Called on every read of the Workflows drive, with how many came before. */
+  onDriveRead?: (count: number, addNode: (doc: Doc) => void) => void;
+};
+
+function initialState(documentType: string): Record<string, any> {
+  return documentType === "powerhouse/workflow"
+    ? { name: "", steps: [], trigger: null, status: "DRAFT", published: null }
+    : { name: "", connectorId: null, secretRefs: [] };
+}
+
+function apply(
+  doc: Doc,
+  action: Action,
+  nodes: DriveNode[],
+): string | undefined {
+  const g: Record<string, unknown> = doc.state.global;
+  const input: Record<string, unknown> = action.input;
+  const list = (value: unknown): unknown[] =>
+    Array.isArray(value) ? value : [];
+  switch (action.type) {
+    case "UPDATE_NODE": {
+      const node = nodes.find((entry) => entry.id === input.id);
+      if (node) node.name = String(input.name);
+      return undefined;
+    }
+    case "SET_CONNECTION_NAME":
+    case "SET_WORKFLOW_NAME":
+      g.name = input.name;
+      return undefined;
+    case "SET_CONNECTOR":
+      g.connectorId = input.connectorId;
+      g.authType = input.authType;
+      return undefined;
+    case "SET_CONFIG":
+      g.config = input.config;
+      return undefined;
+    case "SET_SECRET_REF":
+      g.secretRefs = [...list(g.secretRefs), input];
+      return undefined;
+    case "SET_TRIGGER":
+      g.trigger = input;
+      return undefined;
+    case "ADD_STEP":
+      g.steps = [...list(g.steps), input];
+      return undefined;
+    case "PUBLISH_WORKFLOW":
+      g.published = { publishedAt: input.publishedAt };
+      return undefined;
+    case "SET_WORKFLOW_STATUS":
+      if (input.status === "ENABLED" && !g.published) {
+        return "Publish the workflow before enabling it";
+      }
+      g.status = input.status;
+      return undefined;
+    default:
+      return undefined;
+  }
+}
+
+function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
+  const {
+    pieceVersions = versions,
+    runtime = true,
+    identity = { key: SWITCHBOARD_DID, address: null },
+    reject,
+    lose,
+    secretRecords = {},
+    onDriveRead,
+  } = options;
+  const nodes: DriveNode[] = [];
+  const byId = new Map<string, Doc>();
+  const addNode = (doc: Doc) => {
+    byId.set(doc.id, doc);
+    nodes.push({
       id: doc.id,
       kind: "file",
-      name: String(doc.state.global.name ?? doc.id),
+      name: doc.nodeName ?? String(doc.state.global.name ?? doc.id),
       documentType: doc.documentType,
-    }));
+    });
+  };
   const workflows: Doc = {
     id: "workflows-1",
     documentType: "powerhouse/document-drive",
-    state: {
-      global: {
-        name: "Workflows",
-        nodes,
-      },
-    },
+    state: { global: { name: "Workflows", nodes } },
   };
-  const byId = new Map<string, Doc>([
-    ["workflows", workflows],
-    ["workflows-1", workflows],
-    ...docs.map((doc) => [doc.id, doc] as const),
-  ]);
+  byId.set("workflows", workflows);
+  byId.set("workflows-1", workflows);
+  for (const doc of docs) addNode(doc);
   const executed: Array<{ id: string; actions: Action[] }> = [];
   const headers: Array<Record<string, string>> = [];
   const secrets: Array<{ value: string; label: string; documentId: string }> =
     [];
-  let created = 0;
+  const created: string[] = [];
+  let driveReads = 0;
   const answer = (query: string, v: Vars) => {
+    if (!runtime && query.includes("workflowRuntime")) {
+      return {
+        errors: [
+          { message: 'Cannot query field "workflowRuntime" on type "Query".' },
+        ],
+      };
+    }
+    if (query.includes("executeBatch")) {
+      const jobs = (v.jobs ?? []).map((job) => {
+        const doc = byId.get(job.documentIdOrSlug);
+        executed.push({ id: job.documentIdOrSlug, actions: job.actions });
+        const outcomes = job.actions.map((action, index) => {
+          const refused =
+            reject?.(job.documentIdOrSlug, action) ??
+            (lose?.(job.documentIdOrSlug, action)
+              ? undefined
+              : doc
+                ? apply(doc, action, nodes)
+                : "no such document");
+          return refused === undefined
+            ? { actionId: action.id, index, kind: "applied" }
+            : {
+                actionId: action.id,
+                index,
+                kind: "reducer-error",
+                message: refused,
+              };
+        });
+        return {
+          key: job.key,
+          job: {
+            status: "READ_READY",
+            result: {
+              actions: outcomes,
+              allApplied: outcomes.every((o) => o.kind === "applied"),
+            },
+            error: null,
+            errorName: null,
+          },
+        };
+      });
+      return { data: { executeBatch: { jobs } } };
+    }
     if (query.includes("document(idOrSlug")) {
+      if (v.id === "workflows" || v.id === "workflows-1") {
+        onDriveRead?.(driveReads, addNode);
+        driveReads += 1;
+      }
       const doc = byId.get(v.id ?? "");
       return doc
-        ? { data: { document: { document: doc } } }
+        ? { data: { document: { document: structuredClone(doc) } } }
         : { errors: [{ message: `Document not found: ${v.id}` }] };
     }
     if (query.includes("createEmptyDocument")) {
-      const id = `new-${++created}-${v.type?.split("/")[1] ?? "doc"}`;
+      const id = `new-${created.length + 1}-${v.type?.split("/")[1] ?? "doc"}`;
+      created.push(id);
       const doc: Doc = {
         id,
         documentType: v.type ?? "",
-        state: { global: {} },
+        state: { global: initialState(v.type ?? "") },
       };
+      addNode({ ...doc, nodeName: id });
       byId.set(id, doc);
-      nodes.push({
-        id,
-        kind: "file",
-        name: id,
-        documentType: doc.documentType,
-      });
       return { data: { createEmptyDocument: { id } } };
-    }
-    if (query.includes("execute(")) {
-      const actions = v.actions ?? [];
-      executed.push({ id: v.id ?? "", actions });
-      if (v.id === "workflows-1") {
-        for (const action of actions) {
-          if (action.type !== "UPDATE_NODE") continue;
-          const node = nodes.find((entry) => entry.id === action.input.id);
-          if (node) node.name = String(action.input.name);
-        }
-      }
-      return { data: { execute: { id: v.id } } };
     }
     if (query.includes("createSecret")) {
       secrets.push({
@@ -163,11 +277,27 @@ function fakeSwitchboard(
             },
           };
     }
+    if (query.includes("reactorIdentity")) {
+      return { data: { workflowRuntime: { reactorIdentity: identity } } };
+    }
+    if (query.includes("secret(ref")) {
+      return {
+        data: {
+          workflowRuntime: { secret: secretRecords[v.ref ?? ""] ?? null },
+        },
+      };
+    }
+    if (query.includes("health")) {
+      return { data: { workflowRuntime: { health: "ok" } } };
+    }
     throw new Error(`unexpected query: ${query}`);
   };
   vi.stubGlobal(
     "fetch",
-    (_url: string, init: { body: string; headers?: Record<string, string> }) => {
+    (
+      _url: string,
+      init: { body: string; headers?: Record<string, string> },
+    ) => {
       headers.push(init.headers ?? {});
       const { query, variables } = JSON.parse(init.body) as {
         query: string;
@@ -178,29 +308,100 @@ function fakeSwitchboard(
       );
     },
   );
-  return { executed, headers, secrets, workflows };
+  const doc = (id: string) => byId.get(id);
+  return { executed, headers, secrets, workflows, created, doc, nodes };
 }
 
 const OPEN = { GRANTS_OPEN_MODE: "1" };
-const base = () => {
-  const dir = mkdtempSync(join(tmpdir(), "seed-workflows-"));
-  return {
-    graphqlUrl: "http://sb/graphql",
-    origin: "http://localhost:7179",
-    appUrl: "http://localhost:2179",
-    markerPath: join(dir, "marker.json"),
-    log: () => {},
-    waitMs: 0,
-  };
+const SIGNED = {
+  AUTH_ENABLED: "true",
+  GRANTS_APP_URL: "https://grants.example",
+};
+const base = () => ({
+  graphqlUrl: "http://sb/graphql",
+  origin: "http://localhost:7179",
+  appUrl: "http://localhost:2179",
+  log: () => {},
+  waitMs: 0,
+});
+
+function token(claims: Record<string, unknown>) {
+  const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
+  return `e30.${payload}.sig`;
+}
+const PUBLISHER_ADDRESS = "0x1111111111111111111111111111111111111111";
+const FUTURE = Math.floor(Date.UTC(2030, 0, 1) / 1000);
+const fakeToken = token({
+  iss: "did:key:zPublisher",
+  exp: FUTURE,
+  vc: {
+    credentialSubject: {
+      address: PUBLISHER_ADDRESS,
+      chainId: 1,
+      networkId: "eip155",
+    },
+  },
+});
+const fakeSigner = {
+  user: { address: PUBLISHER_ADDRESS, networkId: "eip155", chainId: 1 },
+  app: { name: "ph-cli", key: "did:key:zPublisher" },
+  signAction: () =>
+    Promise.resolve([
+      "1797536400",
+      "did:key:zPublisher",
+      "v2:" + "A".repeat(43),
+      "",
+      "0x" + "a".repeat(128),
+    ]),
 };
 
-function existingDocs(options: {
-  modelKey?: boolean;
-  workflowKeys?: string[];
-  workflowNames?: Record<string, string>;
-} = {}): Doc[] {
+/** A keypair of our own and a token made with it, as `ph login` and `ph access-token` give a publisher. */
+async function publisherIdentity(claims: Record<string, unknown> = {}) {
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const keyPair = {
+    publicKey: await crypto.subtle.exportKey("jwk", pair.publicKey),
+    privateKey: await crypto.subtle.exportKey("jwk", pair.privateKey),
+  };
+  const did = didOfP256Jwk(keyPair.publicKey);
+  const dir = mkdtempSync(join(tmpdir(), "publisher-"));
+  const keypairPath = join(dir, "keypair.json");
+  writeFileSync(keypairPath, JSON.stringify({ keyPair }));
+  return {
+    keyPair,
+    did,
+    dir,
+    keypairPath,
+    token: token({
+      iss: did,
+      sub: did,
+      exp: FUTURE,
+      vc: {
+        credentialSubject: {
+          address: PUBLISHER_ADDRESS,
+          chainId: 1,
+          networkId: "eip155",
+        },
+      },
+      ...claims,
+    }),
+  };
+}
+
+function existingDocs(
+  options: {
+    modelKey?: boolean;
+    modelKeyRef?: string;
+    workflowKeys?: string[];
+    workflowNames?: Record<string, string>;
+  } = {},
+): Doc[] {
   const {
     modelKey = true,
+    modelKeyRef = "secret://real",
     workflowKeys = WORKFLOWS.map((plan) => plan.key),
     workflowNames = {},
   } = options;
@@ -214,7 +415,9 @@ function existingDocs(options: {
           connectorId: CONNECTORS.grants,
           authType: "CUSTOM_AUTH",
           config: { modelEndpoint: DEFAULT_MODEL_ENDPOINT },
-          secretRefs: modelKey ? [{ id: "secret-1", name: "modelKey", ref: "s" }] : [],
+          secretRefs: modelKey
+            ? [{ id: "secret-1", name: "modelKey", ref: modelKeyRef }]
+            : [],
         },
       },
     },
@@ -239,31 +442,56 @@ function existingDocs(options: {
           name: "Grant Management mail",
           connectorId: CONNECTORS.smtp,
           authType: "CUSTOM_AUTH",
-          config: { host: "smtp.example", port: 587, TLS: true, email: "me@example.test" },
+          config: {
+            host: "smtp.example",
+            port: 587,
+            TLS: true,
+            email: "me@example.test",
+          },
           secretRefs: [],
         },
       },
     },
   ];
-  const workflows: Doc[] = WORKFLOWS.filter((plan) =>
-    workflowKeys.includes(plan.key),
-  ).map((plan) => ({
+  return [...connections, ...workflowDocs(workflowKeys, workflowNames)];
+}
+
+function workflowDocs(
+  keys: string[],
+  names: Record<string, string> = {},
+): Doc[] {
+  return WORKFLOWS.filter((plan) => keys.includes(plan.key)).map((plan) => ({
     id: `wf-${plan.key}`,
     documentType: "powerhouse/workflow",
     state: {
       global: {
-        name: workflowNames[plan.key] ?? plan.name,
+        name: names[plan.key] ?? plan.name,
         status: "ENABLED",
+        published: { publishedAt: "2026-12-01T00:00:00.000Z" },
+        trigger: {
+          triggerName: plan.trigger.name,
+          pieceName: PIECES[plan.trigger.piece as keyof typeof PIECES],
+          config: plan.trigger.config,
+          connectionId: "conn-reactor",
+        },
+        steps: plan.steps.map((step) => ({
+          actionName: step.name,
+          pieceName: PIECES[step.piece as keyof typeof PIECES],
+          connectionId: step.piece === "smtp" ? "conn-smtp" : "conn-grants",
+          reactorConnectionId: "conn-reactor",
+        })),
       },
     },
   }));
-  return [...connections, ...workflows];
 }
+
+const logText = (log: ReturnType<typeof vi.fn>) =>
+  log.mock.calls.flat().join("\n");
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("settingsFrom", () => {
-  it("uses local defaults and reads non-secret overrides", () => {
+  it("uses local defaults in open mode and reads non-secret overrides", () => {
     const defaults = settingsFrom(
       { GRANTS_OPEN_MODE: "1" },
       { origin: "http://sb:7179", appUrl: "http://app" },
@@ -271,6 +499,7 @@ describe("settingsFrom", () => {
     expect(defaults).toMatchObject({
       enabled: true,
       openMode: true,
+      turnOn: true,
       modelEndpoint: DEFAULT_MODEL_ENDPOINT,
       modelName: DEFAULT_MODEL_NAME,
       reviewerModelName: DEFAULT_REVIEWER_MODEL_NAME,
@@ -321,10 +550,40 @@ describe("settingsFrom", () => {
     });
   });
 
-  it("is off with sign-in on, without open mode, or when disabled", () => {
-    expect(settingsFrom({ ...OPEN, AUTH_ENABLED: "true" }).openMode).toBe(false);
+  it("signed, applies no local default and leaves the workflows off unless asked", () => {
+    const signed = settingsFrom(SIGNED, {
+      origin: "http://sb:7179",
+      appUrl: "http://app",
+    });
+    expect(signed).toMatchObject({
+      openMode: false,
+      turnOn: false,
+      vaultUrl: "",
+      mailFrom: "",
+      appUrl: "https://grants.example",
+      smtpHost: "",
+    });
+    expect(settingsFrom({ AUTH_ENABLED: "true" }).appUrl).toBe("");
+    expect(settingsFrom({ ...SIGNED, GRANTS_SEED_TURN_ON: "yes" }).turnOn).toBe(
+      true,
+    );
+    // An explicit --token signs even where .env says open mode.
+    expect(settingsFrom(OPEN, { signed: true }).openMode).toBe(false);
+  });
+
+  it("is off with sign-in on, without open mode, or when disabled in any spelling", () => {
+    expect(settingsFrom({ ...OPEN, AUTH_ENABLED: "true" }).openMode).toBe(
+      false,
+    );
     expect(settingsFrom({}).openMode).toBe(false);
-    expect(settingsFrom({ ...OPEN, GRANTS_SEED_WORKFLOWS: "0" }).enabled).toBe(false);
+    for (const value of ["0", "false", "OFF", " no "]) {
+      expect(
+        settingsFrom({ ...OPEN, GRANTS_SEED_WORKFLOWS: value }).enabled,
+      ).toBe(false);
+    }
+    expect(settingsFrom({ ...OPEN, GRANTS_SEED_WORKFLOWS: "1" }).enabled).toBe(
+      true,
+    );
   });
 });
 
@@ -353,11 +612,6 @@ describe("connection operations", () => {
       authType: "REACTOR",
       connectorId: CONNECTORS.reactor,
     });
-    expect(smtpConnectionOps(s).map((op) => op.type)).toEqual([
-      "SET_CONNECTION_NAME",
-      "SET_CONNECTOR",
-      "SET_CONFIG",
-    ]);
     expect(
       (smtpConnectionOps(s)[2].input as { config: unknown }).config,
     ).toEqual({
@@ -366,137 +620,330 @@ describe("connection operations", () => {
       TLS: false,
     });
   });
+
+  it("never writes an erasure address: the connection is refused with it and no key", () => {
+    const s = settingsFrom({
+      ...OPEN,
+      GRANTS_ERASURE_URL: "http://localhost:7179/graphql",
+    });
+    expect(grantsConnectionConfig(s)).not.toHaveProperty("erasureUrl");
+  });
+
+  it("switches a workflow on or off as asked", () => {
+    const ops = [
+      { type: "PUBLISH_WORKFLOW", input: { publishedAt: "x" } },
+      { type: "SET_WORKFLOW_STATUS", input: { status: "ENABLED" } },
+    ];
+    expect(withStatus(ops, false)[1].input).toEqual({ status: "DISABLED" });
+    expect(withStatus(ops, true)[1].input).toEqual({ status: "ENABLED" });
+    expect(withStatus(ops, false)[0]).toBe(ops[0]);
+  });
 });
 
 describe("envWithDotEnv", () => {
-  it("reads quoted values from .env without overriding the shell", () => {
+  it("reads .env as dotenv does, without overriding the shell", () => {
     const dir = mkdtempSync(join(tmpdir(), "env-with-dot-"));
     const path = join(dir, ".env");
-    writeFileSync(path, 'A="from file"\nB=two\nC=three\n');
-    expect(envWithDotEnv(path, { A: "shell", C: "shell" })).toMatchObject({
+    writeFileSync(
+      path,
+      'A="from file"\nB=two\nC=three\nD=   # only a comment\nGRANTS_SEED_WORKFLOWS=0 # off for now\nE="x # y"\n',
+    );
+    const env = envWithDotEnv(path, { A: "shell", C: "shell" });
+    expect(env).toMatchObject({
       A: "shell",
       B: "two",
       C: "shell",
+      D: "",
+      GRANTS_SEED_WORKFLOWS: "0",
+      E: "x # y",
     });
+    expect(settingsFrom(env).enabled).toBe(false);
     expect(envWithDotEnv(join(dir, "missing"), {})).toEqual({});
+  });
+
+  it("reads no file with PH_NO_DOTENV, as the Switchboard", () => {
+    const dir = mkdtempSync(join(tmpdir(), "env-no-dot-"));
+    const path = join(dir, ".env");
+    writeFileSync(path, "B=two\n");
+    expect(envWithDotEnv(path, { PH_NO_DOTENV: "1" })).toEqual({
+      PH_NO_DOTENV: "1",
+    });
   });
 });
 
-describe("publisherSigner", () => {
-  it("signs an action with the key from a token and keypair", async () => {
-    const pair = await crypto.subtle.generateKey(
-      { name: "ECDSA", namedCurve: "P-256" },
-      true,
-      ["sign", "verify"],
+describe("localGraphqlUrl", () => {
+  it("follows the bound host and the base path", () => {
+    expect(localGraphqlUrl({ port: 7179 })).toBe(
+      "http://127.0.0.1:7179/graphql",
     );
-    const dir = mkdtempSync(join(tmpdir(), "publisher-signer-"));
-    const keypairPath = join(dir, ".keypair.json");
-    writeFileSync(
-      keypairPath,
-      JSON.stringify({
-        keyPair: {
-          publicKey: await crypto.subtle.exportKey("jwk", pair.publicKey),
-          privateKey: await crypto.subtle.exportKey("jwk", pair.privateKey),
-        },
+    expect(
+      localGraphqlUrl({ port: 7179, host: "0.0.0.0", basePath: "/" }),
+    ).toBe("http://127.0.0.1:7179/graphql");
+    expect(
+      localGraphqlUrl({
+        port: 80,
+        host: "10.0.0.5",
+        basePath: "/api/",
+        https: true,
       }),
+    ).toBe("https://10.0.0.5:80/api/graphql");
+    expect(localGraphqlUrl({ port: 7179, host: "::1", basePath: "sb" })).toBe(
+      "http://[::1]:7179/sb/graphql",
     );
-    const payload = Buffer.from(
-      JSON.stringify({
-        iss: "did:key:test",
-        vc: {
-          credentialSubject: {
-            address: "0x1111111111111111111111111111111111111111",
-            chainId: 1,
-            networkId: "eip155",
-          },
-        },
-      }),
-    ).toString("base64url");
-    const signer = await publisherSigner({
-      token: `e30.${payload}.sig`,
-      keypairPath,
-    });
-    const action = {
-      id: "action-1",
-      type: "SET_WORKFLOW_NAME",
-      scope: "global",
-      timestampUtcMs: "2026-12-17T10:00:00.000Z",
-      input: { name: "Test" },
-    };
-    const signature = await signer.signAction(action, {
-      documentId: "doc-1",
-      branch: "main",
-    });
-    expect(signer.user).toEqual({
-      address: "0x1111111111111111111111111111111111111111",
-      networkId: "eip155",
-      chainId: 1,
-    });
-    expect(signer.app).toEqual({ name: "ph-cli", key: "did:key:test" });
-    expect(signature).toHaveLength(5);
-    expect(signature[2]).toMatch(/^v2:/);
-    expect(signature[4]).toMatch(/^0x[0-9a-f]{128}$/);
+  });
+});
+
+describe("tokenClaims and the publisher's identity", () => {
+  it("refuses an expired token before anything is sent", () => {
+    const expired = token({ iss: "did:key:x", exp: 1_000 });
+    expect(() => tokenClaims(expired)).toThrow(/expired on 1970-01-01/);
+    expect(() => tokenClaims("not-a-jwt")).toThrow(/not a JWT/);
+    expect(() => tokenClaims("a.%%%.b")).toThrow(/cannot be read/);
+    expect(tokenClaims(fakeToken).iss).toBe("did:key:zPublisher");
   });
 
-  it("reads the keypair from PH_RENOWN_PRIVATE_KEY on a deployment", async () => {
-    const pair = await crypto.subtle.generateKey(
-      { name: "ECDSA", namedCurve: "P-256" },
-      true,
-      ["sign", "verify"],
-    );
-    const keyPair = {
-      publicKey: await crypto.subtle.exportKey("jwk", pair.publicKey),
-      privateKey: await crypto.subtle.exportKey("jwk", pair.privateKey),
-    };
-    const payload = Buffer.from(
-      JSON.stringify({
-        iss: "did:key:deploy",
-        vc: {
-          credentialSubject: {
-            address: "0x2222222222222222222222222222222222222222",
-            chainId: 1,
-            networkId: "eip155",
-          },
-        },
+  it("names a P-256 key as Renown does", () => {
+    expect(
+      didOfP256Jwk({
+        x: "uG0_ze-mUlbjfFga8_P_VS7zZWd6vsqrIHmDYfzoWbc",
+        y: "N7G4LOII1eUc6kVR1i9YOmSTkkHrJOTUnTGS1MZMZDM",
       }),
-    ).toString("base64url");
-    const signer = await publisherSigner({
-      token: `e30.${payload}.sig`,
-      keypairPath: "/does/not/exist",
-      env: { PH_RENOWN_PRIVATE_KEY: JSON.stringify({ keyPair }) },
+    ).toBe("did:key:zDnaev5D459qwYjs7uQrTs9D7fHA4mLi8vm32Q8bDRbb6tmxA");
+    expect(() => didOfP256Jwk({})).toThrow(/not a P-256 key/);
+    expect(() => didOfP256Jwk({ x: "AA", y: "AA" })).toThrow(/not a P-256 key/);
+  });
+
+  it("signs with the publisher's keypair file, at an absolute or relative path", async () => {
+    const publisher = await publisherIdentity();
+    for (const keypairPath of [
+      publisher.keypairPath,
+      relative(process.cwd(), publisher.keypairPath),
+    ]) {
+      const signer = await publisherSigner({
+        token: publisher.token,
+        keypairPath,
+        env: {},
+      });
+      expect(signer.user).toEqual({
+        address: PUBLISHER_ADDRESS,
+        networkId: "eip155",
+        chainId: 1,
+      });
+      expect(signer.app).toEqual({ name: "ph-cli", key: publisher.did });
+      const signature = await signer.signAction(
+        {
+          id: "action-1",
+          type: "SET_WORKFLOW_NAME",
+          scope: "global",
+          timestampUtcMs: "2026-12-17T10:00:00.000Z",
+          input: { name: "Test" },
+        },
+        { documentId: "doc-1", branch: "main" },
+      );
+      expect(signature).toHaveLength(5);
+      expect(signature[2]).toMatch(/^v2:/);
+      expect(signature[4]).toMatch(/^0x[0-9a-f]{128}$/);
+    }
+  });
+
+  it("reads the key from GRANTS_PUBLISHER_KEYPAIR or GRANTS_PUBLISHER_KEY", async () => {
+    const publisher = await publisherIdentity();
+    const byFile = await publisherSigner({
+      token: publisher.token,
+      env: { GRANTS_PUBLISHER_KEYPAIR: publisher.keypairPath },
     });
-    const signature = await signer.signAction(
-      {
-        id: "action-2",
-        type: "SET_WORKFLOW_NAME",
-        scope: "global",
-        timestampUtcMs: "2026-12-17T10:00:00.000Z",
-        input: { name: "Deployed" },
+    expect(byFile.app.key).toBe(publisher.did);
+    const inline = await publisherSigner({
+      token: publisher.token,
+      env: {
+        GRANTS_PUBLISHER_KEY: JSON.stringify({ keyPair: publisher.keyPair }),
       },
-      { documentId: "doc-2", branch: "main" },
+    });
+    expect(inline.app.key).toBe(publisher.did);
+  });
+
+  it("never falls back to the Switchboard's own key", async () => {
+    const publisher = await publisherIdentity();
+    const cwd = process.cwd();
+    const dir = mkdtempSync(join(tmpdir(), "project-"));
+    mkdirSync(join(dir, ".ph"));
+    writeFileSync(
+      join(dir, ".ph", ".keypair.json"),
+      JSON.stringify({ keyPair: publisher.keyPair }),
     );
-    expect(signer.app.key).toBe("did:key:deploy");
-    expect(signature).toHaveLength(5);
+    process.chdir(dir);
+    try {
+      await expect(
+        publisherSigner({
+          token: publisher.token,
+          env: {
+            PH_RENOWN_PRIVATE_KEY: JSON.stringify({
+              keyPair: publisher.keyPair,
+            }),
+          },
+        }),
+      ).rejects.toThrow(/No publisher key.*never used/);
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+
+  it("refuses a token made with another key", async () => {
+    const publisher = await publisherIdentity();
+    const other = await publisherIdentity();
+    await expect(
+      publisherSigner({
+        token: other.token,
+        keypairPath: publisher.keypairPath,
+        env: {},
+      }),
+    ).rejects.toThrow(/another key than the publisher key/);
+  });
+
+  it("never repeats the key's text in an error", async () => {
+    const publisher = await publisherIdentity();
+    const secret = '{"keyPair":{"privateKey":{"d":"TOP-SECRET-PART"';
+    await expect(
+      publisherSigner({
+        token: publisher.token,
+        env: { GRANTS_PUBLISHER_KEY: secret },
+      }),
+    ).rejects.toThrow("GRANTS_PUBLISHER_KEY is not valid JSON.");
+    const file = join(publisher.dir, "broken.json");
+    writeFileSync(file, secret);
+    const error = await publisherSigner({
+      token: publisher.token,
+      keypairPath: file,
+      env: {},
+    }).catch((e: unknown) => e as Error);
+    const message = (error as Error).message;
+    expect(message).toContain("is not a JSON keypair");
+    expect(message).not.toContain("TOP-SECRET");
+    await expect(
+      publisherSigner({
+        token: publisher.token,
+        keypairPath: join(publisher.dir, "none.json"),
+        env: {},
+      }),
+    ).rejects.toThrow(/No publisher key at/);
+    await expect(
+      publisherSigner({
+        token: publisher.token,
+        env: { GRANTS_PUBLISHER_KEY: "{}" },
+      }),
+    ).rejects.toThrow("GRANTS_PUBLISHER_KEY holds no private key.");
+    await expect(
+      publisherSigner({
+        token: token({ exp: FUTURE }),
+        keypairPath: publisher.keypairPath,
+        env: {},
+      }),
+    ).rejects.toThrow(/names no address or app key/);
+  });
+
+  it("refuses a publisher who is the Switchboard", () => {
+    expect(() =>
+      assertPublisherIsNotSwitchboard(fakeSigner, {
+        key: "did:key:zPublisher",
+        address: null,
+      }),
+    ).toThrow(/publisher key is the Switchboard's own/);
+    expect(() =>
+      assertPublisherIsNotSwitchboard(fakeSigner, {
+        key: SWITCHBOARD_DID,
+        address: PUBLISHER_ADDRESS.toUpperCase().replace("0X", "0x"),
+      }),
+    ).toThrow(/signed in with the publisher's own address/);
+    expect(() =>
+      assertPublisherIsNotSwitchboard(fakeSigner, { key: null, address: null }),
+    ).toThrow(/cannot check/);
+    expect(() =>
+      assertPublisherIsNotSwitchboard(fakeSigner, {
+        key: SWITCHBOARD_DID,
+        address: null,
+      }),
+    ).not.toThrow();
+  });
+});
+
+describe("execute", () => {
+  it("fails when a reducer rejects an action, which execute would report as success", async () => {
+    fakeSwitchboard(existingDocs({ workflowKeys: [] }), {
+      reject: (_id, action) =>
+        action.type === "SET_CONFIG" ? "The config is wrong." : undefined,
+    });
+    await expect(
+      execute(
+        client("http://sb/graphql"),
+        "conn-reactor",
+        reactorConnectionOps(),
+      ),
+    ).rejects.toThrow("conn-reactor rejected SET_CONFIG: The config is wrong.");
+  });
+
+  it("fails when the job fails, as a policy denial does", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            data: {
+              executeBatch: {
+                jobs: [
+                  {
+                    key: "seed",
+                    job: {
+                      status: "FAILED",
+                      result: null,
+                      error: "not allowed",
+                      errorName: "AuthorizationDeniedError",
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+        ),
+      ),
+    );
+    await expect(
+      execute(client("http://sb/graphql"), "doc-1", reactorConnectionOps()),
+    ).rejects.toThrow(
+      "doc-1 refused the seed's actions: AuthorizationDeniedError: not allowed",
+    );
+  });
+
+  it("names the HTTP status when the answer is no GraphQL", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(new Response("Unauthorized", { status: 401 })),
+    );
+    await expect(client("http://sb/graphql")("query { a }")).rejects.toThrow(
+      "HTTP 401 from http://sb/graphql",
+    );
   });
 });
 
 describe("seedWorkflows", () => {
-  it("does nothing with sign-in on, without open mode, or when disabled", async () => {
+  it("does nothing with sign-in on and no publisher, without open mode, or when disabled", async () => {
     const { executed, secrets } = fakeSwitchboard();
+    const log = vi.fn();
     expect(
       (
         await seedWorkflows({
           ...base(),
           env: { ...OPEN, AUTH_ENABLED: "true" },
+          log,
         })
       ).outcome,
     ).toBe("skipped");
-    expect((await seedWorkflows({ ...base(), env: {} })).outcome).toBe("skipped");
+    expect(logText(log)).toContain("GRANTS_PUBLISHER_TOKEN");
+    expect((await seedWorkflows({ ...base(), env: {} })).outcome).toBe(
+      "skipped",
+    );
     expect(
       (
         await seedWorkflows({
           ...base(),
-          env: { ...OPEN, GRANTS_SEED_WORKFLOWS: "0" },
+          env: { ...OPEN, GRANTS_SEED_WORKFLOWS: "off" },
         })
       ).outcome,
     ).toBe("skipped");
@@ -504,94 +951,184 @@ describe("seedWorkflows", () => {
     expect(secrets).toEqual([]);
   });
 
-  it("publishes signed in with a bearer token and signs every action", async () => {
-    const { executed, headers } = fakeSwitchboard();
-    const signer = {
-      user: { address: "0x1111111111111111111111111111111111111111", networkId: "eip155", chainId: 1 },
-      app: { name: "ph-cli", key: "did:key:test" },
-      signAction: () =>
-        Promise.resolve([
-          "1797536400",
-          "did:key:test",
-          "v2:" + "A".repeat(43),
-          "",
-          "0x" + "a".repeat(128),
-        ]),
-    };
-    const result = await seedWorkflows({
+  it("signed, needs the app's address and refuses an expired token before any request", async () => {
+    const { headers } = fakeSwitchboard();
+    const log = vi.fn();
+    const noApp = await seedWorkflows({
       ...base(),
       env: { AUTH_ENABLED: "true" },
-      token: "a-bearer-token",
-      signer,
+      token: fakeToken,
+      signer: fakeSigner,
+      log,
+    });
+    expect(noApp.outcome).toBe("skipped");
+    expect(logText(log)).toContain("GRANTS_APP_URL");
+    await expect(
+      seedWorkflows({
+        ...base(),
+        env: SIGNED,
+        token: token({ iss: "did:key:x", exp: 1_000 }),
+        signer: fakeSigner,
+      }),
+    ).rejects.toThrow(/expired/);
+    expect(headers).toEqual([]);
+  });
+
+  it("publishes signed by the publisher, switched off, and signs every action it sends", async () => {
+    const { executed, headers, doc, secrets } = fakeSwitchboard();
+    const log = vi.fn();
+    const result = await seedWorkflows({
+      ...base(),
+      env: { ...SIGNED, GRANTS_SMTP_HOST: "smtp.example" },
+      token: fakeToken,
+      signer: fakeSigner,
+      log,
     });
     expect(result.outcome).toBe("created");
+    expect(result.turnedOn).toBe(false);
     expect(result.createdWorkflows).toHaveLength(WORKFLOWS.length);
-    expect(headers.length).toBeGreaterThan(0);
-    expect(headers.every((h) => h.authorization === "Bearer a-bearer-token")).toBe(true);
+    expect(
+      headers.every((h) => h.authorization === `Bearer ${fakeToken}`),
+    ).toBe(true);
     const actions = executed.flatMap((entry) => entry.actions);
     expect(actions.length).toBeGreaterThan(0);
     for (const action of actions) {
       expect(action).toMatchObject({
         context: {
           signer: {
-            user: { address: signer.user.address, networkId: "eip155", chainId: 1 },
-            app: { name: "ph-cli", key: "did:key:test" },
+            user: {
+              address: PUBLISHER_ADDRESS,
+              networkId: "eip155",
+              chainId: 1,
+            },
+            app: { name: "ph-cli", key: "did:key:zPublisher" },
           },
         },
       });
       expect(action.context?.signer?.signatures).toHaveLength(1);
     }
-    const publish = actions.filter((action) => action.type === "PUBLISH_WORKFLOW");
-    expect(publish).toHaveLength(WORKFLOWS.length);
-    expect(publish[0].context?.signer?.signatures?.[0]).toContain("did:key:test");
+    for (const id of Object.values(result.workflows ?? {})) {
+      expect(doc(id)?.state.global).toMatchObject({ status: "DISABLED" });
+      expect(doc(id)?.state.global.published).toBeTruthy();
+    }
+    const config: unknown = doc(result.grantsConnectionId ?? "")?.state.global
+      .config;
+    expect(config).toMatchObject({ appUrl: "https://grants.example" });
+    expect(config).not.toHaveProperty("vaultUrl");
+    expect(config).not.toHaveProperty("mailFrom");
+    expect(secrets[0]).toMatchObject({
+      value: LOCAL_TOKEN,
+      label: PLACEHOLDER_KEY_LABEL,
+    });
+    expect(logText(log)).toContain("switched off");
+    expect(logText(log)).not.toContain("PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES");
   });
 
-  it("skips signed publishing without a token", async () => {
-    const { executed } = fakeSwitchboard();
+  it("switches signed workflows on when asked", async () => {
+    const { doc } = fakeSwitchboard();
+    const result = await seedWorkflows({
+      ...base(),
+      env: { ...SIGNED, GRANTS_SEED_TURN_ON: "1" },
+      token: fakeToken,
+      signer: fakeSigner,
+    });
+    expect(result.turnedOn).toBe(true);
+    const draft = doc(result.workflows?.draft ?? "");
+    expect(draft?.state.global.status).toBe("ENABLED");
+  });
+
+  it("signed without a mail server, makes no mail connection and no Remind", async () => {
+    fakeSwitchboard();
     const log = vi.fn();
     const result = await seedWorkflows({
       ...base(),
-      env: { AUTH_ENABLED: "true" },
+      env: SIGNED,
+      token: fakeToken,
+      signer: fakeSigner,
       log,
     });
-    expect(result.outcome).toBe("skipped");
-    expect(executed).toEqual([]);
-    expect(log.mock.calls.flat().join(" ")).toContain("PH_ACCESS_TOKEN");
+    expect(result.smtpConnectionId).toBeUndefined();
+    expect(result.workflows?.remind).toBeUndefined();
+    expect(result.createdWorkflows).toHaveLength(WORKFLOWS.length - 1);
+    expect(logText(log)).toContain("GRANTS_SMTP_HOST");
+  });
+
+  it("signs with an explicit token even where .env says open mode", async () => {
+    const { executed, headers } = fakeSwitchboard();
+    await seedWorkflows({
+      ...base(),
+      env: { ...OPEN, GRANTS_APP_URL: "https://grants.example" },
+      signed: true,
+      token: fakeToken,
+      signer: fakeSigner,
+    });
+    expect(
+      headers.every((h) => h.authorization === `Bearer ${fakeToken}`),
+    ).toBe(true);
+    expect(
+      executed.every((e) => e.actions.every((a) => a.context?.signer)),
+    ).toBe(true);
+  });
+
+  it("refuses to sign as the Switchboard itself and creates nothing", async () => {
+    const { created } = fakeSwitchboard([], {
+      identity: { key: "did:key:zPublisher", address: null },
+    });
+    await expect(
+      seedWorkflows({
+        ...base(),
+        env: SIGNED,
+        token: fakeToken,
+        signer: fakeSigner,
+      }),
+    ).rejects.toThrow(/Switchboard's own/);
+    expect(created).toEqual([]);
+  });
+
+  it("signs end to end with a real publisher key, checked against the Switchboard", async () => {
+    const publisher = await publisherIdentity();
+    const { executed } = fakeSwitchboard();
+    const result = await seedWorkflows({
+      ...base(),
+      env: {
+        ...SIGNED,
+        GRANTS_PUBLISHER_TOKEN: publisher.token,
+        GRANTS_PUBLISHER_KEYPAIR: publisher.keypairPath,
+      },
+    });
+    expect(result.outcome).toBe("created");
+    expect(executed[0].actions[0].context?.signer?.app?.key).toBe(
+      publisher.did,
+    );
   });
 
   it("creates three connections and publishes all 13 workflows, switched on, in order", async () => {
-    const { executed, secrets } = fakeSwitchboard();
+    const { executed, secrets, doc } = fakeSwitchboard();
     const log = vi.fn();
-    const options = base();
-    const result = await seedWorkflows({ ...options, env: OPEN, log });
+    const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("created");
     expect(result.createdWorkflows).toEqual(WORKFLOWS.map((plan) => plan.key));
     expect(Object.keys(result.workflows ?? {})).toHaveLength(13);
 
-    expect(secrets).toHaveLength(1);
-    expect(secrets[0]).toMatchObject({
-      value: LOCAL_TOKEN,
-      documentId: result.grantsConnectionId,
-    });
+    expect(secrets).toEqual([
+      {
+        value: LOCAL_TOKEN,
+        label: PLACEHOLDER_KEY_LABEL,
+        documentId: result.grantsConnectionId,
+      },
+    ]);
 
-    const grantsOps = executed.find((e) => e.id === result.grantsConnectionId)!
-      .actions;
+    const grantsOps = executed.find(
+      (e) => e.id === result.grantsConnectionId,
+    )!.actions;
     expect(grantsOps.map((action) => action.type)).toEqual([
       "SET_CONNECTION_NAME",
       "SET_CONNECTOR",
       "SET_CONFIG",
       "SET_SECRET_REF",
     ]);
-    expect(grantsOps[1].input).toEqual({
-      authType: "CUSTOM_AUTH",
-      connectorId: CONNECTORS.grants,
-    });
     expect(grantsOps[2].input.config).toMatchObject({
       modelEndpoint: DEFAULT_MODEL_ENDPOINT,
-      modelName: DEFAULT_MODEL_NAME,
-      reviewerModelName: DEFAULT_REVIEWER_MODEL_NAME,
-      priceInEurPerMillion: 0,
-      priceOutEurPerMillion: 0,
       vaultUrl: "http://localhost:7179/graphql/knowledgeGraph",
       mailFrom: DEFAULT_MAIL_FROM,
       appUrl: "http://localhost:2179",
@@ -601,20 +1138,9 @@ describe("seedWorkflows", () => {
       ref: "secret://v1:1",
     });
 
-    const reactorOps = executed.find((e) => e.id === result.reactorConnectionId)!
-      .actions;
-    expect(reactorOps[1].input).toEqual({
-      authType: "REACTOR",
-      connectorId: CONNECTORS.reactor,
-    });
-    expect(reactorOps[2].input).toEqual({ config: { endpoint: "local" } });
-
-    const smtpOps = executed.find((e) => e.id === result.smtpConnectionId)!
-      .actions;
-    expect(smtpOps[1].input).toEqual({
-      authType: "CUSTOM_AUTH",
-      connectorId: CONNECTORS.smtp,
-    });
+    const smtpOps = executed.find(
+      (e) => e.id === result.smtpConnectionId,
+    )!.actions;
     expect(smtpOps[2].input.config).toEqual({
       host: DEFAULT_SMTP_HOST,
       port: DEFAULT_SMTP_PORT,
@@ -627,11 +1153,11 @@ describe("seedWorkflows", () => {
         type: "SET_WORKFLOW_NAME",
         input: { name: WORKFLOWS.find((plan) => plan.key === key)!.name },
       });
-      expect(actions.some((a) => a.type === "PUBLISH_WORKFLOW")).toBe(true);
       expect(actions.at(-1)).toMatchObject({
         type: "SET_WORKFLOW_STATUS",
         input: { status: "ENABLED" },
       });
+      expect(doc(id)?.state.global.status).toBe("ENABLED");
       const times = actions.map((action) => Date.parse(action.timestampUtcMs));
       expect(times).toEqual([...times].sort((a, b) => a - b));
       expect(new Set(times).size).toBe(times.length);
@@ -640,9 +1166,6 @@ describe("seedWorkflows", () => {
     const remindActions = executed.find(
       (e) => e.id === result.workflows?.remind,
     )!.actions;
-    expect(JSON.stringify(remindActions)).toContain(
-      `"pieceName":"${PIECES.smtp}"`,
-    );
     expect(
       remindActions.some(
         (action) =>
@@ -651,26 +1174,10 @@ describe("seedWorkflows", () => {
           action.input.connectionId === result.smtpConnectionId,
       ),
     ).toBe(true);
-    const readCallActions = executed.find(
-      (e) => e.id === result.workflows?.["read-call-on-request"],
-    )!.actions;
-    expect(JSON.stringify(readCallActions)).toContain(
-      `"pieceName":"${PIECES.reactor}"`,
-    );
-
-    expect(JSON.parse(readFileSync(options.markerPath, "utf8"))).toMatchObject(
-      {
-        workflowsDriveId: "workflows-1",
-        grantsConnectionId: result.grantsConnectionId,
-        reactorConnectionId: result.reactorConnectionId,
-        smtpConnectionId: result.smtpConnectionId,
-        workflows: result.workflows,
-      },
-    );
-    const text = log.mock.calls.flat().join("\n");
+    const text = logText(log);
     expect(text).toContain("Model key");
     expect(text).toContain("SMTP");
-    expect(text).toContain("Erasure");
+    expect(text).toContain("Erasure key");
     expect(text).toContain("PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES");
   });
 
@@ -687,13 +1194,29 @@ describe("seedWorkflows", () => {
       },
     });
     expect(secrets.map((secret) => secret.value)).toEqual([LOCAL_TOKEN]);
-    expect(JSON.stringify(executed)).not.toContain("sk-or-test");
-    expect(JSON.stringify(executed)).not.toContain("vault-test");
-    expect(JSON.stringify(executed)).not.toContain("smtp-test");
-    expect(JSON.stringify(executed)).not.toContain("erase-test");
+    for (const value of [
+      "sk-or-test",
+      "vault-test",
+      "smtp-test",
+      "erase-test",
+    ]) {
+      expect(JSON.stringify(executed)).not.toContain(value);
+    }
   });
 
-  it("quietly reports no egress warning when the runtime may reach loopback", async () => {
+  it("names an erasure address only in a hint, never in the connection", async () => {
+    const { executed } = fakeSwitchboard();
+    const log = vi.fn();
+    await seedWorkflows({
+      ...base(),
+      env: { ...OPEN, GRANTS_ERASURE_URL: "http://localhost:7179/graphql" },
+      log,
+    });
+    expect(JSON.stringify(executed)).not.toContain("erasureUrl");
+    expect(logText(log)).toContain("(http://localhost:7179/graphql)");
+  });
+
+  it("gives no egress warning when the runtime may reach loopback", async () => {
     fakeSwitchboard();
     const log = vi.fn();
     await seedWorkflows({
@@ -704,14 +1227,80 @@ describe("seedWorkflows", () => {
       },
       log,
     });
-    expect(log.mock.calls.flat().join("\n")).not.toContain(
-      "PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES",
+    expect(logText(log)).not.toContain("PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES");
+  });
+
+  it("creates nothing when the Switchboard runs no workflows", async () => {
+    const { created, executed } = fakeSwitchboard([], { runtime: false });
+    const log = vi.fn();
+    const result = await seedWorkflows({ ...base(), env: OPEN, log });
+    expect(result.outcome).toBe("skipped");
+    expect(created).toEqual([]);
+    expect(executed).toEqual([]);
+    expect(logText(log)).toContain("PH_WORKFLOWS_ENABLED");
+  });
+
+  it("creates nothing while a piece every workflow needs is missing", async () => {
+    const withoutGrants = { ...versions, [PIECES.grants]: undefined };
+    const { created } = fakeSwitchboard([], { pieceVersions: withoutGrants });
+    const log = vi.fn();
+    const result = await seedWorkflows({ ...base(), env: OPEN, log });
+    expect(result.outcome).toBe("skipped");
+    expect(created).toEqual([]);
+    expect(logText(log)).toContain(PIECES.grants);
+  });
+
+  it("stops at a rejected action instead of recording success", async () => {
+    fakeSwitchboard([], {
+      reject: (_id, action) =>
+        action.type === "ADD_EDGE" ? "No such step." : undefined,
+    });
+    await expect(seedWorkflows({ ...base(), env: OPEN })).rejects.toThrow(
+      /rejected ADD_EDGE: No such step\./,
     );
   });
 
+  it("fails when a workflow reads back unpublished or not switched on", async () => {
+    fakeSwitchboard([], {
+      lose: (_id, action) => action.type === "SET_WORKFLOW_STATUS",
+    });
+    await expect(seedWorkflows({ ...base(), env: OPEN })).rejects.toThrow(
+      /is not published and ENABLED after the seed wrote it/,
+    );
+  });
+
+  it("fills the empty documents an earlier run created and named, instead of making new ones", async () => {
+    const plan = WORKFLOWS[0];
+    const { created } = fakeSwitchboard([
+      {
+        id: "half-grants",
+        documentType: "powerhouse/connection",
+        nodeName: "Grants",
+        state: { global: { name: "", connectorId: null, secretRefs: [] } },
+      },
+      {
+        id: "half-workflow",
+        documentType: "powerhouse/workflow",
+        nodeName: plan.name,
+        state: {
+          global: {
+            name: "",
+            steps: [],
+            trigger: null,
+            status: "DRAFT",
+            published: null,
+          },
+        },
+      },
+    ]);
+    const result = await seedWorkflows({ ...base(), env: OPEN });
+    expect(result.grantsConnectionId).toBe("half-grants");
+    expect(result.workflows?.[plan.key]).toBe("half-workflow");
+    expect(created).toHaveLength(2 + WORKFLOWS.length - 1);
+  });
+
   it("leaves existing connections and workflows alone", async () => {
-    const docs = existingDocs();
-    const { executed, secrets } = fakeSwitchboard(docs);
+    const { executed, secrets } = fakeSwitchboard(existingDocs());
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("exists");
@@ -725,17 +1314,30 @@ describe("seedWorkflows", () => {
     expect(log).not.toHaveBeenCalled();
   });
 
-  it("says where to paste the key when an existing Grants connection has none", async () => {
-    const { executed } = fakeSwitchboard(existingDocs({ modelKey: false }));
+  it("keeps saying where to paste the key while the key is the placeholder", async () => {
+    const records = {
+      "secret://placeholder": { label: PLACEHOLDER_KEY_LABEL, version: 1 },
+      "secret://rotated": { label: PLACEHOLDER_KEY_LABEL, version: 2 },
+    };
+    for (const [ref, hint] of [
+      ["secret://placeholder", true],
+      ["secret://rotated", false],
+      ["secret://real", false],
+    ] as const) {
+      fakeSwitchboard(existingDocs({ modelKeyRef: ref }), {
+        secretRecords: records,
+      });
+      const log = vi.fn();
+      await seedWorkflows({ ...base(), env: OPEN, log });
+      expect(logText(log).includes("Model key"), ref).toBe(hint);
+    }
+    fakeSwitchboard(existingDocs({ modelKey: false }));
     const log = vi.fn();
-    expect(
-      (await seedWorkflows({ ...base(), env: OPEN, log })).outcome,
-    ).toBe("exists");
-    expect(executed).toEqual([]);
-    expect(log.mock.calls.flat().join("\n")).toContain("Model key");
+    await seedWorkflows({ ...base(), env: OPEN, log });
+    expect(logText(log)).toContain("Model key");
   });
 
-  it("reuses handmade connections and creates only the missing workflows", async () => {
+  it("reuses handmade connections and creates the workflows when the drive has none", async () => {
     const { executed, secrets } = fakeSwitchboard(
       existingDocs({ workflowKeys: [] }),
     );
@@ -743,12 +1345,8 @@ describe("seedWorkflows", () => {
     expect(result.outcome).toBe("created");
     expect(result.createdWorkflows).toHaveLength(13);
     expect(result.grantsConnectionId).toBe("conn-grants");
-    expect(result.reactorConnectionId).toBe("conn-reactor");
-    expect(result.smtpConnectionId).toBe("conn-smtp");
     expect(secrets).toEqual([]);
-    expect(executed.some((e) => e.id === "conn-grants")).toBe(false);
-    expect(executed.some((e) => e.id === "conn-reactor")).toBe(false);
-    expect(executed.some((e) => e.id === "conn-smtp")).toBe(false);
+    expect(executed.some((e) => e.id.startsWith("conn-"))).toBe(false);
     const draft = executed.find(
       (e) => e.id === result.workflows?.draft,
     )!.actions;
@@ -762,116 +1360,87 @@ describe("seedWorkflows", () => {
     expect(JSON.stringify(remind)).toContain('"connectionId":"conn-smtp"');
   });
 
-  it("recognises a renamed workflow from the marker instead of duplicating it", async () => {
-    const plan = WORKFLOWS[0];
-    const docs = existingDocs({
-      workflowNames: { [plan.key]: "Renamed by hand" },
-    });
-    const options = base();
-    writeFileSync(
-      options.markerPath,
-      JSON.stringify({
-        workflowsDriveId: "workflows-1",
-        workflows: { [plan.key]: `wf-${plan.key}` },
-      } satisfies Marker),
+  it("recognises a renamed workflow by its shape instead of duplicating it", async () => {
+    const plan = WORKFLOWS.find((each) => each.key === "draft")!;
+    const { executed } = fakeSwitchboard(
+      existingDocs({ workflowNames: { [plan.key]: "Renamed by hand" } }),
     );
-    const { executed } = fakeSwitchboard(docs);
-    const result = await seedWorkflows({ ...options, env: OPEN });
+    const result = await seedWorkflows({ ...base(), env: OPEN });
     expect(result.outcome).toBe("exists");
-    expect(result.createdWorkflows).toEqual([]);
     expect(executed).toEqual([]);
     expect(result.workflows?.[plan.key]).toBe(`wf-${plan.key}`);
   });
 
-  it("does not bring back workflows the marker remembers, unless forced", async () => {
-    const options = base();
-    writeFileSync(
-      options.markerPath,
-      JSON.stringify({
-        workflowsDriveId: "workflows-1",
-        workflows: Object.fromEntries(
-          WORKFLOWS.map((plan) => [plan.key, `wf-${plan.key}`]),
-        ),
-      } satisfies Marker),
+  it("does not bring back a deleted workflow while others exist, unless forced", async () => {
+    const keys = WORKFLOWS.map((plan) => plan.key).filter(
+      (key) => key !== "review",
     );
-    const { executed } = fakeSwitchboard(
-      existingDocs({ workflowKeys: [] }),
-    );
+    const { executed } = fakeSwitchboard(existingDocs({ workflowKeys: keys }));
     const log = vi.fn();
-    const blocked = await seedWorkflows({ ...options, env: OPEN, log });
-    expect(blocked.outcome).toBe("skipped");
-    expect(blocked.createdWorkflows).toEqual([]);
-    expect(blocked.workflows).toEqual({});
+    const blocked = await seedWorkflows({ ...base(), env: OPEN, log });
+    expect(blocked.outcome).toBe("exists");
+    expect(blocked.missing).toEqual(['"Grants: review"']);
     expect(executed).toEqual([]);
-    expect(log.mock.calls.flat().join("\n")).toContain("--force");
+    expect(logText(log)).toContain("--force");
 
-    const forced = await seedWorkflows({
-      ...options,
-      env: OPEN,
-      force: true,
-    });
+    const forced = await seedWorkflows({ ...base(), env: OPEN, force: true });
     expect(forced.outcome).toBe("created");
-    expect(forced.createdWorkflows).toHaveLength(13);
+    expect(forced.createdWorkflows).toEqual(["review"]);
   });
 
-  it("does not recreate a deleted connection remembered by the marker unless forced", async () => {
-    const options = base();
-    writeFileSync(
-      options.markerPath,
-      JSON.stringify({
-        workflowsDriveId: "workflows-1",
-        grantsConnectionId: "gone",
-      } satisfies Marker),
-    );
-    const { executed } = fakeSwitchboard();
+  it("does not bring back a deleted connection while workflows exist, and says what --force leaves to relink", async () => {
+    const docs = existingDocs().filter((doc) => doc.id !== "conn-grants");
+    fakeSwitchboard(docs);
     const log = vi.fn();
-    const result = await seedWorkflows({ ...options, env: OPEN, log });
-    expect(result.grantsConnectionId).toBeUndefined();
-    expect(result.createdWorkflows).toEqual([]);
-    expect(executed.some((e) => e.id === result.grantsConnectionId)).toBe(false);
-    expect(log.mock.calls.flat().join("\n")).toContain(
-      "Grants connection was created before and is gone now",
-    );
-    // The reactor and SMTP connections still exist, so they were created,
-    // but no workflow can be built without the Grants connection.
-    expect(result.reactorConnectionId).toBeDefined();
-    expect(result.smtpConnectionId).toBeDefined();
+    const blocked = await seedWorkflows({ ...base(), env: OPEN, log });
+    expect(blocked.grantsConnectionId).toBeUndefined();
+    expect(blocked.missing).toEqual(["The Grants connection"]);
+
+    const relink = vi.fn();
+    const forced = await seedWorkflows({
+      ...base(),
+      env: OPEN,
+      force: true,
+      log: relink,
+    });
+    expect(forced.grantsConnectionId).toMatch(/^new-/);
+    expect(logText(relink)).toContain("still name the deleted one");
+  });
+
+  it("backs off when another Switchboard seeds the drive at the same time", async () => {
+    const { created } = fakeSwitchboard([], {
+      onDriveRead: (count, addNode) => {
+        if (count === 1) {
+          addNode({
+            id: "other-replica",
+            documentType: "powerhouse/connection",
+            nodeName: "Grants",
+            state: { global: { name: "", connectorId: null, secretRefs: [] } },
+          });
+        }
+      },
+    });
+    const log = vi.fn();
+    const result = await seedWorkflows({
+      ...base(),
+      env: OPEN,
+      jitterMs: 1,
+      log,
+    });
+    expect(result.outcome).toBe("skipped");
+    expect(created).toEqual([]);
+    expect(logText(log)).toContain("another one is seeding");
   });
 
   it("skips Remind when the SMTP piece is not available yet, and creates the rest", async () => {
-    const withoutSmtp = { ...versions };
-    delete withoutSmtp[PIECES.smtp];
-    const { executed } = fakeSwitchboard([], withoutSmtp);
+    const withoutSmtp = { ...versions, [PIECES.smtp]: undefined };
+    const { executed } = fakeSwitchboard([], { pieceVersions: withoutSmtp });
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("created");
     expect(result.createdWorkflows).toHaveLength(12);
     expect(result.workflows?.remind).toBeUndefined();
     expect(JSON.stringify(executed)).not.toContain("Grants: remind");
-    expect(log.mock.calls.flat().join("\n")).toContain(PIECES.smtp);
-  });
-
-  it("skips Remind when its mail connection is gone and remembered", async () => {
-    const docs = existingDocs({ workflowKeys: [] }).filter(
-      (doc) => doc.id !== "conn-smtp",
-    );
-    const options = base();
-    writeFileSync(
-      options.markerPath,
-      JSON.stringify({
-        workflowsDriveId: "workflows-1",
-        smtpConnectionId: "conn-smtp",
-      } satisfies Marker),
-    );
-    fakeSwitchboard(docs);
-    const log = vi.fn();
-    const result = await seedWorkflows({ ...options, env: OPEN, log });
-    expect(result.outcome).toBe("created");
-    expect(result.createdWorkflows).toHaveLength(12);
-    expect(result.workflows?.remind).toBeUndefined();
-    expect(result.smtpConnectionId).toBeUndefined();
-    expect(log.mock.calls.flat().join("\n")).toContain(
-      "SMTP mail connection was created before and is gone now",
-    );
+    expect(logText(log)).toContain(PIECES.smtp);
   });
 });

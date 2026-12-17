@@ -15,7 +15,12 @@ const text = strings.now;
  * not in this drive yet. Its button opens the same chooser as Settings, right
  * here, so a person can pick the leads to import.
  */
-export function PowerBdLeadsCard() {
+export function PowerBdLeadsCard({
+  onOpenCall,
+}: {
+  /** Opens a call a lead already became. */
+  onOpenCall: (callId: string) => void;
+}) {
   const data = usePowerBdLeadsData();
   const [open, setOpen] = useState(false);
   const count = data.unimported.length;
@@ -43,7 +48,11 @@ export function PowerBdLeadsCard() {
         >
           <div className="gm-stack">
             <p className="gm-note">{strings.settings.powerBdNote}</p>
-            <PowerBdLeadsChooser data={data} onImported={() => setOpen(false)} />
+            <PowerBdLeadsChooser
+              data={data}
+              onImported={() => setOpen(false)}
+              onOpenCall={onOpenCall}
+            />
           </div>
         </Dialog>
       )}

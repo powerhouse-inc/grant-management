@@ -26,8 +26,8 @@ type EvidenceAction = ActionOf<typeof GrantEvidence>;
 
 type EditEvidenceDialogProps = {
   evidenceDoc: EvidenceDocument;
-  /** Names already in the drive, so a newly personal file gets the next neutral name. */
-  existingDocumentNames: readonly string[];
+  /** The names of the personal files in the drive, so a newly personal file gets the next neutral name. */
+  personalFileNames: readonly string[];
   onClose: () => void;
 };
 
@@ -35,11 +35,12 @@ type EditEvidenceDialogProps = {
  * Edits one evidence document's kind, privacy labels and details. Kind and
  * privacy follow the upload dialog's rules: a CV or employment form is locked
  * always private, a personal file is always confidential, and marking a file
- * not confidential asks for explicit confirmation first.
+ * not confidential, or no longer personal, asks for explicit confirmation
+ * first. A file that isn't personal goes by its title in the drive too.
  */
 export function EditEvidenceDialog({
   evidenceDoc,
-  existingDocumentNames,
+  personalFileNames,
   onClose,
 }: EditEvidenceDialogProps) {
   const [liveDoc] = useEditorRecord<
@@ -52,8 +53,7 @@ export function EditEvidenceDialog({
   const signedIn = Boolean(auth.address);
 
   const state = liveDoc.state.global;
-  const savedKind =
-    state.kind && isEvidenceKind(state.kind) ? state.kind : "";
+  const savedKind = state.kind && isEvidenceKind(state.kind) ? state.kind : "";
   const saved = {
     kind: savedKind,
     confidential: state.confidential,
@@ -70,6 +70,7 @@ export function EditEvidenceDialog({
   const [confidential, setConfidential] = useState(state.confidential);
   const [personal, setPersonal] = useState(state.personal);
   const [confirmNotConfStep, setConfirmNotConfStep] = useState(false);
+  const [confirmNotPersonalStep, setConfirmNotPersonalStep] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -88,6 +89,11 @@ export function EditEvidenceDialog({
   }
 
   function handlePersonalChange(nextPersonal: boolean) {
+    // Un-ticking Personal cancels the file's deletion, so a person says so first.
+    if (!nextPersonal && saved.personal) {
+      setConfirmNotPersonalStep(true);
+      return;
+    }
     setPersonal(nextPersonal);
     const labels = privacyLabelsForPersonal(nextPersonal, confidential);
     setConfidential(labels.confidential);
@@ -98,12 +104,11 @@ export function EditEvidenceDialog({
     e.preventDefault();
     setError(undefined);
 
-    if (issuedDay && !isDayString(issuedDay)) {
-      setError(strings.company.dateOrderError);
-      return;
-    }
-    if (expiryDay && !isDayString(expiryDay)) {
-      setError(strings.company.dateOrderError);
+    if (
+      (issuedDay && !isDayString(issuedDay)) ||
+      (expiryDay && !isDayString(expiryDay))
+    ) {
+      setError(strings.company.dayInvalid);
       return;
     }
     if (issuedDay && expiryDay && expiryDay < issuedDay) {
@@ -130,7 +135,8 @@ export function EditEvidenceDialog({
     const nextTitle = title.trim() || null;
     if ((state.title ?? null) !== nextTitle) detailChanges.title = nextTitle;
     const nextIssuer = issuer.trim() || null;
-    if ((state.issuer ?? null) !== nextIssuer) detailChanges.issuer = nextIssuer;
+    if ((state.issuer ?? null) !== nextIssuer)
+      detailChanges.issuer = nextIssuer;
     const nextSignedBy = signedBy.trim() || null;
     if ((state.signedBy ?? null) !== nextSignedBy) {
       detailChanges.signedBy = nextSignedBy;
@@ -158,10 +164,19 @@ export function EditEvidenceDialog({
       );
     }
 
-    const needsRename = needsPersonalFileName(
+    // A personal file keeps a neutral name. Any other goes by its title, or its file's name.
+    const fileName = state.file?.name ?? liveDoc.header.name;
+    const newName = needsPersonalFileName(
       effectivePersonal,
       liveDoc.header.name,
-    );
+    )
+      ? nextPersonalFileName(personalFileNames)
+      : !effectivePersonal &&
+          "title" in detailChanges &&
+          (nextTitle ?? fileName) !== liveDoc.header.name
+        ? (nextTitle ?? fileName)
+        : null;
+    const needsRename = newName !== null;
     if (actions.length === 0 && !needsRename) {
       onClose();
       return;
@@ -172,11 +187,8 @@ export function EditEvidenceDialog({
     try {
       // A personal file's drive entry gets a neutral name before the privacy
       // mark is accepted, so the real filename never stays in the drive header.
-      if (needsRename) {
-        await write.rename(
-          liveDoc.header.id,
-          nextPersonalFileName(existingDocumentNames),
-        );
+      if (newName !== null && effectivePersonal) {
+        await write.rename(liveDoc.header.id, newName);
       }
       if (actions.length > 0) {
         await write.dispatchTo(
@@ -191,6 +203,10 @@ export function EditEvidenceDialog({
             }
           },
         );
+      }
+      // A title is renamed once it is saved; a personal file's real name never reaches the drive.
+      if (newName !== null && !effectivePersonal && failure === undefined) {
+        await write.rename(liveDoc.header.id, newName);
       }
     } catch (err) {
       failure = formatDispatchErrors(
@@ -208,21 +224,46 @@ export function EditEvidenceDialog({
     onClose();
   }
 
-  const fileName =
-    liveDoc.state.global.file?.name ?? liveDoc.header.name;
+  const fileName = liveDoc.state.global.file?.name ?? liveDoc.header.name;
 
   return (
     <Dialog
       title={
-        confirmNotConfStep
-          ? strings.company.notConfidentialConfirmTitle
-          : strings.company.editEvidenceTitle
+        confirmNotPersonalStep
+          ? strings.company.unmarkPersonalTitle
+          : confirmNotConfStep
+            ? strings.company.notConfidentialConfirmTitle
+            : strings.company.editEvidenceTitle
       }
       close={() => {
         if (!saving) onClose();
       }}
     >
-      {confirmNotConfStep ? (
+      {confirmNotPersonalStep ? (
+        <div className="gm-stack">
+          <Callout
+            tone="amber"
+            icon={<TriangleAlert size={18} aria-hidden />}
+            title={strings.company.unmarkPersonalTitle}
+          >
+            {strings.company.unmarkPersonalBody}
+          </Callout>
+          <div className="gm-actions">
+            <Button onClick={() => setConfirmNotPersonalStep(false)}>
+              {strings.company.unmarkPersonalKeep}
+            </Button>
+            <Button
+              kind="primary"
+              onClick={() => {
+                setPersonal(false);
+                setConfirmNotPersonalStep(false);
+              }}
+            >
+              {strings.company.unmarkPersonalAccept}
+            </Button>
+          </div>
+        </div>
+      ) : confirmNotConfStep ? (
         <div className="gm-stack">
           <Callout
             tone="amber"
@@ -323,19 +364,13 @@ export function EditEvidenceDialog({
             </label>
 
             {alwaysPrivate ? (
-              <Callout
-                tone="blue"
-                icon={<LockKeyhole size={16} aria-hidden />}
-              >
+              <Callout tone="blue" icon={<LockKeyhole size={16} aria-hidden />}>
                 {kindLocked && `${strings.company.alwaysPrivateKindLocked} `}
                 {strings.company.alwaysPrivateNote}{" "}
                 {strings.company.personalConfidentialNote}
               </Callout>
             ) : effectivePersonal ? (
-              <Callout
-                tone="blue"
-                icon={<LockKeyhole size={16} aria-hidden />}
-              >
+              <Callout tone="blue" icon={<LockKeyhole size={16} aria-hidden />}>
                 {strings.company.personalConfidentialNote}
               </Callout>
             ) : !effectiveConfidential ? (

@@ -11,6 +11,7 @@ import {
   sourceDraftProblem,
   sourceFromDraft,
 } from "../lib/companies.js";
+import { readNumber } from "../lib/numbers.js";
 import { dayPart, isDayString, toMidnightUtc } from "../lib/dates.js";
 import { Button, Callout, Dialog } from "../ui/components.js";
 import { strings } from "../ui/strings.js";
@@ -75,15 +76,13 @@ export function AwardDialog({
       return;
     }
 
-    let parsedAmount: number | undefined;
-    if (amountText.trim()) {
-      const n = Number(amountText);
-      if (!Number.isFinite(n) || n < 0) {
-        setFormError(strings.company.awardInvalidAmount);
-        return;
-      }
-      parsedAmount = n;
+    // People write 50 000, 50,000 or 12.500,50 for an amount; an empty field is no amount.
+    const amount = readNumber(amountText, "AMOUNT");
+    if (!amount.ok) {
+      setFormError(strings.company.awardInvalidAmount);
+      return;
     }
+    const parsedAmount = amount.value ?? undefined;
 
     const sourceError = sourceDraftProblem(source);
     if (sourceError) {

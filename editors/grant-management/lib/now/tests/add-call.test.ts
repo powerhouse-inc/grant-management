@@ -293,7 +293,12 @@ describe("addCall", () => {
     ],
     [
       "ADD_FILE",
-      ["ADD_CALL_FILE", "ADD_CALL_FILE", "REQUEST_READING", "createApplication"],
+      [
+        "ADD_CALL_FILE",
+        "ADD_CALL_FILE",
+        "REQUEST_READING",
+        "createApplication",
+      ],
     ],
     ["ASK_READING", ["REQUEST_READING", "createApplication"]],
     ["CREATE_APPLICATION", ["createApplication"]],

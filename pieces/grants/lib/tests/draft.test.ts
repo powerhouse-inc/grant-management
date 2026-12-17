@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DRAFT_TIME_MS, NOTHING_FOUND, draft } from "../jobs/draft.js";
+import { refreshApplication } from "../jobs/refresh-application.js";
 import { askedOf, changeableRows, itemLine } from "../rows.js";
 import {
   BRIEF,
@@ -255,6 +256,47 @@ describe("Draft", () => {
       state: "DRAFTED",
       statements: [{ sources: [{ kind: "PERSON" }] }],
     });
+  });
+
+  it("doesn't redraft a reopened row whose model statement a person edited", async () => {
+    const w = asked().reply(answerA, answerB);
+    await draft(w.ports, "application");
+    const drafted = rowOf(w, ROWS.A).statements[0];
+    w.act(
+      "application",
+      asAlice(
+        APPLICATION.writeRow({
+          rowId: ROWS.A,
+          statements: [
+            { id: drafted.id, text: "A battery, measured.", sources: [] },
+          ],
+          evidenceIds: [],
+        }),
+      ),
+    );
+    // The call changes the item, so the next refresh opens the row again.
+    w.act(
+      "call",
+      asAlice(
+        CALL.correctItem({
+          id: "r1",
+          text: "Describe the pilot in at most 200 characters.",
+        }),
+      ),
+    );
+    await refreshApplication(w.ports, "application", { byCode: true });
+    w.act("application", asAlice(APPLICATION.requestDraft({ at: NOW })));
+    expect(rowOf(w, ROWS.A)).toMatchObject({
+      state: "OPEN",
+      statements: [{ madeBy: "MODEL", edited: true }],
+    });
+    const sent = w.sent.length;
+    await draft(w.ports, "application");
+    // The edited statement stays the person's to change: no model is asked again.
+    expect(w.sent).toHaveLength(sent);
+    expect(rowOf(w, ROWS.A).statements).toMatchObject([
+      { text: "A battery, measured.", madeBy: "MODEL", edited: true },
+    ]);
   });
 
   it("leaves alone a row a person wrote, and a row that isn't open", async () => {

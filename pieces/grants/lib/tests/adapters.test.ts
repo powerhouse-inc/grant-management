@@ -241,7 +241,12 @@ describe("the vault adapter", () => {
             { node: node("review", { status: "IN_REVIEW" }) },
             { node: node("archived", { status: "ARCHIVED" }) },
             { node: node("claim", { documentType: "bai/research-claim" }) },
-            { node: node("tension", { documentType: "bai/tension", status: "OPEN" }) },
+            {
+              node: node("tension", {
+                documentType: "bai/tension",
+                status: "OPEN",
+              }),
+            },
             {
               node: node("observation", {
                 documentType: "bai/observation",
@@ -363,6 +368,28 @@ describe("the vault adapter", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("fills from word search only up to the limit", async () => {
+    const { fetch } = net(
+      {
+        body: JSON.stringify({
+          data: {
+            knowledgeGraphSemanticSearch: [{ node: node("meaning") }],
+          },
+        }),
+      },
+      {
+        body: JSON.stringify({
+          data: { q0: [node("first"), node("second")], q1: [], q2: [] },
+        }),
+      },
+    );
+    const notes = await vaultPort(
+      { url: "https://vault.example/graphql" },
+      fetch,
+    ).search("vault", "Northwind Tools", 2);
+    expect(notes.map((note) => note.id)).toEqual(["meaning", "first"]);
+  });
+
   it("reads notes by id in batches of 25, leaving out missing and non-note records", async () => {
     const ids = Array.from({ length: 27 }, (_, n) => `n${n}`);
     const { fetch, sent } = net(
@@ -373,7 +400,11 @@ describe("the vault adapter", () => {
               .slice(0, 25)
               .map((id, i) => [
                 `n${i}`,
-                i === 3 ? null : i === 4 ? node(id, { status: "DRAFT" }) : node(id),
+                i === 3
+                  ? null
+                  : i === 4
+                    ? node(id, { status: "DRAFT" })
+                    : node(id),
               ]),
           ),
         }),

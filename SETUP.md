@@ -28,15 +28,20 @@ cp .env.example .env
 
 Use this to try the app quickly with no account or wallet.
 
-1. Set these values in `.env`:
+1. Uncomment the lines `.env.example` marks LOCAL ONLY:
 
    ```dotenv
    GRANTS_OPEN_MODE=1
    PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES=127.0.0.1/32,::1/128
+   KNOWLEDGE_VAULT_OPEN_MODE=1
    ```
 
    Leave `AUTH_ENABLED`, `DOCUMENT_PERMISSIONS_ENABLED` and
-   `REQUIRE_AUTHENTICATED_CALLER` unset or false.
+   `REQUIRE_AUTHENTICATED_CALLER` unset or false. These three settings are for
+   your own machine only: the first lets anyone who reaches the Switchboard
+   publish workflows, the second lets every workflow step reach anything
+   listening on the machine, and the third opens the knowledge vault's routes
+   to anonymous callers.
 
 2. Start the stack:
 
@@ -49,12 +54,15 @@ Use this to try the app quickly with no account or wallet.
    `grant-management` drive automatically.
 
 4. The `grants-workflows` Switchboard plugin creates the three workflow
-   connections and all 13 workflows from `pieces/grants/lib/workflows.ts` in
-   the Workflows drive. If it was turned off with
-   `GRANTS_SEED_WORKFLOWS=0`, create them by hand:
+   connections and the 13 workflows from `pieces/grants/lib/workflows.ts` in
+   the Workflows drive, switched on, with local defaults for what `.env`
+   leaves out (the app at `http://localhost:2179`, this Switchboard's vault
+   route, a mail relay on `127.0.0.1:1025`). Remind is skipped when the
+   registry's SMTP piece hasn't loaded within 15 seconds; the log says so.
+   Create it, or anything else that is missing, by hand:
 
    ```bash
-   node scripts/seed-workflows.mjs
+   node scripts/seed-workflows.mjs --force
    ```
 
 5. Finish the in-app setup:
@@ -70,18 +78,20 @@ Use this to try the app quickly with no account or wallet.
 
 This is the recommended local setup when testing the real permission model.
 
-1. Link the CLI identity to a wallet and create an admin bearer token:
+1. Link the CLI identity to your wallet and, if you call the API by hand,
+   create a bearer token for yourself:
 
    ```bash
    ph login
    ph access-token
    ```
 
-   Put the wallet address in `ADMINS` and the token in `PH_ACCESS_TOKEN`.
-   The token is printed to stdout; keep it out of source control. Tokens and
-   `ph login` sessions expire, so create a new token when needed. In a local
-   checkout the CLI and Switchboard share `.ph/.keypair.json`; for a deployed
-   server keep the Switchboard identity keypair separate from the publisher's.
+   Put your wallet address in `ADMINS`. The token is printed to stdout; keep
+   it out of source control. Tokens and `ph login` sessions expire, so create
+   a new token when needed. In this checkout the CLI and the Switchboard
+   share `.ph/.keypair.json`, so that key is the Switchboard's identity: never
+   publish the workflows with it or with a token made from it (see
+   [The workflow publisher](#the-workflow-publisher)).
 
 2. Set the authorization and privacy settings in `.env`:
 
@@ -92,26 +102,33 @@ This is the recommended local setup when testing the real permission model.
    DEFAULT_PROTECTION=true
    REQUIRE_AUTHENTICATED_CALLER=true
 
-   PH_ACCESS_TOKEN=<token from ph access-token>
-
    PH_PRIVACY_ENABLED=true
    PH_PRIVACY_DEPLOYMENT_SECRET=<output of: openssl rand -hex 32>
    ```
 
-3. Set the workflow egress allow list and connections:
+3. Set the publisher, the egress allow list and the connections' values.
+   Signed, the seed uses no local default, so name the local services:
 
    ```dotenv
-   GRANTS_OPEN_MODE=0
+   GRANTS_PUBLISHER_TOKEN=<token made as the publisher>
+   GRANTS_PUBLISHER_KEYPAIR=/path/to/publisher/.ph/.keypair.json
+   GRANTS_APP_URL=http://localhost:2179
+   GRANTS_VAULT_URL=http://localhost:7179/graphql/knowledgeGraph
+   GRANTS_MAIL_FROM=grants@company.example
+   GRANTS_SMTP_HOST=127.0.0.1
+   GRANTS_SEED_TURN_ON=1
    PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES=127.0.0.1/32,::1/128
-   GRANTS_ERASURE_URL=http://localhost:7179/graphql
    ```
 
+   Without `GRANTS_SEED_TURN_ON=1` the workflows are created switched off.
    Real service keys do not go in `.env`: paste them into the workflow
    connections in Workflow Studio. The workflow connection values are:
 
    - **Grants connection**: model endpoint, model name, reviewer model
      (must be a different model), prices, optional vault address and key,
-     reminder sender, app address, optional erasure address and key.
+     reminder sender, app address, and an optional erasure address with its
+     key. The address and the key go in together: the connection is refused
+     with an address and no key, so the seed never writes the address.
    - **Reactor connection**: `@powerhousedao/reactor#reactor`, auth type
      `REACTOR`, endpoint `local`.
    - **SMTP connection**: mail server host, port, TLS, optional email and
@@ -128,42 +145,104 @@ This is the recommended local setup when testing the real permission model.
    access under **Settings → Access**; being on the people list for
    decisions does not by itself open the drive.
 
-### Signing workflow publishes
+### The workflow publisher
 
-A deploy or a permission-enforcing Switchboard should publish workflows
-signed in, so the workflow runtime has a publisher as its run user.
+A workflow runs as whoever signed its latest publish: the Switchboard checks
+each document a job reads or writes against that account's access. What a
+job writes is signed by the Switchboard's own identity, the key in
+`PH_RENOWN_PRIVATE_KEY` or `.ph/.keypair.json` beside it. The publisher must
+therefore be someone else, with a key of its own. Were the two one key, a
+reducer could not tell a job from a person (ADR 0005), and a job would act
+with the publisher's rights.
 
-With sign-in on, the `grants-workflows` Switchboard plugin runs when the
-Switchboard's drives are ready. It reads `PH_ACCESS_TOKEN` and signs with
-`PH_RENOWN_PRIVATE_KEY`, or with the keypair at `.ph/.keypair.json` when no
-inline key is given. The token and keypair must belong to the same publisher
-identity.
+Make the publisher once, in a directory of its own outside this project:
 
-You can also run the seed by hand:
+```bash
+mkdir -p ~/grants-publisher && cd ~/grants-publisher
+ph login            # with the publisher's own Renown account
+ph access-token --expiry 30d
+```
+
+- The publisher's account is not in `ADMINS` and is on no people list in the
+  Grant Management settings or in any application.
+- Give it exactly this access, as an admin, with the Switchboard permission
+  API or **Settings → Access**: write to the Workflows drive and to the Grant
+  Management drive, and read to the knowledge vault.
+- Set `GRANTS_PUBLISHER_KEYPAIR` to the absolute path of
+  `~/grants-publisher/.ph/.keypair.json` (`.env` doesn't expand `~`), or
+  `GRANTS_PUBLISHER_KEY` to its JSON, and `GRANTS_PUBLISHER_TOKEN` to the
+  token. Don't use your admin token or `PH_ACCESS_TOKEN`.
+
+The seed refuses to sign when the publisher key is the one the Switchboard
+signs with (it asks `workflowRuntime.reactorIdentity`), when the Switchboard
+is signed in with the publisher's address, when the token was made with
+another key, and when the token has expired. It never reads the Switchboard's
+own key.
+
+With sign-in on, the `grants-workflows` plugin publishes when the
+Switchboard's drives are ready, if the publisher and `GRANTS_APP_URL` are set.
+You can also run the seed by hand; `--token` or `--keypair` signs even where
+`.env` says open mode:
 
 ```bash
 node scripts/seed-workflows.mjs \
-  --token "$PH_ACCESS_TOKEN" \
-  --keypair .ph/.keypair.json
+  --token "$GRANTS_PUBLISHER_TOKEN" \
+  --keypair ~/grants-publisher/.ph/.keypair.json \
+  --app-url http://localhost:2179 --turn-on
 ```
 
-Use `--force` to recreate connections or workflows that the marker
-`.ph/grants-workflows.json` remembers were deleted. The seed is idempotent.
-Set `GRANTS_SEED_WORKFLOWS=0` to turn the automatic start-up plugin off.
+What is signed by whom: the publisher signs every action the seed sends with
+`executeBatch`, which are the connections' settings and the workflows' steps,
+publish and status. The Switchboard signs the creation of each document
+(`createEmptyDocument`) and stores the placeholder model key
+(`createSecret`), on the authority of the publisher's token.
 
-Keep the publisher identity's keypair separate from the Switchboard's own
-identity keypair, and never add the Switchboard identity to any people list.
-A publisher needs write access to the Workflows drive and the Grant
-Management drive, and read access to the knowledge vault.
+#### What the seed creates, and when
+
+The seed decides from the Workflows drive itself, not from a file on one
+machine's disk:
+
+- While the drive holds none of the Grant workflows, it creates the three
+  connections and the workflows, reusing connections that are already there.
+- Once any Grant workflow is in the drive, it creates nothing more. A missing
+  workflow or connection was deleted, or an earlier start stopped part-way;
+  the log names it, and `node scripts/seed-workflows.mjs --force` creates it.
+  A workflow renamed by hand is recognised by its trigger and steps.
+- A document the seed created and named but could not fill is filled on the
+  next run rather than created again.
+- Every write is checked: a rejected action stops the seed with the reducer's
+  message, and a workflow counts as made only once it reads back published,
+  with the status asked for.
+- Nothing is created while the workflow runtime is off
+  (`PH_WORKFLOWS_ENABLED=false`) or while the Grants, core or reactor piece
+  hasn't loaded.
+
+`--force` makes a deleted connection again, but workflows already in the
+drive keep naming the deleted one; the log says so. Choose the new connection
+in their steps in Workflow Studio, or delete them too and run `--force`.
+
+If every Grant workflow is deleted, the next start creates them again; set
+`GRANTS_SEED_WORKFLOWS=0` (or `false`, `off`, `no`) to stop that. The file
+`.ph/grants-workflows.json` that earlier versions wrote is no longer read.
+
+Two Switchboards of one deployment that start at the same moment can both
+seed. The plugin waits a random moment of up to five seconds and backs off
+when the drive changed meanwhile, and it checks for each workflow's name
+before creating it, but this is a best effort, not a lock: set
+`GRANTS_SEED_WORKFLOWS=0` on all but one replica. Signed, the workflows start
+switched off, so a duplicate sends no mail and spends nothing until someone
+switches it on.
 
 ### Privacy and erasure
 
-The privacy plugin needs authentication, an admin address in `ADMINS`, a
-32-byte `PH_PRIVACY_DEPLOYMENT_SECRET`, and an admin bearer token in the
-Grants connection's **Erasure key** field. Without the plugin, or without
-that key, Clean up deletes personal files and leaves an admin reminder in
-Settings. An admin then erases the document by hand and confirms it in
-Settings. Refresh the erasure key when the bearer token expires.
+The privacy plugin needs authentication, an admin address in `ADMINS` and a
+32-byte `PH_PRIVACY_DEPLOYMENT_SECRET`. For Clean up to ask it to erase, set
+the Grants connection's **Erasure address** (this Switchboard's `/graphql`)
+and **Erasure key** (an admin's bearer token) together in Workflow Studio.
+Without the plugin, or without both fields, Clean up deletes personal files
+and leaves an admin reminder in Settings. An admin then erases the document
+by hand and confirms it in Settings. Refresh the erasure key when the bearer
+token expires.
 
 ## Deployment
 
@@ -176,10 +255,13 @@ identity that is separate from every person and every publisher.
 2. Give people access to the Grant Management drive under **Settings →
    Access**, or grant it with the Switchboard permission API. Each person
    needs at least **Edit** to prepare applications; **View** is read-only.
-3. Give the workflow publishing account write access to the Workflows drive
-   and the Grant Management drive, and read access to the knowledge vault.
+3. Make the workflow publisher as in
+   [The workflow publisher](#the-workflow-publisher): its own account and
+   keypair, not an admin, with write access to the Workflows drive and the
+   Grant Management drive and read access to the knowledge vault.
 4. Configure the workflow connections in Workflow Studio with the real
-   model, vault, SMTP and erasure credentials.
+   model, vault, SMTP and erasure credentials, then switch the workflows on
+   there.
 5. Turn on the privacy plugin (`PH_PRIVACY_ENABLED=true` and
    `PH_PRIVACY_DEPLOYMENT_SECRET`). Set `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES`
    only for private or loopback addresses that workflow jobs must reach.
@@ -187,65 +269,92 @@ identity that is separate from every person and every publisher.
 ### Automatic workflow creation on Switchboard
 
 `hosts/switchboard/host.js` lists
-`./hosts/switchboard/plugins/grants-workflows.js`. Any host built from it
+`./hosts/switchboard/plugins/grants-workflows.js`. Every host built from it
 (`ph run switchboard`, `ph run cli`, `ph run desktop`, and `ph vetra`) runs
-the plugin when the Switchboard's drives are ready. The plugin waits for the
-Workflows drive and creates the connections and workflows idempotently.
+the plugin when the Switchboard's drives are ready. It reaches the
+Switchboard at its bound host and `BASE_PATH`, waits for the Workflows drive,
+and seeds as described in
+[What the seed creates, and when](#what-the-seed-creates-and-when). An error
+in the seed is logged and never fails the start.
 
-For a server with sign-in on, provide `PH_ACCESS_TOKEN` and
-`PH_RENOWN_PRIVATE_KEY` (JSON keypair, or a keypair at `.ph/.keypair.json`)
-for the publisher identity. Without them the plugin logs that it skipped
-and does not fail the server start; publish the workflows with the seed
-command above once the server is running.
+On a server with sign-in on, set `GRANTS_PUBLISHER_TOKEN`,
+`GRANTS_PUBLISHER_KEYPAIR` (or `GRANTS_PUBLISHER_KEY`) and `GRANTS_APP_URL`,
+and name the vault and mail server (`GRANTS_VAULT_URL`, `GRANTS_SMTP_HOST`,
+`GRANTS_MAIL_FROM`); signed, nothing defaults to localhost, and without a mail
+host there is no mail connection and no Remind. The workflows are created
+switched off: check the connections in Workflow Studio, then switch them on
+there, or set `GRANTS_SEED_TURN_ON=1`. Without a publisher the plugin logs
+that it skipped and the start goes on. Renew `GRANTS_PUBLISHER_TOKEN` before
+it expires; the seed refuses an expired one before it sends anything.
 
-Some deployment shapes, such as a prebuilt Docker image or the classic
-Switchboard invocation, do not read host files. On those, run
-`node scripts/seed-workflows.mjs` against the running Switchboard after
-start, or build the workflows by hand in Workflow Studio as described in
+The Docker image and the classic `ph switchboard` don't read host files, so
+the plugin doesn't run there. Run the seed from a checkout against the
+running Switchboard, signed and with its address:
+
+```bash
+node scripts/seed-workflows.mjs --url https://switchboard.example \
+  --token "$GRANTS_PUBLISHER_TOKEN" --keypair ~/grants-publisher/.ph/.keypair.json \
+  --app-url https://connect.example/d/grant-management
+```
+
+Or build the workflows by hand in Workflow Studio as described in
 [`pieces/grants/README.md`](pieces/grants/README.md).
 
 ## Moving Power BD funding leads once
 
+Power BD is optional. Grant Management offers its leads only where the
+`@powerhousedao/power-bd` package runs on the same Switchboard, and the
+switchboard host creates the **Power BD** drive only when
+`powerhouse.config.json` lists that package. To try it locally, run
+`ph install @powerhousedao/power-bd --local`, which installs it into
+`node_modules` and lists it in `powerhouse.config.json` as a local package.
+A `powerhouse.config.json` that lists it while `node_modules` doesn't hold it
+breaks a fresh checkout's start.
+
 ADR 0007 moves the trial's funding leads from Power BD to Grant Management
-once. Each `powerbd/opportunity` becomes a `grant-management/call` with its
-title, funder, programme, link, status, amounts, funding rate and call dates.
-The migration marks those fields and dates as set by a person, so later jobs
-leave them alone. It also records a relationship from the call to the Power
-BD record and shows **Open the Power BD record** on the call screen. Power BD
-records are never changed, and a call that already moved is never updated.
+once. When Power BD is installed, the app reads the Power BD opportunities
+the signed-in person may read. **Now** shows a **Leads in Power BD** card
+when any are not in the Grant Management drive yet; its **Choose leads**
+button opens a dialog where the person ticks the leads to import. The same
+chooser is under **Settings → Power BD leads**.
 
-When Power BD is installed on the same Switchboard, the Grant Management
-app reads the Power BD opportunities the signed-in person may read. **Now**
-shows a **Leads in Power BD** card when any are not in the Grant Management
-drive yet; its **Choose leads** button opens a dialog where the person ticks
-the leads to import. The same chooser is under **Settings → Power BD leads**.
+Each chosen lead becomes a `grant-management/call` in this drive. Its details
+are written as set by a person, so later readings leave them alone, and its
+dates and conditions are added. The call keeps a relationship to its Power BD
+record, and the call screen shows **Open the Power BD record**. Power BD is
+never changed, and a lead already imported is never written again. Imported
+leads show an **Imported** badge, and the new calls appear under **Calls**.
 
-Each chosen lead becomes a call in this drive, marked as set by a person, and
-keeps a link to its Power BD record; Power BD is not changed. Imported leads
-show an **Imported** badge, and the new calls appear under **Calls**.
+The mapping, from `editors/grant-management/lib/powerbd/convert.ts`:
 
-The mapping keeps:
-
-- the Power BD name as the call title, and the programme title with the round
-  label as the call programme;
-- the funder contact's name as the funder, and the opportunity's URL as the
-  call link when `whereToApply` is a web link;
-- `amount` as both the smallest and largest grant; `WATCHING` becomes
-  `UPCOMING`; `TO_EVALUATE`, `DECIDING`, `PREPARING`, `SUBMITTED`,
-  `NEXT_STAGE`, `NO_GO` and `WITHDRAWN` become `OPEN`; and awarded or
-  rejected outcomes become `CLOSED`. A no-go or withdrawal is our decision,
-  not the funder closing the call, so those leads remain in the Calls list;
+- the Power BD name as the call title. A lead without a name is listed by
+  its programme (and round label), or as an untitled opportunity, and the
+  call's title is left for the reading to fill;
+- the programme title as the call programme;
+- the funder contact's name as the funder;
+- `whereToApply` as the call link when it is a web address (`https://` is
+  added when it names no scheme);
+- `amount` as both the smallest and largest grant, a three-letter
+  `currency`, a `fundingRate` from 0 to 100, and `rolling`;
+- the status only when Power BD knows the round is over: `AWARDED` and
+  `REJECTED` close the call. Every other stage is our pipeline, not the
+  funder's word on the call, so the status is left to the reading. The
+  chooser lists `WATCHING` leads as upcoming and the other stages, `NO_GO`
+  and `WITHDRAWN` included, as open;
 - `roundOpenedAt` or, when absent, `expectedOpening` as the opening date;
   cut-off, letter-of-intent and full-proposal steps as deadlines; and
-  expected-result steps as result dates. Internal stage and interview steps
-  are not call dates and are left out;
-- Power BD conditions as person-corrected call conditions numbered `BD-1`,
-  `BD-2`, and so on, citing a `Power BD record` file that links to the
-  opportunity. They can then be judged and worked on like any condition.
+  expected-result steps as result dates. A date without a time of day is
+  kept as a day. Internal stage and interview steps are not call dates and
+  are left out;
+- Power BD conditions as call conditions numbered `BD-1`, `BD-2`, and so on.
+  They are our team's notes, not the funder's words: their source is a
+  marker that is no file of the call, so no job fetches anything for them,
+  and the call screen shows them as **Our note from Power BD**. They can
+  then be judged and worked on like any condition.
 
-Power BD fields with no place in a Grant Call are left out: fit, owner,
-internal go/no-go history, submissions, next steps, instrument and
-confidential items. Confidential items are never copied.
+Every other Power BD field is left out, such as fit, owner, go/no-go
+history, submissions, next steps, instrument and confidential items.
+Confidential items are never copied.
 
 ## Knowledge vault
 
@@ -269,18 +378,28 @@ The knowledge vault is optional. It is provided by
 | `DOCUMENT_PERMISSIONS_ENABLED` | Enforces per-document protection and grants. |
 | `DEFAULT_PROTECTION` | Treats a document without a protection row as protected. |
 | `REQUIRE_AUTHENTICATED_CALLER` | Refuses anonymous API callers with HTTP 401. |
-| `PH_ACCESS_TOKEN` | Admin/publisher bearer token for API calls and signed workflow seeding. |
+| `PH_ACCESS_TOKEN` | Your own bearer for API calls by hand. Never the workflow publisher's. |
+| `PH_RENOWN_PRIVATE_KEY` | The Switchboard's own identity (JSON keypair); unset, `.ph/.keypair.json`. Never a person's or the publisher's key. |
 | `PH_PRIVACY_ENABLED` | Turns on the privacy plugin's erasure requests. |
 | `PH_PRIVACY_DEPLOYMENT_SECRET` | At least 32 random bytes for the privacy plugin. |
-| `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES` | Allows workflow jobs to reach loopback/private services. |
+| `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES` | Lets workflow jobs reach loopback or private addresses. Loopback on your own machine only. |
 | `PH_WORKFLOWS_SECRETS_MASTER_KEY` | Production key for encrypted workflow secrets. |
-| `GRANTS_OPEN_MODE` | Local sign-in-off workflow seeding (`1`). |
-| `GRANTS_SEED_WORKFLOWS` | Set `0` to stop automatic workflow creation. |
+| `PH_NO_DOTENV` | `1` reads no `.env`, for the Switchboard and the seed alike. |
+| `KNOWLEDGE_VAULT_OPEN_MODE` | Local only: opens the vault's REST and file routes to anonymous callers with sign-in off. |
+| `GRANTS_OPEN_MODE` | Local only: `1` seeds the workflows with sign-in off, switched on, with local defaults. |
+| `GRANTS_SEED_WORKFLOWS` | `0`, `false`, `off` or `no` stops the automatic workflow creation. |
+| `GRANTS_SEED_TURN_ON` | Signed: `1` creates the workflows switched on. Unset, they start off. |
+| `GRANTS_PUBLISHER_TOKEN` | The workflow publisher's bearer, made with the publisher's own key. |
+| `GRANTS_PUBLISHER_KEYPAIR` / `GRANTS_PUBLISHER_KEY` | The publisher's keypair, as a file path or inline JSON. Never the Switchboard's. |
+| `GRANTS_APP_URL` | The address people open Grant Management at; the reminder links to it. Required signed. |
 | `GRANTS_MODEL_ENDPOINT` / `GRANTS_MODEL_NAME` / `GRANTS_REVIEWER_MODEL_NAME` | Non-secret Grants connection defaults. |
+| `GRANTS_PRICE_IN_EUR_PER_MILLION` / `GRANTS_PRICE_OUT_EUR_PER_MILLION` | The main model's prices, for the monthly AI spending limit. |
+| `GRANTS_REVIEWER_PRICE_IN_EUR_PER_MILLION` / `GRANTS_REVIEWER_PRICE_OUT_EUR_PER_MILLION` | The reviewer model's prices; unset, the main model's count. |
+| `GRANTS_MAX_OUTPUT_TOKENS` | Sent as `max_tokens` when set. |
 | `GRANTS_VAULT_URL` | Knowledge-vault GraphQL route used by the Grants connection. |
-| `GRANTS_MAIL_FROM` / `GRANTS_SMTP_HOST` / `GRANTS_SMTP_PORT` / `GRANTS_SMTP_TLS` | Reminder sender and SMTP relay defaults. |
-| `GRANTS_ERASURE_URL` | Switchboard GraphQL address the Clean up job calls to erase deleted personal files. |
-| `PH_RENOWN_PRIVATE_KEY` | Optional inline JSON keypair for signed workflow publishing. |
+| `GRANTS_MAIL_FROM` | The reminder's sender. |
+| `GRANTS_SMTP_HOST` / `GRANTS_SMTP_PORT` / `GRANTS_SMTP_TLS` / `GRANTS_SMTP_EMAIL` | The mail server Remind sends through. Signed, no host means no mail connection and no Remind. |
+| `GRANTS_ERASURE_URL` | Only repeated in the start-up hint: the erasure address goes into the Grants connection with its admin key, in Workflow Studio. |
 
 ## Check the setup
 
@@ -298,7 +417,8 @@ Health and smoke checks:
   `REQUIRE_AUTHENTICATED_CALLER=true`.
 - The drive is reachable at `<connect>/d/grant-management`.
 - **Settings → Access** shows a grant after an admin adds an address.
-- The Workflows drive contains the 13 `Grants: …` workflows and the three
-  connections.
+- The Workflows drive contains the `Grants: …` workflows and the three
+  connections: 13 workflows, or 12 when the log says Remind was skipped or no
+  mail host was set.
 - `Settings → Sources` shows a failed source with its last worked time
   instead of an empty list.

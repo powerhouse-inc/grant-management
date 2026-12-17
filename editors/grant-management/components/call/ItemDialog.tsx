@@ -61,6 +61,7 @@ const FACTS: readonly [Exclude<ItemForm["testFact"], "">, string][] = [
   ["SIZE", text.factSize],
   ["EMPLOYEES", text.factEmployees],
   ["TURNOVER", text.factTurnover],
+  ["BALANCE_SHEET_TOTAL", text.factBalanceSheetTotal],
   ["SHARE_CAPITAL", text.factShareCapital],
   ["RESEARCH_STAFF", text.factResearchStaff],
   ["EARLIER_AWARD", text.factEarlierAward],
@@ -511,7 +512,8 @@ export function ItemDialog({
           <div className="gm-stack">
             <p>
               {fill(text.goneConfirmBody, {
-                name: ITEM_KINDS.find(([value]) => value === held.kind)?.[1] ?? "",
+                name:
+                  ITEM_KINDS.find(([value]) => value === held.kind)?.[1] ?? "",
                 number: held.item.number,
               })}
             </p>

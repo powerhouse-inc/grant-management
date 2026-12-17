@@ -60,8 +60,10 @@ export function outcomeOf(
 ): Outcome {
   if (result.stopped !== undefined)
     return { outcome: "STOPPED", reason: result.stopped };
-  if (result.skipped === "NOTHING_TO_READ") return { outcome: "NOTHING_TO_READ" };
-  if (result.skipped === "NOTHING_MISSING") return { outcome: "NOTHING_MISSING" };
+  if (result.skipped === "NOTHING_TO_READ")
+    return { outcome: "NOTHING_TO_READ" };
+  if (result.skipped === "NOTHING_MISSING")
+    return { outcome: "NOTHING_MISSING" };
   return result.set > 0
     ? { outcome: "FOUND", count: result.set }
     : { outcome: "NOTHING_FOUND" };

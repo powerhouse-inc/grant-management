@@ -184,13 +184,15 @@ function StatusBadge({ status }: { status: SourceStatus }) {
 type SourcesPanelProps = {
   /** The Grant Management drive the sources live in. */
   driveId: string;
+  active: boolean;
+  onOpen: () => void;
 };
 
 /**
  * The sources we watch. They live in this drive on the server, so the list
  * comes from the subgraph and every change is written on the server.
  */
-export function SourcesPanel({ driveId }: SourcesPanelProps) {
+export function SourcesPanel({ driveId, active, onOpen }: SourcesPanelProps) {
   const { createDocument } = useDriveCreate();
   const write = useDriveWrite();
   const toast = usePHToast();
@@ -359,9 +361,29 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
     sources.reload();
   }
 
+  if (!active) {
+    // Failed, late and empty checks sort first. Keep a shortcut visible from every section.
+    const row = rows.at(0);
+    const first = row && sourceStatus(row, nowMs);
+    if (
+      !problem &&
+      !error &&
+      first?.kind !== "FAILED" &&
+      first?.kind !== "LATE" &&
+      first?.kind !== "FOUND_NOTHING"
+    )
+      return null;
+    return (
+      <Button className="gm-settings-alert" onClick={onOpen}>
+        <TriangleAlert aria-hidden />
+        {text.checkSources}
+      </Button>
+    );
+  }
+
   return (
     <Panel className="gm-stack">
-      <div className="gm-between">
+      <div className="gm-between gm-settings-head">
         <div>
           <h2>{text.sourcesHeading}</h2>
           <p className="gm-note">{text.sourcesNote}</p>
@@ -419,7 +441,7 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
       )}
 
       {rows.length > 0 && (
-        <div className="gm-stack-sm">
+        <div className="gm-settings-rows">
           {rows.map((row) => {
             const status = sourceStatus(row, nowMs);
             const preset = presetOf(row);
@@ -436,7 +458,7 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
                     <strong>{row.title ?? row.url ?? row.id}</strong>
                     <StatusBadge status={status} />
                   </div>
-                  <div className="gm-row gm-wrap-row">
+                  <div className="gm-row gm-wrap-row gm-settings-actions">
                     <label className="gm-check">
                       <input
                         type="checkbox"
@@ -587,7 +609,9 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
                 onClick={() => void remove()}
               >
                 <Trash2 size={15} aria-hidden />
-                {busy === deleting.id ? strings.common.saving : text.sourceDelete}
+                {busy === deleting.id
+                  ? strings.common.saving
+                  : text.sourceDelete}
               </Button>
             </div>
           </div>

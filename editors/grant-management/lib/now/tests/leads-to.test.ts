@@ -19,6 +19,11 @@ const onCall = (applicationId: string | null = "app-1") => ({
   callId: "call-1",
   applicationId,
 });
+/** The call, opened on its decision. */
+const toDecide = (applicationId: string | null = "app-1") => ({
+  ...onCall(applicationId),
+  focus: "decision",
+});
 const onApplication = (applicationId = "app-1") => ({
   screen: "application",
   applicationId,
@@ -42,14 +47,14 @@ describe("leadsTo", () => {
   });
 
   it.each(["DECISION_OVERDUE", "SUGGESTION"] as const)(
-    "opens the call, with its application, for %s",
+    "opens the call on its decision, with its application, for %s",
     (kind) => {
       expect(
         leadsTo(
           item(kind, { applicationId: "app-1", callId: "call-1" }),
           context,
         ),
-      ).toEqual(onCall());
+      ).toEqual(toDecide());
     },
   );
 
@@ -63,7 +68,7 @@ describe("leadsTo", () => {
     const base = { applicationId: "app-1", callId: "call-1" };
     expect(
       leadsTo(item("DEADLINE", { ...base, what: "DECIDE_BY" }), context),
-    ).toEqual(onCall());
+    ).toEqual(toDecide());
     expect(
       leadsTo(item("DEADLINE", { ...base, what: "CUT_OFF" }), context),
     ).toEqual(onApplication());

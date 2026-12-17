@@ -93,7 +93,11 @@ function momentOf(
   const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(text);
   const midnightUtc = at.endsWith("T00:00:00.000Z");
   if (dayOnly || (midnightUtc && (timeZone === null || timeZone === "UTC"))) {
-    return { at: dayIsoOf(text) ?? at, timeKnown: false, timeZone: timeZone ?? "UTC" };
+    return {
+      at: dayIsoOf(text) ?? at,
+      timeKnown: false,
+      timeZone: timeZone ?? "UTC",
+    };
   }
   return { at, timeKnown: true, timeZone: timeZone ?? "UTC" };
 }

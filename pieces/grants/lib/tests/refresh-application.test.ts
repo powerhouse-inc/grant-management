@@ -1,3 +1,4 @@
+import { GrantEvidence } from "document-models/grant-evidence";
 import { describe, expect, it } from "vitest";
 import { TYPES } from "../documents.js";
 import {
@@ -310,6 +311,16 @@ describe("Refresh application, where a model may judge", () => {
     expect(w.wrote("settings")).toEqual(["RECORD_SPENDING"]);
   });
 
+  it("judges no condition the call dropped, and asks no model when none is left", async () => {
+    const w = scene({ callRule: "DISCLOSE" });
+    w.act("call", asAlice(CALL.correctItem({ id: "c3", gone: true })));
+    const result = await refreshApplication(w.ports, "application");
+    expect(result).toMatchObject({ judgedByCode: 2, judgedByModel: 0 });
+    expect(result).not.toHaveProperty("stopped");
+    expect(judgementOf(w, "c3")).toBeUndefined();
+    expect(w.sent).toHaveLength(0);
+  });
+
   it("turns a judgement without proof on the page into not known", async () => {
     const w = scene({ callRule: "ALLOWED" })
       .file("letter", { ...OPEN, kind: "LETTER" }, [SUPPORT])
@@ -532,11 +543,19 @@ describe("Refresh application runs the coded checks", () => {
     expect(open.id).toBe("code-row.missing-row-a-964d58ed");
   });
 
-  it("names a personal file by its type only", async () => {
+  it("never names a personal file, not even by its extension", async () => {
     const w = scene({ stage: "PREPARING", callRule: "BANNED" }).file(
       "cv",
       { kind: "CV", confidential: true, personal: true },
       ["A CV."],
+    );
+    w.act(
+      "cv",
+      asAlice(
+        GrantEvidence.actions.setDetails({
+          validUntil: "2027-01-01T00:00:00.000Z",
+        }),
+      ),
     );
     w.act(
       "application",
@@ -549,8 +568,13 @@ describe("Refresh application runs the coded checks", () => {
       ),
     );
     await refreshApplication(w.ports, "application");
-    const text = JSON.stringify(w.application("application").findings);
+    const findings = w.application("application").findings;
+    const text = JSON.stringify(findings);
     expect(text).not.toContain("cv.pdf");
+    expect(text).not.toContain("A personal file.");
+    expect(findings.map((each) => each.text)).toContain(
+      "A personal file expires on 2027-01-01, before the deadline on 2027-06-10.",
+    );
   });
 });
 

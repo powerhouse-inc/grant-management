@@ -17,11 +17,16 @@ export type VaultRoute = { args: Record<string, unknown> } | { refusal: string }
 const NOT_A_VAULT =
   "Refused: that drive is the Grant Management drive, not a vault. Read its records with getDocuments and getDocument, what was added or changed with getRecentChanges, and who changed a record with getRecordHistory; leave driveId out to read the vault named in Settings.";
 const NO_VAULT =
-  "Refused: no vault is named in Grant Management's Settings, so there is no vault to read. Tell the user to name one under Settings, or pass the driveId of a vault they name.";
+  "Refused: no vault is named in Grant Management's Settings, so there is no vault to read. Tell the user to name one under Settings.";
+
+const OTHER_VAULT =
+  "Refused: the vault tools read the vault named in Grant Management's Settings only, whose approved topics say what AI may read. Leave driveId out.";
 
 /**
- * A vault tool's call with the drive it reads: the one it names, or else the
- * vault in Settings. The Grant Management drive is never read as a vault.
+ * A vault tool's call with the drive it reads: always the vault in Settings,
+ * whose approved topics decide what AI may read. A call naming another drive
+ * (the Grant Management drive, another vault, even the vault by its slug) is
+ * refused.
  */
 export function routeVaultCall(
   args: Record<string, unknown>,
@@ -30,7 +35,7 @@ export function routeVaultCall(
   const named =
     typeof args.driveId === "string" && args.driveId !== "" ? args.driveId : null;
   if (named === driveId) return { refusal: NOT_A_VAULT };
-  if (named) return { args };
   if (!vaultDriveId) return { refusal: NO_VAULT };
+  if (named !== null && named !== vaultDriveId) return { refusal: OTHER_VAULT };
   return { args: { ...args, driveId: vaultDriveId } };
 }

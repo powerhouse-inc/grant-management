@@ -36,7 +36,7 @@ export function FindFacts({
   const unconfirmed = facts.filter((fact) => fact.confirmedBy == null).length;
 
   return (
-    <div className="gm-list-item gm-stack-sm">
+    <div className="gm-co-find gm-stack-sm">
       <div className="gm-between">
         <p>
           <strong>{text.missingFactsLabel}:</strong>{" "}

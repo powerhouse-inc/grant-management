@@ -1,7 +1,10 @@
 /**
- * The two ways the Call screen writes. An application lives in the company
- * drive, so it is changed through Connect's reactor. A call lives on the
- * server only, so it is changed there, signed by the person.
+ * The two ways the Call screen writes. Calls and applications both live in
+ * the one Grant Management drive on the server (ADR 0004). An application
+ * is open in the drive the screen shows, so it is changed through the
+ * drive's writer. A call is read through the `grants` subgraph and not held
+ * by the screen, so it is changed on the server directly, signed by the
+ * person.
  *
  * Both answer the same way: null when the change applied, or the refusal
  * in plain words. A refusal is never dropped.
@@ -14,7 +17,7 @@ import type { DriveWrite } from "../data/driveData.js";
 
 export type Refusal = string | null;
 
-/** Applies actions to an application in the company drive. */
+/** Applies actions to an application of the drive. */
 export async function sendToApplication(
   write: DriveWrite,
   applicationId: string,

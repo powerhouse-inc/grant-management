@@ -25,6 +25,7 @@ const SIZES = ["MICRO", "SMALL", "MEDIUM", "LARGE"];
 const NUMBERS: readonly TestedFact[] = [
   "EMPLOYEES",
   "TURNOVER",
+  "BALANCE_SHEET_TOTAL",
   "SHARE_CAPITAL",
   "RESEARCH_STAFF",
 ];

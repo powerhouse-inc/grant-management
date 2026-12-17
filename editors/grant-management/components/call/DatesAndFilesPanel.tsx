@@ -3,6 +3,7 @@ import {
   CalendarClock,
   Download,
   ExternalLink,
+  FilePlus,
   FileText,
   Pencil,
   Plus,
@@ -33,9 +34,16 @@ function whenOf(date: CallDate, now: string): string {
   const info = deadlineInfo(date, { now });
   if (info === null) return dateLabel(date);
   if (info.kind === "dated") {
-    return `${info.funderTime ?? ""} · ${info.ourTime ?? ""}`;
+    return fill(text.dateWhenTimed, {
+      funder: info.funderTime ?? "",
+      ours: info.ourTime ?? "",
+    });
   }
-  return `${info.dateOnly ?? ""} (${info.funderZone ?? ""}) · ${strings.common.timeNotGiven}`;
+  return fill(text.dateWhenDayOnly, {
+    day: info.dateOnly ?? "",
+    zone: info.funderZone ?? "",
+    noTime: strings.common.timeNotGiven,
+  });
 }
 
 /**
@@ -55,6 +63,9 @@ export function DatesAndFilesPanel({
   onRequestReading,
   onRequestFetch,
   onOpenPage,
+  writeOff,
+  onAddFile,
+  onDownloadCopy,
 }: {
   call: CallState;
   callId: string;
@@ -69,6 +80,11 @@ export function DatesAndFilesPanel({
   onRequestReading: () => void;
   onRequestFetch: () => void;
   onOpenPage: (page: PageRef, words: string) => void;
+  /** Why the call can't be written now, such as being signed out. */
+  writeOff: string | undefined;
+  onAddFile: () => void;
+  /** Saves the copy of an uploaded file the server keeps. */
+  onDownloadCopy: (file: CallState["files"][number]) => void;
 }) {
   const dates = call.dates.toSorted((a, b) => a.at.localeCompare(b.at));
   const canFetch = call.files.some((file) => file.url);
@@ -77,11 +93,16 @@ export function DatesAndFilesPanel({
     <div className="gm-call-two">
       <Panel className="gm-stack-sm">
         <div className="gm-between">
-          <h2 className="gm-row">
+          <h2 id="gm-call-dates" tabIndex={-1} className="gm-row">
             <CalendarClock size={18} aria-hidden />
             {text.datesHeading}
           </h2>
-          <Button kind="quiet" onClick={onAddDate}>
+          <Button
+            kind="quiet"
+            disabled={writeOff !== undefined}
+            title={writeOff}
+            onClick={onAddDate}
+          >
             <Plus size={15} aria-hidden />
             {text.addDate}
           </Button>
@@ -100,6 +121,11 @@ export function DatesAndFilesPanel({
                   <div>
                     <strong>{DATE_KINDS[date.kind]}</strong>
                     <div>{whenOf(date, now)}</div>
+                    {date.source?.words && (
+                      <p className="gm-note gm-call-break">
+                        {fill(text.dateQuoted, { words: date.source.words })}
+                      </p>
+                    )}
                     <div className="gm-row gm-wrap-row">
                       {date.id === aimedDateId && (
                         <span className="gm-badge" data-tone="blue">
@@ -146,6 +172,8 @@ export function DatesAndFilesPanel({
                       aria-label={fill(text.correctDateOf, {
                         name: DATE_KINDS[date.kind],
                       })}
+                      disabled={writeOff !== undefined}
+                      title={writeOff}
                       onClick={() => onCorrectDate(date)}
                     >
                       <Pencil size={15} aria-hidden />
@@ -165,6 +193,15 @@ export function DatesAndFilesPanel({
             <FileText size={18} aria-hidden />
             {text.filesHeading}
           </h2>
+          <Button
+            kind="quiet"
+            disabled={writeOff !== undefined}
+            title={writeOff}
+            onClick={onAddFile}
+          >
+            <FilePlus size={15} aria-hidden />
+            {text.addFile}
+          </Button>
         </div>
         {call.files.length === 0 ? (
           <p className="gm-note">{text.noFilesYet}</p>
@@ -206,6 +243,18 @@ export function DatesAndFilesPanel({
                         {text.readFile}
                       </Button>
                     )}
+                    {file.copy && (
+                      <Button
+                        kind="quiet"
+                        aria-label={fill(text.downloadCopyOf, {
+                          name: file.name,
+                        })}
+                        onClick={() => onDownloadCopy(file)}
+                      >
+                        <Download size={15} aria-hidden />
+                        {text.downloadCopy}
+                      </Button>
+                    )}
                     {file.url && (
                       <a
                         href={file.url}
@@ -225,14 +274,23 @@ export function DatesAndFilesPanel({
         <p className="gm-note">{text.filesNote}</p>
         <div className="gm-actions">
           <Button
-            disabled={run.busy || fetchRuns || !canFetch}
+            disabled={
+              run.busy || fetchRuns || !canFetch || writeOff !== undefined
+            }
+            title={writeOff}
             onClick={onRequestFetch}
           >
             <Download size={15} aria-hidden />
             {fetchRuns ? text.fetchRunning : text.requestFetch}
           </Button>
           <Button
-            disabled={run.busy || readingRuns || call.files.length === 0}
+            disabled={
+              run.busy ||
+              readingRuns ||
+              call.files.length === 0 ||
+              writeOff !== undefined
+            }
+            title={writeOff}
             onClick={onRequestReading}
           >
             <RefreshCw size={15} aria-hidden />

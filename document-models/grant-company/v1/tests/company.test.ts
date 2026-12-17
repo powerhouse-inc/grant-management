@@ -388,6 +388,18 @@ describe("Grant Company v1 facts", () => {
       value: "3",
     });
     expect(ConfirmedFactDiffers.is(last(sameLabel))).toBe(true);
+    // An OTHER fact without a label is about something else again.
+    const unlabelled = set(document, { id: "f-4", key: "OTHER", value: "9" });
+    expect(unlabelled.state.global.facts).toHaveLength(2);
+    const confirmedUnlabelled = reducer(
+      unlabelled,
+      signed(actions.confirmFact({ id: "f-4" }), ALICE),
+    );
+    expect(
+      ConfirmedFactDiffers.is(
+        last(set(confirmedUnlabelled, { id: "f-5", key: "OTHER", value: "8" })),
+      ),
+    ).toBe(true);
   });
 
   it("lets a person correct a confirmed fact by removing it first", () => {
@@ -484,6 +496,25 @@ describe("Grant Company v1 awards and signers", () => {
     expect(document.state.global.awards[0]).toMatchObject({
       amount: 0,
       currency: "EUR",
+    });
+    document = reducer(
+      document,
+      actions.setAward({
+        ...award,
+        source: {
+          kind: "EVIDENCE",
+          documentId: "evidence-1",
+          fileId: "file-1",
+          page: 1,
+          quote: "awarded",
+          seenAt,
+        },
+      }),
+    );
+    expect(document.state.global.awards[0].source).toMatchObject({
+      kind: "EVIDENCE",
+      fileId: "file-1",
+      page: 1,
     });
     document = reducer(document, actions.removeAward({ id: "a-1" }));
     expect(document.state.global.awards).toStrictEqual([]);

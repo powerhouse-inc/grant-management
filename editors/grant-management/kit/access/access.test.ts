@@ -7,6 +7,7 @@ import {
   readAddress,
   readAnswer,
   refusesReading,
+  lockOf,
   rosterRows,
   shortAddress,
   VIEW_ONLY,
@@ -66,12 +67,21 @@ describe("rosterRows", () => {
   it("sorts equal levels by address", () => {
     const same = rosterRows(
       [
-        { ...grants[0], userAddress: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
-        { ...grants[0], userAddress: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+        {
+          ...grants[0],
+          userAddress: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        },
+        {
+          ...grants[0],
+          userAddress: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        },
       ],
       undefined,
     );
-    expect(same.map((r) => r.address.slice(0, 6))).toEqual(["0xaaaa", "0xbbbb"]);
+    expect(same.map((r) => r.address.slice(0, 6))).toEqual([
+      "0xaaaa",
+      "0xbbbb",
+    ]);
     expect(same[0].grantedBy).not.toBe("you");
   });
 });
@@ -182,7 +192,10 @@ describe("peopleWithoutEdit", () => {
   const A = "0x" + "a".repeat(40);
   const B = "0x" + "b".repeat(40);
   const C = "0x" + "c".repeat(40);
-  const grant = (userAddress: string, permission: "READ" | "WRITE" | "ADMIN") => ({
+  const grant = (
+    userAddress: string,
+    permission: "READ" | "WRITE" | "ADMIN",
+  ) => ({
     documentId: "drive-1",
     userAddress,
     permission,
@@ -198,12 +211,49 @@ describe("peopleWithoutEdit", () => {
       { name: "Cy again", address: C },
       { name: "No address", address: null },
     ];
-    const grants = [grant(A, "ADMIN"), grant(B, "READ"), grant(B, "WRITE"), grant(C, "READ")];
+    const grants = [
+      grant(A, "ADMIN"),
+      grant(B, "READ"),
+      grant(B, "WRITE"),
+      grant(C, "READ"),
+    ];
     expect(peopleWithoutEdit(people, grants)).toEqual([
       { name: "Cy", address: C, level: "READ" },
     ]);
     expect(peopleWithoutEdit([{ name: "Ben", address: B }], [])).toEqual([
       { name: "Ben", address: B, level: null },
     ]);
+  });
+});
+
+describe("lockOf", () => {
+  const row = (level: "READ" | "WRITE" | "ADMIN", isYou = false) => ({
+    level,
+    isYou,
+  });
+
+  it("locks your own row whatever its level", () => {
+    expect(lockOf(row("READ", true), [row("ADMIN"), row("READ", true)])).toBe(
+      "OWN",
+    );
+    expect(lockOf(row("ADMIN", true), [row("ADMIN", true), row("ADMIN")])).toBe(
+      "OWN",
+    );
+  });
+
+  it("locks the only admin, so somebody can still change the list", () => {
+    expect(lockOf(row("ADMIN"), [row("ADMIN"), row("WRITE", true)])).toBe(
+      "LAST_ADMIN",
+    );
+  });
+
+  it("leaves an admin free when there is another, and any other level", () => {
+    expect(
+      lockOf(row("ADMIN"), [row("ADMIN"), row("ADMIN", true)]),
+    ).toBeUndefined();
+    expect(
+      lockOf(row("WRITE"), [row("WRITE"), row("ADMIN", true)]),
+    ).toBeUndefined();
+    expect(lockOf(row("READ"), [row("READ")])).toBeUndefined();
   });
 });

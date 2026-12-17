@@ -419,10 +419,17 @@ export function DeadlineDisplay({
               <em>{strings.common.timeNotGiven}</em>
             </span>
             <span className="gm-note">
-              {strings.common.funderTime}: {deadline.funderZone} ·{" "}
-              {strings.common.ourTime}: {deadline.ourZone}
+              {deadline.funderZone === deadline.ourZone
+                ? `${strings.common.timeZone}: ${deadline.funderZone}`
+                : `${strings.common.funderTime}: ${deadline.funderZone} · ${strings.common.ourTime}: ${deadline.ourZone}`}
             </span>
           </>
+        ) : deadline.funderTime === deadline.ourTime ? (
+          // The two times name their zone, so equal text means one zone.
+          <span>
+            <span className="gm-note">{strings.common.bothTime}: </span>
+            <strong>{deadline.funderTime}</strong>
+          </span>
         ) : (
           <>
             <span>

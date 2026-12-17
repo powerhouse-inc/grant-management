@@ -45,7 +45,9 @@ function input(evidence: Record<string, RuleEvidence>): CheckInput {
           askedById: "req-2",
           mandatory: true,
           state: "DRAFTED",
-          statements: [{ id: "s", text: "One two three four.", madeBy: "MODEL" }],
+          statements: [
+            { id: "s", text: "One two three four.", madeBy: "MODEL" },
+          ],
           evidenceIds: ["ev-1", "ev-gone", "ev-2"],
         },
       ],
@@ -110,9 +112,9 @@ describe("the words of a coded finding", () => {
   });
 
   it("names an item without a number as this item, and a file without a name as a file", () => {
-    expect(
-      sayFinding("row.missing", { number: null }, FINDING_WORDS),
-    ).toBe("This item is required and isn't confirmed.");
+    expect(sayFinding("row.missing", { number: null }, FINDING_WORDS)).toBe(
+      "This item is required and isn't confirmed.",
+    );
     expect(sayFinding("evidence.unsigned", { file: null }, FINDING_WORDS)).toBe(
       "A file isn't signed.",
     );

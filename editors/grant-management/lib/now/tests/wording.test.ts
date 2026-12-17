@@ -52,10 +52,10 @@ describe("describeNow", () => {
     }
   });
 
-  it("marks only a suggestion and a drafting question as a model's own words", () => {
+  it("marks only a drafting question as a model's own words; a suggestion's reason is code's", () => {
     for (const kind of ALL_KINDS) {
       expect(describeNow(item(kind), context).byModel, kind).toBe(
-        kind === "SUGGESTION" || kind === "QUESTION",
+        kind === "QUESTION",
       );
     }
   });

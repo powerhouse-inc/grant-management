@@ -39,6 +39,30 @@ function memoryStorage(failing = false) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("base URLs: plain http only on this machine", () => {
+  it("refuses plain http to another host, which would send the conversation unencrypted", () => {
+    expect(normalizeBaseUrl("http://models.example.org/v1")).toBe("");
+    expect(normalizeBaseUrl("http://192.168.1.20:8080")).toBe("");
+    expect(normalizeBaseUrl("http://localhost.example.org:8080")).toBe("");
+  });
+
+  it("keeps https anywhere, and http on this machine", () => {
+    expect(normalizeBaseUrl("https://models.example.org/v1")).toBe("https://models.example.org/v1");
+    for (const host of ["localhost:8080", "127.0.0.1:8080", "[::1]:8080", "0.0.0.0:8080", "llama.localhost:8080"])
+      expect(normalizeBaseUrl(`http://${host}`)).toBe(`http://${host}/v1`);
+    expect(isLocalEndpoint("http://llama.localhost:8080/v1")).toBe(true);
+  });
+
+  it("drops a kept server that answers over plain http from another host", () => {
+    const { storage } = memoryStorage();
+    storage.setItem(
+      "gm:chat-servers:ann",
+      JSON.stringify({ active: "http://models.example.org/v1", own: [{ baseUrl: "http://models.example.org/v1", apiKey: null, model: "m" }] }),
+    );
+    expect(localConnections(() => storage).read("ann")).toEqual({ active: null, own: [] });
+  });
+});
+
 describe("base URLs and local discovery", () => {
   it("normalizes bases and distinguishes loopback from remote servers", () => {
     expect(normalizeBaseUrl(" localhost:11434/ ")).toBe(baseUrl);

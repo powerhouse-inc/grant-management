@@ -44,6 +44,7 @@ The specification gives the Call model's state, operations and rules. Building i
 - **Null empties a field and a field left out is unchanged** in a person's corrections. A job's missing field is left alone, so a job can't empty a field.
 - **A range is refused** when the minimum is above the maximum or an amount is negative. The funding rate is a percentage: 70 means 70%.
 - **Any difference in an item counts as a change,** its quoted words and page included. A re-reading that quotes slightly different words reopens the rows that depend on the item.
+- **A condition can test the balance sheet total.** The company keeps `BALANCE_SHEET_TOTAL` as a fact, and calls set limits on it, such as the EU's small-company ceiling. The specification's `TestedFact` leaves it out, so a condition on it could only be judged by a person or a model. It is added as a number tested by year, like turnover. A call stored before has no such test, so nothing changes for it. The company's other facts left out (name, tax and registration numbers, the PIC, the address and `OTHER`) identify the company and are no condition's test.
 
 ## Consequences
 

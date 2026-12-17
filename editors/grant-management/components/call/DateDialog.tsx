@@ -10,7 +10,7 @@ import type {
   DateForm,
   NewDate,
 } from "../../lib/call/corrections.js";
-import type { CallDate, DateKind } from "../../lib/call/types.js";
+import type { CallDate, CallFile, DateKind } from "../../lib/call/types.js";
 import { Button, Dialog } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { Refused } from "./shared.js";
@@ -39,6 +39,7 @@ function knownZones(): string[] {
 export function DateDialog({
   date,
   defaultZone,
+  files,
   busy,
   refusal,
   newId,
@@ -49,6 +50,8 @@ export function DateDialog({
   /** The date to correct, or null to add one. */
   date: CallDate | null;
   defaultZone: string;
+  /** The call's files, to say which one the funder's words are in. */
+  files: readonly CallFile[];
   busy: boolean;
   refusal: string | undefined;
   newId: () => string;
@@ -57,7 +60,7 @@ export function DateDialog({
   onClose: () => void;
 }) {
   const [form, setForm] = useState<DateForm>(() =>
-    dateFormOf(date, defaultZone),
+    dateFormOf(date, defaultZone, files.at(0)?.id ?? ""),
   );
   const [problem, setProblem] = useState<string>();
   const zones = useMemo(() => knownZones(), []);
@@ -160,6 +163,47 @@ export function DateDialog({
             />
           </label>
         )}
+        <fieldset className="gm-call-fieldset">
+          <legend>{text.fieldQuoteOptional}</legend>
+          {files.length === 0 ? (
+            <p className="gm-note">{text.itemNeedsFile}</p>
+          ) : (
+            <>
+              <div className="gm-call-grid">
+                <label>
+                  {text.fieldQuoteFile}
+                  <select
+                    value={form.quoteFileId}
+                    onChange={(e) => set("quoteFileId", e.target.value)}
+                  >
+                    {files.map((file) => (
+                      <option key={file.id} value={file.id}>
+                        {file.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {text.fieldQuotePage}
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={form.quotePage}
+                    onChange={(e) => set("quotePage", e.target.value)}
+                  />
+                </label>
+              </div>
+              <label>
+                {text.fieldQuoteWords}
+                <textarea
+                  rows={2}
+                  value={form.quoteWords}
+                  onChange={(e) => set("quoteWords", e.target.value)}
+                />
+              </label>
+            </>
+          )}
+        </fieldset>
         {date !== null && (
           <label className="gm-check">
             <input

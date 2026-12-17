@@ -8,18 +8,32 @@
 
 export type NavId = "Now" | "Calls" | "Applications" | "Company" | "Settings";
 
+/** Which calls the Calls list shows: open, ruled out, or over. */
+export type CallsShow = "open" | "ruled-out" | "closed";
+
+const CALLS_SHOWS: readonly CallsShow[] = ["open", "ruled-out", "closed"];
+
+/** The part of the Call screen to bring into view when it opens. */
+export type CallFocus = "decision";
+
 export type Route =
   | { screen: "now" }
   | {
       screen: "calls";
-      show: "open" | "ruled-out";
+      show: CallsShow;
       /** The text the calls are searched for, when there is one. */
       search?: string;
     }
   | { screen: "applications" }
   | { screen: "company"; companyId: string | null }
   | { screen: "settings" }
-  | { screen: "call"; callId: string; applicationId: string | null }
+  | {
+      screen: "call";
+      callId: string;
+      applicationId: string | null;
+      /** The part to bring into view, such as the decision when sent to decide. */
+      focus?: CallFocus;
+    }
   | { screen: "application"; applicationId: string };
 
 export const ROUTE_KEYS = [
@@ -29,6 +43,7 @@ export const ROUTE_KEYS = [
   "gmCompany",
   "gmShow",
   "gmSearch",
+  "gmFocus",
 ];
 
 export const HOME: Route = { screen: "now" };
@@ -45,7 +60,7 @@ export function routeFromParams(params: Record<string, string>): Route {
       const search = filled(params.gmSearch);
       return {
         screen: "calls",
-        show: params.gmShow === "ruled-out" ? "ruled-out" : "open",
+        show: CALLS_SHOWS.find((each) => each === params.gmShow) ?? "open",
         ...(search === null ? {} : { search }),
       };
     }
@@ -59,7 +74,14 @@ export function routeFromParams(params: Record<string, string>): Route {
       // A call link without its id has nothing to show.
       return callId === null
         ? { screen: "calls", show: "open" }
-        : { screen: "call", callId, applicationId };
+        : {
+            screen: "call",
+            callId,
+            applicationId,
+            ...(params.gmFocus === "decision"
+              ? { focus: "decision" as const }
+              : {}),
+          };
     case "application":
       return applicationId === null
         ? { screen: "applications" }
@@ -86,7 +108,7 @@ export function paramsOfRoute(
       return {
         ...none,
         gm: "calls",
-        gmShow: route.show === "ruled-out" ? "ruled-out" : undefined,
+        gmShow: route.show === "open" ? undefined : route.show,
         gmSearch: route.search?.trim() ? route.search : undefined,
       };
     case "applications":
@@ -105,6 +127,7 @@ export function paramsOfRoute(
         gm: "call",
         gmCall: route.callId,
         gmApp: route.applicationId ?? undefined,
+        gmFocus: route.focus,
       };
     case "application":
       return { ...none, gm: "application", gmApp: route.applicationId };
@@ -192,11 +215,7 @@ export function startTrail(key: string): Trail {
 }
 
 /** The trail after the app opened `key`: pushed as a new entry, or in place of the top one. */
-export function trailOpened(
-  trail: Trail,
-  key: string,
-  replace = false,
-): Trail {
+export function trailOpened(trail: Trail, key: string, replace = false): Trail {
   const below = replace ? trail.back.slice(0, -1) : trail.back;
   return { back: [...below, key], forward: [] };
 }

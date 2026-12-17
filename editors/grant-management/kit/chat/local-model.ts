@@ -23,13 +23,16 @@ export const LOCAL_SERVERS = [
 
 export type ServerKind = (typeof LOCAL_SERVERS)[number]["id"] | "other";
 
-const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:\d+)?$/i;
+const LOCAL_HOST =
+  /^(localhost|[a-z0-9-]+(\.[a-z0-9-]+)*\.localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:\d+)?$/i;
 
 /**
  * What people paste is rarely the exact base: a bare origin, a URL with the
  * `/chat/completions` tail, a host without a scheme. This is the base every
  * OpenAI-compatible server exposes, `…/v1`, with http for a local host
- * (nobody runs TLS on localhost:11434) and https for any other.
+ * (nobody runs TLS on localhost:11434) and https for any other. Plain http
+ * to any other host is refused (empty): the conversation, records included,
+ * would cross the network unencrypted.
  */
 export function normalizeBaseUrl(raw: string): string {
   let text = raw.trim();
@@ -43,6 +46,7 @@ export function normalizeBaseUrl(raw: string): string {
   try {
     const url = new URL(text);
     if (url.username || url.password) return "";
+    if (url.protocol === "http:" && !LOCAL_HOST.test(url.host)) return "";
     const path = url.pathname
       .replace(/\/+$/, "")
       .replace(/\/chat\/completions$/i, "")

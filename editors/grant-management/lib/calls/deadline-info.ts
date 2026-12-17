@@ -21,6 +21,23 @@ export type CutOffLike = {
   timeZone: string | null;
 };
 
+/** Timed values include the zone name, so equal clock times in distinct
+ * zones still need both labels. A date without a time has separate zones. */
+export function sharedDeadlineTime(due: ListDeadline): string | null {
+  if (due.kind === "dated" && due.funderTime === due.ourTime) {
+    return due.funderTime ?? null;
+  }
+  if (
+    due.kind === "no_time" &&
+    due.funderZone === due.ourZone &&
+    due.funderZone &&
+    due.dateOnly
+  ) {
+    return `${due.dateOnly} (${due.funderZone})`;
+  }
+  return null;
+}
+
 const shown = (side: { day: string; time: string | null; zone: string }) =>
   `${formatDay(side.day)}, ${side.time ?? ""} (${side.zone})`;
 

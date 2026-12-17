@@ -272,7 +272,9 @@ export async function grantsCalls(
     {
       now: host.now(),
       show:
-        args.show === "RULED_OUT" || args.show === "CLOSED" ? args.show : "OPEN",
+        args.show === "RULED_OUT" || args.show === "CLOSED"
+          ? args.show
+          : "OPEN",
       text: args.text,
       limit: args.limit,
       ruledOutFor,

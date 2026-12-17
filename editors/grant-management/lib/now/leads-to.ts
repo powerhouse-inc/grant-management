@@ -26,7 +26,9 @@ export type LeadsContext = {
 
 const SETTINGS: Route = { screen: "settings" };
 
-function onCall(item: GrantsNowItem): Route | null {
+type CallRoute = Extract<Route, { screen: "call" }>;
+
+function onCall(item: GrantsNowItem): CallRoute | null {
   return item.callId === null
     ? null
     : {
@@ -34,6 +36,12 @@ function onCall(item: GrantsNowItem): Route | null {
         callId: item.callId,
         applicationId: item.applicationId,
       };
+}
+
+/** The call, opened on its decision: where a decider says go or no-go. */
+function toDecide(item: GrantsNowItem): CallRoute | null {
+  const call = onCall(item);
+  return call === null ? null : { ...call, focus: "decision" };
 }
 
 function onApplication(item: GrantsNowItem): Route | null {
@@ -83,11 +91,11 @@ export function leadsTo(
       return onApplication(item);
     case "DECISION_OVERDUE":
     case "SUGGESTION":
-      return onCall(item) ?? onApplication(item);
+      return toDecide(item) ?? onApplication(item);
     case "DEADLINE":
       // A decision is taken on the call. A closing deadline is met on the application.
       return item.what === "DECIDE_BY"
-        ? (onCall(item) ?? onApplication(item))
+        ? (toDecide(item) ?? onApplication(item))
         : onApplication(item);
     case "MISSED_TO_EXPLAIN":
     case "EVIDENCE_EXPIRING":

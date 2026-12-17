@@ -39,16 +39,17 @@ This runs Vetra Studio and a Switchboard. Everything lives in the one Grant Mana
 
 ### Background jobs locally
 
-Copy `.env.example` to `.env` before starting. With sign-in off and `GRANTS_OPEN_MODE=1`, `npm run vetra` creates the Grants connection, a reactor connection that may write, the SMTP mail connection and all 13 workflows from `pieces/grants/lib/workflows.ts` in the Switchboard's Workflows drive, switched on. `node scripts/seed-workflows.mjs` does the same against a running Switchboard; `--force` brings back what you deleted.
+Copy `.env.example` to `.env` and uncomment its LOCAL ONLY lines before starting. With sign-in off and `GRANTS_OPEN_MODE=1`, `npm run vetra` creates the Grants connection, a reactor connection that may write, the SMTP mail connection and the 13 workflows from `pieces/grants/lib/workflows.ts` in the Switchboard's Workflows drive, switched on, while that drive holds none of them yet. Remind is skipped when the SMTP piece hasn't loaded within 15 seconds. The seed decides from the drive itself: once any Grant workflow is there, a missing one was deleted and comes back only with `node scripts/seed-workflows.mjs --force`. Every write is checked, so a rejected action stops the seed with the reducer's message.
 
-With sign-in on, the same script publishes the workflows **signed in** with the publisher's bearer token and keypair: `node scripts/seed-workflows.mjs --token "$PH_ACCESS_TOKEN" --keypair .ph/.keypair.json` (or set `PH_ACCESS_TOKEN` in `.env`). Each action carries the publisher's signature, so the workflow runtime treats that person as the run's user when document permissions are enforced. Keep the Switchboard's own identity on its own keypair, separate from the publisher's, and keep it off every people list. People who need the app get access to the drive under **Settings → Access**.
+With sign-in on, the workflows are published **signed** by a separate publisher: a Renown account of its own, not an admin, with its own keypair (`GRANTS_PUBLISHER_TOKEN` and `GRANTS_PUBLISHER_KEYPAIR`). The publisher is never the Switchboard: a job's writes are signed by the Switchboard's own key (`.ph/.keypair.json` or `PH_RENOWN_PRIVATE_KEY`), so the seed never reads that key and refuses to sign with it. Signed, the seed uses no local default, needs `GRANTS_APP_URL`, and creates the workflows switched off unless `GRANTS_SEED_TURN_ON=1`. See [SETUP.md](SETUP.md#the-workflow-publisher).
 
-The connections are created with non-secret values from `.env` (model endpoint and names, prices, local knowledge vault graph route, reminder sender, app address, SMTP host and port). Real keys do not go in `.env`: paste the model key into the Grants connection in Workflow Studio, the SMTP password into the mail connection if the server needs one, and the vault and erasure keys there when their addresses need them. Until the model key is real, model jobs fail at their first call. `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES=127.0.0.1/32,::1/128` lets the workflow runtime reach the local vault, model or mail relay. `GRANTS_SEED_WORKFLOWS=0` turns the automatic creation off.
+The connections are created with non-secret values from `.env` (model endpoint and names, prices, knowledge vault graph route, reminder sender, app address, SMTP host and port). Real keys do not go in `.env`: paste the model key into the Grants connection in Workflow Studio, the SMTP password into the mail connection if the server needs one, the vault key there when the vault needs one, and the erasure address and key together. Until the model key is real, model jobs fail at their first call. On your own machine, `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES=127.0.0.1/32,::1/128` lets the workflow runtime reach the local vault, model or mail relay. `GRANTS_SEED_WORKFLOWS=0` turns the automatic creation off.
 
 To bring over Power BD funding leads once, open the **Leads in Power BD**
 card on Now or **Settings → Power BD leads** in the Grants app when Power BD
-is installed on the same Switchboard; see
-[SETUP.md](SETUP.md#moving-power-bd-funding-leads-once) for the mapping.
+is installed on the same Switchboard. Power BD is optional; see
+[SETUP.md](SETUP.md#moving-power-bd-funding-leads-once) for how to install it
+and for the mapping.
 
 See [the local server checks](docs/adr/0019-five-checks-on-a-running-server.md) before using real data.
 
@@ -69,9 +70,9 @@ bun run build
 ph publish
 ```
 
-`bun run build` writes the package to `dist/` and checks that its browser bundle has no deep imports Connect cannot serve. `ph publish` sends it to the Powerhouse registry; sign in with `ph login` first. The manifest in `powerhouse.manifest.json` lists what the package offers.
+`bun run build` writes the package to `dist/` and checks that its browser bundle has no deep import of `@powerhousedao/document-engineering` that Connect cannot serve (the one shared package the check covers). `ph publish` sends it to the Powerhouse registry; sign in with `ph login` first. The manifest in `powerhouse.manifest.json` lists what the package offers.
 
-To use a published Grant Management package on a remote Connect and Switchboard, also install `@powerhousedao/knowledge-note` on that host if the knowledge vault features are wanted (it is a separate optional package, not bundled in this one). The manifest declares the privacy plugin's required settings (`PH_PRIVACY_ENABLED`, `PH_PRIVACY_DEPLOYMENT_SECRET`); the host's Switchboard must also register `@powerhousedao/switchboard/plugins/privacy` in `hosts/switchboard/host.js` and have authentication with an admin. Without the privacy plugin, Clean up asks an admin to erase deleted personal files by hand.
+To use a published Grant Management package on a remote Connect and Switchboard, also install `@powerhousedao/knowledge-note` on that host if the knowledge vault features are wanted (it is a separate optional package, not bundled in this one). The manifest's `config` declares the privacy plugin's settings (`PH_PRIVACY_ENABLED`, `PH_PRIVACY_DEPLOYMENT_SECRET`), which Clean up needs to have the server erase a file; the host's Switchboard must also register `@powerhousedao/switchboard/plugins/privacy` in `hosts/switchboard/host.js` and have authentication with an admin. Without the privacy plugin, Clean up asks an admin to erase deleted personal files by hand.
 
 ## What stays out of this repository
 

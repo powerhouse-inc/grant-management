@@ -328,15 +328,12 @@ async function codedChecks(
     const file = await read(ports, TYPES.evidence, id);
     if (file === null) continue;
     const { state } = file;
-    const name = state.file?.name ?? null;
     evidence[id] = {
       kind: state.kind ?? null,
-      // A finding's text stays in the application after the file is deleted,
-      // so a personal file is named by its type only.
-      fileName:
-        state.personal && name !== null
-          ? `A personal file.${name.split(".").at(-1)}`
-          : name,
+      // Read for the format check. A finding's text stays in the application
+      // after the file is deleted, so the checks never name a personal file.
+      fileName: state.file?.name ?? null,
+      personal: state.personal,
       issuer: state.issuer ?? null,
       issuedOn: state.issuedOn ?? null,
       validUntil: state.validUntil ?? null,

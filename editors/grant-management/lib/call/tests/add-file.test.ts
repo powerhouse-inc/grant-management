@@ -84,7 +84,7 @@ describe("adding a file to a call", () => {
     expect(steps).toEqual(["UPLOAD", "ADD_FILE", "ASK_READING"]);
     let document = GrantCall.utils.createDocument();
     for (const action of sent) {
-      document = GrantCall.reducer(document, action as never);
+      document = GrantCall.reducer(document, action);
       expect(document.operations.global.at(-1)?.error).toBeFalsy();
     }
     expect(document.state.global.files[0]).toMatchObject({

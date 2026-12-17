@@ -8,6 +8,7 @@ import {
   NO_FILE_PROGRESS,
 } from "../../lib/call/add-file.js";
 import type { AddFileResult, AddFileStep } from "../../lib/call/add-file.js";
+import { fill } from "../../lib/call/text.js";
 import { isCallLink } from "../../lib/now/add-call.js";
 import { uploadToServer, writeOnServer } from "../../lib/server.js";
 import { Button, Dialog } from "../../ui/components.js";
@@ -64,7 +65,12 @@ export function AddFileDialog({
     setFailed(undefined);
     const result = await addFiles(
       callId,
-      { link: trimmed || null, file, askReading, now: new Date().toISOString() },
+      {
+        link: trimmed || null,
+        file,
+        askReading,
+        now: new Date().toISOString(),
+      },
       {
         upload: uploadToServer,
         writeCall: writeOnServer,
@@ -91,7 +97,10 @@ export function AddFileDialog({
         <Refused message={problem} />
         {failed && (
           <Refused
-            message={`${text.addFileFailed[failed.step]} ${failed.problem.message}`}
+            message={fill(text.addFileFailedLine, {
+              step: text.addFileFailed[failed.step],
+              problem: failed.problem.message,
+            })}
           />
         )}
         <label>
@@ -134,11 +143,7 @@ export function AddFileDialog({
           <Button onClick={onClose} disabled={working}>
             {strings.common.cancel}
           </Button>
-          <Button
-            type="submit"
-            kind="primary"
-            disabled={working || !signedIn}
-          >
+          <Button type="submit" kind="primary" disabled={working || !signedIn}>
             {working
               ? strings.common.saving
               : failed

@@ -66,13 +66,15 @@ describe("evidence helpers", () => {
     // An English name made before the language changed still counts as neutral.
     expect(isNeutralPersonalFileName("Personal file 2", slovene)).toBe(true);
     expect(isNeutralPersonalFileName("CV Ana.pdf", slovene)).toBe(false);
-    expect(isNeutralPersonalFileName("Datoteka (1) 2", "Datoteka (1) {n}")).toBe(
-      true,
-    );
+    expect(
+      isNeutralPersonalFileName("Datoteka (1) 2", "Datoteka (1) {n}"),
+    ).toBe(true);
   });
 
   it("forces the always-private marks when the kind becomes a CV or employment form", () => {
-    expect(privacyLabelsForKind("CV", { confidential: false, personal: false })).toEqual({
+    expect(
+      privacyLabelsForKind("CV", { confidential: false, personal: false }),
+    ).toEqual({
       kind: "CV",
       confidential: true,
       personal: true,
@@ -117,7 +119,9 @@ describe("evidence helpers", () => {
     });
     const saved = { kind: "OFFER", confidential: true, personal: false };
     expect(privacyLabelsChanged(saved, { ...saved })).toBe(false);
-    expect(privacyLabelsChanged(saved, { ...saved, personal: true })).toBe(true);
+    expect(privacyLabelsChanged(saved, { ...saved, personal: true })).toBe(
+      true,
+    );
     expect(privacyLabelsChanged(saved, { ...saved, confidential: false })).toBe(
       true,
     );

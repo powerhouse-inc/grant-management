@@ -46,7 +46,7 @@ The specification puts every job in one piece, `grants`, and makes three promise
 
 **The signer of a job's write**
 
-- A job's action is signed by the Switchboard itself, with the identity the Switchboard has from `ph login`. It is not signed by the person who published the workflow. The piece can't choose: the workflow runtime refuses an action that already carries a signer.
+- A job's action is signed by the Switchboard itself, with its own identity: the key in `PH_RENOWN_PRIVATE_KEY`, or the `.ph/.keypair.json` it starts beside. On a developer machine that file is also the one `ph login` writes, so there the Switchboard and the signed-in developer are the same identity; a deployment must give the Switchboard a key of its own. It is not signed by the person who published the workflow. The piece can't choose: the workflow runtime refuses an action that already carries a signer.
 - Where the installed code says so:
   - `node_modules/@powerhousedao/reactor-workflow/dist/index.js`, `RunScopedReactorClient.submitExecute` (near line 2268): `Action … carries a signer; the host signs every action`. `submit` (near line 2399) hands the unsigned actions to `this.inner.write.execute`, and `inner` is the host's own reactor client.
   - `node_modules/@powerhousedao/reactor/dist/index.js`, `signAction` and `signActions` (near lines 303 and 322): the reactor client signs each action with its own signer, and `actionSignerIdentity` in `node_modules/@powerhousedao/shared/dist/purge-BDD9WLJK.js` (near line 61) copies that signer's `user.address` and `app.key` into `context.signer`.
@@ -85,6 +85,7 @@ The specification puts every job in one piece, `grants`, and makes three promise
 
 - `requestErasure` is a mutation of the Switchboard's privacy plugin, open to an admin only, and a step's reactor client runs queries only. The erasure port's real side posts the mutation over HTTP with an admin's key from the connection.
 - Clean up deletes first and asks second, because the server erases only a deleted document. When the request can't be made or is refused, the file's id and the reason are in the job's output under `eraseByHand`.
+- A reminder in Grant Settings keeps the file's document name only when it is neutral: words, a space and a number, at most 48 characters, so "Personal file 3" and a translation that keeps that shape pass. Any other name, such as one with a file extension, is stored as "Personal file". The reducer can check only the shape, not that the words name no one.
 
 **Workflows**
 

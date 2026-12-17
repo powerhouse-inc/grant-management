@@ -142,7 +142,7 @@ describe("importing a Power BD lead", () => {
     expect(again).toEqual({ ok: true, callId: "call-1" });
     expect(created).not.toHaveBeenCalled();
     expect(
-      (writeCall.mock.calls[0]?.[1] as { type: string }[]).map(
+      ((writeCall.mock.calls[0]?.[1] ?? []) as { type: string }[]).map(
         (action) => action.type,
       ),
     ).toEqual(["CORRECT_DETAILS", "ADD_ITEM"]);
@@ -180,8 +180,10 @@ describe("importing a Power BD lead", () => {
 
   it("skips the dates and conditions a call already holds", () => {
     expect(
-      remainingActions(lead, { dateIds: ["cutoff"], conditionIds: ["cond-1"] })
-        .map((action) => action.type),
+      remainingActions(lead, {
+        dateIds: ["cutoff"],
+        conditionIds: ["cond-1"],
+      }).map((action) => action.type),
     ).toEqual(["CORRECT_DETAILS"]);
   });
 });

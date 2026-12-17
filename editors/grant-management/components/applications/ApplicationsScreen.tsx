@@ -9,7 +9,7 @@ import {
 } from "../../lib/calls/applications.js";
 import { deadlineInfo } from "../../lib/calls/deadline-info.js";
 import type { DriveCompanyEntry } from "../../lib/companies.js";
-import { formatDay } from "../../lib/dates.js";
+import { formatDay, todayHere } from "../../lib/dates.js";
 import {
   GRANTS_CALLS_QUERY,
   type GrantsCallsData,
@@ -17,15 +17,9 @@ import {
 import { daysText } from "../../lib/now/wording.js";
 import { routeOfApplication, type Route } from "../../lib/routes.js";
 import { useGrantsQuery } from "../../lib/use-grants.js";
-import { todayHere } from "../../lib/dates.js";
 import { daysBetween } from "../../kit/rules/zones.js";
-import {
-  Button,
-  DeadlineDisplay,
-  Panel,
-  RoleBadge,
-  StageBadge,
-} from "../../ui/components.js";
+import { Panel, RoleBadge, StageBadge } from "../../ui/components.js";
+import { ListDeadlineDisplay } from "../calls/ListDeadlineDisplay.js";
 import { strings } from "../../ui/strings.js";
 import { applicationStages } from "../../ui/vocabulary.js";
 
@@ -102,8 +96,8 @@ export function ApplicationsScreen({
       )}
 
       {groups.map((group) => (
-        <section key={group.stage} className="gm-stack-sm">
-          <h2>
+        <section key={group.stage} className="gm-records">
+          <h2 className="gm-row gm-stage-heading">
             {applicationStages[group.stage][0]}{" "}
             <span className="gm-note">{group.applications.length}</span>
           </h2>
@@ -145,30 +139,50 @@ export function ApplicationsScreen({
               application.stage === "CONSIDERING"
                 ? (application.suggestion ?? null)
                 : null;
-            const suggested = suggestion !== null;
+            const showStageDetail =
+              (application.stage === "SUBMITTED" &&
+                application.role === "PARTNER") ||
+              (application.stage === "DECIDED" && application.result != null);
             return (
               <article
                 key={application.id}
-                className="gm-list-item gm-stack-sm gm-application-row"
+                className="gm-record gm-application-row"
               >
-                <div className="gm-between">
-                  <h3>{title}</h3>
+                <div className="gm-record-main">
+                  <h3>
+                    <button
+                      type="button"
+                      className="gm-record-open"
+                      onClick={() => go(route)}
+                    >
+                      <span className="sr-only">
+                        {route.screen === "call"
+                          ? text.openCall
+                          : text.openApplication}{" "}
+                      </span>
+                      {title}
+                      <ChevronRight size={16} aria-hidden />
+                    </button>
+                  </h3>
                   <div className="gm-row gm-wrap-row">
-                    <StageBadge
-                      value={application.stage}
-                      role={application.role}
-                      decision={
-                        application.result == null
-                          ? undefined
-                          : application.result.funded
-                            ? "funded"
-                            : "not_funded"
-                      }
-                    />
+                    <span className="gm-note">{company}</span>
+                    {showStageDetail && (
+                      <StageBadge
+                        value={application.stage}
+                        role={application.role}
+                        decision={
+                          application.result == null
+                            ? undefined
+                            : application.result.funded
+                              ? "funded"
+                              : "not_funded"
+                        }
+                      />
+                    )}
                     {application.role !== "ALONE" && (
                       <RoleBadge value={application.role} />
                     )}
-                    {suggested && (
+                    {suggestion !== null && (
                       <span
                         className="gm-badge gm-badge-dashed"
                         data-tone="purple"
@@ -178,66 +192,61 @@ export function ApplicationsScreen({
                       </span>
                     )}
                   </div>
+                  {suggestion !== null && (
+                    <p className="gm-note">
+                      {text.suggestedBecause.replace(
+                        "{because}",
+                        suggestion.because,
+                      )}
+                    </p>
+                  )}
+                  {application.stage === "NO_GO" && application.decision && (
+                    <p className="gm-note">
+                      {text.noGoReason.replace(
+                        "{reason}",
+                        application.decision.reason,
+                      )}
+                    </p>
+                  )}
+                  {application.stage === "MISSED" && application.missedWhy && (
+                    <p className="gm-note">
+                      {text.missedWhy.replace("{why}", application.missedWhy)}
+                    </p>
+                  )}
                 </div>
-                <p className="gm-note">{company}</p>
-                {suggestion !== null && (
-                  <p className="gm-note">
-                    {text.suggestedBecause.replace(
-                      "{because}",
-                      suggestion.because,
-                    )}
-                  </p>
-                )}
-                {need.code !== "NOTHING" && (
-                  <p className="gm-row">
+                {need.code !== "NOTHING" ? (
+                  <p className="gm-row gm-record-next">
                     <ListChecks size={16} aria-hidden />
                     <span>
                       <span className="gm-note">{text.nextLabel}: </span>
                       <strong>{needText(need)}</strong>
                     </span>
                   </p>
-                )}
-                {due && <DeadlineDisplay deadline={due} compact />}
-                {decideBy && (
-                  <div className="gm-row gm-wrap-row">
-                    <span className="gm-note">
-                      {text.decisionDue.replace("{day}", formatDay(decideBy))}
-                    </span>
-                    <span
-                      className="gm-badge"
-                      data-tone={
-                        decideIn !== null && decideIn < 0 ? "red" : "amber"
-                      }
-                    >
-                      <Clock3 size={14} aria-hidden />
-                      {daysText(decideIn)}
-                    </span>
+                ) : null}
+                {(due || decideBy) && (
+                  <div className="gm-record-side">
+                    {due && <ListDeadlineDisplay deadline={due} />}
+                    {decideBy && (
+                      <>
+                        <span
+                          className="gm-badge"
+                          data-tone={
+                            decideIn !== null && decideIn < 0 ? "red" : "amber"
+                          }
+                        >
+                          <Clock3 size={14} aria-hidden />
+                          {daysText(decideIn)}
+                        </span>
+                        <span className="gm-note">
+                          {text.decisionDue.replace(
+                            "{day}",
+                            formatDay(decideBy),
+                          )}
+                        </span>
+                      </>
+                    )}
                   </div>
                 )}
-                {application.stage === "NO_GO" && application.decision && (
-                  <p className="gm-note">
-                    {text.noGoReason.replace(
-                      "{reason}",
-                      application.decision.reason,
-                    )}
-                  </p>
-                )}
-                {application.stage === "MISSED" && application.missedWhy && (
-                  <p className="gm-note">
-                    {text.missedWhy.replace("{why}", application.missedWhy)}
-                  </p>
-                )}
-                <div className="gm-actions">
-                  <Button
-                    kind={need.code === "NOTHING" ? "secondary" : "primary"}
-                    onClick={() => go(route)}
-                  >
-                    {route.screen === "call"
-                      ? text.openCall
-                      : text.openApplication}
-                    <ChevronRight size={16} aria-hidden />
-                  </Button>
-                </div>
               </article>
             );
           })}

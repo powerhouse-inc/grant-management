@@ -11,8 +11,8 @@ import {
   PRIVATE,
   SETTINGS,
   asAlice,
+  World,
   world,
-  type World,
 } from "./world.js";
 
 const EXTRACT =
@@ -101,6 +101,17 @@ describe("Find facts", () => {
       outcome: "NOTHING_FOUND",
       count: null,
     });
+  });
+
+  it("reads the kinds most likely to state facts first", async () => {
+    const w = asked()
+      .file("offer", { ...OPEN, kind: "OFFER" }, ["Offer for the press."])
+      .reply({ facts: [] });
+    await findFacts(w.ports, "company");
+    const [{ user }] = w.sent;
+    expect(user.indexOf(EXTRACT)).toBeLessThan(
+      user.indexOf("Offer for the press."),
+    );
   });
 
   it("tells the model which company and which facts, outside the data", async () => {
@@ -214,6 +225,22 @@ describe("Find facts", () => {
     expect(w.company("company").factsAskedAt).toBeNull();
     expect(w.company("company").factsOutcome?.outcome).toBe("NOTHING_TO_READ");
     expect(w.sent).toEqual([]);
+  });
+
+  it("reads no file of a drive without settings, where nobody said what models may read", async () => {
+    const w = new World()
+      .put(
+        TYPES.company,
+        "company",
+        COMPANY_DRIVE,
+        COMPANY.requestFacts({ at: NOW }),
+      )
+      .file("extract", OPEN, [EXTRACT]);
+    expect(await findFacts(w.ports, "company")).toMatchObject({
+      skipped: "NOTHING_TO_READ",
+    });
+    expect(w.sent).toEqual([]);
+    expect(w.pagesRead).toEqual([]);
   });
 
   it("ends the search without a model when no fact is missing", async () => {

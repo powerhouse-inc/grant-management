@@ -9,8 +9,8 @@ import { inZone } from "../../kit/rules/zones.js";
 import { strings } from "../../ui/strings.js";
 import type { GrantCall } from "document-models/grant-call";
 import { isDayString } from "../dates.js";
-import { readNumber } from "./numbers.js";
-import type { NumberKind } from "./numbers.js";
+import { readNumber } from "../numbers.js";
+import type { NumberKind } from "../numbers.js";
 import { fill } from "./text.js";
 import type {
   CallDate,
@@ -72,12 +72,24 @@ export type DateForm = {
   time: string;
   timeZone: string;
   gone: boolean;
+  /** The file of the call the funder's words about the date are in. */
+  quoteFileId: string;
+  quotePage: string;
+  /** The funder's words about the date. Empty when none are kept. */
+  quoteWords: string;
 };
 
-type DateFields = Pick<CallDate, "kind" | "at" | "timeKnown" | "timeZone">;
+type DateQuote = { fileId: string; page?: number; words: string };
+type DateFields = Pick<CallDate, "kind" | "at" | "timeKnown" | "timeZone"> & {
+  source?: DateQuote;
+};
 
 /** The form for a date the call holds, or an empty one for a new date. */
-export function dateFormOf(date: CallDate | null, zone: string): DateForm {
+export function dateFormOf(
+  date: CallDate | null,
+  zone: string,
+  firstFileId = "",
+): DateForm {
   if (date === null) {
     return {
       kind: "CUT_OFF",
@@ -86,6 +98,9 @@ export function dateFormOf(date: CallDate | null, zone: string): DateForm {
       time: "",
       timeZone: zone,
       gone: false,
+      quoteFileId: firstFileId,
+      quotePage: "",
+      quoteWords: "",
     };
   }
   const shown = date.timeKnown ? inZone(date.at, date.timeZone) : null;
@@ -96,7 +111,24 @@ export function dateFormOf(date: CallDate | null, zone: string): DateForm {
     time: shown?.time ?? "",
     timeZone: date.timeZone,
     gone: date.gone,
+    quoteFileId: date.source?.fileId || firstFileId,
+    quotePage: date.source?.page == null ? "" : String(date.source.page),
+    quoteWords: date.source?.words ?? "",
   };
+}
+
+/** The funder's words a date rests on, from the form. Null when none are given. */
+function dateQuote(form: DateForm): Built<DateQuote | null> {
+  const words = form.quoteWords.trim();
+  if (words === "") return built(null);
+  if (form.quoteFileId === "") return refuse(text.formQuoteNeeded);
+  const page = readNumber(form.quotePage, "WHOLE");
+  if (!page.ok || page.value === 0) return refuse(text.formPageNeeded);
+  return built({
+    fileId: form.quoteFileId,
+    words,
+    ...(page.value === null ? {} : { page: page.value }),
+  });
 }
 
 /** A date as the call stores it. A day without a time is stored as midnight UTC. */
@@ -104,17 +136,27 @@ export function dateFields(form: DateForm): Built<DateFields> {
   if (!isDayString(form.day)) return refuse(text.formDayNeeded);
   const zone = form.timeZone.trim();
   if (!isTimeZone(zone)) return refuse(text.formZoneNeeded);
+  const quote = dateQuote(form);
+  if (!quote.ok) return quote;
+  const source = quote.value === null ? {} : { source: quote.value };
   if (!form.timeKnown) {
     return built({
       kind: form.kind,
       at: `${form.day}T00:00:00.000Z`,
       timeKnown: false,
       timeZone: zone,
+      ...source,
     });
   }
   const at = instantInZone(form.day, form.time, zone);
   if (at === null) return refuse(text.formTimeNeeded);
-  return built({ kind: form.kind, at, timeKnown: true, timeZone: zone });
+  return built({
+    kind: form.kind,
+    at,
+    timeKnown: true,
+    timeZone: zone,
+    ...source,
+  });
 }
 
 type CallActions = (typeof GrantCall)["actions"];
@@ -140,6 +182,16 @@ export function dateCorrection(
   if (next.timeKnown !== held.timeKnown) correction.timeKnown = next.timeKnown;
   if (next.timeZone !== held.timeZone) correction.timeZone = next.timeZone;
   if (form.gone !== held.gone) correction.gone = form.gone;
+  const was = held.source ?? null;
+  const now = next.source ?? null;
+  const sameQuote =
+    was === null || now === null
+      ? was === now
+      : was.fileId === now.fileId &&
+        was.words === now.words &&
+        (was.page ?? null) === (now.page ?? null);
+  // Emptied words take the quote away: null empties it on the call.
+  if (!sameQuote) correction.source = now;
   return built(Object.keys(correction).length === 1 ? null : correction);
 }
 

@@ -1,0 +1,177 @@
+/* Settings uses the full workspace. The index stays beside the current group. */
+.grant-management .gm-settings-page {
+  --gm-control: 44px;
+  max-width: none;
+  container: settings / inline-size;
+}
+.grant-management .gm-settings-layout {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--gm-6);
+}
+.grant-management .gm-settings-nav {
+  position: sticky;
+  top: var(--gm-4);
+  display: grid;
+  gap: var(--gm-1);
+  background: var(--gm-surface);
+}
+.grant-management .gm-settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: var(--gm-3);
+  padding: var(--gm-2) var(--gm-3);
+  min-height: var(--gm-control);
+  border-radius: var(--gm-radius);
+  color: var(--gm-muted);
+  font-weight: 550;
+  text-align: start;
+}
+.grant-management .gm-settings-nav button:hover {
+  background: var(--gm-soft);
+  color: var(--gm-text);
+}
+.grant-management .gm-settings-nav button[aria-current] {
+  background: var(--gm-selected);
+  color: var(--gm-link);
+  font-weight: 640;
+}
+.grant-management .gm-settings-nav select {
+  display: none;
+}
+.grant-management .gm-settings-content {
+  min-width: 0;
+  container: settings-body / inline-size;
+}
+.grant-management .gm-settings-shortcut {
+  display: inline;
+}
+.grant-management .gm-settings-content .gm-settings-alert {
+  margin: 0 var(--gm-2) var(--gm-3) 0;
+  background: var(--gm-amber-bg);
+  color: var(--gm-amber);
+  font-size: var(--gm-small);
+  max-width: 100%;
+}
+
+/* One surface, with a rule between groups and lighter rows within each. */
+.grant-management .gm-settings-content .gm-panel {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  gap: var(--gm-3);
+}
+.grant-management .gm-settings-content .gm-panel + .gm-panel {
+  margin-top: var(--gm-5);
+  border-top: 1px solid var(--gm-line);
+  padding-top: var(--gm-6);
+}
+.grant-management .gm-settings-head {
+  align-items: flex-start;
+  gap: var(--gm-3);
+}
+.grant-management .gm-settings-head > div {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.grant-management .gm-settings-content :is(h2, h3) + .gm-note {
+  margin-top: var(--gm-1);
+}
+.grant-management .gm-settings-content .gm-list-item {
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--gm-line);
+  border-radius: 0;
+  padding: var(--gm-3) 0;
+}
+.grant-management .gm-settings-content .gm-list-item.gm-expired {
+  border-inline-start: 3px solid var(--gm-red);
+  padding-inline-start: var(--gm-3);
+}
+.grant-management .gm-settings-rows .gm-list-item:last-child {
+  padding-bottom: 0;
+}
+.grant-management .gm-settings-rows + section {
+  margin-top: var(--gm-3);
+}
+.grant-management .gm-settings-rows .gm-between > :first-child {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.grant-management .gm-settings-actions select {
+  width: auto;
+}
+.grant-management .gm-settings-actions .gm-btn {
+  font-size: var(--gm-small);
+  padding-inline: var(--gm-3);
+  --gm-icon: 15px;
+}
+.grant-management .gm-settings-actions .gm-btn[data-kind="danger"]:not(:hover) {
+  background: none;
+  box-shadow: none;
+}
+.grant-management .gm-settings-content .gm-topic-examples > summary {
+  min-height: var(--gm-control);
+  padding-block: var(--gm-3);
+}
+.grant-management .gm-settings-content .gm-app-table {
+  color: var(--gm-text);
+}
+.grant-management .gm-settings-page :is(.gm-badge, .gm-money) {
+  max-width: 100%;
+  white-space: normal;
+}
+.grant-management .gm-settings-page .gm-callout-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container settings (max-width: 820px) {
+  .grant-management .gm-settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--gm-4);
+  }
+  .grant-management .gm-settings-nav {
+    top: 0;
+    z-index: 1;
+    padding-block: var(--gm-2);
+  }
+  .grant-management .gm-settings-nav button {
+    display: none;
+  }
+  .grant-management .gm-settings-nav select {
+    display: block;
+    font-weight: 600;
+    color: var(--gm-link);
+    border-color: var(--gm-link);
+  }
+  .grant-management .gm-settings-content :focus-visible {
+    scroll-margin-top: 72px;
+  }
+}
+@container settings-body (max-width: 540px) {
+  .grant-management .gm-settings-content .gm-settings-alert {
+    width: 100%;
+    justify-content: flex-start;
+    margin-inline-end: 0;
+  }
+  .grant-management .gm-settings-actions {
+    width: 100%;
+  }
+  .grant-management .gm-settings-actions .gm-check {
+    margin-inline-end: auto;
+  }
+  .grant-management .gm-settings-actions select {
+    flex: 1;
+  }
+  .grant-management .gm-settings-actions .gm-btn {
+    padding-inline: var(--gm-2);
+  }
+  .grant-management .gm-settings-content .gm-callout {
+    flex-wrap: wrap;
+  }
+  .grant-management .gm-settings-content .gm-callout-action {
+    flex-basis: 100%;
+  }
+}

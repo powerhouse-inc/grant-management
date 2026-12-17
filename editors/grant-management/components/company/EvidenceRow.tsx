@@ -276,42 +276,89 @@ export function EvidenceRow({
     );
   }
 
+  const title = evidenceTitle(current);
   const itemClass =
-    "gm-list-item gm-stack-sm" +
+    "gm-list-item gm-co-file" +
     (expiryStatus === "expired"
       ? " gm-expired"
       : expiryStatus === "expiring_soon" || proposed.length > 0
         ? " gm-unconfirmed"
         : "");
+  const fileLine = [
+    evState.file ? evState.file.name : text.fileRefMissing,
+    evState.issuer ? `${text.issuerPrefix}: ${evState.issuer}` : null,
+    evState.signedBy ? `${text.signedByPrefix}: ${evState.signedBy}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <article className={itemClass}>
-      <div className="gm-between">
-        <div className="gm-row gm-wrap-row">
-          {evState.kind && isEvidenceKind(evState.kind) ? (
-            <EvidenceKindBadge value={evState.kind} />
-          ) : (
-            <span className="gm-badge" data-tone="slate">
-              <FileQuestion size={14} aria-hidden />
-              {text.unlabelledKind}
-            </span>
-          )}
-          <strong>{evidenceTitle(current)}</strong>
-        </div>
+      <div className="gm-co-file-title">
+        {evState.kind && isEvidenceKind(evState.kind) ? (
+          <EvidenceKindBadge value={evState.kind} />
+        ) : (
+          <span className="gm-badge" data-tone="slate">
+            <FileQuestion size={14} aria-hidden />
+            {text.unlabelledKind}
+          </span>
+        )}
+        <h3>{title}</h3>
+      </div>
 
-        <div className="gm-row gm-wrap-row">
-          {expiryStatus === "expired" && (
+      <div className="gm-co-actions gm-co-file-actions">
+        {reading.kind !== "NO_FILE" && reading.kind !== "READING" ? (
+          <Button kind="quiet" className="gm-co-text" onClick={askForReading}>
+            <RefreshCw size={15} aria-hidden />
+            {reading.kind === "NOT_ASKED" ? text.readFile : text.readFileAgain}
+          </Button>
+        ) : null}
+        <Button
+          kind="quiet"
+          iconOnly
+          aria-label={fill(text.editEvidenceNamed, { title })}
+          title={text.editEvidenceAction}
+          onClick={onEdit}
+        >
+          <Pencil size={16} aria-hidden />
+        </Button>
+        {evState.file && canDownload ? (
+          <Button
+            kind="quiet"
+            iconOnly
+            aria-label={fill(text.downloadNamed, { title })}
+            title={text.downloadFile}
+            onClick={onDownload}
+          >
+            <Download size={16} aria-hidden />
+          </Button>
+        ) : null}
+        <Button
+          kind="quiet"
+          iconOnly
+          className="gm-co-remove"
+          aria-label={fill(text.deleteEvidenceNamed, { title })}
+          title={text.deleteEvidenceAction}
+          onClick={onDelete}
+        >
+          <Trash2 size={16} aria-hidden />
+        </Button>
+      </div>
+
+      <div className="gm-co-file-body">
+        <div className="gm-row gm-wrap-row gm-co-badges">
+          {expiryStatus === "expired" ? (
             <span className="gm-badge" data-tone="red">
               <CalendarX2 size={14} aria-hidden />
               {text.expired}
             </span>
-          )}
-          {expiryStatus === "expiring_soon" && (
+          ) : null}
+          {expiryStatus === "expiring_soon" ? (
             <span className="gm-badge" data-tone="amber">
               <Clock3 size={14} aria-hidden />
               {text.expiringSoon}
             </span>
-          )}
+          ) : null}
           <span
             className="gm-badge"
             data-tone={evState.confidential ? "blue" : "slate"}
@@ -323,134 +370,99 @@ export function EvidenceRow({
             )}
             {evState.confidential ? text.confidential : text.notConfidential}
           </span>
-          {evState.personal && (
+          {evState.personal ? (
             <span className="gm-badge" data-tone="purple">
               <IdCard size={14} aria-hidden />
               {text.personalData}
             </span>
-          )}
+          ) : null}
+          {reading.kind !== "NO_FILE" ? (
+            <ReadingBadge reading={reading} />
+          ) : null}
+          {reading.kind === "PROBLEM" ? (
+            <span className="gm-note">{problemText(reading.problem)}</span>
+          ) : null}
+          {reading.kind === "READING" || reading.kind === "DID_NOT_FINISH" ? (
+            <span className="gm-note">{formatDayTime(reading.askedAt)}</span>
+          ) : null}
         </div>
-      </div>
 
-      <p className="gm-note">
-        {evState.file ? evState.file.name : text.fileRefMissing}
-        {evState.issuer ? ` · ${text.issuerPrefix}: ${evState.issuer}` : ""}
-        {evState.signedBy
-          ? ` · ${text.signedByPrefix}: ${evState.signedBy}`
-          : ""}
-      </p>
+        <p className="gm-note">{fileLine}</p>
 
-      <p className="gm-note">
-        {text.issuedLabel}:{" "}
-        {evState.issuedOn ? formatDay(evState.issuedOn) : "—"} ·{" "}
-        {text.expiresLabel}:{" "}
-        <strong>
-          {evState.validUntil ? formatDay(evState.validUntil) : text.noExpiry}
-        </strong>
-        {phrase ? ` · ${expiryText(phrase)}` : ""}
-        {evState.addedAt
-          ? ` · ${text.addedLabel} ${formatDayHere(evState.addedAt)}`
-          : ""}
-      </p>
+        <p className="gm-note gm-co-dates">
+          {text.issuedLabel}:{" "}
+          {evState.issuedOn ? formatDay(evState.issuedOn) : "—"} ·{" "}
+          {text.expiresLabel}:{" "}
+          <strong>
+            {evState.validUntil ? formatDay(evState.validUntil) : text.noExpiry}
+          </strong>
+          {phrase ? ` · ${expiryText(phrase)}` : ""}
+          {evState.addedAt
+            ? ` · ${text.addedLabel} ${formatDayHere(evState.addedAt)}`
+            : ""}
+        </p>
 
-      {expiryStatus === "expired" &&
-        usedByOpenApplication(doc.header.id, applications) && (
+        {expiryStatus === "expired" &&
+        usedByOpenApplication(doc.header.id, applications) ? (
           <p className="gm-note gm-row gm-evidence-line">
             <CalendarX2 size={14} aria-hidden />
             <span>{text.usedByOpenApplication}</span>
           </p>
-        )}
+        ) : null}
 
-      {reading.kind !== "NO_FILE" && (
-        <div className="gm-row gm-wrap-row gm-evidence-line">
-          <ReadingBadge reading={reading} />
-          {reading.kind === "PROBLEM" && (
-            <span className="gm-note">{problemText(reading.problem)}</span>
-          )}
-          {(reading.kind === "READING" ||
-            reading.kind === "DID_NOT_FINISH") && (
-            <span className="gm-note">{formatDayTime(reading.askedAt)}</span>
-          )}
-        </div>
-      )}
-
-      {proposed.length > 0 && (
-        <div className="gm-stack-sm gm-evidence-line">
-          <div className="gm-row gm-wrap-row">
-            <span className="gm-badge gm-badge-dashed" data-tone="amber">
-              <Bot size={14} aria-hidden />
-              {text.proposedDetailsBadge}
-            </span>
+        {proposed.length > 0 ? (
+          <div className="gm-co-proposed">
+            <div className="gm-stack-sm">
+              <span className="gm-badge gm-badge-dashed" data-tone="amber">
+                <Bot size={14} aria-hidden />
+                {text.proposedDetailsBadge}
+              </span>
+              <p className="gm-note">
+                {fill(text.proposedDetailsNote, {
+                  fields: proposed
+                    .map(({ field }) => DETAIL_NAMES[field])
+                    .join(", "),
+                })}
+              </p>
+            </div>
+            <Button kind="primary" onClick={confirmDetails}>
+              <CircleCheck size={15} aria-hidden />
+              {text.confirmDetails}
+            </Button>
           </div>
-          <p className="gm-note">
-            {fill(text.proposedDetailsNote, {
-              fields: proposed
-                .map(({ field }) => DETAIL_NAMES[field])
-                .join(", "),
-            })}
-          </p>
-        </div>
-      )}
+        ) : null}
 
-      {deletion.kind !== "NOT_PERSONAL" && (
-        <div className="gm-stack-sm gm-evidence-line">
-          <p className="gm-note gm-row">
-            <CalendarClock size={14} aria-hidden />
-            <span>{deletionText(deletion, applicationName)}</span>
-          </p>
-          {deletion.kind === "ASK_CONTRACT_DATE" && (
-            <form
-              className="gm-inline-form"
-              onSubmit={(e) => saveContractDate(e, deletion.applicationId)}
-            >
-              <label>
-                {text.contractDateLabel}
-                <input
-                  type="date"
-                  value={contractDay}
-                  onChange={(e) => setContractDay(e.target.value)}
-                />
-              </label>
-              <Button type="submit" kind="primary">
-                {text.saveContractDate}
-              </Button>
-              {contractError && (
-                <p className="gm-note" role="alert">
-                  {contractError}
-                </p>
-              )}
-            </form>
-          )}
-        </div>
-      )}
-
-      <div className="gm-actions">
-        {reading.kind !== "NO_FILE" && reading.kind !== "READING" && (
-          <Button onClick={askForReading}>
-            <RefreshCw size={15} aria-hidden />
-            {reading.kind === "NOT_ASKED" ? text.readFile : text.readFileAgain}
-          </Button>
-        )}
-        <Button onClick={onEdit}>
-          <Pencil size={15} aria-hidden />
-          {text.editEvidenceAction}
-        </Button>
-        {evState.file && canDownload && (
-          <Button onClick={onDownload}>
-            <Download size={15} aria-hidden />
-            {text.downloadFile}
-          </Button>
-        )}
-        <Button kind="danger" onClick={onDelete}>
-          <Trash2 size={15} aria-hidden />
-          {text.deleteEvidenceAction}
-        </Button>
-        {proposed.length > 0 && (
-          <Button kind="primary" onClick={confirmDetails}>
-            <CircleCheck size={15} aria-hidden />
-            {text.confirmDetails}
-          </Button>
-        )}
+        {deletion.kind !== "NOT_PERSONAL" ? (
+          <div className="gm-stack-sm gm-evidence-line">
+            <p className="gm-note gm-row">
+              <CalendarClock size={14} aria-hidden />
+              <span>{deletionText(deletion, applicationName)}</span>
+            </p>
+            {deletion.kind === "ASK_CONTRACT_DATE" ? (
+              <form
+                className="gm-inline-form"
+                onSubmit={(e) => saveContractDate(e, deletion.applicationId)}
+              >
+                <label>
+                  {text.contractDateLabel}
+                  <input
+                    type="date"
+                    value={contractDay}
+                    onChange={(e) => setContractDay(e.target.value)}
+                  />
+                </label>
+                <Button type="submit" kind="primary">
+                  {text.saveContractDate}
+                </Button>
+                {contractError ? (
+                  <p className="gm-note" role="alert">
+                    {contractError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </article>
   );

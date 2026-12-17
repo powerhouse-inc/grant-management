@@ -7,6 +7,7 @@ import { fill, formatAmount, parseAmount } from "../../lib/application/text.js";
 import type { ApplicationState } from "../../lib/application/types.js";
 import { formatDay } from "../../lib/dates.js";
 import type { GrantsLesson } from "../../lib/grants-types.js";
+import { readNumber } from "../../lib/numbers.js";
 import {
   Button,
   Callout,
@@ -278,11 +279,9 @@ function BriefDialog({
       setError(t.briefIncomplete);
       return;
     }
-    const wholeMonths = months.trim() === "" ? null : Number(months);
-    if (
-      wholeMonths !== null &&
-      (!Number.isInteger(wholeMonths) || wholeMonths <= 0)
-    ) {
+    const readMonths = readNumber(months, "WHOLE");
+    const wholeMonths = readMonths.ok ? readMonths.value : null;
+    if (!readMonths.ok || (wholeMonths !== null && wholeMonths <= 0)) {
       setError(t.briefMonthsInvalid);
       return;
     }

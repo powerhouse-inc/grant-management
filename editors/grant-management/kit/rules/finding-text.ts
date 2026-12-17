@@ -138,8 +138,7 @@ export function sayFinding(
 ): string {
   const values: Record<string, string> = {};
   for (const [name, value] of Object.entries(params)) {
-    if (value === undefined || value === null || typeof value === "boolean")
-      continue;
+    if (value == null || typeof value === "boolean") continue;
     if (MONEY.has(name)) values[name] = words.money(value as number);
     else if (DAYS.has(name)) values[name] = words.day(value as string);
     else if (name === "unit") values[name] = words.units[value as LimitUnit];

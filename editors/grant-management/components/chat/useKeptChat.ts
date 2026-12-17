@@ -10,7 +10,7 @@ import {
   type UseReactorChatResult,
 } from "@powerhousedao/reactor-browser/ai";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import type { KeptConversation } from "../../kit/chat/index.js";
+import { alwaysAsks, type KeptConversation } from "../../kit/chat/index.js";
 import { fill } from "../../lib/call/text.js";
 import { strings } from "../../ui/strings.js";
 
@@ -18,6 +18,10 @@ import { strings } from "../../ui/strings.js";
  * The stack's `useReactorChat`, on a kept conversation: the same agent, the
  * same events and the same result for its `ChatPanel`, but the conversation
  * lives outside this component, so it outlasts the app closing.
+ *
+ * The agent asks for every write. The kept conversation approves the
+ * ordinary ones itself under auto-approve, and shows the card for a
+ * decision, a permission or a delete whatever auto-approve says.
  */
 export function useKeptChat(
   chat: KeptConversation,
@@ -54,13 +58,17 @@ export function useKeptChat(
         return new ReactorChatAgent({
           settings: getAiSettings(),
           connection,
-          autoApprove: () => latest.current.autoApprove,
+          // Never the agent's own: which writes skip the card is the kept conversation's.
+          autoApprove: () => false,
           instructions,
           tools: descriptors,
           context,
           services: () => latest.current.services,
           ...turn,
         });
+      }, {
+        autoApprove: () => latest.current.autoApprove,
+        alwaysAsks,
       });
     },
     [chat, tools, connection, instructions, context],

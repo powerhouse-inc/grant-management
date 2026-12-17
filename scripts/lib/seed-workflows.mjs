@@ -1,42 +1,62 @@
 // @ts-check
 /**
- * Give a local Switchboard the Grant Management workflows and the connections
- * they need, in its Workflows drive. `bun run vetra` runs it at start
+ * Give a Switchboard the Grant Management workflows and the connections they
+ * need, in its Workflows drive. Every Switchboard built from
+ * hosts/switchboard/host.js runs it once its drives are ready
  * (hosts/switchboard/plugins/grants-workflows.js); `node scripts/seed-workflows.mjs`
- * runs it by hand.
+ * runs it by hand against any Switchboard.
  *
- * Local only, by construction. The connections are created with a placeholder
- * model key and no other secrets, and the three workflows that ask nothing of
- * an outside service still run. With sign-in off, set GRANTS_OPEN_MODE=1.
- * With sign-in on, supply PH_ACCESS_TOKEN (or --token): every action is
- * signed with the CLI identity in .ph/.keypair.json (or PH_RENOWN_PRIVATE_KEY
- * / --keypair), so the server records the publisher as the run's user.
+ * Two modes:
+ * - Open: sign-in off and GRANTS_OPEN_MODE=1, for a developer's own machine.
+ *   Local defaults fill what .env leaves out, and the workflows are switched on.
+ * - Signed: sign-in on with a publisher token, or an explicit --token/--keypair.
+ *   The publisher signs the actions the seed sends with `executeBatch` (the
+ *   connections' settings and the workflows' steps, publish and status). The
+ *   Switchboard itself signs the documents' creation (`createEmptyDocument`)
+ *   and stores the placeholder secret (`createSecret`) on the token's
+ *   authority. No local default applies: the app address must be given, and
+ *   the workflows are created switched off unless GRANTS_SEED_TURN_ON=1.
  *
- * The real keys never pass through here: paste the model key into the Grants
- * connection in Workflow Studio, which stores it encrypted, and the SMTP
- * password into the mail connection if the server needs one. Until the model
- * key is real, every step that asks a model fails at its first call.
+ * The publisher's key is never the Switchboard's own. The seed reads it only
+ * from GRANTS_PUBLISHER_KEYPAIR (a file), GRANTS_PUBLISHER_KEY (inline JSON)
+ * or --keypair, never from PH_RENOWN_PRIVATE_KEY or .ph/.keypair.json, which
+ * is where the Switchboard keeps its identity, and it refuses to sign when the
+ * key is the one the Switchboard signs as. A job's writes are signed by the
+ * Switchboard; were the two keys one, a reducer could not tell a job from the
+ * publisher (ADR 0005).
  *
- * Idempotent. Connections and workflows already in the drive are reused as
- * they are. One the developer deleted is not created again:
- * `.ph/grants-workflows.json` remembers what was made (`--force` overrides).
+ * Real keys never pass through here: paste the model key into the Grants
+ * connection in Workflow Studio, which stores it encrypted, and the mail,
+ * vault and erasure keys into their fields. Until the model key is real,
+ * every step that asks a model fails at its first call.
+ *
+ * What exists is read from the drive itself, not from a file on one host's
+ * disk. The seed creates the workflows only while the drive holds none of
+ * them. Once any is there, one that is missing was deleted, or an earlier
+ * start stopped part-way, and it comes back only with `--force`. Documents the
+ * seed created and named but could not fill are filled on the next run rather
+ * than created again.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDotenvDisabled } from "@powerhousedao/shared/clis/project-env";
 import {
   actionSignerIdentity,
   actionSigningTarget,
   serializeSignature,
   signActionV2,
 } from "@powerhousedao/shared/document-model";
+import dotenv from "dotenv";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
 /** @type {{ WORKFLOWS: any[], workflowActions: (plan: any, options: any) => Op[] }} */
 const workflowsModule = await jiti.import(
-  fileURLToPath(new URL("../../pieces/grants/lib/workflows.ts", import.meta.url)),
+  fileURLToPath(
+    new URL("../../pieces/grants/lib/workflows.ts", import.meta.url),
+  ),
 );
 
 export const WORKFLOWS = workflowsModule.WORKFLOWS;
@@ -67,11 +87,19 @@ export const DEFAULT_SMTP_HOST = "127.0.0.1";
 export const DEFAULT_SMTP_PORT = 1025;
 export const DEFAULT_MAIL_FROM = "grants@company.example";
 
-/** Any bearer resolves to the open-mode owner with sign-in off; this one says why it is there. */
+/** The placeholder model key. A real one replaces it in Workflow Studio. */
 export const LOCAL_TOKEN = "local-open-mode";
+/** The label of the placeholder model key's secret, by which the seed knows it is still the placeholder. */
+export const PLACEHOLDER_KEY_LABEL =
+  "Grants model key (placeholder; paste the real key in Workflow Studio)";
+
+/** How long the plugin waits, at most, before it looks at the drive a second time (see `seedWorkflows`). */
+export const REPLICA_JITTER_MS = 5_000;
 
 const on = (/** @type {string | undefined} */ value) =>
   /^(1|true|yes|on)$/i.test((value ?? "").trim());
+const off = (/** @type {string | undefined} */ value) =>
+  /^(0|false|no|off)$/i.test((value ?? "").trim());
 
 /**
  * A number from the environment, or the fallback when it is absent or not a number.
@@ -118,30 +146,30 @@ function textSetting(value, fallback) {
 }
 
 /**
- * What the environment asks for.
+ * What the environment asks for. Local defaults (an app, a vault, a mail
+ * relay and a sender on this machine) fill in only in open mode; signed, a
+ * setting the environment leaves out stays empty.
  * @param {NodeJS.ProcessEnv} env
- * @param {{ origin?: string, appUrl?: string }} [defaults]
+ * @param {{ origin?: string, appUrl?: string, signed?: boolean }} [defaults]
  */
 export function settingsFrom(env, defaults = {}) {
   const origin = defaults.origin ?? "http://localhost:7179";
-  const appUrl = defaults.appUrl ?? "http://localhost:2179";
-  const smtpPort = numberSetting(
-    env.GRANTS_SMTP_PORT,
-    DEFAULT_SMTP_PORT,
-  );
+  const signed = defaults.signed === true;
+  const openMode = !signed && on(env.GRANTS_OPEN_MODE) && !on(env.AUTH_ENABLED);
+  const local = openMode;
+  const appUrl = local ? (defaults.appUrl ?? "http://localhost:2179") : "";
+  const smtpPort = numberSetting(env.GRANTS_SMTP_PORT, DEFAULT_SMTP_PORT);
   return {
-    enabled: (env.GRANTS_SEED_WORKFLOWS ?? "1").trim() !== "0",
-    openMode: on(env.GRANTS_OPEN_MODE) && !on(env.AUTH_ENABLED),
+    enabled: !off(env.GRANTS_SEED_WORKFLOWS),
+    openMode,
+    /** Whether new workflows are switched on: always in open mode, signed only when asked. */
+    turnOn: openMode || on(env.GRANTS_SEED_TURN_ON),
     egress: (env.PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES ?? "").trim() !== "",
-    modelEndpoint:
-      env.GRANTS_MODEL_ENDPOINT?.trim() || DEFAULT_MODEL_ENDPOINT,
+    modelEndpoint: env.GRANTS_MODEL_ENDPOINT?.trim() || DEFAULT_MODEL_ENDPOINT,
     modelName: env.GRANTS_MODEL_NAME?.trim() || DEFAULT_MODEL_NAME,
     reviewerModelName:
       env.GRANTS_REVIEWER_MODEL_NAME?.trim() || DEFAULT_REVIEWER_MODEL_NAME,
-    priceInEurPerMillion: numberSetting(
-      env.GRANTS_PRICE_IN_EUR_PER_MILLION,
-      0,
-    ),
+    priceInEurPerMillion: numberSetting(env.GRANTS_PRICE_IN_EUR_PER_MILLION, 0),
     priceOutEurPerMillion: numberSetting(
       env.GRANTS_PRICE_OUT_EUR_PER_MILLION,
       0,
@@ -155,12 +183,13 @@ export function settingsFrom(env, defaults = {}) {
     maxOutputTokens: optionalPositiveInteger(env.GRANTS_MAX_OUTPUT_TOKENS),
     vaultUrl: textSetting(
       env.GRANTS_VAULT_URL,
-      `${origin}/graphql/knowledgeGraph`,
+      local ? `${origin}/graphql/knowledgeGraph` : "",
     ),
-    mailFrom: textSetting(env.GRANTS_MAIL_FROM, DEFAULT_MAIL_FROM),
+    mailFrom: textSetting(env.GRANTS_MAIL_FROM, local ? DEFAULT_MAIL_FROM : ""),
     appUrl: textSetting(env.GRANTS_APP_URL, appUrl),
+    /** Only named in a hint: the address goes into the connection with its admin key, in Workflow Studio. */
     erasureUrl: textSetting(env.GRANTS_ERASURE_URL, ""),
-    smtpHost: env.GRANTS_SMTP_HOST?.trim() || DEFAULT_SMTP_HOST,
+    smtpHost: env.GRANTS_SMTP_HOST?.trim() || (local ? DEFAULT_SMTP_HOST : ""),
     smtpPort:
       Number.isInteger(smtpPort) && smtpPort > 0 && smtpPort <= 65535
         ? smtpPort
@@ -171,34 +200,46 @@ export function settingsFrom(env, defaults = {}) {
 }
 
 /**
- * The environment with non-empty values from a `.env` file where the shell
- * did not set them. A deployment's own environment wins.
+ * The environment with the values of a `.env` file the shell did not set, read
+ * as the Switchboard reads it (dotenv). A deployment's own environment wins, and
+ * PH_NO_DOTENV=1 reads no file, as it does for the Switchboard.
  * @param {string} path
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {NodeJS.ProcessEnv}
  */
 export function envWithDotEnv(path, env = process.env) {
   const merged = { ...env };
-  if (!existsSync(path)) return merged;
-  for (const line of readFileSync(path, "utf8").split("\n")) {
-    const match = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
-    if (match && merged[match[1]] === undefined) {
-      merged[match[1]] = match[2].replace(/^(["'])(.*)\1$/, "$2");
-    }
+  if (isDotenvDisabled(env) || !existsSync(path)) return merged;
+  const parsed = dotenv.parse(readFileSync(path, "utf8"));
+  for (const [name, value] of Object.entries(parsed)) {
+    if (merged[name] === undefined) merged[name] = value;
   }
   return merged;
 }
 
 /**
+ * The GraphQL address of the Switchboard a plugin runs in: its bound host
+ * (loopback when it listens on every address) and its base path.
+ * @param {{ port: number, host?: string, basePath?: string, https?: boolean }} server
+ */
+export function localGraphqlUrl(server) {
+  const bound = (server.host ?? "").trim();
+  const host =
+    bound === "" || bound === "0.0.0.0" || bound === "::" || bound === "[::]"
+      ? "127.0.0.1"
+      : bound.includes(":") && !bound.startsWith("[")
+        ? `[${bound}]`
+        : bound;
+  const base = (server.basePath ?? "")
+    .trim()
+    .replace(/^\/*/, "/")
+    .replace(/\/+$/, "");
+  return `${server.https ? "https" : "http"}://${host}:${server.port}${base}/graphql`;
+}
+
+/**
  * @typedef {(query: string, variables?: Record<string, unknown>) => Promise<any>} Gql
  * @typedef {{ type: string, input: any }} Op
- * @typedef {{
- *   workflowsDriveId?: string,
- *   grantsConnectionId?: string,
- *   reactorConnectionId?: string,
- *   smtpConnectionId?: string,
- *   workflows?: Record<string, string>,
- * }} Marker
  * @typedef {{
  *   user: { address: string, networkId: string, chainId: number },
  *   app: { name: string, key: string },
@@ -218,84 +259,170 @@ export function client(url, token) {
       body: JSON.stringify({ query, variables }),
       signal: AbortSignal.timeout(60_000),
     });
-    const body =
-      /** @type {{ data?: any, errors?: Array<{ message: string }> }} */ (
-        await response.json()
-      );
-    if (body.errors?.length) {
+    /** @type {{ data?: any, errors?: Array<{ message: string }> } | undefined} */
+    let body;
+    try {
+      body = await response.json();
+    } catch {
+      body = undefined;
+    }
+    if (body?.errors?.length) {
       throw new Error(body.errors.map((e) => e.message).join("; "));
+    }
+    if (!response.ok || body === undefined) {
+      throw new Error(`HTTP ${response.status} from ${url}`);
     }
     return body.data;
   };
 }
 
+/** True for an answer that no retry can change: the caller is not let in. */
+const refusedAccess = (/** @type {unknown} */ error) =>
+  /\bHTTP 40[13]\b|unauthori[sz]ed|forbidden|not authenticated/i.test(
+    String(error),
+  );
+
 /**
- * A signer for the seed's actions, from a bearer token and the CLI keypair.
- * The token names the address and app DID; the keypair signs each action with
- * the matching P-256 key. In a deployment the Switchboard keeps its own key,
- * separate from the publisher's CLI key. The keypair can come from
- * PH_RENOWN_PRIVATE_KEY (JSON, as `ph access-token` reads) or a file.
- * @param {{ token: string, keypairPath?: string, env?: NodeJS.ProcessEnv }} options
- * @returns {Promise<ActionSigner>}
+ * The claims of a bearer token, refused when it is not one or has expired.
+ * @param {string} token
+ * @param {number} [now]
  */
-export async function publisherSigner({
-  token,
-  keypairPath = join(process.cwd(), ".ph", ".keypair.json"),
-  env = process.env,
-}) {
+export function tokenClaims(token, now = Date.now()) {
   const part = token.split(".")[1];
-  if (!part) throw new Error("The access token is not a JWT.");
+  if (!part) throw new Error("The publisher's access token is not a JWT.");
   let claims;
   try {
     claims = JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
   } catch {
-    throw new Error("The access token's payload cannot be read.");
+    throw new Error("The publisher's access token's payload cannot be read.");
   }
+  if (typeof claims?.exp === "number" && claims.exp * 1000 <= now) {
+    throw new Error(
+      `The publisher's access token expired on ${new Date(claims.exp * 1000).toISOString()}. Make a new one with \`ph access-token\` as the publisher.`,
+    );
+  }
+  return claims;
+}
+
+const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+/** @param {Uint8Array} bytes */
+function base58btc(bytes) {
+  let value = 0n;
+  for (const byte of bytes) value = value * 256n + BigInt(byte);
+  let text = "";
+  while (value > 0n) {
+    text = BASE58[Number(value % 58n)] + text;
+    value /= 58n;
+  }
+  for (const byte of bytes) {
+    if (byte !== 0) break;
+    text = `1${text}`;
+  }
+  return text;
+}
+
+/**
+ * The did:key of a P-256 key, from its JWK's public coordinates, as Renown
+ * names an app key (multicodec p256-pub, compressed point, base58btc).
+ * @param {{ x?: unknown, y?: unknown }} jwk
+ */
+export function didOfP256Jwk(jwk) {
+  if (typeof jwk?.x !== "string" || typeof jwk?.y !== "string") {
+    throw new Error("The publisher key is not a P-256 key.");
+  }
+  const x = Buffer.from(jwk.x, "base64url");
+  const y = Buffer.from(jwk.y, "base64url");
+  if (x.length !== 32 || y.length !== 32) {
+    throw new Error("The publisher key is not a P-256 key.");
+  }
+  const bytes = new Uint8Array(2 + 33);
+  bytes.set([0x80, 0x24], 0);
+  bytes[2] = (y[31] & 1) === 1 ? 0x03 : 0x02;
+  bytes.set(x, 3);
+  return `did:key:z${base58btc(bytes)}`;
+}
+
+/**
+ * The publisher's private JWK, from a file or inline JSON, never from where
+ * the Switchboard keeps its own. Errors never repeat the key's text.
+ * @param {{ keypairPath?: string, env: NodeJS.ProcessEnv }} options
+ */
+function publisherJwk({ keypairPath, env }) {
+  const inline = (env.GRANTS_PUBLISHER_KEY ?? "").trim();
+  const path =
+    keypairPath ?? ((env.GRANTS_PUBLISHER_KEYPAIR ?? "").trim() || undefined);
+  /** @param {any} saved */
+  const privateOf = (saved) => saved?.keyPair?.privateKey ?? saved?.privateKey;
+  if (path === undefined && inline !== "") {
+    let saved;
+    try {
+      saved = JSON.parse(inline);
+    } catch {
+      throw new Error("GRANTS_PUBLISHER_KEY is not valid JSON.");
+    }
+    const jwk = privateOf(saved);
+    if (!jwk) throw new Error("GRANTS_PUBLISHER_KEY holds no private key.");
+    return jwk;
+  }
+  if (path === undefined) {
+    throw new Error(
+      "No publisher key. Set GRANTS_PUBLISHER_KEYPAIR to the publisher's keypair file (or GRANTS_PUBLISHER_KEY to its JSON), or pass --keypair. The Switchboard's own key (PH_RENOWN_PRIVATE_KEY, .ph/.keypair.json) is never used.",
+    );
+  }
+  const file = resolve(path);
+  if (!existsSync(file)) throw new Error(`No publisher key at ${file}.`);
+  let saved;
+  try {
+    saved = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    throw new Error(`The publisher key at ${file} is not a JSON keypair.`);
+  }
+  const jwk = privateOf(saved);
+  if (!jwk) throw new Error(`No private key in ${file}.`);
+  return jwk;
+}
+
+/**
+ * A signer for the seed's actions, from the publisher's bearer token and the
+ * publisher's own keypair. The token names the address and the app DID; the
+ * keypair signs each action and must be the key the token was made with.
+ * @param {{ token: string, keypairPath?: string, env?: NodeJS.ProcessEnv, now?: number }} options
+ * @returns {Promise<ActionSigner>}
+ */
+export async function publisherSigner({
+  token,
+  keypairPath,
+  env = process.env,
+  now = Date.now(),
+}) {
+  const claims = tokenClaims(token, now);
   const subject = claims?.vc?.credentialSubject ?? claims?.credentialSubject;
   const address = typeof subject?.address === "string" ? subject.address : "";
   const key = typeof claims?.iss === "string" ? claims.iss : "";
   if (address === "" || key === "") {
-    throw new Error("The access token names no address or app key.");
+    throw new Error(
+      "The publisher's access token names no address or app key.",
+    );
   }
-  let privateJwk;
-  const inline = (env.PH_RENOWN_PRIVATE_KEY ?? "").trim();
-  if (inline !== "") {
-    let saved;
-    try {
-      saved = JSON.parse(inline);
-    } catch (error) {
-      throw new Error(
-        `PH_RENOWN_PRIVATE_KEY is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-    privateJwk = saved?.keyPair?.privateKey ?? saved?.privateKey;
-    if (!privateJwk) {
-      throw new Error("PH_RENOWN_PRIVATE_KEY holds no private key.");
-    }
-  } else {
-    if (!existsSync(keypairPath)) {
-      throw new Error(
-        `No signing key at ${keypairPath}. Run ph login first, pass --keypair, or set PH_RENOWN_PRIVATE_KEY.`,
-      );
-    }
-    let saved;
-    try {
-      saved = JSON.parse(readFileSync(keypairPath, "utf8"));
-    } catch (error) {
-      throw new Error(
-        `Cannot read the signing key at ${keypairPath}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-    privateJwk = saved?.keyPair?.privateKey ?? saved?.privateKey;
-    if (!privateJwk) throw new Error(`No private key in ${keypairPath}.`);
+  const privateJwk = publisherJwk({ keypairPath, env });
+  if (didOfP256Jwk(privateJwk) !== key) {
+    throw new Error(
+      "The publisher's access token was made with another key than the publisher key: run `ph access-token` as the publisher.",
+    );
   }
-  const privateKey = await crypto.subtle.importKey(
-    "jwk",
-    privateJwk,
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["sign"],
-  );
+  let privateKey;
+  try {
+    privateKey = await crypto.subtle.importKey(
+      "jwk",
+      privateJwk,
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["sign"],
+    );
+  } catch {
+    throw new Error("The publisher key is not a P-256 private key.");
+  }
   const user = {
     address,
     networkId:
@@ -325,6 +452,55 @@ export async function publisherSigner({
       });
     },
   };
+}
+
+/**
+ * The identity the Switchboard signs its own writes with, a job's included.
+ * @param {Gql} gql
+ * @returns {Promise<{ key: string | null, address: string | null }>}
+ */
+export async function switchboardIdentity(gql) {
+  const data = await gql(
+    `query { workflowRuntime { reactorIdentity { address key } } }`,
+  );
+  const identity = data?.workflowRuntime?.reactorIdentity ?? {};
+  return {
+    key:
+      typeof identity.key === "string" && identity.key !== ""
+        ? identity.key
+        : null,
+    address:
+      typeof identity.address === "string" && identity.address !== ""
+        ? identity.address
+        : null,
+  };
+}
+
+/**
+ * Refuses a publisher who is the Switchboard: the same app key, or the same
+ * person's address on the Switchboard's identity.
+ * @param {ActionSigner} signer
+ * @param {{ key: string | null, address: string | null }} server
+ */
+export function assertPublisherIsNotSwitchboard(signer, server) {
+  if (server.key === null) {
+    throw new Error(
+      "Not signing: the Switchboard does not say which identity it signs with (workflowRuntime.reactorIdentity), so the seed cannot check that the publisher is someone else.",
+    );
+  }
+  if (signer.app.key === server.key) {
+    throw new Error(
+      `Not signing: the publisher key is the Switchboard's own (${server.key}). A job's writes are signed by the Switchboard, so a reducer could not tell a job from the publisher. Give the publisher a keypair of its own (GRANTS_PUBLISHER_KEYPAIR) and a token made with it.`,
+    );
+  }
+  if (
+    server.address !== null &&
+    server.address.toLowerCase() === signer.user.address.toLowerCase()
+  ) {
+    throw new Error(
+      "Not signing: the Switchboard is signed in with the publisher's own address, so a job would act as the publisher. Give the Switchboard an identity that is no person's.",
+    );
+  }
 }
 
 /**
@@ -358,7 +534,8 @@ export async function readDocument(gql, idOrSlug) {
 }
 
 /**
- * A drive, once the Switchboard has created it: under `ph run` its drives come after the plugins' hooks.
+ * A drive, once the Switchboard has created it: under `ph run` its drives come
+ * after the plugins' hooks. A refused caller is not asked again.
  * @param {Gql} gql @param {string} slug @param {number} waitMs
  */
 async function waitForDrive(gql, slug, waitMs) {
@@ -367,6 +544,11 @@ async function waitForDrive(gql, slug, waitMs) {
     try {
       return await readDocument(gql, slug);
     } catch (error) {
+      if (refusedAccess(error)) {
+        throw new Error(
+          `the Switchboard refused to show the "${slug}" drive: ${String(error)}. Check the publisher's token and its access.`,
+        );
+      }
       if (Date.now() > until) {
         throw new Error(
           `no "${slug}" drive after ${Math.round(waitMs / 1000)} s: ${String(error)}`,
@@ -378,17 +560,78 @@ async function waitForDrive(gql, slug, waitMs) {
 }
 
 /**
- * A new document in the drive, under a readable name: `createEmptyDocument` names the drive's entry after the id.
+ * Dispatch `ops` in their order, as one job, and fail unless every action was
+ * applied: `execute` reports a reducer's rejection as success, so the seed uses
+ * `executeBatch`, which returns each action's outcome. The reactor orders a
+ * batch by timestamp and then by action id, so the actions are one millisecond
+ * apart. With a signer, every action carries its signature; without one,
+ * Switchboard signs as itself.
+ * @param {Gql} gql @param {string} id @param {Op[]} ops
+ * @param {ActionSigner} [signer]
+ */
+export async function execute(gql, id, ops, signer) {
+  const start = Date.now();
+  const plain = ops.map((o, index) => ({
+    id: randomUUID(),
+    type: o.type,
+    input: o.input,
+    scope: "global",
+    timestampUtcMs: new Date(start + index).toISOString(),
+  }));
+  const actions = [];
+  for (const action of plain) {
+    actions.push(signer ? await signedActionFor(action, id, signer) : action);
+  }
+  const data = await gql(
+    `mutation($jobs: [ExecutionJobInput!]!) { executeBatch(jobs: $jobs) { jobs { key job { status result error errorName } } } }`,
+    {
+      jobs: [
+        {
+          key: "seed",
+          documentIdOrSlug: id,
+          scope: "global",
+          branch: "main",
+          actions,
+          dependsOn: [],
+        },
+      ],
+    },
+  );
+  const job = data?.executeBatch?.jobs?.[0]?.job;
+  if (!job) throw new Error(`no outcome came back for ${id}`);
+  if (job.status === "FAILED") {
+    throw new Error(
+      `${id} refused the seed's actions: ${[job.errorName, job.error].filter(Boolean).join(": ") || "the job failed"}`,
+    );
+  }
+  /** @type {{ allApplied?: boolean, actions?: Array<{ kind?: string, message?: string, index?: number }> }} */
+  const result =
+    typeof job.result === "string"
+      ? JSON.parse(job.result)
+      : (job.result ?? {});
+  if (result.allApplied !== true) {
+    const rejected = (result.actions ?? [])
+      .filter((outcome) => outcome.kind !== "applied")
+      .map((outcome) => {
+        const type = plain.find(
+          (action) => action.id === /** @type {any} */ (outcome).actionId,
+        )?.type;
+        return `${type ?? "an action"}: ${outcome.message ?? outcome.kind ?? "rejected"}`;
+      });
+    throw new Error(
+      `${id} rejected ${rejected.length > 0 ? rejected.join("; ") : "the seed's actions"}`,
+    );
+  }
+}
+
+/**
+ * A new document in the drive, under a readable name: `createEmptyDocument`
+ * names the drive's entry after the id. The name is set at once, so a run that
+ * stops before the document is filled leaves an entry the next run finds.
  * @param {Gql} gql @param {string} documentType @param {string} driveId @param {string} name
  * @param {ActionSigner} [signer]
  */
-export async function createDocument(
-  gql,
-  documentType,
-  driveId,
-  name,
-  signer,
-) {
+export async function createDocument(gql, documentType, driveId, name, signer) {
   const data = await gql(
     `mutation($type: String!, $parent: String) { createEmptyDocument(documentType: $type, parentIdOrSlug: $parent) { id } }`,
     { type: documentType, parent: driveId },
@@ -404,35 +647,6 @@ export async function createDocument(
 }
 
 /**
- * Dispatch `ops` in their order. The reactor orders a batch by timestamp and then by action id, so actions that
- * share a timestamp land in the order of their random ids: a step before the trigger its edge leaves from, a
- * SET_CONNECTOR after the SET_CONFIG it clears. One millisecond apart keeps them in the order given.
- * With a signer, every action carries its signature; without one, Switchboard signs as itself.
- * @param {Gql} gql @param {string} id @param {Op[]} ops
- * @param {ActionSigner} [signer]
- */
-export async function execute(gql, id, ops, signer) {
-  const start = Date.now();
-  const plain = ops.map((o, index) => ({
-    id: randomUUID(),
-    type: o.type,
-    input: o.input,
-    scope: "global",
-    timestampUtcMs: new Date(start + index).toISOString(),
-  }));
-  const actions = [];
-  for (const action of plain) {
-    actions.push(
-      signer ? await signedActionFor(action, id, signer) : action,
-    );
-  }
-  await gql(
-    `mutation($id: String!, $actions: [ActionInput!]!) { execute(documentIdOrSlug: $id, actions: $actions) { id } }`,
-    { id, actions },
-  );
-}
-
-/**
  * @param {Gql} gql @param {string} value @param {string} label @param {string} documentId
  */
 export async function createSecret(gql, value, label, documentId) {
@@ -444,8 +658,33 @@ export async function createSecret(gql, value, label, documentId) {
 }
 
 /**
+ * True while a secret is the seed's placeholder: its label and first version.
+ * Unknown (the server does not say) counts as not.
+ * @param {Gql} gql @param {string} ref
+ */
+async function isPlaceholderSecret(gql, ref) {
+  try {
+    const data = await gql(
+      `query($ref: String!) { workflowRuntime { secret(ref: $ref) { label version } } }`,
+      { ref },
+    );
+    const secret = data?.workflowRuntime?.secret;
+    return (
+      secret?.label === PLACEHOLDER_KEY_LABEL &&
+      (secret.version === undefined ||
+        secret.version === null ||
+        Number(secret.version) <= 1)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The non-secret fields of the Grants connection, omitting optional fields left
- * empty so the connection form keeps its own empty state for them.
+ * empty so the connection form keeps its own empty state for them. The erasure
+ * address is never set here: the connection is refused with an erasure address
+ * and no admin key, and the key is only ever pasted in Workflow Studio.
  * @param {ReturnType<typeof settingsFrom>} s
  */
 export function grantsConnectionConfig(s) {
@@ -469,7 +708,6 @@ export function grantsConnectionConfig(s) {
   if (s.vaultUrl !== "") config.vaultUrl = s.vaultUrl;
   if (s.mailFrom !== "") config.mailFrom = s.mailFrom;
   if (s.appUrl !== "") config.appUrl = s.appUrl;
-  if (s.erasureUrl !== "") config.erasureUrl = s.erasureUrl;
   return config;
 }
 
@@ -541,8 +779,36 @@ export function smtpConnectionOps(s, name = SMTP_CONNECTION_NAME) {
   ];
 }
 
+/**
+ * A workflow's operations with the status the seed was asked for: the plan
+ * ends by switching it on; switched off, it is published and DISABLED.
+ * @param {Op[]} ops @param {boolean} turnOn
+ * @returns {Op[]}
+ */
+export function withStatus(ops, turnOn) {
+  return ops.map((op) =>
+    op.type === "SET_WORKFLOW_STATUS"
+      ? { type: op.type, input: { status: turnOn ? "ENABLED" : "DISABLED" } }
+      : op,
+  );
+}
+
 /** How long the seed waits for the registry's SMTP piece before skipping Remind for now. */
 export const SMTP_VERSION_WAIT_MS = 15_000;
+
+/**
+ * Whether the workflow runtime answers at all. A Switchboard with workflows
+ * off has no `workflowRuntime`, which no wait changes.
+ * @param {Gql} gql
+ */
+async function runtimeAnswers(gql) {
+  try {
+    await gql(`query { workflowRuntime { health } }`);
+    return true;
+  } catch (error) {
+    return !/Cannot query field "workflowRuntime"/.test(String(error));
+  }
+}
 
 /**
  * Ask for each piece's version, retrying while the workflow runtime finishes
@@ -586,8 +852,7 @@ async function waitForPieceVersions(gql, waitMs) {
     const requiredReady = Boolean(
       versions.grants && versions.core && versions.reactor,
     );
-    const smtpSettled =
-      versions.smtp !== undefined || Date.now() >= smtpUntil;
+    const smtpSettled = versions.smtp !== undefined || Date.now() >= smtpUntil;
     if (requiredReady && smtpSettled) return versions;
     if (Date.now() >= until) return versions;
     await new Promise((resolve) => setTimeout(resolve, 2_000));
@@ -595,28 +860,84 @@ async function waitForPieceVersions(gql, waitMs) {
 }
 
 /**
+ * @typedef {"grants" | "reactor" | "smtp"} ConnectionKind
  * @typedef {{
  *   id: string,
  *   state: any,
  *   hasModelKey?: boolean,
+ *   modelKeyRef?: string,
  *   hasPassword?: boolean,
- *   created?: boolean,
  * }} FoundConnection
  * @typedef {{ id: string, state: any }} FoundWorkflow
+ * @typedef {{
+ *   grants?: FoundConnection,
+ *   reactor?: FoundConnection,
+ *   smtp?: FoundConnection,
+ *   workflows: Record<string, FoundWorkflow>,
+ *   otherGrantsWorkflows: number,
+ *   emptyConnections: Partial<Record<ConnectionKind, string>>,
+ *   emptyWorkflows: Record<string, string>,
+ *   seedNodeIds: string[],
+ *   connectionIdsInUse: Set<string>,
+ * }} Found
  */
 
+const CONNECTION_NAMES = Object.freeze({
+  grants: GRANTS_CONNECTION_NAME,
+  reactor: REACTOR_CONNECTION_NAME,
+  smtp: SMTP_CONNECTION_NAME,
+});
+
 /**
- * Connections and workflows already in the drive, found by what they are
- * rather than by name: connections by connector, workflows by name or by the
- * id the marker remembers after a rename.
+ * What tells one plan's workflow from another after a rename: its trigger, the
+ * operation or time it starts on, and the actions of its steps.
+ * @param {{ triggerName?: unknown, config?: any }} trigger
+ * @param {Array<{ actionName?: unknown }>} steps
+ */
+function shapeOf(trigger, steps) {
+  const config = trigger?.config ?? {};
+  return [
+    String(trigger?.triggerName ?? ""),
+    String(config.actionType ?? config.cron ?? ""),
+    steps.map((step) => String(step.actionName ?? "")).join(","),
+  ].join("|");
+}
+
+/** @type {Map<string, string[]>} */
+const PLAN_KEYS_BY_SHAPE = new Map();
+for (const plan of WORKFLOWS) {
+  const shape = shapeOf(
+    { triggerName: plan.trigger.name, config: plan.trigger.config },
+    plan.steps.map((/** @type {{ name: string }} */ step) => ({
+      actionName: step.name,
+    })),
+  );
+  PLAN_KEYS_BY_SHAPE.set(shape, [
+    ...(PLAN_KEYS_BY_SHAPE.get(shape) ?? []),
+    plan.key,
+  ]);
+}
+
+/**
+ * The connections and workflows in the drive that are the seed's, found by
+ * what they are rather than by a record kept elsewhere: connections by
+ * connector, workflows by name or, after a rename, by their shape. Entries the
+ * seed created and named but could not fill are listed to be filled.
  * @param {Gql} gql
  * @param {{ state: any }} workflowsDrive
- * @param {Marker | undefined} marker
+ * @returns {Promise<Found>}
  */
-async function findExisting(gql, workflowsDrive, marker) {
-  /** @type {{ grants?: FoundConnection, reactor?: FoundConnection, smtp?: FoundConnection, workflows: Record<string, FoundWorkflow> }} */
-  const found = { workflows: {} };
-  /** @type {Array<{ id: string, documentType?: string }>} */
+async function findExisting(gql, workflowsDrive) {
+  /** @type {Found} */
+  const found = {
+    workflows: {},
+    otherGrantsWorkflows: 0,
+    emptyConnections: {},
+    emptyWorkflows: {},
+    seedNodeIds: [],
+    connectionIdsInUse: new Set(),
+  };
+  /** @type {Array<{ id: string, name?: string, documentType?: string }>} */
   const nodes = workflowsDrive.state?.global?.nodes ?? [];
   for (const node of nodes) {
     if (
@@ -632,71 +953,90 @@ async function findExisting(gql, workflowsDrive, marker) {
       continue;
     }
     const global = document.state?.global ?? {};
+    const nodeName = String(node.name ?? "");
     if (document.documentType === "powerhouse/connection") {
       const connector = String(global.connectorId ?? "");
       const packageName = connector.split("#")[0] ?? "";
-      const hasSecret = (/** @type {string} */ name) =>
-        (global.secretRefs ?? []).some(
+      const secretRef = (/** @type {string} */ name) =>
+        (global.secretRefs ?? []).find(
           (/** @type {{ name?: unknown }} */ ref) => ref.name === name,
         );
-      if (packageName === PIECES.grants) {
-        if (!found.grants || document.id === marker?.grantsConnectionId) {
-          found.grants = {
-            id: document.id,
-            state: global,
-            hasModelKey: hasSecret("modelKey"),
-          };
+      if (connector === "" && String(global.name ?? "") === "") {
+        const kind = /** @type {ConnectionKind | undefined} */ (
+          Object.entries(CONNECTION_NAMES).find(
+            ([, name]) => name === nodeName,
+          )?.[0]
+        );
+        if (kind && found.emptyConnections[kind] === undefined) {
+          found.emptyConnections[kind] = document.id;
+          found.seedNodeIds.push(document.id);
         }
+        continue;
       }
-      if (connector === CONNECTORS.reactor) {
-        if (!found.reactor || document.id === marker?.reactorConnectionId) {
-          found.reactor = { id: document.id, state: global };
-        }
+      if (packageName === PIECES.grants && !found.grants) {
+        const ref = secretRef("modelKey");
+        found.grants = {
+          id: document.id,
+          state: global,
+          hasModelKey: ref !== undefined,
+          ...(typeof ref?.ref === "string" ? { modelKeyRef: ref.ref } : {}),
+        };
+        found.seedNodeIds.push(document.id);
       }
-      if (packageName === PIECES.smtp) {
-        if (!found.smtp || document.id === marker?.smtpConnectionId) {
-          found.smtp = {
-            id: document.id,
-            state: global,
-            hasPassword: hasSecret("password"),
-          };
-        }
+      if (connector === CONNECTORS.reactor && !found.reactor) {
+        found.reactor = { id: document.id, state: global };
+        found.seedNodeIds.push(document.id);
+      }
+      if (packageName === PIECES.smtp && !found.smtp) {
+        found.smtp = {
+          id: document.id,
+          state: global,
+          hasPassword: secretRef("password") !== undefined,
+        };
+        found.seedNodeIds.push(document.id);
+      }
+      continue;
+    }
+    const name = String(global.name ?? "");
+    /** @type {any[]} */
+    const steps = Array.isArray(global.steps) ? global.steps : [];
+    if (name === "" && steps.length === 0 && !global.trigger) {
+      const plan = WORKFLOWS.find(
+        (/** @type {{ name: string }} */ each) => each.name === nodeName,
+      );
+      if (plan && found.emptyWorkflows[plan.key] === undefined) {
+        found.emptyWorkflows[plan.key] = document.id;
+        found.seedNodeIds.push(document.id);
+      }
+      continue;
+    }
+    for (const block of [global.trigger, ...steps]) {
+      if (typeof block?.connectionId === "string") {
+        found.connectionIdsInUse.add(block.connectionId);
+      }
+      if (typeof block?.reactorConnectionId === "string") {
+        found.connectionIdsInUse.add(block.reactorConnectionId);
       }
     }
-    if (document.documentType === "powerhouse/workflow") {
-      const name = String(global.name ?? "");
-      const byName = WORKFLOWS.find(
-        (/** @type {{ name: string }} */ plan) => plan.name === name,
-      );
-      const byMarker = marker?.workflows
-        ? Object.entries(marker.workflows).find(
-            ([, id]) => id === document.id,
-          )?.[0]
-        : undefined;
-      const key = byMarker ?? byName?.key;
-      if (key && !found.workflows[key]) {
-        found.workflows[key] = { id: document.id, state: global };
-      }
+    const byName = WORKFLOWS.find(
+      (/** @type {{ name: string }} */ plan) => plan.name === name,
+    )?.key;
+    const byShape = PLAN_KEYS_BY_SHAPE.get(shapeOf(global.trigger, steps));
+    const key =
+      byName ??
+      (byShape?.length === 1 && byShape[0] !== undefined
+        ? byShape[0]
+        : undefined);
+    const usesGrants = steps.some((step) => step?.pieceName === PIECES.grants);
+    if (key && !found.workflows[key]) {
+      found.workflows[key] = { id: document.id, state: global };
+      found.seedNodeIds.push(document.id);
+    } else if (usesGrants) {
+      found.otherGrantsWorkflows += 1;
+      found.seedNodeIds.push(document.id);
     }
   }
   return found;
-}
-
-/** @param {string} path @returns {Marker | undefined} */
-function readMarker(path) {
-  try {
-    return existsSync(path)
-      ? JSON.parse(readFileSync(path, "utf8"))
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** @param {string} path @param {Marker} marker */
-function writeMarker(path, marker) {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(marker, null, 2)}\n`);
 }
 
 /**
@@ -711,19 +1051,27 @@ function piecesOf(plan) {
   ]);
 }
 
+const FORCE_HINT =
+  "Run `node scripts/seed-workflows.mjs --force` to create it.";
+
 /**
- * `force` creates what the marker remembers was deleted.
+ * Seed the Workflows drive. Options:
+ * - `signed`: sign even when the environment says open mode (an explicit --token or --keypair).
+ * - `force`: create what is missing although other Grant workflows exist.
+ * - `jitterMs`: wait up to this long and look at the drive again before a first
+ *   creation, so two Switchboards starting together don't both create.
  * @param {{
  *   graphqlUrl: string,
  *   origin: string,
  *   appUrl?: string,
- *   markerPath: string,
  *   env?: NodeJS.ProcessEnv,
  *   token?: string,
  *   keypairPath?: string,
  *   signer?: ActionSigner,
+ *   signed?: boolean,
  *   log?: (line: string) => void,
  *   waitMs?: number,
+ *   jitterMs?: number,
  *   force?: boolean,
  * }} options
  * @returns {Promise<{
@@ -734,170 +1082,203 @@ function piecesOf(plan) {
  *   smtpConnectionId?: string,
  *   workflows?: Record<string, string>,
  *   createdWorkflows?: string[],
+ *   missing?: string[],
+ *   turnedOn?: boolean,
  * }>}
  */
 export async function seedWorkflows(options) {
   const {
     graphqlUrl,
     origin,
-    markerPath,
     env = process.env,
     log = console.log,
     waitMs = 180_000,
+    jitterMs = 0,
+    force = false,
   } = options;
-  const s = settingsFrom(env, { origin, appUrl: options.appUrl });
+  const signedAsked = options.signed === true;
+  const s = settingsFrom(env, {
+    origin,
+    ...(options.appUrl !== undefined ? { appUrl: options.appUrl } : {}),
+    signed: signedAsked,
+  });
   if (!s.enabled) return { outcome: "skipped" };
-  const authMode = on(env.AUTH_ENABLED);
-  if (!s.openMode && !authMode) {
+  if (!s.openMode && !signedAsked && !on(env.AUTH_ENABLED)) {
     log(
-      "[grants-workflows] skipped: the workflows and connections are created only with sign-in off and GRANTS_OPEN_MODE=1, or with sign-in on and a bearer token (see .env.example).",
+      "[grants-workflows] skipped: the workflows and connections are created with sign-in off and GRANTS_OPEN_MODE=1, or signed by a publisher (GRANTS_PUBLISHER_TOKEN and GRANTS_PUBLISHER_KEYPAIR; see SETUP.md).",
     );
     return { outcome: "skipped" };
   }
-  const token = (options.token ?? env.PH_ACCESS_TOKEN ?? "").trim();
-  if (!s.openMode && token === "") {
-    log(
-      "[grants-workflows] skipped: with sign-in on, publishing the workflows needs a bearer token. Set PH_ACCESS_TOKEN or pass --token (run `ph access-token` after `ph login`).",
-    );
-    return { outcome: "skipped" };
-  }
-  const signer = s.openMode
-    ? undefined
-    : (options.signer ??
+
+  /** @type {ActionSigner | undefined} */
+  let signer;
+  let token = "";
+  if (!s.openMode) {
+    token = (options.token ?? env.GRANTS_PUBLISHER_TOKEN ?? "").trim();
+    if (token === "") {
+      log(
+        '[grants-workflows] skipped: signed publishing needs the publisher\'s bearer token. Set GRANTS_PUBLISHER_TOKEN or pass --token (see SETUP.md, "The workflow publisher").',
+      );
+      return { outcome: "skipped" };
+    }
+    if (s.appUrl === "") {
+      log(
+        "[grants-workflows] skipped: set GRANTS_APP_URL to the address people open Grant Management at. Signed, the seed uses no local default.",
+      );
+      return { outcome: "skipped" };
+    }
+    tokenClaims(token);
+    signer =
+      options.signer ??
       (await publisherSigner({
         token,
-        keypairPath: options.keypairPath,
+        ...(options.keypairPath !== undefined
+          ? { keypairPath: options.keypairPath }
+          : {}),
         env,
-      })));
+      }));
+  }
 
   const gql = client(graphqlUrl, s.openMode ? undefined : token);
-  const workflows = await waitForDrive(gql, "workflows", waitMs);
-  const marker = readMarker(markerPath);
-  const remembered =
-    marker !== undefined &&
-    (marker.workflowsDriveId === undefined ||
-      marker.workflowsDriveId === workflows.id);
-  const found = await findExisting(
-    gql,
-    workflows,
-    remembered ? marker : undefined,
-  );
-  /** @type {Marker & { workflows: Record<string, string> }} */
-  const saved = {
-    workflowsDriveId: workflows.id,
-    ...(remembered && marker?.grantsConnectionId
-      ? { grantsConnectionId: marker.grantsConnectionId }
-      : {}),
-    ...(remembered && marker?.reactorConnectionId
-      ? { reactorConnectionId: marker.reactorConnectionId }
-      : {}),
-    ...(remembered && marker?.smtpConnectionId
-      ? { smtpConnectionId: marker.smtpConnectionId }
-      : {}),
-    workflows: { ...(remembered ? (marker?.workflows ?? {}) : {}) },
-  };
-  /** @param {string} what */
-  const logDeleted = (what) => {
+
+  // Nothing is created before the runtime and the pieces are known to be there.
+  if (!(await runtimeAnswers(gql))) {
     log(
-      `[grants-workflows] ${what} was created before and is gone now, so it is not created again. Run \`node scripts/seed-workflows.mjs --force\` to have it back.`,
+      "[grants-workflows] skipped: the Switchboard runs no workflows (PH_WORKFLOWS_ENABLED is off), so nothing was created.",
+    );
+    return { outcome: "skipped" };
+  }
+  const versions = await waitForPieceVersions(gql, waitMs);
+  const requiredMissing = /** @type {const} */ (["grants", "core", "reactor"])
+    .filter((key) => versions[key] === undefined)
+    .map((key) => PIECES[key]);
+  if (requiredMissing.length > 0) {
+    log(
+      `[grants-workflows] skipped: the workflow runtime has not loaded ${requiredMissing.join(", ")}, so nothing was created. Run \`node scripts/seed-workflows.mjs\` once Switchboard has loaded them.`,
+    );
+    return { outcome: "skipped" };
+  }
+  if (signer) {
+    assertPublisherIsNotSwitchboard(signer, await switchboardIdentity(gql));
+  }
+
+  let workflowsDrive = await waitForDrive(gql, "workflows", waitMs);
+  let found = await findExisting(gql, workflowsDrive);
+  const present = () =>
+    Object.keys(found.workflows).length + found.otherGrantsWorkflows;
+  let firstRun = present() === 0;
+  if (firstRun && jitterMs > 0) {
+    // Another Switchboard of the same deployment may be seeding: wait a random
+    // moment and look again. Best effort; see SETUP.md.
+    const before = [...found.seedNodeIds].sort().join(",");
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.floor(Math.random() * jitterMs)),
+    );
+    workflowsDrive = await waitForDrive(gql, "workflows", waitMs);
+    found = await findExisting(gql, workflowsDrive);
+    if ([...found.seedNodeIds].sort().join(",") !== before) {
+      log(
+        "[grants-workflows] skipped: the Workflows drive changed while this Switchboard waited, so another one is seeding it.",
+      );
+      return { outcome: "skipped", workflowsDriveId: workflowsDrive.id };
+    }
+    firstRun = present() === 0;
+  }
+  const mayCreate = firstRun || force;
+  /** @type {string[]} */
+  const missing = [];
+
+  /** @param {string} what */
+  const logMissing = (what) => {
+    missing.push(what);
+    log(
+      `[grants-workflows] ${what} is not in the Workflows drive, but Grant workflows are, so it was deleted or an earlier start stopped part-way; it is not created again. ${FORCE_HINT}`,
     );
   };
   let connectionsCreated = 0;
-
-  let grants = found.grants;
   let grantsCreated = false;
-  let reactor = found.reactor;
-  let smtp = found.smtp;
   let smtpCreated = false;
+  /** @type {string[]} */
+  const relinkNeeded = [];
 
-  if (!grants) {
-    if (remembered && marker?.grantsConnectionId && !options.force) {
-      logDeleted("the Grants connection");
-    } else {
-      const connectionId = await createDocument(
+  /**
+   * The connection of a kind: found, filled where the seed left it empty, or made.
+   * @param {ConnectionKind} kind @param {string} what
+   * @param {(id: string) => Promise<void>} fill
+   */
+  const connection = async (kind, what, fill) => {
+    const existing = found[kind];
+    if (existing) return existing.id;
+    const empty = found.emptyConnections[kind];
+    if (empty === undefined && !mayCreate) {
+      logMissing(what);
+      return undefined;
+    }
+    const id =
+      empty ??
+      (await createDocument(
         gql,
         "powerhouse/connection",
-        workflows.id,
-        GRANTS_CONNECTION_NAME,
+        workflowsDrive.id,
+        CONNECTION_NAMES[kind],
         signer,
-      );
+      ));
+    await fill(id);
+    connectionsCreated += 1;
+    if (empty === undefined && !firstRun && present() > 0) {
+      relinkNeeded.push(CONNECTION_NAMES[kind]);
+    }
+    return id;
+  };
+
+  const grantsId = await connection(
+    "grants",
+    "The Grants connection",
+    async (id) => {
       const keyRef = await createSecret(
         gql,
         LOCAL_TOKEN,
-        "Grants model key (local placeholder; replace in Workflow Studio)",
-        connectionId,
+        PLACEHOLDER_KEY_LABEL,
+        id,
       );
-      await execute(gql, connectionId, grantsConnectionOps(s, keyRef), signer);
-      grants = { id: connectionId, state: {}, hasModelKey: true };
+      await execute(gql, id, grantsConnectionOps(s, keyRef), signer);
       grantsCreated = true;
-      connectionsCreated += 1;
-      saved.grantsConnectionId = connectionId;
-      writeMarker(markerPath, saved);
-    }
+    },
+  );
+  const reactorId = await connection(
+    "reactor",
+    "The reactor connection",
+    async (id) => {
+      await execute(gql, id, reactorConnectionOps(), signer);
+    },
+  );
+  /** @type {string | undefined} */
+  let smtpId;
+  if (found.smtp || s.smtpHost !== "") {
+    smtpId = await connection(
+      "smtp",
+      "The SMTP mail connection",
+      async (id) => {
+        await execute(gql, id, smtpConnectionOps(s), signer);
+        smtpCreated = true;
+      },
+    );
+  } else if (mayCreate) {
+    log(
+      "[grants-workflows] no mail connection and no Remind: set GRANTS_SMTP_HOST (and the other GRANTS_SMTP_ settings) and run the seed again with --force.",
+    );
   }
-  if (grants) saved.grantsConnectionId = grants.id;
 
-  if (!reactor) {
-    if (remembered && marker?.reactorConnectionId && !options.force) {
-      logDeleted("the reactor connection");
-    } else {
-      const connectionId = await createDocument(
-        gql,
-        "powerhouse/connection",
-        workflows.id,
-        REACTOR_CONNECTION_NAME,
-        signer,
-      );
-      await execute(gql, connectionId, reactorConnectionOps(), signer);
-      reactor = { id: connectionId, state: {} };
-      connectionsCreated += 1;
-      saved.reactorConnectionId = connectionId;
-      writeMarker(markerPath, saved);
-    }
-  }
-  if (reactor) saved.reactorConnectionId = reactor.id;
-
-  if (!smtp) {
-    if (remembered && marker?.smtpConnectionId && !options.force) {
-      logDeleted("the SMTP mail connection");
-    } else {
-      const connectionId = await createDocument(
-        gql,
-        "powerhouse/connection",
-        workflows.id,
-        SMTP_CONNECTION_NAME,
-        signer,
-      );
-      await execute(gql, connectionId, smtpConnectionOps(s), signer);
-      smtp = { id: connectionId, state: {}, hasPassword: false };
-      smtpCreated = true;
-      connectionsCreated += 1;
-      saved.smtpConnectionId = connectionId;
-      writeMarker(markerPath, saved);
-    }
-  }
-  if (smtp) saved.smtpConnectionId = smtp.id;
-
-  const versions = await waitForPieceVersions(gql, waitMs);
   /** @type {Set<string>} */
   const missingLogged = new Set();
   /** @type {string[]} */
   const createdWorkflows = [];
 
   for (const plan of WORKFLOWS) {
-    const existing = found.workflows[plan.key];
-    if (existing) {
-      saved.workflows[plan.key] = existing.id;
-      continue;
-    }
-    if (
-      remembered &&
-      marker?.workflows?.[plan.key] !== undefined &&
-      !options.force
-    ) {
-      log(
-        `[grants-workflows] "${plan.name}" was created before and is gone now, so it is not created again. Run \`node scripts/seed-workflows.mjs --force\` to have it back.`,
-      );
+    if (found.workflows[plan.key]) continue;
+    const empty = found.emptyWorkflows[plan.key];
+    if (empty === undefined && !mayCreate) {
+      logMissing(`"${plan.name}"`);
       continue;
     }
 
@@ -914,38 +1295,68 @@ export async function seedWorkflows(options) {
       if (!missingLogged.has(missingPiece)) {
         missingLogged.add(missingPiece);
         log(
-          `[grants-workflows] the ${PIECES[/** @type {keyof typeof PIECES} */ (missingPiece)]} piece is not available yet; workflows that use it were skipped. Run \`node scripts/seed-workflows.mjs\` again once Switchboard has loaded it.`,
+          `[grants-workflows] the ${PIECES[/** @type {keyof typeof PIECES} */ (missingPiece)]} piece did not load in time; workflows that use it were skipped. Run \`node scripts/seed-workflows.mjs --force\` once Switchboard has loaded it.`,
         );
       }
       continue;
     }
-    if (needed.has("grants") && !grants) continue;
-    if ((needed.has("grants") || needed.has("reactor")) && !reactor) continue;
-    if (needed.has("smtp") && !smtp) continue;
+    if (needed.has("grants") && !grantsId) continue;
+    if ((needed.has("grants") || needed.has("reactor")) && !reactorId) continue;
+    if (needed.has("smtp") && !smtpId) continue;
 
-    const workflowId = await createDocument(
-      gql,
-      "powerhouse/workflow",
-      workflows.id,
-      plan.name,
-      signer,
+    // Another Switchboard may have made it since this one looked.
+    if (empty === undefined && createdWorkflows.length > 0) {
+      const drive = await readDocument(gql, workflowsDrive.id);
+      const taken = (drive.state?.global?.nodes ?? []).some(
+        (/** @type {{ name?: unknown, documentType?: unknown }} */ node) =>
+          node.documentType === "powerhouse/workflow" &&
+          node.name === plan.name,
+      );
+      if (taken) {
+        log(
+          `[grants-workflows] "${plan.name}" appeared in the drive while this Switchboard was seeding, so it was not created twice.`,
+        );
+        continue;
+      }
+    }
+
+    const workflowId =
+      empty ??
+      (await createDocument(
+        gql,
+        "powerhouse/workflow",
+        workflowsDrive.id,
+        plan.name,
+        signer,
+      ));
+    const operations = withStatus(
+      workflowActions(plan, {
+        versions,
+        connectionId: grantsId,
+        reactorConnectionId: reactorId,
+        mailConnectionId: smtpId,
+        publishedAt: new Date().toISOString(),
+        newId: () => randomUUID(),
+      }),
+      s.turnOn,
     );
-    const operations = workflowActions(plan, {
-      versions,
-      connectionId: grants?.id,
-      reactorConnectionId: reactor?.id,
-      mailConnectionId: smtp?.id,
-      publishedAt: new Date().toISOString(),
-      newId: () => randomUUID(),
-    });
     await execute(gql, workflowId, operations, signer);
-    saved.workflows[plan.key] = workflowId;
-    found.workflows[plan.key] = { id: workflowId, state: {} };
+    const written = await readDocument(gql, workflowId);
+    const want = s.turnOn ? "ENABLED" : "DISABLED";
+    if (
+      !written.state?.global?.published ||
+      written.state?.global?.status !== want
+    ) {
+      throw new Error(
+        `"${plan.name}" (${workflowId}) is not published and ${want} after the seed wrote it.`,
+      );
+    }
+    found.workflows[plan.key] = {
+      id: workflowId,
+      state: written.state?.global,
+    };
     createdWorkflows.push(plan.key);
-    writeMarker(markerPath, saved);
   }
-
-  writeMarker(markerPath, saved);
 
   if (connectionsCreated > 0 || createdWorkflows.length > 0) {
     const pieces = [
@@ -958,7 +1369,7 @@ export async function seedWorkflows(options) {
       .join(", ");
     const made = [
       createdWorkflows.length > 0
-        ? `${createdWorkflows.length} workflow${createdWorkflows.length === 1 ? "" : "s"}`
+        ? `${createdWorkflows.length} workflow${createdWorkflows.length === 1 ? "" : "s"}${s.turnOn ? ", switched on," : ", switched off,"}`
         : "",
       connectionsCreated > 0
         ? `${connectionsCreated} connection${connectionsCreated === 1 ? "" : "s"}`
@@ -970,10 +1381,25 @@ export async function seedWorkflows(options) {
       `[grants-workflows] created ${made} in the Workflows drive${pieces ? ` (${pieces})` : ""}.`,
     );
   }
+  if (createdWorkflows.length > 0 && !s.turnOn) {
+    log(
+      "[grants-workflows] the workflows are off: check each connection in Workflow Studio, then switch them on there (or seed with GRANTS_SEED_TURN_ON=1).",
+    );
+  }
+  if (relinkNeeded.length > 0) {
+    log(
+      `[grants-workflows] ${relinkNeeded.join(" and ")} was made again; workflows that were already in the drive still name the deleted one. Choose the new connection in their steps in Workflow Studio, or delete them and run the seed with --force.`,
+    );
+  }
 
-  const modelKeyHint =
-    grantsCreated || (grants !== undefined && !grants.hasModelKey);
-  if (modelKeyHint) {
+  const grants = found.grants;
+  const placeholderKey =
+    grantsCreated ||
+    (grants !== undefined &&
+      (!grants.hasModelKey ||
+        (grants.modelKeyRef !== undefined &&
+          (await isPlaceholderSecret(gql, grants.modelKeyRef)))));
+  if (placeholderKey) {
     log(
       `[grants-workflows] jobs that ask a model fail until the "${GRANTS_CONNECTION_NAME}" connection has a real model key: open it in Workflow Studio (the Workflows drive), paste the key into "Model key" and save.`,
     );
@@ -992,36 +1418,34 @@ export async function seedWorkflows(options) {
       `[grants-workflows] Remind sends through SMTP ${s.smtpHost}:${s.smtpPort}; if the mail server requires sign-in, set Email and paste Password in the "${SMTP_CONNECTION_NAME}" connection in Workflow Studio.`,
     );
   }
-  if (grantsCreated && s.erasureUrl === "") {
+  if (grantsCreated) {
     log(
-      `[grants-workflows] Clean up reports deleted personal files for an admin to erase; set "Erasure address" and "Erasure key" in the "${GRANTS_CONNECTION_NAME}" connection to let it ask the server directly.`,
+      `[grants-workflows] Clean up reports deleted personal files for an admin to erase. To let it ask the server instead, set "Erasure address"${s.erasureUrl !== "" ? ` (${s.erasureUrl})` : ""} and "Erasure key" together in the "${GRANTS_CONNECTION_NAME}" connection in Workflow Studio: the connection is refused with the address and no key.`,
     );
   }
   if (
+    s.openMode &&
     !s.egress &&
     (connectionsCreated > 0 || createdWorkflows.length > 0)
   ) {
     log(
-      "[grants-workflows] PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES is not set: the workflow runtime refuses to call the vault, model, mail server or Switchboard on localhost until it is (127.0.0.1/32,::1/128, see .env.example).",
+      "[grants-workflows] PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES is not set: the workflow runtime refuses to call the vault, model, mail server or Switchboard on localhost until it is (127.0.0.1/32,::1/128 on your own machine only, see .env.example).",
     );
   }
 
   const createdSomething =
     connectionsCreated > 0 || createdWorkflows.length > 0;
-  const present = WORKFLOWS.some((/** @type {{ key: string }} */ plan) =>
-    found.workflows[plan.key] !== undefined,
-  );
   const outcome = createdSomething
     ? /** @type {const} */ ("created")
-    : present
+    : present() > 0
       ? /** @type {const} */ ("exists")
       : /** @type {const} */ ("skipped");
   return {
     outcome,
-    workflowsDriveId: workflows.id,
-    grantsConnectionId: grants?.id,
-    reactorConnectionId: reactor?.id,
-    smtpConnectionId: smtp?.id,
+    workflowsDriveId: workflowsDrive.id,
+    ...(grantsId !== undefined ? { grantsConnectionId: grantsId } : {}),
+    ...(reactorId !== undefined ? { reactorConnectionId: reactorId } : {}),
+    ...(smtpId !== undefined ? { smtpConnectionId: smtpId } : {}),
     workflows: Object.fromEntries(
       Object.entries(found.workflows).map(([key, workflow]) => [
         key,
@@ -1029,5 +1453,7 @@ export async function seedWorkflows(options) {
       ]),
     ),
     createdWorkflows,
+    missing,
+    turnedOn: s.turnOn,
   };
 }

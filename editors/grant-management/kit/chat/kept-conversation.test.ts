@@ -175,7 +175,7 @@ describe("keptConversations", () => {
     expect(shown(after.messages)).toEqual([["user", "Hello?"]]);
   });
 
-  it("keeps neither long tool results nor images; the rest is kept, and this page still shows them", async () => {
+  it("keeps no tool result and no image; the rest is kept, and this page still shows them", async () => {
     const storage = memoryStorage();
     const long = { state: "x".repeat(5000) };
     const image: ChatImage = { dataUrl: "data:image/png;base64,AAAA", mediaType: "image/png", name: "card.png" };
@@ -213,8 +213,10 @@ describe("keptConversations", () => {
     const history = JSON.stringify(next.calls.starts[0]?.history);
     expect(history).not.toContain("xxxxx");
     expect(history).not.toContain("base64");
-    expect(history).toContain('"small":true');
+    // Not even a short result: what the records said may name people.
+    expect(history).not.toContain('"small":true');
     expect(history).toContain('"toolName":"getDocument"');
+    expect(JSON.stringify([...storage.items.values()])).not.toContain("small");
   });
 
   it("does not keep a copy too big to keep, and removes the older one", async () => {
@@ -330,8 +332,79 @@ describe("keptConversations", () => {
     expect(chat.view().pendingApprovals).toEqual([{ toolCallId: "t1", name: "addActions", args: {} }]);
     chat.approve("t1");
     chat.reject("t2");
+    expect(agent.calls).toMatchObject({ approved: ["t1"], rejected: ["t2"] });
+  });
+
+  const ordinary = { type: "approval-request", toolCallId: "w1", name: "addActions", args: { actions: [{ type: "SET_REQUESTED" }] } } as const;
+  const decision = { type: "approval-request", toolCallId: "d1", name: "addActions", args: { actions: [{ type: "DECIDE" }] } } as const;
+  const policy = (auto: boolean) => ({
+    autoApprove: () => auto,
+    alwaysAsks: (_name: string, args: unknown) =>
+      JSON.stringify(args).includes("DECIDE"),
+  });
+
+  it("under auto-approve, approves an ordinary write itself, with no card", async () => {
+    const chat = keptConversations({ storage: () => undefined, newId }).of("space", "ann");
+    const agent = agentPlaying([ordinary], { hold: never });
+    void chat.send("Go", [], agent.start, policy(true));
+    await settled();
+    expect(chat.view().pendingApprovals).toEqual([]);
+    expect(agent.calls.approved).toEqual(["w1"]);
+  });
+
+  it("under auto-approve, still shows the card for a decision and waits for the click", async () => {
+    const chat = keptConversations({ storage: () => undefined, newId }).of("space", "ann");
+    const agent = agentPlaying([decision], { hold: never });
+    void chat.send("Go", [], agent.start, policy(true));
+    await settled();
+    expect(chat.view().pendingApprovals.map((a) => a.toolCallId)).toEqual(["d1"]);
+    expect(agent.calls.approved).toEqual([]);
+  });
+
+  it("without a policy, shows a card for every write", async () => {
+    const chat = keptConversations({ storage: () => undefined, newId }).of("space", "ann");
+    const agent = agentPlaying([ordinary], { hold: never });
+    void chat.send("Go", [], agent.start);
+    await settled();
+    expect(chat.view().pendingApprovals.map((a) => a.toolCallId)).toEqual(["w1"]);
+    expect(agent.calls.approved).toEqual([]);
+  });
+
+  it("Approve all approves the ordinary writes of the answer, never a decision, and never the agent's own approve-all", async () => {
+    const chat = keptConversations({ storage: () => undefined, newId }).of("space", "ann");
+    let later: (() => void) | undefined;
+    const agent = agentPlaying([ordinary, decision], {
+      hold: new Promise<void>((resolve) => {
+        later = resolve;
+      }),
+    });
+    const done = chat.send("Go", [], agent.start, policy(false));
+    await settled();
+    expect(chat.view().pendingApprovals.map((a) => a.toolCallId)).toEqual(["w1", "d1"]);
     chat.approveAll();
-    expect(agent.calls).toMatchObject({ approved: ["t1"], rejected: ["t2"], approvedAll: 1 });
+    expect(agent.calls.approved).toEqual(["w1"]);
+    expect(agent.calls.approvedAll).toBe(0);
+    later?.();
+    await done;
+  });
+
+  it("after Approve all, approves the answer's later ordinary writes itself, and asks again in the next answer", async () => {
+    const chat = keptConversations({ storage: () => undefined, newId }).of("space", "ann");
+    let started: TurnStart | undefined;
+    const agent = agentPlaying([ordinary], { hold: never });
+    void chat.send("Go", [], (turn) => {
+      started = turn;
+      return agent.start(turn);
+    }, policy(false));
+    await settled();
+    chat.approveAll();
+    started?.onEvent({ ...ordinary, toolCallId: "w2" });
+    await settled();
+    expect(agent.calls.approved).toEqual(["w1", "w2"]);
+    started?.onEvent({ ...decision, toolCallId: "d2" });
+    await settled();
+    expect(agent.calls.approved).toEqual(["w1", "w2"]);
+    expect(chat.view().pendingApprovals.map((a) => a.toolCallId)).toContain("d2");
   });
 
   it("Stop ends the answer still coming", async () => {
@@ -494,5 +567,61 @@ describe("keptConversations: citations once the page closes", () => {
     );
     const kept = keptConversations({ storage: () => storage, newId }).of("space", "ann").view().messages;
     expect(stepField(partOf(kept, 1, 0), "result")).toEqual({ note: RESULT_NOT_KEPT, documents: [doc] });
+  });
+});
+
+describe("keptConversations: whose copy is kept, and with which answerer", () => {
+  it("keeps nothing in the browser for a person it may not keep for (signed out)", async () => {
+    const storage = memoryStorage();
+    const chats = keptConversations({ storage: () => storage, newId, keeps: (person) => person !== "signed-out" });
+    const chat = chats.of("space", "signed-out");
+    await chat.send("Hi", [], agentPlaying([says("Hello.")]).start);
+    expect(chat.view().messages).toHaveLength(2);
+    expect(storage.items.size).toBe(0);
+  });
+
+  it("forgets everyone else's conversations, in the page and in the browser, and keeps this person's", async () => {
+    const storage = memoryStorage();
+    const chats = keptConversations({ storage: () => storage, newId });
+    const ann = chats.of("space", "ann");
+    await ann.send("Ann asks", [], agentPlaying([says("Yes.")]).start);
+    await chats.of("space", "bob").send("Bob asks", [], agentPlaying([says("Yes.")]).start);
+    chats.forgetOthers("bob");
+    expect(ann.view().messages).toEqual([]);
+    expect([...storage.items.keys()].filter((key) => key !== "gm:chat:index")).toEqual(["gm:chat:space:bob"]);
+    expect(chats.of("space", "ann")).not.toBe(ann);
+    const reloaded = keptConversations({ storage: () => storage, newId });
+    expect(reloaded.of("space", "bob").view().messages).toHaveLength(2);
+    expect(reloaded.of("space", "ann").view().messages).toEqual([]);
+  });
+
+  it("forgets every conversation when nobody is signed in any more", async () => {
+    const storage = memoryStorage();
+    const chats = keptConversations({ storage: () => storage, newId });
+    await chats.of("space", "ann").send("Ann asks", [], agentPlaying([says("Yes.")]).start);
+    chats.forgetOthers("signed-out");
+    expect([...storage.items.keys()].filter((key) => key !== "gm:chat:index")).toEqual([]);
+  });
+
+  it("keeps the answerer with the copy, and clears a copy another answerer gave, after a reload too", async () => {
+    const storage = memoryStorage();
+    const chat = keptConversations({ storage: () => storage, newId }).of("space", "ann");
+    chat.answeredBy("https://openrouter.ai/api/v1|model-a");
+    await chat.send("Hi", [], agentPlaying([says("Hello.")]).start);
+    const same = keptConversations({ storage: () => storage, newId }).of("space", "ann");
+    same.answeredBy("https://openrouter.ai/api/v1|model-a");
+    expect(same.view().messages).toHaveLength(2);
+    const other = keptConversations({ storage: () => storage, newId }).of("space", "ann");
+    other.answeredBy("http://127.0.0.1:8080/v1|local");
+    expect(other.view().messages).toEqual([]);
+    expect(keptConversations({ storage: () => storage, newId }).of("space", "ann").view().messages).toEqual([]);
+  });
+
+  it("clears a kept copy that names no answerer, as one kept before answerers were recorded", async () => {
+    const storage = memoryStorage();
+    await keptConversations({ storage: () => storage, newId }).of("space", "ann").send("Hi", [], agentPlaying([says("Hello.")]).start);
+    const chat = keptConversations({ storage: () => storage, newId }).of("space", "ann");
+    chat.answeredBy("https://openrouter.ai/api/v1|model-a");
+    expect(chat.view().messages).toEqual([]);
   });
 });

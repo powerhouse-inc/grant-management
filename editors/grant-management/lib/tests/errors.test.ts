@@ -192,10 +192,9 @@ describe("every model error has a sentence", () => {
       const shared =
         message === "An amount can't be negative." &&
         (name === "InvalidRange" || name === "InvalidAmount");
-      expect(
-        shared ? "InvalidAmount" : name,
-        `${model}: "${message}"`,
-      ).toBe(recognised?.name);
+      expect(shared ? "InvalidAmount" : name, `${model}: "${message}"`).toBe(
+        recognised?.name,
+      );
       const sentence = refusalSentence(message, { signedIn: true });
       expect(sentence).toBeTruthy();
       expect(sentence).not.toContain("x7");

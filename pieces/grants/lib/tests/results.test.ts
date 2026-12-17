@@ -392,8 +392,20 @@ describe("Results and a source that fails", () => {
           reader: "CORDIS",
           gives: "WINNERS",
         }),
+      )
+      .put(
+        TYPES.source,
+        "by-hand",
+        CALLS_DRIVE,
+        SOURCE.setSource({
+          title: "Winners we note by hand",
+          url: "https://fund.example/our-notes",
+          gives: "WINNERS",
+        }),
       );
     const result = await results(w.ports);
+    // A source kept by hand has no reader, so it is neither read nor marked failed.
+    expect(w.wrote("by-hand")).toEqual([]);
     expect(result.sources).toEqual([
       { id: "page", winners: 0, problem: "UNREADABLE" },
       { id: "no-address", winners: 0, problem: "UNREADABLE" },
@@ -557,6 +569,16 @@ describe("Results keeps the closest past awards", () => {
       project: null,
     });
     expect(closest.map((each) => each.id)).not.toContain("cordis-no-lead");
+  });
+
+  it("orders equals by project id, so the same winners give the same list", () => {
+    const winners = ["c", "a", "b"].map((id) =>
+      project({ id, topic: TOPIC, year: 2025 }),
+    );
+    const ids = (list: typeof winners) =>
+      closestAwards(call, list).map((each) => each.id);
+    expect(ids(winners)).toEqual(["cordis-a", "cordis-b", "cordis-c"]);
+    expect(ids([...winners].reverse())).toEqual(ids(winners));
   });
 });
 

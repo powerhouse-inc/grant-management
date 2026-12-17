@@ -28,12 +28,20 @@ const ROUTES: Route[] = [
   { screen: "now" },
   { screen: "calls", show: "open" },
   { screen: "calls", show: "ruled-out" },
+  { screen: "calls", show: "closed" },
+  { screen: "calls", show: "closed", search: "water" },
   { screen: "applications" },
   { screen: "company", companyId: null },
   { screen: "company", companyId: "company-1" },
   { screen: "settings" },
   { screen: "call", callId: "call-1", applicationId: null },
   { screen: "call", callId: "call-1", applicationId: "app-1" },
+  {
+    screen: "call",
+    callId: "call-1",
+    applicationId: "app-1",
+    focus: "decision",
+  },
   { screen: "application", applicationId: "app-1" },
 ];
 
@@ -80,11 +88,32 @@ describe("routes", () => {
     });
   });
 
-  it("shows open calls unless the address says ruled out", () => {
+  it("shows open calls unless the address says ruled out or closed", () => {
     expect(routeFromParams({ gm: "calls", gmShow: "anything" })).toEqual({
       screen: "calls",
       show: "open",
     });
+    expect(routeFromParams({ gm: "calls", gmShow: "closed" })).toEqual({
+      screen: "calls",
+      show: "closed",
+    });
+    expect(inAddress({ screen: "calls", show: "open" })).toEqual({
+      gm: "calls",
+    });
+  });
+
+  it("keeps a jump to the decision in the address, and nothing else", () => {
+    expect(
+      inAddress({
+        screen: "call",
+        callId: "call-1",
+        applicationId: null,
+        focus: "decision",
+      }),
+    ).toEqual({ gm: "call", gmCall: "call-1", gmFocus: "decision" });
+    expect(
+      routeFromParams({ gm: "call", gmCall: "call-1", gmFocus: "elsewhere" }),
+    ).toEqual({ screen: "call", callId: "call-1", applicationId: null });
   });
 
   it("lights the list's entry while one of its documents shows", () => {
@@ -150,12 +179,21 @@ describe("routeOfApplication", () => {
 
 describe("the in-app trail for Back", () => {
   it("keeps the search for calls in the address", () => {
-    const route = { screen: "calls" as const, show: "open" as const, search: "solar" };
+    const route = {
+      screen: "calls" as const,
+      show: "open" as const,
+      search: "solar",
+    };
     const params = paramsOfRoute(route);
     expect(params.gmSearch).toBe("solar");
     expect(routeFromParams(params as Record<string, string>)).toEqual(route);
-    expect(paramsOfRoute({ screen: "calls", show: "open", search: "  " }).gmSearch).toBeUndefined();
-    expect(routeFromParams({ gm: "calls" })).toEqual({ screen: "calls", show: "open" });
+    expect(
+      paramsOfRoute({ screen: "calls", show: "open", search: "  " }).gmSearch,
+    ).toBeUndefined();
+    expect(routeFromParams({ gm: "calls" })).toEqual({
+      screen: "calls",
+      show: "open",
+    });
   });
 
   it("follows the browser's Back, so in-app Back never leaves the app", () => {

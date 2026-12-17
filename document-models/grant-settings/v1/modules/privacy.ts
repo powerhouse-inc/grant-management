@@ -8,6 +8,19 @@ import { grantSettingsModel } from "../definition.js";
 import { KeptItemNotFound, NotAllowed, NothingToKeep } from "../errors.js";
 import { requireDecider, requirePerson } from "../signer.js";
 
+/**
+ * A personal file's document name is neutral: words, a space and a number,
+ * such as "Personal file 3" or its translation. Anything else, such as a file name
+ * with its extension, is kept as plain "Personal file", so a reminder never
+ * names a person's file. The shape is all a reducer can check.
+ */
+const NEUTRAL_NAME = /^[\p{L}\p{M}][\p{L}\p{M}' ]* [0-9]{1,6}$/u;
+const NEUTRAL_NAME_MAX = 48;
+
+function isNeutralName(name: string): boolean {
+  return name.length <= NEUTRAL_NAME_MAX && NEUTRAL_NAME.test(name);
+}
+
 export const grantSettingsPrivacy = grantSettingsModel.module("privacy", {
   description: "What is kept from AI models",
   operations: ({ global }) => ({
@@ -27,9 +40,7 @@ export const grantSettingsPrivacy = grantSettingsModel.module("privacy", {
         const pending = state.pendingErasures ?? [];
         if (pending.some((item) => item.documentId === input.documentId))
           return;
-        const name = /^Personal file [0-9]+$/.test(input.name)
-          ? input.name
-          : "Personal file";
+        const name = isNeutralName(input.name) ? input.name : "Personal file";
         state.pendingErasures = [...pending, { ...input, name }];
       },
     }),

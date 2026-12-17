@@ -1,0 +1,385 @@
+/* Layout classes the Company screen uses: counts, section links, a register of facts, compact file rows,
+   signers and past awards. Tokens come from tokens.css; shared components from components.css. */
+
+/* Header: the company, its size and where it is; adding and uploading on the right. */
+.grant-management .gm-co-head {
+  align-items: flex-start;
+}
+.grant-management .gm-co-id {
+  display: grid;
+  gap: var(--gm-2);
+  min-width: 0;
+}
+.grant-management .gm-co-head-actions {
+  justify-content: flex-end;
+}
+
+/* The counts. A number that waits for a person takes its status colour. */
+.grant-management .gm-co-totals .gm-total strong[data-tone] {
+  color: var(--ink);
+}
+
+/* Section links: they stay at the top while the page scrolls. */
+.grant-management .gm-co-nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-inline: calc(-1 * var(--gm-2));
+  padding: var(--gm-2);
+  background: var(--gm-surface);
+  border-bottom: 1px solid var(--gm-line);
+}
+.grant-management .gm-co-nav ul {
+  display: flex;
+  gap: var(--gm-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.grant-management .gm-co-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gm-2);
+  min-height: 36px;
+  padding: 0 var(--gm-3);
+  border-radius: var(--gm-radius);
+  color: var(--gm-muted);
+  font-size: var(--gm-small);
+  font-weight: 550;
+  white-space: nowrap;
+}
+.grant-management .gm-co-nav button:hover {
+  background: var(--gm-soft);
+  color: var(--gm-text);
+}
+.grant-management .gm-co-count {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--gm-soft);
+  color: var(--gm-text);
+  font-size: var(--gm-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* Where a link or a count lands: clear of the section links. */
+.grant-management .gm-co [tabindex="-1"] {
+  scroll-margin-top: 72px;
+}
+.grant-management .gm-co-target:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.grant-management .gm-co-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gm-3);
+  min-width: 0;
+  margin-top: var(--gm-2);
+}
+.grant-management .gm-co > .gm-grid-two {
+  margin-top: var(--gm-2);
+}
+
+/* What is still missing, and the search for it. */
+.grant-management .gm-co-find {
+  padding: var(--gm-3) var(--gm-4);
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  background: var(--gm-rail);
+}
+
+/* Buttons inside a row are smaller than the screen's own buttons. */
+.grant-management .gm-co-find .gm-btn,
+.grant-management :is(.gm-co-fact, .gm-co-file, .gm-co-mini) .gm-btn {
+  min-height: 32px;
+  padding-inline: var(--gm-3);
+  font-size: var(--gm-small);
+}
+.grant-management
+  :is(.gm-co-fact, .gm-co-file, .gm-co-mini)
+  .gm-btn[data-icon-only] {
+  min-width: 32px;
+  padding: 0;
+}
+.grant-management .gm-btn.gm-co-remove:not(:disabled):hover {
+  background: var(--gm-red-bg);
+  color: var(--gm-red);
+}
+.grant-management .gm-co-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--gm-1);
+}
+
+/* Facts waiting for a person: dashed and warm, above the register. */
+.grant-management .gm-co-waiting {
+  display: grid;
+  gap: var(--gm-3);
+}
+.grant-management .gm-co-waiting .gm-co-facts {
+  gap: var(--gm-2);
+}
+
+/* The register: confirmed facts grouped as a register extract reads. */
+.grant-management .gm-co-register {
+  display: grid;
+  gap: var(--gm-5);
+}
+.grant-management .gm-co-group h3 {
+  padding-bottom: var(--gm-2);
+  font-size: var(--gm-body);
+}
+.grant-management .gm-co-facts {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One fact: name | value, status, actions on top; its source under the value. */
+.grant-management .gm-co-fact {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "label value status actions"
+    "label source source actions";
+  align-items: start;
+  gap: 2px var(--gm-4);
+  padding: var(--gm-3) 0;
+  border-top: 1px solid var(--gm-line);
+}
+.grant-management .gm-co-fact.gm-unconfirmed {
+  padding: var(--gm-3) var(--gm-4);
+  border: 1.5px dashed var(--gm-unconfirmed-line);
+  border-radius: var(--gm-radius);
+  background: var(--gm-unconfirmed);
+}
+.grant-management .gm-co-fact-label {
+  grid-area: label;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding-top: 3px;
+}
+.grant-management .gm-co-fact-label h4 {
+  color: var(--gm-muted);
+  font-size: var(--gm-small);
+  font-weight: 560;
+  line-height: 1.4;
+}
+.grant-management .gm-co-fact-value {
+  grid-area: value;
+  min-width: 0;
+  font-size: var(--gm-lead);
+  font-weight: 580;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+.grant-management .gm-co-fact-status {
+  grid-area: status;
+  justify-self: end;
+}
+.grant-management .gm-co-fact-status > .gm-row {
+  justify-content: flex-end;
+  gap: var(--gm-1);
+}
+.grant-management .gm-co-fact-source {
+  grid-area: source;
+  display: grid;
+  gap: var(--gm-1);
+  min-width: 0;
+}
+.grant-management .gm-co-fact-actions {
+  grid-area: actions;
+}
+
+/* A source in one line, the words it rests on under it. */
+.grant-management .gm-co-source {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.grant-management .gm-co-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gm-1);
+  min-height: 24px;
+  padding: 0 2px;
+  color: var(--gm-link);
+  font-weight: 550;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  vertical-align: bottom;
+  --gm-icon: 14px;
+}
+.grant-management .gm-co-quote {
+  max-width: 72ch;
+  padding-left: var(--gm-2);
+  border-left: 2px solid var(--gm-field);
+  color: var(--gm-text);
+  font-size: var(--gm-small);
+}
+
+/* Evidence files: title and actions on top, the badges and dates under them. */
+.grant-management .gm-co-files {
+  display: grid;
+  gap: var(--gm-2);
+}
+.grant-management .gm-co-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title actions"
+    "body body";
+  align-items: center;
+  gap: var(--gm-2) var(--gm-3);
+}
+.grant-management .gm-co-file-title {
+  grid-area: title;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gm-2);
+  min-width: 0;
+}
+.grant-management .gm-co-file-title h3 {
+  font-size: var(--gm-body);
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+.grant-management .gm-co-file-actions {
+  grid-area: actions;
+}
+.grant-management .gm-co-file-body {
+  grid-area: body;
+  display: grid;
+  gap: var(--gm-1);
+  min-width: 0;
+}
+.grant-management .gm-co-badges {
+  gap: var(--gm-1) var(--gm-2);
+}
+.grant-management .gm-co-dates {
+  font-variant-numeric: tabular-nums;
+}
+.grant-management .gm-co-proposed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--gm-2) var(--gm-3);
+  padding-top: var(--gm-1);
+}
+.grant-management .gm-co-proposed > .gm-stack-sm {
+  flex: 1 1 280px;
+  align-items: flex-start;
+}
+
+/* Signers and past awards: one line each, actions on the right. */
+.grant-management .gm-co-mini-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.grant-management .gm-co-mini {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gm-3);
+  padding: var(--gm-3) 0;
+  border-top: 1px solid var(--gm-line);
+}
+.grant-management .gm-co-mini-body {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.grant-management .gm-co-mini .gm-co-actions {
+  flex: none;
+}
+
+/* Deleting the company: apart from the daily work, at the foot of the page. */
+.grant-management .gm-co-danger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gm-3) var(--gm-4);
+  margin-top: var(--gm-6);
+  padding-top: var(--gm-5);
+  border-top: 1px solid var(--gm-line);
+}
+.grant-management .gm-co-danger > .gm-stack-sm {
+  flex: 1 1 320px;
+}
+.grant-management .gm-co-danger h2 {
+  font-size: var(--gm-lead);
+}
+.grant-management .gm-co-danger .gm-note {
+  max-width: 64ch;
+}
+
+/* A narrow workspace: each fact and file stacks. */
+@container work (max-width: 700px) {
+  .grant-management .gm-co-fact {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "label actions"
+      "value actions"
+      "status status"
+      "source source";
+    gap: var(--gm-1) var(--gm-2);
+  }
+  .grant-management .gm-co-fact-actions {
+    align-self: center;
+  }
+  .grant-management .gm-co-fact.gm-unconfirmed {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "label" "value" "status" "source" "actions";
+  }
+  .grant-management .gm-co-fact.gm-unconfirmed .gm-co-fact-actions {
+    align-self: start;
+  }
+  .grant-management .gm-co-fact-status {
+    justify-self: start;
+  }
+  .grant-management .gm-co-fact-status > .gm-row {
+    justify-content: flex-start;
+  }
+  .grant-management .gm-co-file {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "title" "body" "actions";
+  }
+  .grant-management .gm-co-file-actions {
+    justify-content: flex-start;
+  }
+}
+
+/* Phones and touch screens: every control is 44 px. */
+@media (max-width: 760px), (pointer: coarse) {
+  .grant-management .gm-co-find .gm-btn,
+  .grant-management :is(.gm-co-fact, .gm-co-file, .gm-co-mini) .gm-btn {
+    min-height: 44px;
+  }
+  .grant-management
+    :is(.gm-co-fact, .gm-co-file, .gm-co-mini)
+    .gm-btn[data-icon-only] {
+    min-width: 44px;
+  }
+  .grant-management .gm-co-nav button {
+    min-height: 44px;
+  }
+  /* On its own line, so a 44 px target doesn't split the source line. */
+  .grant-management .gm-co-link {
+    display: flex;
+    width: fit-content;
+    min-height: 44px;
+  }
+}

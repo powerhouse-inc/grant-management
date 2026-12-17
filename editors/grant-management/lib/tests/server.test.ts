@@ -123,7 +123,10 @@ describe("problemOf", () => {
   it("gives a refused change with the reducer's reason in the app's words", () => {
     expect(
       problemOf(
-        graphql("OPERATION_REJECTED", "Only a person who may decide can do this."),
+        graphql(
+          "OPERATION_REJECTED",
+          "Only a person who may decide can do this.",
+        ),
         true,
       ),
     ).toEqual({
@@ -134,7 +137,8 @@ describe("problemOf", () => {
       problemOf(graphql("OPERATION_REJECTED", "No person has id p-9."), true),
     ).toEqual({
       kind: "REJECTED",
-      message: "That person is no longer on the list. Reload to see the latest.",
+      message:
+        "That person is no longer on the list. Reload to see the latest.",
     });
     expect(problemOf(graphql("OPERATION_REJECTED", ""), true)).toEqual({
       kind: "REJECTED",
@@ -159,6 +163,19 @@ describe("problemOf", () => {
       kind: "OTHER",
       message:
         "This app can't tell which server holds the calls. Open the drive from its server, then try again.",
+    });
+  });
+
+  it("says a refusal that came without its code in plain words", () => {
+    expect(
+      problemOf(graphql("INTERNAL_SERVER_ERROR", "No fact has id f-1."), true),
+    ).toEqual({
+      kind: "REJECTED",
+      message: "That fact is no longer there. Reload to see the latest.",
+    });
+    expect(problemOf(new Error("No signer has id s-2."), true)).toEqual({
+      kind: "REJECTED",
+      message: "That signer is no longer there. Reload to see the latest.",
     });
   });
 
@@ -255,9 +272,7 @@ describe("vaultQuery", () => {
       value: { knowledgeGraphNodes: [{ documentId: "n1" }] },
     });
     expect(asked).toEqual([["query V", { driveId: "vault-drive" }]]);
-    expect(calls).toEqual([
-      "vaultGraphqlUrl:vault-drive:knowledge-graph",
-    ]);
+    expect(calls).toEqual(["vaultGraphqlUrl:vault-drive:knowledge-graph"]);
     expect(clientUrls).toEqual([VAULT_URL]);
   });
 
@@ -266,9 +281,7 @@ describe("vaultQuery", () => {
     const { calls, clientUrls } = standIn({
       vaultGraphqlUrl: (driveId, route) => {
         calls.push(`vaultGraphqlUrl:${driveId}:${route}`);
-        return Promise.resolve(
-          `https://vault.example/graphql/${route}`,
-        );
+        return Promise.resolve(`https://vault.example/graphql/${route}`);
       },
       client: {
         request: <T>() => {
@@ -343,7 +356,9 @@ describe("vaultQuery", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.problem.kind).toBe("OTHER");
-      expect(result.problem.message).toContain("server holds the knowledge vault");
+      expect(result.problem.message).toContain(
+        "server holds the knowledge vault",
+      );
     }
   });
 
@@ -420,7 +435,10 @@ describe("writeOnServer", () => {
           Promise.resolve(
             answered([
               { action: { id: "older" }, error: "An older refusal." },
-              { action: { id: "a-1" }, error: "No date of the call has id d-4." },
+              {
+                action: { id: "a-1" },
+                error: "No date of the call has id d-4.",
+              },
               { action: { id: "a-2" } },
             ]),
           ),
@@ -432,7 +450,8 @@ describe("writeOnServer", () => {
       ok: false,
       problem: {
         kind: "REJECTED",
-        message: "That date is no longer on the call. Reload to see the latest.",
+        message:
+          "That date is no longer on the call. Reload to see the latest.",
       },
     });
   });
@@ -505,7 +524,11 @@ describe("listVaultsOnServer", () => {
           }
           if (variables?.id === "grants")
             return Promise.resolve(
-              documentAnswer("grants", "grant-management", "grant-management") as T,
+              documentAnswer(
+                "grants",
+                "grant-management",
+                "grant-management",
+              ) as T,
             );
           if (variables?.id === "vault-1")
             return Promise.resolve(
@@ -636,20 +659,18 @@ describe("Power BD leads on the same server", () => {
             } as T);
           }
           if (query.includes("documentIncomingRelationships")) {
-            return Promise.resolve(
-              {
-                documentIncomingRelationships: {
-                  items: [
-                    {
-                      id: "drive-power-bd",
-                      name: "Power BD",
-                      slug: "powerhouse",
-                      documentType: "powerhouse/document-drive",
-                    },
-                  ],
-                },
-              } as T,
-            );
+            return Promise.resolve({
+              documentIncomingRelationships: {
+                items: [
+                  {
+                    id: "drive-power-bd",
+                    name: "Power BD",
+                    slug: "powerhouse",
+                    documentType: "powerhouse/document-drive",
+                  },
+                ],
+              },
+            } as T);
           }
           return Promise.reject(new Error("unexpected query"));
         },
@@ -665,18 +686,18 @@ describe("Power BD leads on the same server", () => {
     ]);
     expect(result.value[0]).toMatchObject({
       sourceId: "opp-a",
-      powerBdUrl:
-        "https://connect.example/d/powerhouse/opp-a",
+      powerBdUrl: "https://connect.example/d/powerhouse/opp-a",
       driveName: "Power BD",
-      details: {
-        funder: "Harbour Fund",
-        programme: "Open Tools",
-        status: "OPEN",
-      },
+      status: "OPEN",
+      details: { funder: "Harbour Fund", programme: "Open Tools" },
     });
-    expect(result.value[1]?.details.status).toBe("UPCOMING");
+    // Only a round that is over is written to the call; the rest is for the list.
+    expect(result.value[0]?.details.status).toBeUndefined();
+    expect(result.value[1]?.status).toBe("UPCOMING");
     expect(
-      asked.filter((each) => each.query.includes("findDocuments")).map((each) => each.variables?.type),
+      asked
+        .filter((each) => each.query.includes("findDocuments"))
+        .map((each) => each.variables?.type),
     ).toEqual(["powerbd/opportunity", "powerbd/contact"]);
   });
 
@@ -701,20 +722,18 @@ describe("Power BD leads on the same server", () => {
             } as T);
           }
           if (query.includes("documentIncomingRelationships")) {
-            return Promise.resolve(
-              {
-                documentIncomingRelationships: {
-                  items: [
-                    {
-                      id: "drive-power-bd",
-                      name: null,
-                      slug: null,
-                      documentType: "powerhouse/document-drive",
-                    },
-                  ],
-                },
-              } as T,
-            );
+            return Promise.resolve({
+              documentIncomingRelationships: {
+                items: [
+                  {
+                    id: "drive-power-bd",
+                    name: null,
+                    slug: null,
+                    documentType: "powerhouse/document-drive",
+                  },
+                ],
+              },
+            } as T);
           }
           return Promise.reject(new Error("unexpected query"));
         },
@@ -847,5 +866,32 @@ describe("uploadToServer", () => {
       ok: false,
       problem: { kind: "OTHER", message: "The file is too large." },
     });
+  });
+});
+
+describe("the server of the open drive", () => {
+  it("gives the GraphQL address of a server's base address", async () => {
+    const { graphqlUrlOf } = await import("../server.js");
+    expect(graphqlUrlOf("https://host.example")).toBe(
+      "https://host.example/graphql",
+    );
+    expect(graphqlUrlOf("https://host.example/")).toBe(
+      "https://host.example/graphql",
+    );
+    expect(graphqlUrlOf("https://host.example/graphql/")).toBe(
+      "https://host.example/graphql",
+    );
+  });
+
+  it("asks the server that holds the open drive", async () => {
+    const { browserPorts, setOpenDriveServer } = await import("../server.js");
+    setOpenDriveServer("https://drive-home.example");
+    try {
+      expect(await browserPorts.graphqlUrl()).toBe(
+        "https://drive-home.example/graphql",
+      );
+    } finally {
+      setOpenDriveServer(undefined);
+    }
   });
 });

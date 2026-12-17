@@ -29,6 +29,7 @@ import {
 import { fill } from "../lib/call/text.js";
 import { currentMonthUtc, formatDay, formatDayHere } from "../lib/dates.js";
 import { formatDispatchErrors } from "../lib/errors.js";
+import { readNumber } from "../lib/numbers.js";
 import {
   addressTaken,
   canRemovePerson,
@@ -57,10 +58,14 @@ import { useServerVaults } from "../lib/vault/use-vault.js";
 import { Button, Callout, Dialog, Panel } from "../ui/components.js";
 import { strings } from "../ui/strings.js";
 import { euros } from "../ui/vocabulary.js";
-import { useDriveDocuments, useDriveWrite, useEditorRecord } from "./data/driveData.js";
+import {
+  useDriveDocuments,
+  useDriveWrite,
+  useEditorRecord,
+} from "./data/driveData.js";
 import { AccessPanel } from "./settings/AccessPanel.js";
 import { PowerBdPanel } from "./settings/PowerBdPanel.js";
-import { SourcesPanel } from "./settings/SourcesPanel.js";
+import { SettingsSections } from "./settings/SettingsSections.js";
 import { VaultTopicsPanel } from "./settings/VaultTopicsPanel.js";
 
 type SettingsDocument = DocumentOf<typeof GrantSettings>;
@@ -84,10 +89,18 @@ type KeepChoice = { id: string; label: string };
 type SettingsScreenProps = {
   driveId: string;
   settingsDoc: SettingsDocument;
+  /** Opens a call already in the drive, such as one a Power BD lead became. */
+  onOpenCall: (callId: string) => void;
 };
 
-export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
-  const [liveDoc, dispatch] = useEditorRecord<SettingsDocument, SettingsAction>(settingsDoc);
+export function SettingsScreen({
+  driveId,
+  settingsDoc,
+  onOpenCall,
+}: SettingsScreenProps) {
+  const [liveDoc, dispatch] = useEditorRecord<SettingsDocument, SettingsAction>(
+    settingsDoc,
+  );
   const write = useDriveWrite();
   const auth = useRenownAuth();
   const toast = usePHToast();
@@ -180,7 +193,8 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
     }
     return vaultChoice([...found.values()], driveId, state.vaultDriveId);
   }, [drives, serverVaults.vaults, driveId, state.vaultDriveId]);
-  const vaultLoading = serverVaults.loading && serverVaults.vaults === undefined;
+  const vaultLoading =
+    serverVaults.loading && serverVaults.vaults === undefined;
 
   // Draft values override the document state while the person is editing
 
@@ -208,9 +222,9 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
     | null
   >(null);
   // A vault change waiting for the choice of what happens to the approved topics.
-  const [vaultChange, setVaultChange] = useState<{ next: string | null } | null>(
-    null,
-  );
+  const [vaultChange, setVaultChange] = useState<{
+    next: string | null;
+  } | null>(null);
   const [erasing, setErasing] = useState<string | null>(null);
 
   const [keepDialogOpen, setKeepDialogOpen] = useState(false);
@@ -470,7 +484,11 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
           )
         : []),
     ];
-    runAction(actions, () => setVaultChange(null), () => setVaultChange(null));
+    runAction(
+      actions,
+      () => setVaultChange(null),
+      () => setVaultChange(null),
+    );
   }
 
   function handleConfirmRemovePerson() {
@@ -516,45 +534,28 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
 
   function handleSaveLimit(e: FormEvent) {
     e.preventDefault();
-    const parsed = Number(limitInput);
-    if (!limitInput.trim() || !Number.isFinite(parsed) || parsed < 0) {
+    // "1,500", "1 500" and "1.500,50" are read as people write them.
+    const read = readNumber(limitInput, "AMOUNT");
+    if (!read.ok || read.value === null) {
       setError(strings.settings.aiLimitInvalid);
       return;
     }
-    runAction(GrantSettings.actions.setMonthlyLimit({ eur: parsed }), () => {
-      setLimitDraft(null);
-    });
+    runAction(
+      GrantSettings.actions.setMonthlyLimit({ eur: read.value }),
+      () => {
+        setLimitDraft(null);
+      },
+    );
   }
 
-  return (
-    <div className="gm-stack gm-settings-page">
-      <div className="ds-title">
-        <h1 tabIndex={-1}>{strings.settings.title}</h1>
-      </div>
-
-      {!signedIn && (
-        <Callout tone="amber" icon={<TriangleAlert size={18} aria-hidden />}>
-          {strings.common.signInNotice}
-        </Callout>
-      )}
-
-      {error && (
-        <Callout
-          tone="red"
-          role="alert"
-          icon={<ShieldAlert size={18} aria-hidden />}
-        >
-          {error}
-        </Callout>
-      )}
-
+  const peopleSection = (
+    <>
       {/* People and who may decide */}
       <Panel className="gm-stack">
-        <div className="gm-between">
+        <div className="gm-between gm-settings-head">
           <div>
             <h2>{strings.settings.peopleHeading}</h2>
             <p className="gm-note">{strings.settings.peopleNote}</p>
-            <p className="gm-note">{strings.settings.peopleSyncNote}</p>
           </div>
           <Button
             kind="primary"
@@ -577,7 +578,7 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
           </p>
         )}
 
-        <div className="gm-stack-sm">
+        <div className="gm-settings-rows">
           {state.people.map((person) => {
             const removable = canRemovePerson(state.people, person.id);
             const canDemote = canSavePerson(state.people, {
@@ -616,10 +617,14 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                     </p>
                   </div>
 
-                  <div className="gm-row gm-wrap-row">
+                  <div className="gm-row gm-wrap-row gm-settings-actions">
                     <label className="gm-check">
                       <input
                         type="checkbox"
+                        aria-label={fill(strings.settings.personAction, {
+                          action: strings.settings.personMayDecideLabel,
+                          name: person.name,
+                        })}
                         checked={person.mayDecide}
                         disabled={
                           isLastDecider ||
@@ -636,6 +641,10 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                     <Button
                       disabled={peopleBusy || peopleBlocked !== undefined}
                       title={peopleBlocked}
+                      aria-label={fill(strings.settings.personAction, {
+                        action: strings.common.edit,
+                        name: person.name,
+                      })}
                       onClick={() => openEditPerson(person)}
                     >
                       <Pencil size={15} aria-hidden />
@@ -647,6 +656,10 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                         !removable || peopleBusy || peopleBlocked !== undefined
                       }
                       title={peopleBlocked}
+                      aria-label={fill(strings.settings.personAction, {
+                        action: strings.common.remove,
+                        name: person.name,
+                      })}
                       onClick={() => setRemovingPerson(person)}
                     >
                       <Trash2 size={15} aria-hidden />
@@ -667,231 +680,18 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
             );
           })}
         </div>
+        <p className="gm-note">{strings.settings.peopleSyncNote}</p>
       </Panel>
 
       <AccessPanel driveId={driveId} people={state.people} />
+    </>
+  );
 
-      <PowerBdPanel />
-
-      {/* Knowledge vault */}
-      <Panel className="gm-stack">
-        <div>
-          <h2>{strings.settings.vaultDriveHeading}</h2>
-          <p className="gm-note">{strings.settings.vaultDriveNote}</p>
-        </div>
-
-        <label>
-          {strings.settings.vaultFieldLabel}
-          <select
-            value={vault.value}
-            disabled={
-              vault.disabled || vaultLoading || decideBlocked !== undefined
-            }
-            title={decideBlocked}
-            onChange={(e) => {
-              const next = e.target.value.trim();
-              if (next === vault.value) return;
-              chooseVault(next || null);
-            }}
-          >
-            {vault.placeholder !== null && (
-              <option value="">
-                {vaultLoading ? strings.settings.vaultDriveSearching : vault.placeholder}
-              </option>
-            )}
-            {vault.options.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <span className="gm-note">
-            {vaultLoading
-              ? strings.settings.vaultDriveSearchingHelp
-              : serverVaults.problem && !vault.value
-                ? serverVaults.problem.message
-                : vault.help}
-          </span>
-        </label>
-
-        {state.vaultDriveId && (
-          <div className="gm-row gm-wrap-row">
-            <Button
-              disabled={decideBlocked !== undefined}
-              title={decideBlocked}
-              onClick={() => chooseVault(null)}
-            >
-              {strings.settings.clearVaultDrive}
-            </Button>
-          </div>
-        )}
-        {decideBlocked !== undefined && (
-          <p className="gm-note">{decideBlocked}</p>
-        )}
-
-        <p className="gm-note gm-row">
-          <Shield size={15} aria-hidden />
-          <span>{strings.settings.vaultReassure}</span>
-        </p>
-      </Panel>
-
-      {/* Approved knowledge-vault topics, and what each other topic would open */}
-      <VaultTopicsPanel
-        vaultDriveId={state.vaultDriveId}
-        approvedTopics={state.approvedTopics}
-        keptFromModels={state.keptFromModels}
-        onApprove={(topic, done) =>
-          runAction(GrantSettings.actions.approveTopic({ topic }), done)
-        }
-        onWithdraw={(topic) =>
-          runAction(GrantSettings.actions.withdrawTopic({ topic }))
-        }
-        approveBlocked={decideBlocked}
-        withdrawBlocked={personBlocked}
-      />
-
-      {/* What is kept from AI models */}
-      <Panel className="gm-stack">
-        <div className="gm-between">
-          <div>
-            <h2>{strings.settings.keptFromAiHeading}</h2>
-            <p className="gm-note">{strings.settings.keptFromAiNote}</p>
-          </div>
-          <Button
-            kind="primary"
-            disabled={personBlocked !== undefined}
-            title={personBlocked}
-            onClick={() => {
-              setKeepDocId("");
-              setKeepText("");
-              setKeepFormError(undefined);
-              setKeepDialogOpen(true);
-            }}
-          >
-            <Plus size={16} aria-hidden />
-            {strings.settings.keptAddButton}
-          </Button>
-        </div>
-
-        {state.keptFromModels.length === 0 ? (
-          <p className="gm-note">{strings.settings.keptEmpty}</p>
-        ) : (
-          <div className="gm-stack-sm">
-            {state.keptFromModels.map((item) => (
-              <article key={item.id} className="gm-between gm-list-item">
-                <div className="gm-stack-sm" style={{ gap: "4px" }}>
-                  <div className="gm-row gm-wrap-row">
-                    <span className="gm-badge" data-tone="blue">
-                      <LockKeyhole size={14} aria-hidden />
-                      {strings.settings.keptFromAiHeading}
-                    </span>
-                    {item.documentId && (
-                      <span>
-                        {strings.settings.keptDocumentPrefix}:{" "}
-                        {keptName(item.documentId)}
-                      </span>
-                    )}
-                  </div>
-                  {item.text && <p>{item.text}</p>}
-                  <p className="gm-note">
-                    {strings.settings.keptAddedBy}{" "}
-                    {displayActor(state.people, item.addedBy)} ·{" "}
-                    {formatDayHere(item.addedAt)}
-                  </p>
-                </div>
-                <Button
-                  disabled={decideBlocked !== undefined}
-                  title={decideBlocked}
-                  onClick={() => setAllowingItem(item)}
-                >
-                  {strings.settings.keptAllowAgain}
-                </Button>
-              </article>
-            ))}
-          </div>
-        )}
-      </Panel>
-
-      {!!state.pendingErasures?.length && (
-        <Panel className="gm-stack">
-          <h2>{strings.settings.erasureHeading}</h2>
-          <p>{strings.settings.erasureHelp}</p>
-          {state.pendingErasures.map((entry) => (
-            <article
-              key={entry.documentId}
-              className="gm-stack-sm gm-list-item"
-            >
-              <strong>
-                {entry.name} · {formatDayHere(entry.deletedAt)}
-              </strong>
-              <code style={{ overflowWrap: "anywhere" }}>
-                {entry.documentId}
-              </code>
-              <p>{erasureReason(entry.why)}</p>
-              <div className="gm-row gm-wrap-row">
-                <Button
-                  disabled={decideBlocked !== undefined}
-                  title={decideBlocked}
-                  onClick={() => setErasing(entry.documentId)}
-                >
-                  {strings.settings.erasureDone}
-                </Button>
-              </div>
-            </article>
-          ))}
-          {decideBlocked !== undefined && (
-            <p className="gm-note">{decideBlocked}</p>
-          )}
-        </Panel>
-      )}
-
-      {/* Sources we watch, kept on the server */}
-      {driveId && <SourcesPanel driveId={driveId} />}
-
-      {/* Suggestions on or off */}
-      <Panel className="gm-stack">
-        <div className="gm-between">
-          <div>
-            <h2>{strings.settings.suggestionsHeading}</h2>
-            <p className="gm-note">{strings.settings.suggestionsNote}</p>
-          </div>
-          <span
-            className="gm-badge"
-            data-tone={state.suggesting ? "green" : "slate"}
-          >
-            {state.suggesting ? (
-              <Sparkles size={14} aria-hidden />
-            ) : (
-              <CircleMinus size={14} aria-hidden />
-            )}
-            {state.suggesting
-              ? strings.settings.suggestionsOn
-              : strings.settings.suggestionsOff}
-          </span>
-        </div>
-
-        <label className="gm-check gm-list-item">
-          <input
-            type="checkbox"
-            checked={state.suggesting}
-            disabled={decideBlocked !== undefined}
-            title={decideBlocked}
-            onChange={(e) =>
-              runAction(
-                GrantSettings.actions.setSuggesting({ on: e.target.checked }),
-              )
-            }
-          />
-          <span>{strings.settings.suggestionsToggleLabel}</span>
-        </label>
-        {decideBlocked !== undefined && (
-          <p className="gm-note">{decideBlocked}</p>
-        )}
-      </Panel>
-
+  const aiSection = (
+    <>
       {/* Monthly AI spending limit and this month's spending */}
       <Panel className="gm-stack">
-        <div className="gm-between">
+        <div className="gm-between gm-settings-head">
           <div>
             <h2>{strings.settings.aiSpendHeading}</h2>
             <p className="gm-note">{strings.settings.aiSpendNote}</p>
@@ -925,7 +725,9 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
 
         {!limitReached && (
           <p className="gm-note">
-            {fill(strings.settings.aiLeft, { left: euros(spending.left) })}
+            {fill(strings.settings.aiLeft, {
+              left: euros(spending.left),
+            })}
           </p>
         )}
 
@@ -1005,14 +807,18 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                 <thead>
                   <tr>
                     <th scope="col">{strings.settings.spendingMonth}</th>
-                    <th scope="col">{strings.settings.spendingSpent}</th>
+                    <th scope="col" className="gm-app-num">
+                      {strings.settings.spendingSpent}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {earlier.map((entry) => (
                     <tr key={entry.month}>
                       <td>{monthLabel(entry.month)}</td>
-                      <td className="gm-money">{euros(entry.eur)}</td>
+                      <td className="gm-money gm-app-num">
+                        {euros(entry.eur)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1021,6 +827,268 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
           </div>
         )}
       </Panel>
+
+      {/* Suggestions on or off */}
+      <Panel className="gm-stack">
+        <div className="gm-between gm-settings-head">
+          <div>
+            <h2>{strings.settings.suggestionsHeading}</h2>
+            <p className="gm-note">{strings.settings.suggestionsNote}</p>
+          </div>
+          <span
+            className="gm-badge"
+            data-tone={state.suggesting ? "green" : "slate"}
+          >
+            {state.suggesting ? (
+              <Sparkles size={14} aria-hidden />
+            ) : (
+              <CircleMinus size={14} aria-hidden />
+            )}
+            {state.suggesting
+              ? strings.settings.suggestionsOn
+              : strings.settings.suggestionsOff}
+          </span>
+        </div>
+
+        <label className="gm-check gm-list-item">
+          <input
+            type="checkbox"
+            checked={state.suggesting}
+            disabled={decideBlocked !== undefined}
+            title={decideBlocked}
+            onChange={(e) =>
+              runAction(
+                GrantSettings.actions.setSuggesting({
+                  on: e.target.checked,
+                }),
+              )
+            }
+          />
+          <span>{strings.settings.suggestionsToggleLabel}</span>
+        </label>
+        {decideBlocked !== undefined && (
+          <p className="gm-note">{decideBlocked}</p>
+        )}
+      </Panel>
+    </>
+  );
+
+  const privacySection = (
+    <>
+      {!!state.pendingErasures?.length && (
+        <Panel className="gm-stack">
+          <h2>{strings.settings.erasureHeading}</h2>
+          <p>{strings.settings.erasureHelp}</p>
+          {state.pendingErasures.map((entry) => (
+            <article
+              key={entry.documentId}
+              className="gm-stack-sm gm-list-item"
+            >
+              <strong>
+                {entry.name} · {formatDayHere(entry.deletedAt)}
+              </strong>
+              <code style={{ overflowWrap: "anywhere" }}>
+                {entry.documentId}
+              </code>
+              <p>{erasureReason(entry.why)}</p>
+              <div className="gm-row gm-wrap-row">
+                <Button
+                  disabled={decideBlocked !== undefined}
+                  title={decideBlocked}
+                  onClick={() => setErasing(entry.documentId)}
+                >
+                  {strings.settings.erasureDone}
+                </Button>
+              </div>
+            </article>
+          ))}
+          {decideBlocked !== undefined && (
+            <p className="gm-note">{decideBlocked}</p>
+          )}
+        </Panel>
+      )}
+
+      {/* What is kept from AI models */}
+      <Panel className="gm-stack">
+        <div className="gm-between gm-settings-head">
+          <div>
+            <h2>{strings.settings.keptFromAiHeading}</h2>
+            <p className="gm-note">{strings.settings.keptFromAiNote}</p>
+          </div>
+          <Button
+            kind="primary"
+            disabled={personBlocked !== undefined}
+            title={personBlocked}
+            onClick={() => {
+              setKeepDocId("");
+              setKeepText("");
+              setKeepFormError(undefined);
+              setKeepDialogOpen(true);
+            }}
+          >
+            <Plus size={16} aria-hidden />
+            {strings.settings.keptAddButton}
+          </Button>
+        </div>
+
+        {state.keptFromModels.length === 0 ? (
+          <p className="gm-note">{strings.settings.keptEmpty}</p>
+        ) : (
+          <div className="gm-settings-rows">
+            {state.keptFromModels.map((item) => (
+              <article key={item.id} className="gm-between gm-list-item">
+                <div className="gm-stack-sm" style={{ gap: "4px" }}>
+                  <div className="gm-row gm-wrap-row">
+                    <span className="gm-badge" data-tone="blue">
+                      <LockKeyhole size={14} aria-hidden />
+                      {strings.settings.keptFromAiHeading}
+                    </span>
+                    {item.documentId && (
+                      <span>
+                        {strings.settings.keptDocumentPrefix}:{" "}
+                        {keptName(item.documentId)}
+                      </span>
+                    )}
+                  </div>
+                  {item.text && <p>{item.text}</p>}
+                  <p className="gm-note">
+                    {strings.settings.keptAddedBy}{" "}
+                    {displayActor(state.people, item.addedBy)} ·{" "}
+                    {formatDayHere(item.addedAt)}
+                  </p>
+                </div>
+                <Button
+                  disabled={decideBlocked !== undefined}
+                  title={decideBlocked}
+                  onClick={() => setAllowingItem(item)}
+                >
+                  {strings.settings.keptAllowAgain}
+                </Button>
+              </article>
+            ))}
+          </div>
+        )}
+      </Panel>
+    </>
+  );
+
+  const vaultSection = (
+    <>
+      {/* Knowledge vault */}
+      <Panel className="gm-stack">
+        <div>
+          <h2>{strings.settings.vaultDriveHeading}</h2>
+          <p className="gm-note">{strings.settings.vaultDriveNote}</p>
+        </div>
+
+        <label>
+          {strings.settings.vaultFieldLabel}
+          <select
+            value={vault.value}
+            disabled={
+              vault.disabled || vaultLoading || decideBlocked !== undefined
+            }
+            title={decideBlocked}
+            onChange={(e) => {
+              const next = e.target.value.trim();
+              if (next === vault.value) return;
+              chooseVault(next || null);
+            }}
+          >
+            {vault.placeholder !== null && (
+              <option value="">
+                {vaultLoading
+                  ? strings.settings.vaultDriveSearching
+                  : vault.placeholder}
+              </option>
+            )}
+            {vault.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <span className="gm-note">
+            {vaultLoading
+              ? strings.settings.vaultDriveSearchingHelp
+              : serverVaults.problem && !vault.value
+                ? serverVaults.problem.message
+                : vault.help}
+          </span>
+        </label>
+
+        {state.vaultDriveId && (
+          <div className="gm-row gm-wrap-row">
+            <Button
+              disabled={decideBlocked !== undefined}
+              title={decideBlocked}
+              onClick={() => chooseVault(null)}
+            >
+              {strings.settings.clearVaultDrive}
+            </Button>
+          </div>
+        )}
+        {decideBlocked !== undefined && (
+          <p className="gm-note">{decideBlocked}</p>
+        )}
+
+        <p className="gm-note gm-row">
+          <Shield size={15} aria-hidden />
+          <span>{strings.settings.vaultReassure}</span>
+        </p>
+      </Panel>
+
+      {/* Approved knowledge-vault topics, and what each other topic would open */}
+      <VaultTopicsPanel
+        vaultDriveId={state.vaultDriveId}
+        approvedTopics={state.approvedTopics}
+        keptFromModels={state.keptFromModels}
+        onApprove={(topic, done) =>
+          runAction(GrantSettings.actions.approveTopic({ topic }), done)
+        }
+        onWithdraw={(topic) =>
+          runAction(GrantSettings.actions.withdrawTopic({ topic }))
+        }
+        approveBlocked={decideBlocked}
+        withdrawBlocked={personBlocked}
+      />
+    </>
+  );
+
+  return (
+    <div className="gm-stack gm-settings-page">
+      <div className="ds-title">
+        <h1 tabIndex={-1}>{strings.settings.title}</h1>
+      </div>
+
+      {!signedIn && (
+        <Callout tone="amber" icon={<TriangleAlert size={18} aria-hidden />}>
+          {strings.common.signInNotice}
+        </Callout>
+      )}
+
+      {error && (
+        <Callout
+          tone="red"
+          role="alert"
+          icon={<ShieldAlert size={18} aria-hidden />}
+        >
+          {error}
+        </Callout>
+      )}
+
+      <SettingsSections
+        driveId={driveId}
+        limitReached={limitReached}
+        awaitingErasure={!!state.pendingErasures?.length}
+        panels={{
+          people: peopleSection,
+          ai: aiSection,
+          privacy: privacySection,
+          vault: vaultSection,
+          powerBd: <PowerBdPanel onOpenCall={onOpenCall} />,
+        }}
+      />
 
       {/* Dialog: Add or edit person */}
       {personDialog && (
@@ -1278,7 +1346,9 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                 disabled={peopleBusy}
                 onClick={handleConfirmDemote}
               >
-                {peopleBusy ? strings.common.saving : strings.settings.demoteConfirm}
+                {peopleBusy
+                  ? strings.common.saving
+                  : strings.settings.demoteConfirm}
               </Button>
             </div>
           </div>
@@ -1334,7 +1404,9 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                 kind="primary"
                 onClick={() =>
                   runAction(
-                    GrantSettings.actions.confirmErasure({ documentId: erasing }),
+                    GrantSettings.actions.confirmErasure({
+                      documentId: erasing,
+                    }),
                     () => setErasing(null),
                   )
                 }

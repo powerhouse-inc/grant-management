@@ -373,6 +373,34 @@ it("keeps a neutral reminder until a decider confirms erasure", () => {
   ).toEqual([{ ...entry, documentId: "doc2", name: "Personal file" }]);
 });
 
+it.each([
+  ["Personal file 2", "Personal file 2"],
+  ["Osebna datoteka 3", "Osebna datoteka 3"],
+  ["Persönliche Datei 12", "Persönliche Datei 12"],
+  ["Fichier d'identité 4", "Fichier d'identité 4"],
+  ["個人ファイル 5", "個人ファイル 5"],
+  ["cv-1", "Personal file"],
+  ["cv1", "Personal file"],
+  ["CV Ana.pdf", "Personal file"],
+  ["passport 2.pdf", "Personal file"],
+  ["Personal file", "Personal file"],
+  ["7", "Personal file"],
+  ["Personal file 1234567", "Personal file"],
+  [`${"A".repeat(46)} 1`, `${"A".repeat(46)} 1`],
+  [`${"A".repeat(47)} 1`, "Personal file"],
+])("keeps the neutral name %j as %j", (name, kept) => {
+  const add = actions.recordErasureNeeded({
+    documentId: "doc",
+    name,
+    deletedAt: "2026-12-01T00:00:00.000Z",
+    why: "Request failed",
+  });
+  expect(
+    reducer(team(), signed(add, SERVER)).state.global.pendingErasures?.[0]
+      ?.name,
+  ).toBe(kept);
+});
+
 it("treats a settings document from before erasure reminders as an empty list", () => {
   const old = structuredClone(team());
   old.state.global.pendingErasures = null;

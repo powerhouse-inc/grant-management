@@ -162,3 +162,43 @@ describe("serverToolClient: filing a new document in a drive", () => {
     expect(log).toEqual(["readable lead-9", "readable bd-1", "written lead-9", "document lead-9 bound"]);
   });
 });
+
+describe("serverToolClient: who writes, and in which order", () => {
+  const action = (type: string, at: string) =>
+    ({ type, input: {}, scope: "global", id: type, timestampUtcMs: at }) as never;
+
+  it("sends nothing while it may not write, and says why", async () => {
+    const { server, calls } = fakeServer();
+    const client = serverToolClient(server, models, () => "Refused: nobody is signed in.");
+    await expect(client.write.execute("app-1", "main", [action("REOPEN_ROW", "2026-11-18T09:00:00.000Z")])).rejects.toThrow(
+      "nobody is signed in",
+    );
+    await expect(client.write.deleteDocument("app-1")).rejects.toThrow("nobody is signed in");
+    await expect(client.write.create({ header: { id: "x" } } as PHDocument)).rejects.toThrow("nobody is signed in");
+    await expect(client.write.createEmpty("grant-management/call")).rejects.toThrow("nobody is signed in");
+    await expect(client.write.drives.addFile("drive-1", { header: { id: "x" } } as PHDocument)).rejects.toThrow(
+      "nobody is signed in",
+    );
+    expect(calls.map((c) => c.name).filter((name) => name !== "get")).toEqual([]);
+  });
+
+  it("asks again at each write: a person signing out mid-answer stops the next one", async () => {
+    const { server, calls } = fakeServer();
+    let why: string | null = null;
+    const client = serverToolClient(server, models, () => why);
+    await client.write.deleteDocument("app-1");
+    why = "Refused: a different person is signed in.";
+    await expect(client.write.deleteDocument("app-2")).rejects.toThrow("different person");
+    expect(calls.filter((c) => c.name === "deleteDocument")).toHaveLength(1);
+  });
+
+  it("keeps the order the agent gave the actions of one write", async () => {
+    const { server, calls } = fakeServer();
+    const client = serverToolClient(server, models);
+    const same = "2026-11-18T09:00:00.000Z";
+    await client.write.execute("app-1", "main", [action("REMOVE_FACT", same), action("SET_FACT", same)]);
+    const sent = calls.find((c) => c.name === "execute")?.args[2] as { type: string; timestampUtcMs: string }[];
+    expect(sent.map((a) => a.type)).toEqual(["REMOVE_FACT", "SET_FACT"]);
+    expect(Date.parse(sent[1].timestampUtcMs)).toBeGreaterThan(Date.parse(sent[0].timestampUtcMs));
+  });
+});

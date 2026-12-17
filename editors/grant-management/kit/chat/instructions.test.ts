@@ -71,7 +71,9 @@ describe("chatInstructions: where things are", () => {
     expect(text).toContain("as [[documentId]] right after what it supports");
     expect(text).toContain("never add a list of sources, write links or show ids yourself");
     expect(text).toContain("Cite vault documents only; name Grant Management records in words.");
-    expect(text).toContain("call the vault's recent_changes first, with documentType bai/source");
+    expect(text).toContain("call the vault's recent_changes first");
+    expect(text).toContain("never pass a driveId");
+    expect(text).toContain("every one of its topics is approved in Settings");
   });
 
   it.each([null, undefined, ""])("says no vault is named in Settings when there is none (%s)", (vaultDriveId) => {
@@ -115,7 +117,24 @@ describe("chatInstructions: how to answer", () => {
     expect(text).toContain("A confirmed fact, brief or row is one a person agreed to.");
     expect(text).toContain("An application's AI rule starts at not stated");
     expect(text).toContain("Never show or include a call's fit score or anything that reads as a chance of winning.");
-    expect(text).toContain("Confidential evidence files' contents are never sent to AI");
+    expect(text).toContain("What AI may not read never reaches you");
+    expect(text).toContain("never guess or try to get round it");
+  });
+
+  it("never lets the agent write a person's words or a job's work, and drafts only through the job", () => {
+    const text = chatInstructions(FACTS);
+    expect(text).toContain("What you write is the model's");
+    expect(text).toContain("WRITE_ROW, ANSWER_QUESTION, SET_BRIEF");
+    expect(text).toContain("You never draft rows");
+    expect(text).toContain("send REQUEST_DRAFT");
+    expect(text).toContain("Never send UNDO, REDO or PRUNE");
+  });
+
+  it("says the team's decisions and deletes always wait for the click, even under auto-approve", () => {
+    expect(chatInstructions(FACTS)).toContain("always wait for the user's click on the approval card, even with auto-approve on");
+    expect(chatInstructions({ ...FACTS, autoApprove: true })).toContain(
+      "The team's decisions and deletes still wait for the user's click.",
+    );
   });
 
   it("answers what needs attention from the Now priorities", () => {

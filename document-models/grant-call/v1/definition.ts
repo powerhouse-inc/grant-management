@@ -31,6 +31,7 @@ export const TestedFact = ph.enum("TestedFact", {
     "SIZE",
     "EMPLOYEES",
     "TURNOVER",
+    "BALANCE_SHEET_TOTAL",
     "SHARE_CAPITAL",
     "RESEARCH_STAFF",
     "EARLIER_AWARD",

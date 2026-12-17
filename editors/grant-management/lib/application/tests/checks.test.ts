@@ -45,9 +45,15 @@ describe("ruleEvidence", () => {
       validUntil: "2026-12-01T00:00:00.000Z",
       signedBy: "Mira Example",
       pages: 2,
+      personal: false,
     });
     // A document without a file still counts as there.
     expect(byId.bare).toMatchObject({ kind: null, fileName: null });
+  });
+
+  it("marks a personal file, so a finding never names it", () => {
+    const byId = ruleEvidence([evidence("cv", { personal: true })]);
+    expect(byId.cv.personal).toBe(true);
   });
 });
 

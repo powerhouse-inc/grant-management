@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   changedSince,
   changesSinceCheck,
+  callHistory,
   dateLabel,
   recordedSince,
   whatChanged,
@@ -153,6 +154,16 @@ describe("dateLabel", () => {
       }),
     ).toBe("14 May 2027, time not given");
   });
+
+  it("writes a known time in the funder's zone", () => {
+    expect(
+      dateLabel({
+        at: "2027-05-14T15:00:00.000Z",
+        timeKnown: true,
+        timeZone: "Europe/Vienna",
+      }),
+    ).toBe("14 May 2027, 17:00 (Europe/Vienna)");
+  });
 });
 
 describe("changedSince", () => {
@@ -199,6 +210,18 @@ describe("recordedSince", () => {
       "recorded:c1",
       "recorded:c2",
     ]);
+  });
+
+  it("gives the whole history with its days, the newest first", () => {
+    expect(callHistory(call).map((each) => each.text)).toEqual([
+      "3 Mar 2027: The deadline moved.",
+      "1 Mar 2027: The call opened.",
+    ]);
+    expect(callHistory(call)[0]).toMatchObject({
+      before: "14 May",
+      after: "21 May",
+    });
+    expect(callHistory(aCall())).toEqual([]);
   });
 });
 

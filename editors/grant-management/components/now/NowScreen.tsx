@@ -521,7 +521,13 @@ export function NowScreen({
             dates={dates}
             aside={
               <>
-                {!setup && !query.problem && <PowerBdLeadsCard />}
+                {!setup && !query.problem && (
+                  <PowerBdLeadsCard
+                    onOpenCall={(callId) =>
+                      go({ screen: "call", callId, applicationId: null })
+                    }
+                  />
+                )}
 
                 {layout.watchNotRun && (
                   <Callout

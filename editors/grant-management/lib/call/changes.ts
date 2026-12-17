@@ -95,10 +95,17 @@ export function dateLabel(
   date: Pick<CallDate, "at" | "timeKnown" | "timeZone">,
 ): string {
   if (!date.timeKnown) {
-    return `${formatDay(date.at)}, ${strings.common.timeNotGiven}`;
+    return fill(text.dateLabelNoTime, {
+      day: formatDay(date.at),
+      noTime: strings.common.timeNotGiven,
+    });
   }
   const shown = inZone(date.at, date.timeZone);
-  return `${formatDay(shown.day)}, ${shown.time} (${date.timeZone})`;
+  return fill(text.dateLabelWithTime, {
+    day: formatDay(shown.day),
+    time: shown.time,
+    zone: date.timeZone,
+  });
 }
 
 function ruleName(call: Pick<CallState, "aiRule">): string {
@@ -299,6 +306,27 @@ export function recordedSince(
       about: "RECORDED" as const,
       what: "CHANGED" as const,
       text: change.what,
+      before: change.before ?? null,
+      after: change.after ?? null,
+    }));
+}
+
+/**
+ * Everything the call's history holds, the newest first, each sentence
+ * with the day it happened. Kept apart from the check, so a person can
+ * always see what the jobs changed in the call.
+ */
+export function callHistory(call: Pick<CallState, "changes">): Change[] {
+  return call.changes
+    .toSorted((a, b) => b.at.localeCompare(a.at))
+    .map((change) => ({
+      key: `history:${change.id}`,
+      about: "RECORDED" as const,
+      what: "CHANGED" as const,
+      text: fill(text.changeOnDay, {
+        day: formatDay(change.at),
+        what: change.what,
+      }),
       before: change.before ?? null,
       after: change.after ?? null,
     }));

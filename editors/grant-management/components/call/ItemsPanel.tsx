@@ -24,22 +24,23 @@ function formLine(
   return fill(text.formLine, { form: file?.name ?? text.formFileUnknown });
 }
 
-function Marks({ corrected, gone }: { corrected: boolean; gone: boolean }) {
+/** A person's mark. Items the call no longer has are listed apart, in `GoneItemsPanel`. */
+function Marks({ corrected }: { corrected: boolean }) {
+  if (!corrected) return null;
   return (
-    <>
-      {corrected && (
-        <span className="gm-badge" data-tone="green">
-          <UserCheck size={14} aria-hidden />
-          {text.correctedByPerson}
-        </span>
-      )}
-      {gone && (
-        <span className="gm-badge" data-tone="slate">
-          {text.itemGoneBadge}
-        </span>
-      )}
-    </>
+    <span className="gm-badge" data-tone="green">
+      <UserCheck size={14} aria-hidden />
+      {text.correctedByPerson}
+    </span>
   );
+}
+
+/** A limit as the card says it, with its unit or saying the unit is not given. */
+function limitText(item: Requirement): string | null {
+  if (item.limit == null) return null;
+  return item.limitUnit
+    ? fill(text.limitLine, { limit: item.limit, unit: UNITS[item.limitUnit] })
+    : fill(text.limitNoUnit, { limit: item.limit });
 }
 
 /** What the funder asks us to hand in, and how the application is scored. */
@@ -50,12 +51,14 @@ export function ItemsPanel({
   readingConfirmed,
   files,
   callId,
+  writeOff,
   onCorrectRequirement,
   onCorrectCriterion,
   onAddRequirement,
   onAddCriterion,
   onOpenPage,
 }: {
+  /** The items the call still has. */
   requirements: readonly Requirement[];
   criteria: readonly Criterion[];
   /** The points an application needs in all. */
@@ -63,6 +66,8 @@ export function ItemsPanel({
   readingConfirmed: boolean;
   files: readonly CallFile[];
   callId: string;
+  /** Why the call can't be corrected now, such as being signed out. */
+  writeOff: string | undefined;
   onCorrectRequirement: (item: Requirement) => void;
   onCorrectCriterion: (item: Criterion) => void;
   onAddRequirement: () => void;
@@ -75,10 +80,15 @@ export function ItemsPanel({
     <>
       <section className="gm-stack-sm" aria-labelledby="gm-call-requirements">
         <div className="gm-between">
-          <h2 id="gm-call-requirements">
+          <h2 tabIndex={-1} id="gm-call-requirements">
             {text.requirementsHeading} ({requirements.length})
           </h2>
-          <Button kind="quiet" onClick={onAddRequirement}>
+          <Button
+            kind="quiet"
+            disabled={writeOff !== undefined}
+            title={writeOff}
+            onClick={onAddRequirement}
+          >
             <Plus size={15} aria-hidden />
             {text.addRequirement}
           </Button>
@@ -88,6 +98,7 @@ export function ItemsPanel({
         )}
         {requirements.map((item) => {
           const form = formLine(item, files);
+          const limit = limitText(item);
           return (
             <details key={item.id} className={cardClass}>
               <summary className="gm-call-summary">
@@ -106,12 +117,9 @@ export function ItemsPanel({
                       {form}
                     </span>
                   )}
-                  {item.limit != null && item.limitUnit && (
+                  {limit !== null && (
                     <span className="gm-badge" data-tone="slate">
-                      {fill(text.limitLine, {
-                        limit: item.limit,
-                        unit: UNITS[item.limitUnit],
-                      })}
+                      {limit}
                     </span>
                   )}
                   {item.copies != null && (
@@ -129,7 +137,7 @@ export function ItemsPanel({
                       {item.formats.join(", ")}
                     </span>
                   )}
-                  <Marks corrected={item.corrected} gone={item.gone} />
+                  <Marks corrected={item.corrected} />
                 </div>
                 <QuoteBlock
                   quote={item.source}
@@ -140,6 +148,8 @@ export function ItemsPanel({
                 <div className="gm-condition-actions">
                   <Button
                     kind="quiet"
+                    disabled={writeOff !== undefined}
+                    title={writeOff}
                     onClick={() => onCorrectRequirement(item)}
                   >
                     <Pencil size={15} aria-hidden />
@@ -154,10 +164,15 @@ export function ItemsPanel({
 
       <section className="gm-stack-sm" aria-labelledby="gm-call-criteria">
         <div className="gm-between">
-          <h2 id="gm-call-criteria">
+          <h2 tabIndex={-1} id="gm-call-criteria">
             {text.criteriaHeading} ({criteria.length})
           </h2>
-          <Button kind="quiet" onClick={onAddCriterion}>
+          <Button
+            kind="quiet"
+            disabled={writeOff !== undefined}
+            title={writeOff}
+            onClick={onAddCriterion}
+          >
             <Plus size={15} aria-hidden />
             {text.addCriterion}
           </Button>
@@ -186,7 +201,7 @@ export function ItemsPanel({
                     {fill(text.itemThresholdLine, { points: item.threshold })}
                   </span>
                 )}
-                <Marks corrected={item.corrected} gone={item.gone} />
+                <Marks corrected={item.corrected} />
               </div>
               <QuoteBlock
                 quote={item.source}
@@ -195,7 +210,12 @@ export function ItemsPanel({
                 onOpenPage={onOpenPage}
               />
               <div className="gm-condition-actions">
-                <Button kind="quiet" onClick={() => onCorrectCriterion(item)}>
+                <Button
+                  kind="quiet"
+                  disabled={writeOff !== undefined}
+                  title={writeOff}
+                  onClick={() => onCorrectCriterion(item)}
+                >
                   <Pencil size={15} aria-hidden />
                   {text.correctItem}
                 </Button>

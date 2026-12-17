@@ -47,7 +47,7 @@ export type GrantsNowItem = {
 
 export type GrantsNow = { now: string; items: GrantsNowItem[] };
 
-export type GrantsCallsShow = "OPEN" | "RULED_OUT";
+export type GrantsCallsShow = "OPEN" | "RULED_OUT" | "CLOSED";
 
 export type GrantsRuledOutKind =
   | "FAILED_CONDITION"

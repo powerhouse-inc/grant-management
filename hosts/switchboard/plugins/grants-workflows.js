@@ -2,33 +2,38 @@
 /**
  * Creates the Grant Management workflows and their connections at Switchboard
  * start: the Grants connection, a reactor connection, the SMTP mail connection
- * and all 13 workflows from pieces/grants/lib/workflows.ts.
- * The work is in scripts/lib/seed-workflows.mjs; this only runs it.
+ * and the workflows of pieces/grants/lib/workflows.ts, while the Workflows
+ * drive holds none of them yet. The work is in scripts/lib/seed-workflows.mjs;
+ * this only runs it.
  *
- * Listed in hosts/switchboard/host.js, so every host built on it receives the
- * workflows when its drives are ready: local vetra, the cli/desktop compounds
- * and a deployed switchboard that reads its host file. With sign-in on, set
- * PH_ACCESS_TOKEN and either PH_RENOWN_PRIVATE_KEY or a publisher keypair so
- * the actions are signed by the publisher; without them the start is left
- * alone with a log line. Off with GRANTS_SEED_WORKFLOWS=0.
+ * Listed in hosts/switchboard/host.js, so every host built on it runs it when
+ * its drives are ready: local vetra, the cli/desktop compounds and a deployed
+ * `ph run switchboard`. With sign-in off and GRANTS_OPEN_MODE=1 it creates
+ * them switched on. With sign-in on it publishes them only as a separate
+ * publisher (GRANTS_PUBLISHER_TOKEN and GRANTS_PUBLISHER_KEYPAIR, never the
+ * Switchboard's own key), switched off unless GRANTS_SEED_TURN_ON=1, and only
+ * with GRANTS_APP_URL set. Without them it leaves the start alone with a log
+ * line. Off with GRANTS_SEED_WORKFLOWS=0.
+ *
+ * The seed is loaded inside the hook, so an error in it or in the workflows
+ * it compiles is logged and never fails the Switchboard's start.
  */
 import { join } from "node:path";
 import config from "../../../powerhouse.config.json" with { type: "json" };
-import {
-  envWithDotEnv,
-  seedWorkflows,
-} from "../../../scripts/lib/seed-workflows.mjs";
 
 /**
  * The context fields this plugin reads.
+ * @typedef {object} ServerConfig
+ * @property {{ host?: string, basePath?: string, https?: unknown }} [server]
  * @typedef {object} PortContext
  * @property {number} serverPort
+ * @property {ServerConfig} [config]
  * @typedef {object} LoggerContext
  * @property {{ info: (message: string) => void, warn: (message: string) => void }} logger
  */
 
-/** @type {number | undefined} */
-let port;
+/** @type {{ port: number, host?: string, basePath?: string, https?: boolean } | undefined} */
+let server;
 
 /** @type {import("@powerhousedao/host-core").HostPlugin<{ onHttpMounting: (ctx: PortContext) => Promise<void>, onDrivesReady: (ctx: LoggerContext) => Promise<void> }>} */
 export default {
@@ -36,27 +41,39 @@ export default {
   appliesTo: "switchboard",
   hooks: {
     onHttpMounting: async (ctx) => {
-      port = ctx.serverPort;
+      const settings = ctx.config?.server ?? {};
+      server = {
+        port: ctx.serverPort,
+        ...(typeof settings.host === "string" ? { host: settings.host } : {}),
+        ...(typeof settings.basePath === "string"
+          ? { basePath: settings.basePath }
+          : {}),
+        https: Boolean(settings.https),
+      };
     },
     // Not awaited: the drives are created after this hook under `ph run`, and a
     // start must never wait on it, let alone fail because of it.
     onDrivesReady: async (ctx) => {
-      if (port === undefined) return;
-      const origin = `http://localhost:${port}`;
-      const connectPort = config.vetra?.connectPort ?? 3001;
-      const env = envWithDotEnv(join(process.cwd(), ".env"));
-      void seedWorkflows({
-        graphqlUrl: `http://127.0.0.1:${port}/graphql`,
-        origin,
-        appUrl: `http://localhost:${connectPort}`,
-        markerPath: join(process.cwd(), ".ph", "grants-workflows.json"),
-        env,
-        log: (line) => ctx.logger.info(line),
-      }).catch((error) => {
+      if (server === undefined) return;
+      const at = server;
+      const warn = (/** @type {unknown} */ error) => {
         ctx.logger.warn(
           `[grants-workflows] could not create the workflows: ${error instanceof Error ? error.message : String(error)}`,
         );
-      });
+      };
+      void (async () => {
+        const seed = await import("../../../scripts/lib/seed-workflows.mjs");
+        const env = seed.envWithDotEnv(join(process.cwd(), ".env"));
+        const graphqlUrl = seed.localGraphqlUrl(at);
+        await seed.seedWorkflows({
+          graphqlUrl,
+          origin: graphqlUrl.replace(/\/graphql$/, ""),
+          appUrl: `http://localhost:${config.vetra?.connectPort ?? 3001}`,
+          env,
+          jitterMs: seed.REPLICA_JITTER_MS,
+          log: (line) => ctx.logger.info(line),
+        });
+      })().catch(warn);
     },
   },
 };

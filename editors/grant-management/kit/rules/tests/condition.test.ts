@@ -144,6 +144,32 @@ describe("testCondition", () => {
     });
   });
 
+  it("tests the balance sheet total as a number, by year", () => {
+    const facts = [
+      fact("BALANCE_SHEET_TOTAL", "41000000", { year: 2024 }),
+      fact("BALANCE_SHEET_TOTAL", "44000000", { year: 2025 }),
+    ];
+    const underSmeLimit = (year: number | null) =>
+      condition({
+        fact: "BALANCE_SHEET_TOTAL",
+        op: "AT_MOST",
+        values: ["43000000"],
+        year,
+      });
+    expect(
+      testCondition(underSmeLimit(2024), { facts, awards: [] })?.outcome,
+    ).toBe("MET");
+    expect(
+      testCondition(underSmeLimit(null), { facts, awards: [] })?.outcome,
+    ).toBe("NOT_MET");
+    expect(
+      testCondition(underSmeLimit(2025), {
+        facts: [fact("TURNOVER", "1000", { year: 2025 })],
+        awards: [],
+      }),
+    ).toMatchObject({ outcome: "NOT_KNOWN", missing: "BALANCE_SHEET_TOTAL" });
+  });
+
   it("compares numbers, sizes and text the way each fact needs", () => {
     const facts = [
       fact("EMPLOYEES", "9.5", { year: 2025 }),

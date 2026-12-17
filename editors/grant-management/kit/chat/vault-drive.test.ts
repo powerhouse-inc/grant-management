@@ -13,10 +13,20 @@ describe("routeVaultCall", () => {
 });
 
 describe("routeVaultCall: a drive named in the call", () => {
-  it("keeps another vault the call names", () => {
-    expect(
-      routeVaultCall({ query: "x", driveId: "vault-2" }, { vaultDriveId: VAULT, driveId: DRIVE }),
-    ).toEqual({ args: { query: "x", driveId: "vault-2" } });
+  it("refuses another vault the call names: only the vault in Settings is read", () => {
+    const route = routeVaultCall({ query: "x", driveId: "vault-2" }, { vaultDriveId: VAULT, driveId: DRIVE });
+    expect("refusal" in route ? route.refusal : "").toContain("Leave driveId out");
+  });
+
+  it("refuses the vault named by its slug too, since only its id is checked against Settings", () => {
+    const route = routeVaultCall({ query: "x", driveId: "team-vault" }, { vaultDriveId: VAULT, driveId: DRIVE });
+    expect(route).toHaveProperty("refusal");
+  });
+
+  it("reads the vault in Settings when the call names it by its id", () => {
+    expect(routeVaultCall({ query: "x", driveId: VAULT }, { vaultDriveId: VAULT, driveId: DRIVE })).toEqual({
+      args: { query: "x", driveId: VAULT },
+    });
   });
 
   it("refuses the Grant Management drive, which is not a vault, and says what to use", () => {
@@ -34,9 +44,7 @@ describe("routeVaultCall: no vault in Settings", () => {
     expect("refusal" in route ? route.refusal : "").toContain("Settings");
   });
 
-  it("still reads a vault the call names", () => {
-    expect(routeVaultCall({ driveId: "vault-2" }, { vaultDriveId: null, driveId: DRIVE })).toEqual({
-      args: { driveId: "vault-2" },
-    });
+  it("reads no vault the call names either", () => {
+    expect(routeVaultCall({ driveId: "vault-2" }, { vaultDriveId: null, driveId: DRIVE })).toHaveProperty("refusal");
   });
 });

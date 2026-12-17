@@ -145,10 +145,10 @@ export const grantCompanyFacts = grantCompanyModel.module("facts", {
         const index = state.facts.findIndex((fact) => fact.id === input.id);
         // A confirmed fact stays exactly as the person confirmed it, source included.
         if (index !== -1 && state.facts[index].confirmedBy != null) return;
-        const earlier = replaced ?? state.facts[index] ?? undefined;
+        const earlier =
+          replaced ?? (index === -1 ? undefined : state.facts[index]);
         const asked: Maker =
-          input.madeBy ??
-          (input.source.kind === "PERSON" ? "PERSON" : "MODEL");
+          input.madeBy ?? (input.source.kind === "PERSON" ? "PERSON" : "MODEL");
         const byModelBefore =
           earlier !== undefined && makerOf(earlier) === "MODEL";
         const fact = {

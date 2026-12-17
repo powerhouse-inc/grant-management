@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { dateLabel } from "../../lib/call/changes.js";
+import { decideByForm } from "../../lib/call/cut-off.js";
 import type { GoResult } from "../../lib/call/go.js";
 import type { Tally } from "../../lib/call/judgements.js";
 import type { Allowed } from "../../lib/call/stage-actions.js";
@@ -41,6 +42,7 @@ const cutOffLabel = (cutOff: CutOff): string => dateLabel(cutOff);
 function DecideBy({
   application,
   cutOffs,
+  aimedDateId,
   suggested,
   may,
   run,
@@ -48,6 +50,8 @@ function DecideBy({
 }: {
   application: ApplicationState;
   cutOffs: readonly CutOff[];
+  /** The deadline aimed for until a person picks one: the chosen one, or else the next. */
+  aimedDateId: string | null;
   /** The default day, by the rule, as midnight UTC. Null when the call gives no deadline. */
   suggested: string | null;
   may: Allowed;
@@ -56,14 +60,16 @@ function DecideBy({
 }) {
   const held = application.decideBy ?? suggested;
   const [day, setDay] = useState(held ? dayPart(held) : "");
-  const [dateId, setDateId] = useState(application.cutOff?.dateId ?? "");
+  const [dateId, setDateId] = useState(
+    application.cutOff?.dateId ?? aimedDateId ?? cutOffs.at(0)?.dateId ?? "",
+  );
 
   const chosenCutOff = cutOffs.find((cutOff) => cutOff.dateId === dateId);
   const sameCutOff = (application.cutOff?.dateId ?? "") === dateId;
-  const unchanged =
-    application.decideBy != null &&
-    dayPart(application.decideBy) === day &&
-    sameCutOff;
+  const { chooseCutOff, unchanged } = decideByForm(application, cutOffs, {
+    day,
+    dateId,
+  });
 
   return (
     <div className="gm-stack-sm">
@@ -89,7 +95,7 @@ function DecideBy({
       </p>
       {may.ok ? (
         <div className="gm-call-inline">
-          {cutOffs.length > 1 && (
+          {chooseCutOff && (
             <label>
               {text.aimForDeadline}
               <select
@@ -273,6 +279,7 @@ export function DecisionPanel({
   callVersion,
   cutOffs,
   later,
+  aimedDateId,
   suggestedDecideBy,
   defaultDecideByFor,
   now,
@@ -296,6 +303,8 @@ export function DecisionPanel({
   callVersion: number;
   cutOffs: readonly CutOff[];
   later: readonly CutOff[];
+  /** The deadline aimed for: the chosen one, or else the next. */
+  aimedDateId: string | null;
   suggestedDecideBy: string | null;
   defaultDecideByFor: (cutOff: CutOff) => string | null;
   now: string;
@@ -332,7 +341,8 @@ export function DecisionPanel({
         <StageBadge value={stage} />
       </div>
 
-      {decision && (
+      {/* An application reopened to be considered again has no decision now. */}
+      {decision && stage !== "CONSIDERING" && (
         <Callout
           tone={decision.go ? "green" : "slate"}
           icon={
@@ -371,6 +381,7 @@ export function DecisionPanel({
             key={`${application.decideBy ?? suggestedDecideBy ?? ""}:${application.cutOff?.dateId ?? ""}`}
             application={application}
             cutOffs={cutOffs}
+            aimedDateId={aimedDateId}
             suggested={suggestedDecideBy}
             may={may.setDecideBy}
             run={run}

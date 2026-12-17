@@ -521,6 +521,21 @@ describe("Grant Call v1 reading: a person's corrections", () => {
     expect(document.state.global.conditions[0].changedIn).toBe(1);
   });
 
+  it("lets a condition test the balance sheet total a company keeps", () => {
+    const test = {
+      fact: "BALANCE_SHEET_TOTAL" as const,
+      year: 2025,
+      op: "AT_MOST" as const,
+      values: ["43000000"],
+    };
+    const document = run(
+      readCall(),
+      actions.correctItem({ id: "condition-1.1", test }),
+    );
+    expect(document.state.global.conditions[0]?.test).toStrictEqual(test);
+    expect(document.state.global.conditions[0]?.corrected).toBe(true);
+  });
+
   it("corrects a required item and empties what a person sets to null", () => {
     const limited = run(
       readCall(),

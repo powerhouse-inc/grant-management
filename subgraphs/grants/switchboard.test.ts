@@ -228,7 +228,17 @@ async function createSwitchboard() {
 
   const host = () =>
     switchboardHost(subgraph as never, request as never, () => NOW);
-  return { host, subgraph, read, stored, denied, access, deleted, index, relationships };
+  return {
+    host,
+    subgraph,
+    read,
+    stored,
+    denied,
+    access,
+    deleted,
+    index,
+    relationships,
+  };
 }
 
 describe("switchboardHost", () => {

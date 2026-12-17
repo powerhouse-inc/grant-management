@@ -9,20 +9,22 @@ import {
   CircleCheck,
   ExternalLink,
   FileWarning,
+  History,
   Pencil,
   TriangleAlert,
+  UserCheck,
 } from "lucide-react";
+import { callHistory } from "../../lib/call/changes.js";
 import type { Change } from "../../lib/call/changes.js";
-import type { OwnShare } from "../../lib/call/own-share.js";
+import { personSetDetails, summaryBy } from "../../lib/call/marks.js";
+import type { FitNote } from "../../lib/call/marks.js";
 import type { Allowed } from "../../lib/call/stage-actions.js";
-import { fill, money } from "../../lib/call/text.js";
+import { fill } from "../../lib/call/text.js";
 import type { CallState } from "../../lib/call/types.js";
-import type { ListDeadline } from "../../lib/calls/deadline-info.js";
 import {
   Button,
   Callout,
   ConfirmationMarker,
-  DeadlineDisplay,
   Panel,
 } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
@@ -47,9 +49,7 @@ export type ReadingCheckShown = {
 export function ReadingPanel({
   call,
   powerBdUrl,
-  deadline,
-  share,
-  fitBecause,
+  fit,
   check,
   changesSinceCheck,
   hasApplication,
@@ -58,15 +58,13 @@ export function ReadingPanel({
   run,
   onConfirm,
   onCorrectDetails,
+  writeOff,
 }: {
   call: CallState;
   /** The Power BD record a migrated lead came from, when any. */
   powerBdUrl: string | null;
-  /** Null when the call is not rolling and gives no deadline. */
-  deadline: ListDeadline | null;
-  share: OwnShare | null;
-  /** Why a job thought the call suits the company. Never a score. */
-  fitBecause: string | null;
+  /** Whether a job thought the call suits the company, and why. Never a score. */
+  fit: FitNote | null;
   check: ReadingCheckShown | null;
   /** What changed since a check of an earlier version. */
   changesSinceCheck: Change[];
@@ -77,15 +75,19 @@ export function ReadingPanel({
   run: Run;
   onConfirm: () => void;
   onCorrectDetails: () => void;
+  /** Why the call can't be corrected now, such as being signed out. */
+  writeOff: string | undefined;
 }) {
   const confirmed = check?.current === true;
-  const currency = call.currency;
+  const history = callHistory(call);
+  const setByPerson = personSetDetails(call);
+  const summary = summaryBy(call);
 
   return (
-    <Panel unconfirmed={!confirmed} className="gm-stack">
+    <Panel unconfirmed={!confirmed} className="gm-stack gm-call-reading">
       <div className="gm-between">
         <div>
-          <h2>
+          <h2 id="gm-call-reading" tabIndex={-1}>
             {call.funder ?? text.unknownFunder}
             {call.programme ? ` · ${call.programme}` : ""}
           </h2>
@@ -131,7 +133,23 @@ export function ReadingPanel({
         </p>
       )}
 
-      {call.summary && <p>{call.summary}</p>}
+      {call.summary && (
+        <div className="gm-stack-sm">
+          {summary !== "PERSON" && (
+            <span className="gm-badge gm-badge-dashed" data-tone="purple">
+              <Bot size={14} aria-hidden />
+              {summary === "AI" ? text.summaryByAi : text.summaryByAiCorrected}
+            </span>
+          )}
+          <p>{call.summary}</p>
+        </div>
+      )}
+      {setByPerson.length > 0 && (
+        <p className="gm-note gm-row gm-wrap-row">
+          <UserCheck size={14} aria-hidden />
+          {fill(text.detailsByPerson, { fields: setByPerson.join(", ") })}
+        </p>
+      )}
       {(call.url || powerBdUrl) && (
         <p className="gm-row gm-wrap-row">
           {call.url && (
@@ -171,73 +189,23 @@ export function ReadingPanel({
                 }
               }}
             >
-              <ExternalLink size={14} aria-hidden />{" "}
-              {text.openPowerBdRecord}
+              <ExternalLink size={14} aria-hidden /> {text.openPowerBdRecord}
             </a>
           )}
         </p>
       )}
 
-      {deadline ? (
-        <DeadlineDisplay deadline={deadline} />
-      ) : (
-        <Callout tone="amber" icon={<TriangleAlert size={18} aria-hidden />}>
-          {text.noDeadlineRead}
-        </Callout>
-      )}
-
-      <div className="gm-call-facts">
-        <div>
-          <span className="gm-note">{text.ownShareLabel}</span>
-          <strong className="gm-money gm-call-big">
-            {share ? money(share.own, currency) : text.notKnownYet}
-          </strong>
+      {fit && (
+        <div className="gm-stack-sm">
+          <p className="gm-note gm-row gm-wrap-row">
+            <span className="gm-badge gm-badge-dashed" data-tone="purple">
+              <Bot size={14} aria-hidden />
+              {fit.fits ? text.fitYes : text.fitNo}
+            </span>
+            {fit.because}
+          </p>
+          {fit.older && <p className="gm-note">{text.fitOlder}</p>}
         </div>
-        <div>
-          <span className="gm-note">{text.grantShareLabel}</span>
-          <strong className="gm-money gm-call-big">
-            {share ? money(share.grant, currency) : text.notKnownYet}
-          </strong>
-        </div>
-        <div>
-          <span className="gm-note">{text.totalCostLabel}</span>
-          <strong className="gm-money gm-call-big">
-            {share ? money(share.cost, currency) : text.notKnownYet}
-          </strong>
-        </div>
-      </div>
-      <p className="gm-note">
-        {share === null
-          ? text.ownShareUnknown
-          : fill(
-              share.basis === "BRIEF"
-                ? text.ownShareFromBrief
-                : text.ownShareFromLargest,
-              { rate: share.rate, own: 100 - share.rate },
-            )}
-        {share?.capped ? ` ${text.ownShareCapped}` : ""}
-        {call.amountMin != null || call.amountMax != null
-          ? ` ${fill(text.grantRange, {
-              min:
-                call.amountMin != null
-                  ? money(call.amountMin, currency)
-                  : text.noLowerLimit,
-              max:
-                call.amountMax != null
-                  ? money(call.amountMax, currency)
-                  : text.noUpperLimit,
-            })}`
-          : ""}
-      </p>
-
-      {fitBecause && (
-        <p className="gm-note gm-row gm-wrap-row">
-          <span className="gm-badge gm-badge-dashed" data-tone="purple">
-            <Bot size={14} aria-hidden />
-            {text.fitByJob}
-          </span>
-          {fitBecause}
-        </p>
       )}
 
       {check !== null && !check.current && (
@@ -251,6 +219,18 @@ export function ReadingPanel({
           <ChangeList changes={changesSinceCheck} />
         </Callout>
       )}
+
+      <details className="gm-condition" id="gm-call-changes" tabIndex={-1}>
+        <summary className="gm-call-summary">
+          <History size={15} aria-hidden />
+          {text.historyHeading} ({history.length})
+        </summary>
+        {history.length === 0 ? (
+          <p className="gm-note">{text.historyEmpty}</p>
+        ) : (
+          <ChangeList changes={history} />
+        )}
+      </details>
 
       <Refused message={run.error} />
       {!hasApplication && (
@@ -266,7 +246,11 @@ export function ReadingPanel({
             : text.readingUnconfirmedNotice}
         </span>
         <div className="gm-row gm-wrap-row">
-          <Button onClick={onCorrectDetails} disabled={run.busy}>
+          <Button
+            onClick={onCorrectDetails}
+            disabled={run.busy || writeOff !== undefined}
+            title={writeOff}
+          >
             <Pencil size={15} aria-hidden />
             {text.correctDetails}
           </Button>

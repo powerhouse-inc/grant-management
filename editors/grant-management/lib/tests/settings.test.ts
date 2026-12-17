@@ -62,7 +62,12 @@ describe("settings helpers", () => {
     expect(isValidEmail("name@example.org")).toBe(true);
     expect(isValidEmail("not-an-email")).toBe(false);
     // The model's own check decides: what it refuses, the screen refuses too.
-    for (const email of ["a@b", "a..b@example.org", "name@example.org", "x@y.co"]) {
+    for (const email of [
+      "a@b",
+      "a..b@example.org",
+      "name@example.org",
+      "x@y.co",
+    ]) {
       let modelTakes = true;
       try {
         GrantSettings.actions.setPerson({
@@ -101,7 +106,9 @@ describe("settings helpers", () => {
       why: "SIGN_IN",
       deciders: ["Alice"],
     });
-    expect(settingsRight(people, ALICE.toUpperCase().replace("0X", "0x"), "DECIDER")).toEqual({ ok: true });
+    expect(
+      settingsRight(people, ALICE.toUpperCase().replace("0X", "0x"), "DECIDER"),
+    ).toEqual({ ok: true });
     expect(settingsRight(people, BOB, "PERSON")).toEqual({ ok: true });
     expect(settingsRight(people, BOB, "DECIDER")).toMatchObject({
       ok: false,
@@ -136,7 +143,9 @@ describe("settings helpers", () => {
   });
 
   it("knows a change that takes a right away", () => {
-    expect(takesRightsAway(people, { kind: "REMOVE", personId: "p2" })).toBe(true);
+    expect(takesRightsAway(people, { kind: "REMOVE", personId: "p2" })).toBe(
+      true,
+    );
     expect(
       takesRightsAway(people, {
         kind: "SAVE",
@@ -162,9 +171,9 @@ describe("settings helpers", () => {
     expect(rightSentence({ ok: false, why: "SIGN_IN", deciders: [] })).toBe(
       "Sign in to change this.",
     );
-    expect(rightSentence({ ok: false, why: "NOT_LISTED", deciders: [] })).toMatch(
-      /people list/,
-    );
+    expect(
+      rightSentence({ ok: false, why: "NOT_LISTED", deciders: [] }),
+    ).toMatch(/people list/);
     expect(
       rightSentence({ ok: false, why: "DECIDER", deciders: ["Alice", "Dan"] }),
     ).toBe(

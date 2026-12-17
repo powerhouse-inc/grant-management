@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   useRenownAuth,
   useSearchParams,
@@ -41,6 +35,7 @@ import {
   startTrail,
   trailMoved,
   trailOpened,
+  type CallFocus,
   type Route,
 } from "../lib/routes.js";
 import { isIndexedDrive } from "../lib/indexed-drive.js";
@@ -170,7 +165,10 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
       });
   }, [driveId, needsSetUp, backend, writable, setUpState]);
 
-  const routeKey = JSON.stringify(route);
+  // A new search keeps the screen where it is, with the search box in focus.
+  const routeKey = JSON.stringify(
+    route.screen === "calls" ? { ...route, search: undefined } : route,
+  );
 
   // The query the address named when the page last synced with it.
   const syncedAddress = useRef(addressKeyOf(params));
@@ -212,7 +210,8 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
     (next: Route, options?: { replace?: boolean }) => {
       const key = routeKeyOf(next);
       // Opening the screen already shown adds no entry to go back through.
-      const replace = options?.replace === true || key === syncedAddress.current;
+      const replace =
+        options?.replace === true || key === syncedAddress.current;
       trail.current = trailOpened(trail.current, key, replace);
       showRoute(next, { replace });
     },
@@ -235,11 +234,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
 
   // Keep where this person was, and whether the chat was open, for the next
   // time this drive opens: from Connect's sidebar, or Back from the vault.
-  const chatState: ChatOpen = atAgent
-    ? "full"
-    : chatBeside
-      ? "side"
-      : "closed";
+  const chatState: ChatOpen = atAgent ? "full" : chatBeside ? "side" : "closed";
   useEffect(() => {
     spots.write(driveId, person, { route, chat: chatState });
   }, [driveId, person, route, chatState]);
@@ -260,11 +255,6 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
   const applications = useMemo(
     () => (rawDocuments ?? []).filter(GrantApplication.utils.isDocumentOfType),
     [rawDocuments],
-  );
-
-  const allDriveNodeNames = useMemo(
-    () => (rawNodes ?? []).map((node) => node.name),
-    [rawNodes],
   );
 
   const ready =
@@ -363,8 +353,17 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
     companies.at(0);
   const activeCompanyId = activeCompany?.company.header.id ?? null;
 
-  const openCall = (callId: string, applicationId: string | null) =>
-    go({ screen: "call", callId, applicationId });
+  const openCall = (
+    callId: string,
+    applicationId: string | null,
+    focus?: CallFocus,
+  ) =>
+    go({
+      screen: "call",
+      callId,
+      applicationId,
+      ...(focus === undefined ? {} : { focus }),
+    });
 
   // An arrow function, so the checks above still hold inside it.
   const renderScreen = () => {
@@ -387,7 +386,25 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
           <CallsScreen
             driveId={driveId}
             show={route.show}
-            onShow={(show) => go({ screen: "calls", show }, { replace: true })}
+            onShow={(show) =>
+              go(
+                {
+                  screen: "calls",
+                  show,
+                  ...(route.search === undefined
+                    ? {}
+                    : { search: route.search }),
+                },
+                { replace: true },
+              )
+            }
+            search={route.search ?? ""}
+            onSearch={(search) =>
+              go(
+                { screen: "calls", show: route.show, search },
+                { replace: true },
+              )
+            }
             companies={companies}
             applications={applications}
             companyId={activeCompanyId}
@@ -401,6 +418,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
             driveId={driveId}
             callId={route.callId}
             applicationId={route.applicationId}
+            focus={route.focus ?? null}
             onOpenApplication={(applicationId) =>
               go({ screen: "application", applicationId })
             }
@@ -436,11 +454,16 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
               go({ screen: "company", companyId }, { replace: true });
             }}
             people={settings.people}
-            allDriveNodeNames={allDriveNodeNames}
           />
         );
       case "settings":
-        return <SettingsScreen driveId={driveId} settingsDoc={settingsDoc} />;
+        return (
+          <SettingsScreen
+            driveId={driveId}
+            settingsDoc={settingsDoc}
+            onOpenCall={(callId) => openCall(callId, null)}
+          />
+        );
     }
   };
 

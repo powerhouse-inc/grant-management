@@ -26,7 +26,7 @@ import {
   type ReactNode,
 } from "react";
 import { keptChats } from "./keptChats.js";
-import { usePerson } from "./useChatChoices.js";
+import { SIGNED_OUT, usePerson } from "./useChatChoices.js";
 import type { ChatService } from "./useChatService.js";
 
 /** The held conversation's DOM, for as long as the tab lives. */
@@ -69,9 +69,22 @@ export function ChatHolder({
     clear: heldElement("gm-chat__held-clear"),
   }));
   const start = useCallback(() => setStarted(true), []);
-  // Another person here now: the answers still coming for anyone else stop.
+  // Another person here now: the answers still coming for anyone else stop,
+  // and their conversations are forgotten, in the page and in the browser.
+  // Signing out forgets every one; a page still waiting for its sign-in
+  // forgets nothing.
   const person = usePerson();
-  useEffect(() => keptChats.haltOthers(person), [person]);
+  const signedIn = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    keptChats.haltOthers(person);
+    if (person !== SIGNED_OUT) {
+      keptChats.forgetOthers(person);
+      signedIn.current = person;
+    } else if (signedIn.current !== undefined) {
+      keptChats.forgetOthers(person);
+      signedIn.current = undefined;
+    }
+  }, [person]);
   const holder = useMemo(
     () => ({ slots, service, start }),
     [slots, service, start],

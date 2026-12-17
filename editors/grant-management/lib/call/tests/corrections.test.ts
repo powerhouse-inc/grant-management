@@ -86,7 +86,7 @@ describe("instantInZone", () => {
 
 describe("dates", () => {
   it("shows a stored date on the funder's clock", () => {
-    expect(dateFormOf(date("d1"), "")).toEqual({
+    expect(dateFormOf(date("d1"), "")).toMatchObject({
       kind: "CUT_OFF",
       day: "2027-05-14",
       timeKnown: true,
@@ -143,6 +143,39 @@ describe("dates", () => {
     if (correction === null) throw new Error("unreachable");
     document = apply(document, actions.correctDate(correction));
     expect(shownOf(document).dates[0]?.at).toBe("2027-05-21T15:00:00.000Z");
+  });
+
+  it("keeps, changes and empties the funder's words a date rests on", () => {
+    const form = {
+      ...dateFormOf(null, "Europe/Vienna", GUIDE),
+      day: "2027-06-30",
+      quotePage: "3",
+      quoteWords: "Applications close on 30 June.",
+    };
+    const fields = value(dateFields(form));
+    expect(fields.source).toEqual({
+      fileId: GUIDE,
+      page: 3,
+      words: "Applications close on 30 June.",
+    });
+    let document = apply(withGuide(), actions.addDate({ id: "d9", ...fields }));
+    const held = shownOf(document).dates[0];
+    expect(held.source?.words).toBe("Applications close on 30 June.");
+    expect(dateFormOf(held, "").quoteWords).toBe(
+      "Applications close on 30 June.",
+    );
+    expect(value(dateCorrection(held, dateFormOf(held, "")))).toBeNull();
+
+    const emptied = value(
+      dateCorrection(held, { ...dateFormOf(held, ""), quoteWords: " " }),
+    );
+    expect(emptied).toEqual({ id: "d9", source: null });
+    if (emptied === null) throw new Error("unreachable");
+    document = apply(document, actions.correctDate(emptied));
+    expect(shownOf(document).dates[0]?.source).toBeNull();
+
+    expect(dateFields({ ...form, quoteFileId: "" }).ok).toBe(false);
+    expect(dateFields({ ...form, quotePage: "zero" }).ok).toBe(false);
   });
 
   it("marks a date the call no longer gives", () => {
@@ -361,7 +394,9 @@ describe("items", () => {
     const held = requirement("1", { formFileId: "file-form" });
     const form = itemFormOf("REQUIREMENT", held, GUIDE);
     expect(form.formFileId).toBe("file-form");
-    const correction = value(itemCorrection(held, { ...form, mandatory: false }));
+    const correction = value(
+      itemCorrection(held, { ...form, mandatory: false }),
+    );
     expect(correction).toEqual({ id: held.id, mandatory: false });
   });
 
@@ -471,7 +506,10 @@ describe("items", () => {
       newItem({ ...blank("CRITERION"), maxPoints: "12,5" }, "id"),
     );
     expect(scored.criterion).toMatchObject({ maxPoints: 12.5 });
-    const unclear = newItem({ ...blank("CRITERION"), threshold: "1.000" }, "id");
+    const unclear = newItem(
+      { ...blank("CRITERION"), threshold: "1.000" },
+      "id",
+    );
     expect(unclear.ok).toBe(false);
     expect(!unclear.ok && unclear.message).toContain("two ways");
   });
@@ -481,7 +519,10 @@ describe("items", () => {
       conditions: [condition("1"), condition("2", { gone: true })],
       requirements: [requirement("1")],
     });
-    const form = (number: string) => ({ itemKind: "CONDITION" as const, number });
+    const form = (number: string) => ({
+      itemKind: "CONDITION" as const,
+      number,
+    });
     expect(numberTaken(form("1"), lists, null)).toContain("already has");
     expect(numberTaken(form(" 2 "), lists, null)).toContain("no longer has");
     expect(numberTaken(form("1"), lists, "condition-1")).toBeNull();

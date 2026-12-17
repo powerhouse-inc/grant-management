@@ -141,8 +141,16 @@ describe("Power BD conversion", () => {
       { linkBase: LINK_BASE },
     );
     expect(converted.conditions).toEqual([
-      { id: "powerbd-opp-cond-condition-1", number: "BD-1", text: "Be registered in the EU." },
-      { id: "powerbd-opp-cond-condition-2", number: "BD-2", text: "Partner from Slovenia." },
+      {
+        id: "powerbd-opp-cond-condition-1",
+        number: "BD-1",
+        text: "Be registered in the EU.",
+      },
+      {
+        id: "powerbd-opp-cond-condition-2",
+        number: "BD-2",
+        text: "Partner from Slovenia.",
+      },
     ]);
     const actions = powerBdLeadActions(converted);
     expect(actions.map((action) => action.type)).toEqual([
@@ -234,7 +242,10 @@ describe("Power BD conversion", () => {
     );
     expect(withdrawn.status).toBe("OPEN");
     const deciding = convertPowerBdOpportunity(
-      opportunity("opp-deciding", { name: "Deciding Call", status: "DECIDING" }),
+      opportunity("opp-deciding", {
+        name: "Deciding Call",
+        status: "DECIDING",
+      }),
       { linkBase: LINK_BASE },
     );
     expect(deciding.status).toBe("OPEN");
@@ -267,9 +278,15 @@ describe("Power BD conversion", () => {
     });
     expect(converted.details.title).toBeUndefined();
     expect(converted.dates.map((date) => date.id)).toEqual(["same", "same-1"]);
-    expect(converted.dates.map((date) => date.timeZone)).toEqual(["UTC", "UTC"]);
+    expect(converted.dates.map((date) => date.timeZone)).toEqual([
+      "UTC",
+      "UTC",
+    ]);
     // Midnight UTC with no zone named is a day, not a known time.
-    expect(converted.dates.map((date) => date.timeKnown)).toEqual([false, false]);
+    expect(converted.dates.map((date) => date.timeKnown)).toEqual([
+      false,
+      false,
+    ]);
   });
 
   it("imports a step given as a day as a day in its own zone", () => {

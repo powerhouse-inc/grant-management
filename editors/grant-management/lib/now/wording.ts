@@ -198,12 +198,14 @@ export function describeNow(
       };
     }
     case "SUGGESTION":
+      // The Suggest job stores code's own words; where a model changed the
+      // verdict, those words say so. So the reason carries no model badge.
       return {
         label: now.kinds.SUGGESTION,
         title,
         text: item.text,
         action: actions.openCall,
-        byModel: true,
+        byModel: false,
       };
     case "SOURCE_FAILED":
       return plain(

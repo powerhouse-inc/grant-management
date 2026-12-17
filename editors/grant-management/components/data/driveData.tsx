@@ -23,6 +23,7 @@ import {
 } from "../../kit/live-drive/drive-write.js";
 import { strings } from "../../ui/strings.js";
 import { askMayChange } from "../access/accessApi.js";
+import { setOpenDriveServer } from "../../lib/server.js";
 import { placeDrive, type DriveHome } from "../access/useDriveSwitchboard.js";
 import {
   addFolderOnServer,
@@ -144,6 +145,9 @@ export function DriveDataProvider({
     () => (home.kind === "server" ? serverBackend(home.base, driveId) : undefined),
     [home, driveId],
   );
+  // Queries and call writes go to the server that holds this drive. Said
+  // while rendering, so the screens' first queries already go there.
+  setOpenDriveServer(backend?.base);
   useKeptCurrent(backend);
   const writable = useMayChange(backend);
   if (!backend) {

@@ -10,8 +10,10 @@
 // Management this address.
 //
 // It listens on this machine only (127.0.0.1), forwards everything to the
-// model server unchanged, and adds the headers for the page origins you name.
-// A page from any other origin is refused.
+// model server unchanged (over http or https, as --target says), and adds the
+// headers for the page origins you name. A request from any other origin, or
+// with no Origin at all (another program on this machine), is refused: only
+// the pages you name may use it.
 //
 //   node scripts/local-model-proxy.mjs \
 //     [--target http://127.0.0.1:8080] [--port 8081] \
@@ -20,11 +22,17 @@
 // Then in Grant Management: Ask the agent, Set-up, Connect your own model,
 // address http://127.0.0.1:8081/v1
 import http from "node:http";
+import https from "node:https";
 
 const args = process.argv.slice(2);
 const all = (name) =>
   args.flatMap((value, index) => (value === name ? [args[index + 1]] : []));
 const target = new URL(all("--target")[0] ?? "http://127.0.0.1:8080");
+if (target.protocol !== "http:" && target.protocol !== "https:") {
+  console.error(`--target must be an http or https address, not ${target.href}`);
+  process.exit(1);
+}
+const client = target.protocol === "https:" ? https : http;
 const port = Number(all("--port")[0] ?? 8081);
 const origins = new Set(
   all("--origin").length ? all("--origin") : ["http://localhost:6292"],
@@ -47,14 +55,15 @@ function cors(request) {
 http
   .createServer((request, response) => {
     const allow = cors(request);
-    // A page from another origin gets nothing; tools without an Origin
-    // header (curl) are passed through as the model server itself would.
-    if (request.headers.origin && !allow) {
+    // Only the pages named with --origin get through. A request without an
+    // Origin comes from another program, not one of those pages: it gets
+    // nothing either, so this never opens the model server to the machine.
+    if (!allow) {
       response.writeHead(403).end();
       return;
     }
     if (request.method === "OPTIONS") {
-      response.writeHead(204, allow ?? {}).end();
+      response.writeHead(204, allow).end();
       return;
     }
     // Grant Management asks this to learn which server the pass-through stands
@@ -65,10 +74,11 @@ http
         .end(JSON.stringify({ target: target.origin }));
       return;
     }
-    const upstream = http.request(
+    const upstream = client.request(
       {
+        protocol: target.protocol,
         hostname: target.hostname,
-        port: target.port,
+        port: target.port || (target.protocol === "https:" ? 443 : 80),
         path: request.url,
         method: request.method,
         headers: { ...request.headers, host: target.host },
@@ -82,7 +92,7 @@ http
       },
     );
     upstream.on("error", () => {
-      if (!response.headersSent) response.writeHead(502, allow ?? {});
+      if (!response.headersSent) response.writeHead(502, allow);
       response.end();
     });
     response.on("close", () => upstream.destroy());
