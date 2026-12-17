@@ -1,44 +1,340 @@
 /**
  * The vault port: reads notes of the knowledge vault over GraphQL. It holds
- * two fixed queries and no mutation, so it has no way to change the vault.
- * Without a vault address in the connection, it finds nothing.
+ * only fixed read queries and no mutation, so it has no way to change the
+ * vault. Without a vault address in the connection, it finds nothing.
+ *
+ * A vault indexes more than its notes: maps of content, research claims,
+ * tensions, observations, scopes and work breakdowns live in the same graph.
+ * Every record this port returns has passed `isVaultNote`, the one rule the
+ * Settings screen also counts by, so a job can never offer a draft, an
+ * archived note, a claim or another record to a model as a vault note.
+ *
+ * Search asks by meaning first, then by words. A vault without embeddings
+ * falls back inside its own server to a literal whole-phrase substring
+ * search, which finds nothing for a legal name with a suffix ("Northwind
+ * Tools d.o.o.") or for a question combined with a brief name. So the port
+ * also asks for the cleaned phrase and its useful words in the same request,
+ * and ranks what comes back: phrase matches first, then notes matching more
+ * of the asked words.
  */
 import { z } from "zod";
+import { isVaultNote } from "../../../../editors/grant-management/kit/rules/vault-note.js";
 import type { VaultNote, VaultPort } from "../ports.js";
 import type { Fetch } from "./http.js";
 
 /** Notes asked about in one request at most. */
 const BATCH = 25;
-const FIELDS = "documentId title content topics";
+
+const FIELDS = "documentId title content topics documentType status";
 
 const Node = z.object({
   documentId: z.string(),
   title: z.string().nullish(),
   content: z.string().nullish(),
   topics: z.array(z.string()).nullish(),
+  documentType: z.string().nullish(),
+  status: z.string().nullish(),
 });
+
+type GraphNode = z.infer<typeof Node>;
+
 const Answer = z.object({
   data: z.record(z.string(), z.unknown()).nullish(),
   errors: z.array(z.object({ message: z.string() })).nullish(),
 });
 
-const toNote = (node: z.infer<typeof Node>): VaultNote => ({
+const toNote = (node: GraphNode): VaultNote => ({
   id: node.documentId,
   title: node.title ?? "",
   topics: node.topics ?? [],
   text: node.content ?? "",
 });
 
+const eligible = (node: GraphNode): boolean => isVaultNote(node);
+
+const readNodes = (value: unknown): GraphNode[] => {
+  const nodes = z.array(Node).nullish().parse(value);
+  return (nodes ?? []).filter(eligible);
+};
+
 export type VaultAccess = { url?: string | null; key?: string | null };
+
+/** Words that say nothing about which note matches. */
+const STOPWORDS = new Set([
+  "a",
+  "an",
+  "and",
+  "are",
+  "as",
+  "at",
+  "be",
+  "been",
+  "being",
+  "but",
+  "by",
+  "can",
+  "could",
+  "did",
+  "do",
+  "does",
+  "doing",
+  "for",
+  "from",
+  "had",
+  "has",
+  "have",
+  "having",
+  "he",
+  "her",
+  "here",
+  "hers",
+  "him",
+  "his",
+  "how",
+  "i",
+  "if",
+  "in",
+  "into",
+  "is",
+  "it",
+  "its",
+  "itself",
+  "just",
+  "me",
+  "more",
+  "most",
+  "my",
+  "no",
+  "nor",
+  "not",
+  "now",
+  "of",
+  "off",
+  "on",
+  "once",
+  "only",
+  "or",
+  "other",
+  "our",
+  "ours",
+  "out",
+  "over",
+  "own",
+  "same",
+  "she",
+  "should",
+  "so",
+  "some",
+  "such",
+  "than",
+  "that",
+  "the",
+  "their",
+  "theirs",
+  "them",
+  "then",
+  "there",
+  "these",
+  "they",
+  "this",
+  "those",
+  "through",
+  "to",
+  "too",
+  "under",
+  "until",
+  "up",
+  "very",
+  "was",
+  "we",
+  "were",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "who",
+  "whom",
+  "why",
+  "will",
+  "with",
+  "would",
+  "you",
+  "your",
+  "yours",
+  "describe",
+  "explain",
+  "outline",
+  "please",
+  "question",
+  "answer",
+]);
+
+/**
+ * Company forms that are not part of the trading name. A note titled
+ * "Northwind Tools headcount" should still be found for "Northwind Tools
+ * d.o.o.", even though the vault's substring search wants the whole phrase.
+ */
+const LEGAL_SUFFIX_WORDS = new Set([
+  "ag",
+  "ab",
+  "aps",
+  "bv",
+  "co",
+  "company",
+  "corp",
+  "corporation",
+  "dd",
+  "doo",
+  "gmbh",
+  "inc",
+  "incorporated",
+  "kk",
+  "limited",
+  "llc",
+  "ltd",
+  "nv",
+  "oy",
+  "plc",
+  "pty",
+  "sa",
+  "sl",
+  "spa",
+  "srl",
+]);
+
+/** How a company form is written when the dots are still separate words. */
+const LEGAL_SUFFIX_SEQUENCES = [
+  ["d", "o", "o"],
+  ["d", "d"],
+  ["s", "r", "l"],
+  ["s", "p", "a"],
+  ["s", "a"],
+  ["s", "l"],
+  ["b", "v"],
+  ["n", "v"],
+  ["p", "l", "c"],
+  ["pty", "ltd"],
+  ["pty"],
+  ["ltd"],
+  ["limited"],
+  ["llc"],
+  ["inc"],
+  ["incorporated"],
+  ["corp"],
+  ["corporation"],
+  ["plc"],
+  ["gmbh"],
+  ["ag"],
+  ["ab"],
+  ["oy"],
+  ["aps"],
+  ["kk"],
+  ["co"],
+  ["company"],
+  ["srl"],
+  ["spa"],
+  ["sa"],
+  ["sl"],
+  ["bv"],
+  ["nv"],
+  ["doo"],
+  ["dd"],
+] as const;
+
+/** The most word queries one search sends, after the phrase and cleaned phrase. */
+const MOST_WORDS = 12;
+
+/** One way of asking the vault's full-text search, and how much its hits count. */
+type Variant = { text: string; weight: number };
+
+/** Splits words preserving their spelling, for queries the vault folds anyway. */
+function wordsOf(text: string): string[] {
+  return text.match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+/** The words of `raw` with trailing company forms removed. */
+function withoutLegalSuffix(raw: readonly string[]): string[] {
+  let end = raw.length;
+  let changed = true;
+  while (changed && end > 0) {
+    changed = false;
+    for (const suffix of LEGAL_SUFFIX_SEQUENCES) {
+      if (suffix.length > end) continue;
+      const tail = raw.slice(end - suffix.length, end);
+      if (
+        tail.every(
+          (word, at) =>
+            word.toLowerCase() === suffix[at],
+        )
+      ) {
+        end -= suffix.length;
+        changed = true;
+        break;
+      }
+    }
+  }
+  return raw.slice(0, end);
+}
+
+/**
+ * The phrase the old literal search would get, the same phrase without a
+ * trailing legal form, and its useful words. At most `MOST_WORDS` words, the
+ * longer (usually more distinctive) ones first, so a long prompt still asks
+ * about the company or subject words at its end.
+ */
+export function searchVariants(text: string): Variant[] {
+  const phrase = text.trim().replace(/\s+/g, " ");
+  if (phrase === "") return [];
+  const raw = wordsOf(phrase);
+  if (raw.length === 0) return [];
+  const folded = raw.map((word) => word.toLowerCase());
+  const stripped = withoutLegalSuffix(raw);
+  const cleaned = stripped.join(" ");
+
+  const seen = new Set<string>();
+  const variants: Variant[] = [];
+  const add = (value: string, weight: number) => {
+    const normalized = value.trim().replace(/\s+/g, " ");
+    const key = normalized.toLowerCase();
+    if (normalized === "" || seen.has(key)) return;
+    seen.add(key);
+    variants.push({ text: normalized, weight });
+  };
+
+  add(phrase, 4);
+  if (cleaned.toLowerCase() !== phrase.toLowerCase()) add(cleaned, 3);
+
+  const words = new Map<string, string>();
+  for (let at = 0; at < folded.length; at += 1) {
+    const key = folded[at];
+    const word = raw[at];
+    if (
+      key.length < 2 ||
+      STOPWORDS.has(key) ||
+      LEGAL_SUFFIX_WORDS.has(key) ||
+      words.has(key)
+    ) {
+      continue;
+    }
+    words.set(key, word);
+  }
+  const ranked = [...words.values()].sort(
+    (a, b) =>
+      b.length - a.length || a.toLowerCase().localeCompare(b.toLowerCase()),
+  );
+  for (const word of ranked.slice(0, MOST_WORDS)) add(word, 1);
+  return variants;
+}
 
 export function vaultPort(access: VaultAccess, fetch: Fetch): VaultPort {
   const url = access.url?.trim() ?? "";
   const key = access.key?.trim() ?? "";
 
-  async function ask(
+  async function rawAsk(
     query: string,
     variables: Record<string, string | number>,
-  ): Promise<Record<string, unknown>> {
+  ) {
     const response = await fetch(url, {
       method: "POST",
       headers: {
@@ -50,7 +346,14 @@ export function vaultPort(access: VaultAccess, fetch: Fetch): VaultPort {
     if (response.status < 200 || response.status >= 300) {
       throw new Error(`The knowledge vault answered ${response.status}.`);
     }
-    const answer = Answer.parse(JSON.parse(await response.text()));
+    return Answer.parse(JSON.parse(await response.text()));
+  }
+
+  async function ask(
+    query: string,
+    variables: Record<string, string | number>,
+  ): Promise<Record<string, unknown>> {
+    const answer = await rawAsk(query, variables);
     const refused = answer.errors?.at(0);
     if (refused !== undefined || answer.data == null) {
       throw new Error(
@@ -60,16 +363,127 @@ export function vaultPort(access: VaultAccess, fetch: Fetch): VaultPort {
     return answer.data;
   }
 
+  /** The semantic search, or no hits when this vault's schema predates it. */
+  async function semantic(
+    driveId: string,
+    words: string,
+    limit: number,
+  ): Promise<VaultNote[]> {
+    const answer = await rawAsk(
+      `query GrantsVaultSemanticSearch($driveId: ID!, $query: String!, $limit: Int) {
+  knowledgeGraphSemanticSearch(driveId: $driveId, query: $query, mode: SEMANTIC, limit: $limit) {
+    node { ${FIELDS} }
+  }
+}`,
+      { driveId, query: words, limit },
+    );
+    const refused = answer.errors?.at(0);
+    if (refused !== undefined) {
+      // A vault from before semantic search refuses only the field; an auth
+      // refusal or another answer is the vault's own, and is reported.
+      if (/knowledgeGraphSemanticSearch/i.test(refused.message)) return [];
+      throw new Error(
+        `The knowledge vault refused the query: ${refused.message}`,
+      );
+    }
+    if (answer.data == null) return [];
+    const rows = z
+      .array(z.object({ node: Node }))
+      .nullish()
+      .parse(answer.data.knowledgeGraphSemanticSearch);
+    return (rows ?? [])
+      .map((row) => row.node)
+      .filter(eligible)
+      .map(toNote)
+      .slice(0, limit);
+  }
+
+  /** Asks several phrase/word searches in one read request, best matches first. */
+  async function keyword(
+    driveId: string,
+    variants: readonly Variant[],
+    limit: number,
+  ): Promise<VaultNote[]> {
+    if (variants.length === 0) return [];
+    const aliases = variants.map((_, at) => `q${at}`);
+    const params = variants.map((_, at) => `$q${at}: String!`).join(", ");
+    const fields = variants
+      .map(
+        (_, at) =>
+          `  q${at}: knowledgeGraphFullSearch(driveId: $driveId, query: $q${at}, limit: $limit) { ${FIELDS} }`,
+      )
+      .join("\n");
+    const data = await ask(
+      `query GrantsVaultSearch($driveId: ID!, $limit: Int, ${params}) {
+${fields}
+}`,
+      {
+        driveId,
+        limit,
+        ...Object.fromEntries(
+          variants.map((variant, at) => [`q${at}`, variant.text]),
+        ),
+      },
+    );
+
+    type Ranked = {
+      note: VaultNote;
+      title: number;
+      score: number;
+      best: number;
+      order: number;
+    };
+    const ranked = new Map<string, Ranked>();
+    let order = 0;
+    for (let at = 0; at < variants.length; at += 1) {
+      const variant = variants[at];
+      const alias = aliases[at];
+      const nodes = readNodes(data[alias]);
+      for (let rank = 0; rank < nodes.length; rank += 1) {
+        const note = toNote(nodes[rank]);
+        const entry = ranked.get(note.id) ?? {
+          note,
+          title: 0,
+          score: 0,
+          best: Number.POSITIVE_INFINITY,
+          order: order++,
+        };
+        if (note.title.toLowerCase().includes(variant.text.toLowerCase())) {
+          entry.title += variant.weight;
+        }
+        entry.score += variant.weight / (rank + 1);
+        entry.best = Math.min(entry.best, rank);
+        ranked.set(note.id, entry);
+      }
+    }
+    return [...ranked.values()]
+      .sort(
+        (a, b) =>
+          b.title - a.title ||
+          b.score - a.score ||
+          a.best - b.best ||
+          a.order - b.order,
+      )
+      .map((entry) => entry.note);
+  }
+
   return {
     async search(driveId, words, limit) {
-      if (url === "" || words.trim() === "") return [];
-      const data = await ask(
-        `query GrantsVaultSearch($driveId: ID!, $query: String!, $limit: Int) {
-  knowledgeGraphFullSearch(driveId: $driveId, query: $query, limit: $limit) { ${FIELDS} }
-}`,
-        { driveId, query: words, limit },
-      );
-      return z.array(Node).parse(data.knowledgeGraphFullSearch).map(toNote);
+      if (url === "" || words.trim() === "" || limit <= 0) return [];
+      const semanticHits = await semantic(driveId, words, limit);
+      if (semanticHits.length >= limit) return semanticHits.slice(0, limit);
+      const variants = searchVariants(words);
+      if (variants.length === 0) return semanticHits.slice(0, limit);
+      const keywordHits = await keyword(driveId, variants, limit);
+      const found = [...semanticHits];
+      const seen = new Set(found.map((note) => note.id));
+      for (const note of keywordHits) {
+        if (seen.has(note.id)) continue;
+        seen.add(note.id);
+        found.push(note);
+        if (found.length >= limit) break;
+      }
+      return found.slice(0, limit);
     },
     async notes(driveId, ids) {
       if (url === "") return [];
@@ -87,7 +501,9 @@ ${batch.map((_, i) => `  n${i}: knowledgeGraphNodeByDocumentId(driveId: $driveId
           },
         );
         for (const node of Object.values(data)) {
-          if (node != null) notes.push(toNote(Node.parse(node)));
+          if (node == null) continue;
+          const parsed = Node.parse(node);
+          if (eligible(parsed)) notes.push(toNote(parsed));
         }
       }
       return notes;

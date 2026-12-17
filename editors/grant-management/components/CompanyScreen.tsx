@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   useAttachments,
-  useDispatch,
-  useDocumentsInSelectedDrive,
   usePHToast,
   useRenownAuth,
 } from "@powerhousedao/reactor-browser";
@@ -67,6 +65,7 @@ import type { FactFormValues } from "./FactDialog.js";
 import { SignerDialog } from "./SignerDialog.js";
 import type { SignerFormValues } from "./SignerDialog.js";
 import { UploadEvidenceDialog } from "./UploadEvidenceDialog.js";
+import { useDriveDocuments, useEditorRecord } from "./data/driveData.js";
 
 type CompanyAction = ActionOf<typeof GrantCompany>;
 
@@ -126,7 +125,6 @@ export function CompanyScreen({
 
         {createOpen && (
           <CreateCompanyDialog
-            driveId={driveId}
             onCreated={onSelectCompany}
             onClose={() => setCreateOpen(false)}
           />
@@ -150,7 +148,6 @@ export function CompanyScreen({
 
       {createOpen && (
         <CreateCompanyDialog
-          driveId={driveId}
           onCreated={onSelectCompany}
           onClose={() => setCreateOpen(false)}
         />
@@ -203,13 +200,16 @@ function CompanyDetail({
   people,
   allDriveNodeNames,
 }: CompanyDetailProps) {
-  const [liveCompanyDoc, dispatch] = useDispatch(entry.company);
+  const [liveCompanyDoc, dispatch] = useEditorRecord<
+    typeof entry.company,
+    CompanyAction
+  >(entry.company);
   const attachments = useAttachments();
   const auth = useRenownAuth();
   const toast = usePHToast();
   const signedIn = Boolean(auth.address);
 
-  const state = (liveCompanyDoc ?? entry.company).state.global;
+  const state = liveCompanyDoc.state.global;
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -220,7 +220,7 @@ function CompanyDetail({
   const today = todayHere(new Date(nowMs));
 
   // What the deletion rule needs of every application in the drive.
-  const driveDocuments = useDocumentsInSelectedDrive();
+  const driveDocuments = useDriveDocuments();
   const applications = useMemo<ApplicationUse[]>(
     () =>
       (driveDocuments ?? [])
@@ -891,6 +891,7 @@ function CompanyDetail({
       {editingEvidence && (
         <EditEvidenceDialog
           evidenceDoc={editingEvidence}
+          existingDocumentNames={allDriveNodeNames}
           onClose={() => setEditingEvidence(null)}
         />
       )}

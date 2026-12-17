@@ -1,27 +1,23 @@
 import type { Action } from "document-model";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  CALLS_DRIVE_NAME,
-  CALLS_DRIVE_SLUG,
-  createCallsDrive,
-  createInCallsDrive,
-  driveUrlOf,
-  findCallsDrive,
   grantsQuery,
+  listPowerBdLeads,
+  listVaultsOnServer,
   problemOf,
+  relateToPowerBdOnServer,
   setServerPorts,
   uploadToServer,
+  vaultQuery,
   writeOnServer,
   type ServerClient,
   type ServerPorts,
 } from "../server.js";
 
 const URL = "https://switchboard.example/graphql";
+const VAULT_URL = "https://vault.example/graphql";
 
 type Doc = Awaited<ReturnType<ServerClient["execute"]>>;
-
-const notFound = () =>
-  Object.assign(new Error("Not found"), { statusCode: 404 });
 
 const action = (id: string, type = "CORRECT_DETAILS"): Action => ({
   id,
@@ -44,16 +40,13 @@ const answered = (
 /** Stand-in ports. Nothing here leaves the process. */
 function standIn(options: {
   signedIn?: boolean;
-  drive?: string | null | Error;
   client?: Partial<ServerClient>;
   upload?: ServerPorts["upload"];
   graphqlUrl?: ServerPorts["graphqlUrl"];
+  vaultGraphqlUrl?: ServerPorts["vaultGraphqlUrl"];
 }) {
   const calls: string[] = [];
-  const state = {
-    drive: options.drive === undefined ? "drive-1" : options.drive,
-  };
-  const created: { document: Doc; parentId: string | undefined }[] = [];
+  const clientUrls: string[] = [];
   const client: ServerClient = {
     request: () => Promise.reject(new Error("no request stand-in")),
     execute: () => Promise.resolve(answered()),
@@ -63,21 +56,17 @@ function standIn(options: {
       );
       return Promise.resolve(answered([], "new-1"));
     },
-    create: (document, parentId) => {
-      calls.push(`create:${parentId ?? ""}`);
-      created.push({ document, parentId });
+    create: (document) => {
+      calls.push(`create:${document.header.id}`);
       return Promise.resolve(document);
     },
     ...options.client,
   };
   const ports: ServerPorts = {
     graphqlUrl: options.graphqlUrl ?? (() => Promise.resolve(URL)),
-    client: () => client,
-    driveId: (graphqlUrl, slug) => {
-      calls.push(`driveId:${driveUrlOf(graphqlUrl, slug)}`);
-      if (state.drive instanceof Error) return Promise.reject(state.drive);
-      if (state.drive === null) return Promise.reject(notFound());
-      return Promise.resolve(state.drive);
+    client: (graphqlUrl) => {
+      clientUrls.push(graphqlUrl);
+      return client;
     },
     signedIn: () => options.signedIn ?? true,
     upload:
@@ -86,26 +75,21 @@ function standIn(options: {
         calls.push(`upload:${file.name}:${file.type}:${documentId}`);
         return Promise.resolve("attachment://v1:abc");
       }),
+    vaultGraphqlUrl:
+      options.vaultGraphqlUrl ??
+      ((driveId, route) => {
+        calls.push(`vaultGraphqlUrl:${driveId}:${route}`);
+        return Promise.resolve(VAULT_URL);
+      }),
   };
   restore = setServerPorts(ports);
-  return { calls, created, state };
+  return { calls, clientUrls };
 }
 
 let restore: (() => void) | undefined;
 afterEach(() => {
   restore?.();
   restore = undefined;
-});
-
-describe("driveUrlOf", () => {
-  it("finds the drive's page beside the GraphQL endpoint", () => {
-    expect(driveUrlOf(URL, "grant-calls")).toBe(
-      "https://switchboard.example/d/grant-calls",
-    );
-    expect(driveUrlOf(`${URL}/`, "grant-calls")).toBe(
-      "https://switchboard.example/d/grant-calls",
-    );
-  });
 });
 
 describe("problemOf", () => {
@@ -188,73 +172,6 @@ describe("problemOf", () => {
   });
 });
 
-describe("findCallsDrive", () => {
-  it("finds the drive by its slug", async () => {
-    const { calls } = standIn({});
-    expect(await findCallsDrive()).toEqual({
-      ok: true,
-      value: { id: "drive-1" },
-    });
-    expect(calls).toEqual([
-      `driveId:https://switchboard.example/d/${CALLS_DRIVE_SLUG}`,
-    ]);
-  });
-
-  it("remembers a found drive and asks again for a missing one", async () => {
-    const { calls, state } = standIn({ drive: null });
-    expect((await findCallsDrive()).ok).toBe(false);
-    expect((await findCallsDrive()).ok).toBe(false);
-    expect(calls).toHaveLength(2);
-    state.drive = "drive-1";
-    expect((await findCallsDrive()).ok).toBe(true);
-    expect((await findCallsDrive()).ok).toBe(true);
-    expect(calls).toHaveLength(3);
-  });
-
-  it("says there is no calls drive, and asks a stranger to sign in", async () => {
-    standIn({ drive: null });
-    expect(await findCallsDrive()).toEqual({
-      ok: false,
-      problem: {
-        kind: "NO_CALLS_DRIVE",
-        message: "The server has no Grant calls drive yet.",
-      },
-    });
-    restore?.();
-    standIn({ drive: null, signedIn: false });
-    expect(await findCallsDrive()).toMatchObject({
-      problem: {
-        kind: "NO_CALLS_DRIVE",
-        message:
-          "The server shows no Grant calls drive. Sign in: it may be there for people who are signed in.",
-      },
-    });
-  });
-
-  it("says the server can't be reached, not that the drive is missing", async () => {
-    standIn({ drive: new TypeError("Failed to fetch") });
-    expect(await findCallsDrive()).toMatchObject({
-      ok: false,
-      problem: { kind: "OFFLINE" },
-    });
-  });
-
-  it("says when the server's address can't be found", async () => {
-    standIn({
-      graphqlUrl: () =>
-        Promise.reject(
-          Object.assign(new Error("no route"), {
-            name: "SwitchboardLookupError",
-          }),
-        ),
-    });
-    expect(await findCallsDrive()).toMatchObject({
-      ok: false,
-      problem: { kind: "OTHER" },
-    });
-  });
-});
-
 describe("grantsQuery", () => {
   it("answers with the server's data", async () => {
     const asked: unknown[] = [];
@@ -273,10 +190,9 @@ describe("grantsQuery", () => {
     expect(asked).toEqual([["query Q", { driveId: "company-drive" }]]);
   });
 
-  it("says there is no calls drive instead of giving an empty list", async () => {
+  it("asks the current drive's server directly, with no extra drive to find", async () => {
     let requested = false;
     standIn({
-      drive: null,
       client: {
         request: <T>() => {
           requested = true;
@@ -284,11 +200,11 @@ describe("grantsQuery", () => {
         },
       },
     });
-    expect(await grantsQuery("query Q")).toMatchObject({
-      ok: false,
-      problem: { kind: "NO_CALLS_DRIVE" },
+    expect(await grantsQuery("query Q", { driveId: "company-drive" })).toEqual({
+      ok: true,
+      value: {},
     });
-    expect(requested).toBe(false);
+    expect(requested).toBe(true);
   });
 
   it("says a stranger must sign in when the server refuses", async () => {
@@ -304,6 +220,148 @@ describe("grantsQuery", () => {
       },
     });
     expect(await grantsQuery("query Q")).toMatchObject({
+      ok: false,
+      problem: { kind: "NOT_SIGNED_IN" },
+    });
+  });
+});
+
+describe("vaultQuery", () => {
+  it("reads the vault through its own server without looking for the calls drive", async () => {
+    const asked: unknown[] = [];
+    const { calls, clientUrls } = standIn({
+      client: {
+        request: <T>(query: string, variables?: object) => {
+          asked.push([query, variables]);
+          return Promise.resolve({
+            knowledgeGraphNodes: [{ documentId: "n1" }],
+          } as T);
+        },
+      },
+    });
+    expect(
+      await vaultQuery(" vault-drive ", "query V", { driveId: "vault-drive" }),
+    ).toEqual({
+      ok: true,
+      value: { knowledgeGraphNodes: [{ documentId: "n1" }] },
+    });
+    expect(asked).toEqual([["query V", { driveId: "vault-drive" }]]);
+    expect(calls).toEqual([
+      "vaultGraphqlUrl:vault-drive:knowledge-graph",
+    ]);
+    expect(clientUrls).toEqual([VAULT_URL]);
+  });
+
+  it("tries the other graph route on 404, and remembers the one that answered", async () => {
+    let attempts = 0;
+    const { calls, clientUrls } = standIn({
+      vaultGraphqlUrl: (driveId, route) => {
+        calls.push(`vaultGraphqlUrl:${driveId}:${route}`);
+        return Promise.resolve(
+          `https://vault.example/graphql/${route}`,
+        );
+      },
+      client: {
+        request: <T>() => {
+          attempts += 1;
+          if (attempts === 1) {
+            return Promise.reject(
+              Object.assign(new Error("HTTP 404"), {
+                response: { status: 404 },
+              }),
+            );
+          }
+          return Promise.resolve({ knowledgeGraphNodes: [] } as T);
+        },
+      },
+    });
+    expect(await vaultQuery("vault-drive", "query V")).toEqual({
+      ok: true,
+      value: { knowledgeGraphNodes: [] },
+    });
+    expect(clientUrls).toEqual([
+      "https://vault.example/graphql/knowledge-graph",
+      "https://vault.example/graphql/knowledgeGraph",
+    ]);
+    expect(calls).toEqual([
+      "vaultGraphqlUrl:vault-drive:knowledge-graph",
+      "vaultGraphqlUrl:vault-drive:knowledgeGraph",
+    ]);
+
+    expect(await vaultQuery("vault-drive", "query V")).toEqual({
+      ok: true,
+      value: { knowledgeGraphNodes: [] },
+    });
+    expect(clientUrls.slice(2)).toEqual([
+      "https://vault.example/graphql/knowledgeGraph",
+    ]);
+    expect(calls.slice(2)).toEqual([
+      "vaultGraphqlUrl:vault-drive:knowledgeGraph",
+    ]);
+  });
+
+  it("says the server has no vault when neither graph route exists", async () => {
+    standIn({
+      vaultGraphqlUrl: (driveId, route) =>
+        Promise.resolve(`https://vault.example/graphql/${driveId}/${route}`),
+      client: {
+        request: () =>
+          Promise.reject(
+            Object.assign(new Error("HTTP 404"), {
+              response: { status: 404 },
+            }),
+          ),
+      },
+    });
+    const result = await vaultQuery("vault-drive", "query V");
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.problem.kind).toBe("OTHER");
+      expect(result.problem.message).toContain("no knowledge vault");
+    }
+  });
+
+  it("says the vault's server can't be found", async () => {
+    standIn({
+      vaultGraphqlUrl: () =>
+        Promise.reject(
+          Object.assign(new Error("several switchboards"), {
+            name: "SwitchboardLookupError",
+          }),
+        ),
+    });
+    const result = await vaultQuery("vault-drive", "query V");
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.problem.kind).toBe("OTHER");
+      expect(result.problem.message).toContain("server holds the knowledge vault");
+    }
+  });
+
+  it("passes on another lookup problem", async () => {
+    standIn({
+      graphqlUrl: () => Promise.resolve(URL),
+      vaultGraphqlUrl: () => Promise.reject(new Error("Broken.")),
+    });
+    expect(await vaultQuery("vault-drive", "query V")).toEqual({
+      ok: false,
+      problem: { kind: "OTHER", message: "Broken." },
+    });
+  });
+
+  it("says a stranger must sign in when the vault refuses", async () => {
+    standIn({
+      signedIn: false,
+      client: {
+        request: () =>
+          Promise.reject(
+            Object.assign(new Error("HTTP 401"), {
+              response: { status: 401 },
+            }),
+          ),
+      },
+    });
+    expect(await vaultQuery("vault-drive", "query V")).toMatchObject({
       ok: false,
       problem: { kind: "NOT_SIGNED_IN" },
     });
@@ -405,82 +463,337 @@ describe("writeOnServer", () => {
   });
 });
 
-describe("createCallsDrive", () => {
-  it("creates the drive with its name and slug", async () => {
-    const { calls, created } = standIn({ drive: null });
-    expect(await createCallsDrive()).toEqual({
-      ok: true,
-      value: { id: "new-1" },
-    });
-    expect(calls).toContain("newDocument:powerhouse/document-drive:");
-    expect(created[0]?.document.header).toMatchObject({
-      name: CALLS_DRIVE_NAME,
-      slug: CALLS_DRIVE_SLUG,
-    });
-    expect(created[0]?.parentId).toBeUndefined();
-    // The new drive is remembered, so the next query doesn't look it up again.
-    const before = calls.length;
-    expect(await findCallsDrive()).toEqual({
-      ok: true,
-      value: { id: "new-1" },
-    });
-    expect(calls).toHaveLength(before);
+describe("listVaultsOnServer", () => {
+  const driveItem = (id: string, name: string) => ({ id, name });
+  const drivesAnswer = (items: ReturnType<typeof driveItem>[]) => ({
+    findDocuments: { items },
+  });
+  const documentAnswer = (
+    id: string,
+    name: string,
+    preferredEditor: string | null,
+  ) => ({
+    document: { document: { id, name, preferredEditor } },
   });
 
-  it("gives the drive that is already there", async () => {
-    const { calls } = standIn({});
-    expect(await createCallsDrive()).toEqual({
+  it("lists only the knowledge vault drives running on the server", async () => {
+    const asked: unknown[][] = [];
+    standIn({
+      client: {
+        request: <T>(query: string, variables?: Record<string, unknown>) => {
+          asked.push([query, variables]);
+          if (query.includes("findDocuments")) {
+            return Promise.resolve(
+              drivesAnswer([
+                driveItem("grants", "grant-management"),
+                driveItem("vault-1", "Team Notes"),
+                driveItem("vault-2", "Unnamed"),
+              ]) as T,
+            );
+          }
+          if (variables?.id === "grants")
+            return Promise.resolve(
+              documentAnswer("grants", "grant-management", "grant-management") as T,
+            );
+          if (variables?.id === "vault-1")
+            return Promise.resolve(
+              documentAnswer("vault-1", "Team Notes", "knowledge-vault") as T,
+            );
+          return Promise.resolve(
+            documentAnswer("vault-2", "", "knowledge-vault") as T,
+          );
+        },
+      },
+    });
+    expect(await listVaultsOnServer()).toEqual({
       ok: true,
-      value: { id: "drive-1" },
+      value: [
+        { id: "vault-1", name: "Team Notes" },
+        { id: "vault-2", name: "Unnamed" },
+      ],
     });
-    expect(calls.some((line) => line.startsWith("newDocument"))).toBe(false);
+    expect(asked).toHaveLength(4);
+    expect(asked[0]?.[1]).toEqual({ type: "powerhouse/document-drive" });
   });
 
-  it("asks a stranger to sign in", async () => {
-    const { calls } = standIn({ drive: null, signedIn: false });
-    expect(await createCallsDrive()).toMatchObject({
-      ok: false,
-      problem: { kind: "NOT_SIGNED_IN" },
+  it("falls back to the listed drive name and skips a drive it can't read", async () => {
+    standIn({
+      client: {
+        request: <T>(query: string, variables?: Record<string, unknown>) => {
+          if (query.includes("findDocuments")) {
+            return Promise.resolve(
+              drivesAnswer([
+                driveItem("vault-1", "Listed name"),
+                driveItem("hidden", "Hidden"),
+              ]) as T,
+            );
+          }
+          if (variables?.id === "vault-1")
+            return Promise.resolve(
+              documentAnswer("vault-1", "", "knowledge-vault") as T,
+            );
+          return Promise.reject(new Error("Forbidden"));
+        },
+      },
     });
-    expect(calls).toEqual([]);
+    expect(await listVaultsOnServer()).toEqual({
+      ok: true,
+      value: [{ id: "vault-1", name: "Listed name" }],
+    });
   });
 
-  it("doesn't create a drive when the server can't be reached", async () => {
-    const { calls } = standIn({ drive: new TypeError("Failed to fetch") });
-    expect(await createCallsDrive()).toMatchObject({
+  it("handles a server answer without a document list", async () => {
+    standIn({
+      client: {
+        request: <T>() => Promise.resolve({} as T),
+      },
+    });
+    expect(await listVaultsOnServer()).toEqual({ ok: true, value: [] });
+  });
+
+  it("passes a failed lookup through as a problem", async () => {
+    standIn({
+      client: {
+        request: () => Promise.reject(new Error("Failed to fetch")),
+      },
+    });
+    expect(await listVaultsOnServer()).toMatchObject({
       ok: false,
       problem: { kind: "OFFLINE" },
     });
-    expect(calls.some((line) => line.startsWith("newDocument"))).toBe(false);
   });
 });
 
-describe("createInCallsDrive", () => {
-  it("creates the document in the calls drive, with its name", async () => {
-    const { calls, created } = standIn({});
-    expect(
-      await createInCallsDrive({
-        documentType: "grant-management/call",
-        name: "Green Pilots 2027",
-      }),
-    ).toEqual({ ok: true, value: { id: "new-1" } });
-    expect(calls).toContain("newDocument:grant-management/call:drive-1");
-    expect(calls).toContain("create:drive-1");
-    expect(created[0]?.document.header.name).toBe("Green Pilots 2027");
+describe("Power BD leads on the same server", () => {
+  const opportunity = (
+    id: string,
+    name: string,
+    overrides: Record<string, unknown> = {},
+  ) => ({
+    id,
+    state: {
+      global: {
+        name,
+        status: "PREPARING",
+        rolling: false,
+        funderId: "contact-harbour",
+        programme: { id: "p1", title: "Open Tools" },
+        amount: 50000,
+        currency: "EUR",
+        fundingRate: 70,
+        whereToApply: "https://harbour.example/apply",
+        ...overrides,
+      },
+    },
   });
 
-  it("creates nothing without the drive or without a signature", async () => {
-    const missing = standIn({ drive: null });
+  it("lists readable Power BD opportunities with funders and links to their drives", async () => {
+    const asked: Array<{ query: string; variables?: Record<string, unknown> }> =
+      [];
+    standIn({
+      client: {
+        request: <T>(query: string, variables?: Record<string, unknown>) => {
+          asked.push({ query, variables });
+          if (query.includes("findDocuments")) {
+            if (variables?.type === "powerbd/opportunity") {
+              return Promise.resolve({
+                findDocuments: {
+                  items: [
+                    opportunity("opp-b", "Northern Grid", {
+                      status: "WATCHING",
+                      funderId: null,
+                    }),
+                    opportunity("opp-a", "Harbour Open Tools"),
+                  ],
+                  hasNextPage: false,
+                  cursor: null,
+                },
+              } as T);
+            }
+            return Promise.resolve({
+              findDocuments: {
+                items: [
+                  {
+                    id: "contact-harbour",
+                    state: { global: { name: "Harbour Fund" } },
+                  },
+                ],
+                hasNextPage: false,
+                cursor: null,
+              },
+            } as T);
+          }
+          if (query.includes("documentIncomingRelationships")) {
+            return Promise.resolve(
+              {
+                documentIncomingRelationships: {
+                  items: [
+                    {
+                      id: "drive-power-bd",
+                      name: "Power BD",
+                      slug: "powerhouse",
+                      documentType: "powerhouse/document-drive",
+                    },
+                  ],
+                },
+              } as T,
+            );
+          }
+          return Promise.reject(new Error("unexpected query"));
+        },
+      },
+    });
+
+    const result = await listPowerBdLeads("https://connect.example/");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.map((lead) => lead.title)).toEqual([
+      "Harbour Open Tools",
+      "Northern Grid",
+    ]);
+    expect(result.value[0]).toMatchObject({
+      sourceId: "opp-a",
+      powerBdUrl:
+        "https://connect.example/d/powerhouse/opp-a",
+      driveName: "Power BD",
+      details: {
+        funder: "Harbour Fund",
+        programme: "Open Tools",
+        status: "OPEN",
+      },
+    });
+    expect(result.value[1]?.details.status).toBe("UPCOMING");
     expect(
-      await createInCallsDrive({ documentType: "t", name: "n" }),
-    ).toMatchObject({ ok: false, problem: { kind: "NO_CALLS_DRIVE" } });
-    expect(missing.created).toEqual([]);
+      asked.filter((each) => each.query.includes("findDocuments")).map((each) => each.variables?.type),
+    ).toEqual(["powerbd/opportunity", "powerbd/contact"]);
+  });
+
+  it("follows pages and falls back to the drive id when a parent has no slug", async () => {
+    let page = 0;
+    standIn({
+      client: {
+        request: <T>(query: string, variables?: Record<string, unknown>) => {
+          if (query.includes("findDocuments")) {
+            if (variables?.type === "powerbd/contact") {
+              return Promise.resolve({
+                findDocuments: { items: [], hasNextPage: false, cursor: null },
+              } as T);
+            }
+            page += 1;
+            return Promise.resolve({
+              findDocuments: {
+                items: [opportunity(`opp-${page}`, `Lead ${page}`)],
+                hasNextPage: page === 1,
+                cursor: page === 1 ? "next-page" : null,
+              },
+            } as T);
+          }
+          if (query.includes("documentIncomingRelationships")) {
+            return Promise.resolve(
+              {
+                documentIncomingRelationships: {
+                  items: [
+                    {
+                      id: "drive-power-bd",
+                      name: null,
+                      slug: null,
+                      documentType: "powerhouse/document-drive",
+                    },
+                  ],
+                },
+              } as T,
+            );
+          }
+          return Promise.reject(new Error("unexpected query"));
+        },
+      },
+    });
+
+    const result = await listPowerBdLeads("https://connect.example");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toHaveLength(2);
+    expect(result.value[0]?.powerBdUrl).toBe(
+      "https://connect.example/d/drive-power-bd/opp-1",
+    );
+    expect(result.value[1]?.powerBdUrl).toBe(
+      "https://connect.example/d/drive-power-bd/opp-2",
+    );
+  });
+
+  it("answers empty when there are no Power BD documents, and a problem when refused", async () => {
+    standIn({
+      client: {
+        request: <T>() => Promise.resolve({} as T),
+      },
+    });
+    expect(await listPowerBdLeads("https://connect.example")).toEqual({
+      ok: true,
+      value: [],
+    });
     restore?.();
-    const stranger = standIn({ signedIn: false });
+    standIn({
+      client: {
+        request: () =>
+          Promise.reject(
+            Object.assign(new Error("Forbidden"), {
+              response: { status: 403 },
+            }),
+          ),
+      },
+    });
+    expect(await listPowerBdLeads("https://connect.example")).toMatchObject({
+      ok: false,
+      problem: { kind: "FORBIDDEN" },
+    });
+  });
+
+  it("links a call to its Power BD record with the record's URL", async () => {
+    const asked: Array<{ query: string; variables?: Record<string, unknown> }> =
+      [];
+    standIn({
+      client: {
+        request: <T>(query: string, variables?: Record<string, unknown>) => {
+          asked.push({ query, variables });
+          return Promise.resolve({ addRelationship: { id: "call-1" } } as T);
+        },
+      },
+    });
     expect(
-      await createInCallsDrive({ documentType: "t", name: "n" }),
-    ).toMatchObject({ ok: false, problem: { kind: "NOT_SIGNED_IN" } });
-    expect(stranger.calls).toEqual([]);
+      await relateToPowerBdOnServer(
+        "call-1",
+        "opp-1",
+        "https://connect.example/d/powerhouse/opp-1",
+      ),
+    ).toEqual({ ok: true, value: undefined });
+    expect(asked[0]?.variables).toEqual({
+      source: "call-1",
+      target: "opp-1",
+      type: "powerbd-opportunity",
+      metadata: { url: "https://connect.example/d/powerhouse/opp-1" },
+    });
+  });
+
+  it("refuses to relate a call when nobody is signed in", async () => {
+    const asked = standIn({
+      signedIn: false,
+      client: {
+        request: () => {
+          throw new Error("should not ask");
+        },
+      },
+    });
+    expect(
+      await relateToPowerBdOnServer(
+        "call-1",
+        "opp-1",
+        "https://connect.example/d/powerhouse/opp-1",
+      ),
+    ).toEqual({
+      ok: false,
+      problem: { kind: "NOT_SIGNED_IN", message: "Sign in to do this." },
+    });
+    expect(asked.calls).toEqual([]);
   });
 });
 

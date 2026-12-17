@@ -7,14 +7,16 @@ How the Grant Management drive app keeps its state in six document models, runs 
 ## Overview
 
 ```
-  GRANT CALLS drive                          COMPANY drive
-  on the server only                         opens in Grant Management, syncs to the phone
-  ├─ source   one per place we watch         ├─ settings      one
-  └─ call     one per call                   ├─ company       one per company we might apply as
-       ▲                                     ├─ evidence      one per file
-       │                                     └─ application   one per call considered ──▶ call
-       │                                            ▲
-       └─────── the jobs: the "grants" piece ───────┘
+  GRANT MANAGEMENT drive
+  on the server, opens in the drive app
+  ├─ settings      one
+  ├─ company       one per company we might apply as
+  ├─ evidence      one per file
+  ├─ application   one per call considered ──▶ call
+  ├─ call          one per call
+  └─ source        one per place we watch
+       ▲
+       └─────── the jobs: the "grants" piece
                      │                  every write is signed by the server
                      └─▶ AI model       one function, askModel, is the only way out
 
@@ -29,14 +31,14 @@ Everything runs inside Powerhouse: no second database, backend or login. There a
 | -------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Six document models                          | `document-models/grant-*`             | Covered by reducer tests                                                                                      |
 | Rules in code                                | `editors/grant-management/kit/rules/` | Built, with tests. File readers handle PDF, DOCX, XLSX, HTML and zip. Narrow PDF table gaps may merge figures |
-| Drive app                                    | `editors/grant-management/`           | Built. Setup, Now, Calls, Call, Applications, Application, Company and Settings                               |
+| Drive app                                    | `editors/grant-management/`           | Built. Setup, Now, Calls, Call, Applications, Application, Company, Settings and the in-app chat agent      |
 | `grants` piece and its jobs                  | `pieces/grants/`                      | Built. All 11 jobs implemented. External services unverified                                                  |
 | `grants-files` and `grants-index` processors | `processors/`                         | Read file pages and index calls and sources                                                                   |
 | `grants` subgraph                            | `subgraphs/grants/`                   | Built                                                                                                         |
 
-## Two drives
+## One drive
 
-Calls live in their own drive because there are far more open and upcoming calls than a phone should load (ADR 0004). The screens read calls through the subgraph and write to them straight on the server, signed by the person.
+Everything lives in the single Grant Management drive that Switchboard creates for the app (ADR 0004), like Power BD's drive app. No extra drive is created. The screens read calls and sources through the subgraph and write to them straight on the server, signed by the person.
 
 ## Document models
 
@@ -68,6 +70,12 @@ Known limit: the app trusts the label. The upload screen asks before it accepts 
 ## Rules in code
 
 Pure functions with no reactor and no model: screens, jobs, processors and tests import the same files. They answer whether a condition is met, what rules a call out, what a deadline means in both time zones, when a decision is due, whether AI may read something, when a personal file is due for deletion, what is wrong with an application, a form or a budget, and whether quoted words are on a page.
+
+## Chat agent
+
+The drive app carries an agent like Power BD's, under `editors/grant-management/kit/chat/` and `components/chat/`. It reads and writes every one of the six `grant-management/*` document models through the reactor's own tools, rebuilt on the Switchboard that holds the drive (`serverToolClient`) and signed with the signed-in person's Renown identity. Every write keeps the stack's write annotations, so it waits on the approval card unless that person turned auto-approve on in this browser; turning it off stops later writes in a running turn. The agent runs on the server's AI gateway when the server offers it to the person, otherwise on the person's own OpenRouter key kept in this browser, or on a model the person runs themselves (an OpenAI-compatible server on this machine or elsewhere, chosen in Set-up and kept per person). A local server without CORS headers can use `scripts/local-model-proxy.mjs`.
+
+Two read-only tools of its own answer what changed in the drive and who changed a record and how (`getRecentChanges`, `getRecordHistory`). The host's knowledge-vault tools are routed to the vault named in `grant-management/settings`; when no vault is named, or the vault refuses the person, they are left out and the instructions say why. Answers cite vault notes as numbered chips with a "From the vault" row opening in the vault app. Conversations are kept per person and drive in browser storage outside React, so they survive moving between screens, closing the app and a reload. The agent has no undo tool, and deleting the settings singleton is refused before it reaches the server.
 
 ## Jobs
 

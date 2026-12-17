@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { addDocument, usePHToast } from "@powerhousedao/reactor-browser";
+import { usePHToast } from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
 import { LogIn, ShieldAlert } from "lucide-react";
 import type { DriveCompanyEntry } from "../../lib/companies.js";
@@ -13,17 +13,13 @@ import {
   type AddCallResult,
   type AddCallStep,
 } from "../../lib/now/add-call.js";
-import {
-  createInCallsDrive,
-  uploadToServer,
-  writeOnServer,
-} from "../../lib/server.js";
+import { uploadToServer, writeOnServer } from "../../lib/server.js";
 import { Button, Callout, Dialog } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
+import { useDriveCreate, useDriveWrite } from "../data/driveData.js";
 import { dispatchTo } from "./dispatch.js";
 
 type AddCallDialogProps = {
-  driveId: string;
   companies: readonly DriveCompanyEntry[];
   /** The company in view, chosen to begin with. */
   companyId: string | null;
@@ -40,7 +36,6 @@ type AddCallDialogProps = {
  * which one is running and, when one fails, what exists already.
  */
 export function AddCallDialog({
-  driveId,
   companies,
   companyId,
   people,
@@ -50,6 +45,8 @@ export function AddCallDialog({
 }: AddCallDialogProps) {
   const text = strings.now.addCall;
   const toast = usePHToast();
+  const write = useDriveWrite();
+  const { createDocument } = useDriveCreate();
   const [link, setLink] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [chosenCompany, setChosenCompany] = useState(
@@ -93,21 +90,26 @@ export function AddCallDialog({
         now: new Date().toISOString(),
       },
       {
-        createCall: (name) =>
-          createInCallsDrive({ documentType: CALL_TYPE, name }),
+        createCall: async (name) => {
+          try {
+            const id = await createDocument(name, CALL_TYPE);
+            return { ok: true, value: { id } };
+          } catch (error) {
+            return {
+              ok: false,
+              problem: {
+                kind: "OTHER",
+                message: error instanceof Error ? error.message : String(error),
+              },
+            };
+          }
+        },
         upload: uploadToServer,
         writeCall: writeOnServer,
-        createApplication: async (name, folderId) =>
-          (
-            await addDocument(
-              driveId,
-              name,
-              APPLICATION_TYPE,
-              folderId ?? undefined,
-            )
-          ).id,
+        createApplication: (name, folderId) =>
+          createDocument(name, APPLICATION_TYPE, folderId),
         writeApplication: (applicationId, actions) =>
-          dispatchTo(applicationId, actions, signedIn),
+          dispatchTo(write, applicationId, actions, signedIn),
         newId: generateId,
         onStep: setStep,
       },

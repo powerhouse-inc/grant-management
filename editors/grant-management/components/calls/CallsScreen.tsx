@@ -33,7 +33,7 @@ import {
 import { strings } from "../../ui/strings.js";
 import { aiRules, callStatuses } from "../../ui/vocabulary.js";
 import type { AiRule, CallStatus } from "../../ui/vocabulary.js";
-import { ServerNotice, type Actor } from "./ServerNotice.js";
+import { ServerNotice } from "./ServerNotice.js";
 
 type ApplicationDocument = DocumentOf<typeof GrantApplication>;
 
@@ -50,7 +50,6 @@ type CallsScreenProps = {
   companyId: string | null;
   /** False when the settings have suggestions turned off. */
   suggesting: boolean;
-  actor: Actor;
   onOpenCall: (callId: string, applicationId: string | null) => void;
 };
 
@@ -67,7 +66,6 @@ export function CallsScreen({
   applications,
   companyId,
   suggesting,
-  actor,
   onOpenCall,
 }: CallsScreenProps) {
   const text = strings.calls;
@@ -257,11 +255,7 @@ export function CallsScreen({
       </p>
 
       {query.problem && (
-        <ServerNotice
-          problem={query.problem}
-          actor={actor}
-          onRetry={query.reload}
-        />
+        <ServerNotice problem={query.problem} onRetry={query.reload} />
       )}
       {!rows && query.loading && (
         <p className="gm-note" role="status">

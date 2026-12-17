@@ -3,7 +3,12 @@ import {
   classifyEvidenceExpiry,
   daysUntilExpiry,
   isAlwaysPrivateKind,
+  isNeutralPersonalFileName,
+  needsPersonalFileName,
   nextPersonalFileName,
+  privacyLabelsChanged,
+  privacyLabelsForKind,
+  privacyLabelsForPersonal,
 } from "../evidence.js";
 
 describe("evidence helpers", () => {
@@ -44,6 +49,66 @@ describe("evidence helpers", () => {
     );
     expect(nextPersonalFileName(["Personal file 1", "personal file 5"])).toBe(
       "Personal file 6",
+    );
+    expect(isNeutralPersonalFileName("Personal file 3")).toBe(true);
+    expect(isNeutralPersonalFileName(" tax clearance ")).toBe(false);
+    expect(needsPersonalFileName(true, "Linden tax clearance")).toBe(true);
+    expect(needsPersonalFileName(true, "Personal file 3")).toBe(false);
+    expect(needsPersonalFileName(false, "Linden tax clearance")).toBe(false);
+  });
+
+  it("forces the always-private marks when the kind becomes a CV or employment form", () => {
+    expect(privacyLabelsForKind("CV", { confidential: false, personal: false })).toEqual({
+      kind: "CV",
+      confidential: true,
+      personal: true,
+    });
+    expect(
+      privacyLabelsForKind("EMPLOYMENT_FORM", {
+        confidential: false,
+        personal: false,
+      }),
+    ).toEqual({
+      kind: "EMPLOYMENT_FORM",
+      confidential: true,
+      personal: true,
+    });
+    expect(
+      privacyLabelsForKind("TAX_CERTIFICATE", {
+        confidential: false,
+        personal: false,
+      }),
+    ).toEqual({
+      kind: "TAX_CERTIFICATE",
+      confidential: false,
+      personal: false,
+    });
+    expect(
+      privacyLabelsForKind("OFFER", { confidential: true, personal: false }),
+    ).toEqual({ kind: "OFFER", confidential: true, personal: false });
+  });
+
+  it("keeps a personal file confidential and reports only real label changes", () => {
+    expect(privacyLabelsForPersonal(true, false)).toEqual({
+      confidential: true,
+      personal: true,
+    });
+    expect(privacyLabelsForPersonal(false, true)).toEqual({
+      confidential: true,
+      personal: false,
+    });
+    expect(privacyLabelsForPersonal(false, false)).toEqual({
+      confidential: false,
+      personal: false,
+    });
+    const saved = { kind: "OFFER", confidential: true, personal: false };
+    expect(privacyLabelsChanged(saved, { ...saved })).toBe(false);
+    expect(privacyLabelsChanged(saved, { ...saved, personal: true })).toBe(true);
+    expect(privacyLabelsChanged(saved, { ...saved, confidential: false })).toBe(
+      true,
+    );
+    expect(privacyLabelsChanged(saved, { ...saved, kind: "CONTRACT" })).toBe(
+      true,
     );
   });
 });

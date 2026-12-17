@@ -1,10 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  useDispatch,
-  useDocumentsInSelectedDrive,
-  useNodesInSelectedDrive,
-  useRenownAuth,
-} from "@powerhousedao/reactor-browser";
+import { useRenownAuth } from "@powerhousedao/reactor-browser";
 import { GrantApplication } from "document-models/grant-application";
 import { GrantCompany } from "document-models/grant-company";
 import { GrantEvidence } from "document-models/grant-evidence";
@@ -44,7 +39,10 @@ import {
   stepDay,
 } from "../../lib/application/stages.js";
 import { fill } from "../../lib/application/text.js";
-import type { ApplicationDocument } from "../../lib/application/types.js";
+import type {
+  ApplicationAction,
+  ApplicationDocument,
+} from "../../lib/application/types.js";
 import { groupDriveCompanies } from "../../lib/companies.js";
 import {
   formatDay,
@@ -72,6 +70,7 @@ import {
   StageTracker,
 } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
+import { useDriveDocuments, useDriveNodes, useEditorRecord } from "../data/driveData.js";
 import { AfterPanel } from "./AfterPanel.js";
 import { BriefPanel } from "./BriefPanel.js";
 import type { EarlierBrief } from "./BriefPanel.js";
@@ -110,7 +109,7 @@ export function ApplicationScreen(props: {
   onOpenCall: (callId: string, applicationId: string) => void;
   onBack: () => void;
 }) {
-  const documents = useDocumentsInSelectedDrive();
+  const documents = useDriveDocuments();
   const found = (documents ?? [])
     .filter(GrantApplication.utils.isDocumentOfType)
     .find((each) => each.header.id === props.applicationId);
@@ -145,10 +144,10 @@ function ApplicationView({
   onBack,
   document,
 }: Props & { document: ApplicationDocument }) {
-  const [live] = useDispatch(document);
-  const state = (live ?? document).state.global;
-  const documents = useDocumentsInSelectedDrive();
-  const nodes = useNodesInSelectedDrive();
+  const [live] = useEditorRecord<ApplicationDocument, ApplicationAction>(document);
+  const state = live.state.global;
+  const documents = useDriveDocuments();
+  const nodes = useDriveNodes();
   const auth = useRenownAuth();
   const signedIn = Boolean(auth.address);
   const { run, busy } = useRun(applicationId, signedIn);

@@ -58,6 +58,8 @@ import { strings } from "../../ui/strings.js";
 import { sourceProblems } from "../../ui/vocabulary.js";
 import type { SourceProblem, Tone } from "../../ui/vocabulary.js";
 import { ServerNotice, type Actor } from "../calls/ServerNotice.js";
+import { useDriveWrite } from "../data/driveData.js";
+import { PowerBdLeadsCard } from "./PowerBdLeadsCard.js";
 import { dispatchTo } from "./dispatch.js";
 import { ReasonDialog } from "./ReasonDialog.js";
 
@@ -129,6 +131,7 @@ export function NowScreen({
 }: NowScreenProps) {
   const overview = useRef<HTMLDivElement>(null);
   const toast = usePHToast();
+  const write = useDriveWrite();
   const [asking, setAsking] = useState<Asking>();
 
   const layout = useMemo(
@@ -197,7 +200,7 @@ export function NowScreen({
             at: new Date().toISOString(),
           })
         : GrantApplication.actions.explainMissed({ why: reason });
-    const refusal = await dispatchTo(applicationId, [action], actor.signedIn);
+    const refusal = await dispatchTo(write, applicationId, [action], actor.signedIn);
     if (refusal === null) {
       toast?.(
         ask.kind === "TURN_DOWN"
@@ -241,10 +244,9 @@ export function NowScreen({
     );
   }
 
-  const needsDrive = query.problem?.kind === "NO_CALLS_DRIVE";
   const needsCompany =
     !query.problem && !!layout && !layout.first && companies.length === 0;
-  const setup = needsDrive || needsCompany;
+  const setup = needsCompany;
 
   function renderItem(item: GrantsNowItem, first = false) {
     const words = describeNow(item, wordsContext);
@@ -472,17 +474,10 @@ export function NowScreen({
       </div>
 
       {setup && (
-        <SetupProgress
-          current={needsDrive ? "calls" : "company"}
-          hasCompany={companies.length > 0}
-        />
+        <SetupProgress current="company" hasCompany={false} />
       )}
       {query.problem && (
-        <ServerNotice
-          problem={query.problem}
-          actor={actor}
-          onRetry={query.reload}
-        />
+        <ServerNotice problem={query.problem} onRetry={query.reload} />
       )}
       {query.problem && layout && (
         <p className="gm-note">{strings.now.showingOlder}</p>
@@ -515,6 +510,8 @@ export function NowScreen({
             dates={dates}
             aside={
               <>
+                {!setup && !query.problem && <PowerBdLeadsCard />}
+
                 {layout.watchNotRun && (
                   <Callout
                     tone="amber"

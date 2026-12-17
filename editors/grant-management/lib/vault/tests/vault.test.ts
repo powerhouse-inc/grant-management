@@ -17,6 +17,7 @@ function note(
     documentId: id,
     title: `Note ${id}`,
     status: "CANONICAL",
+    documentType: "bai/knowledge-note",
     noteType: "concept",
     topics,
     ...values,
@@ -44,6 +45,47 @@ describe("vault topic report", () => {
       "n4",
       "n5",
       "n9",
+    ]);
+  });
+
+  it("counts only approved knowledge notes, not drafts, archived notes or other graph records", () => {
+    const nodes: VaultNode[] = [
+      note("open", ["Hardware"], { status: "CANONICAL" }),
+      note("draft", ["Hardware"], { status: "DRAFT" }),
+      note("review", ["Hardware"], { status: "IN_REVIEW" }),
+      note("archived", ["Hardware"], { status: "ARCHIVED" }),
+      note("claim", ["Hardware"], {
+        documentType: "bai/research-claim",
+        status: "CANONICAL",
+      }),
+      note("tension", ["Hardware"], {
+        documentType: "bai/tension",
+        status: "OPEN",
+      }),
+      note("observation", ["Hardware"], {
+        documentType: "bai/observation",
+        status: "PENDING",
+      }),
+      note("moc", ["Hardware"], {
+        documentType: "bai/moc",
+        status: "MOC",
+      }),
+      note("scope", ["Hardware"], {
+        documentType: "powerhouse/scopeofwork",
+        status: "SCOPE",
+      }),
+      note("wbs", ["Hardware"], { documentType: "bai/wbs", status: "WBS" }),
+      note("untyped", ["Hardware"], { documentType: null }),
+    ];
+    expect(notesOf(nodes).map((node) => node.documentId)).toEqual(["open"]);
+    const report = topicReport(nodes, {
+      approvedTopics: ["Hardware"],
+      keptFromModels: [],
+    });
+    expect(report.notes).toBe(1);
+    expect(report.open).toBe(1);
+    expect(report.approved).toEqual([
+      { topic: "Hardware", notes: 1, open: 1 },
     ]);
   });
 
@@ -189,8 +231,9 @@ describe("vault topic report", () => {
 describe("vault query", () => {
   it("asks for no note text and changes nothing", () => {
     expect(VAULT_TOPICS_QUERY).not.toMatch(/content|mutation/i);
-    expect(VAULT_TOPICS_QUERY).toContain("knowledgeGraphTopics");
     expect(VAULT_TOPICS_QUERY).toContain("knowledgeGraphNodes");
+    expect(VAULT_TOPICS_QUERY).toContain("documentType");
+    expect(VAULT_TOPICS_QUERY).toContain("status");
   });
 
   it("says exactly why the vault gave no answer", () => {
@@ -199,7 +242,12 @@ describe("vault query", () => {
     expect(vaultTrouble(problem("NOT_SIGNED_IN"))).toBe("NOT_SIGNED_IN");
     expect(vaultTrouble(problem("FORBIDDEN"))).toBe("MAY_NOT_READ");
     expect(vaultTrouble(problem("OFFLINE"))).toBe("OFFLINE");
-    expect(vaultTrouble(problem("NO_CALLS_DRIVE"))).toBe("NO_CALLS_DRIVE");
+    expect(vaultTrouble(problem("OTHER", "Unknown failure."))).toBe("OTHER");
+    expect(
+      vaultTrouble(
+        problem("OTHER", "The server has no knowledge vault at its graph address."),
+      ),
+    ).toBe("NO_VAULT_HERE");
     expect(
       vaultTrouble(
         problem(
@@ -220,16 +268,24 @@ describe("vault query", () => {
     expect(vaultNodes({ knowledgeGraphNodes: [] })).toEqual([]);
   });
 
-  it("lists every topic name once, from the vault's list and its notes", () => {
+  it("lists every topic name once, from approved notes only", () => {
     expect(
       vaultTopicNames({
-        knowledgeGraphTopics: [
-          { name: "Hardware", noteCount: 3 },
-          { name: " ", noteCount: 0 },
+        knowledgeGraphNodes: [
+          note("a", [" hardware ", "Finance"]),
+          note("b", ["hardware"]),
+          note("draft", ["Secret"], { status: "DRAFT" }),
+          note("claim", ["Claimed"], {
+            documentType: "bai/research-claim",
+            status: "CANONICAL",
+          }),
+          note("moc", ["Mapped"], {
+            documentType: "bai/moc",
+            status: "MOC",
+          }),
         ],
-        knowledgeGraphNodes: [note("a", ["hardware", "Finance"])],
       }),
-    ).toEqual(["Finance", "Hardware"]);
+    ).toEqual(["Finance", "hardware"]);
     expect(vaultTopicNames(undefined)).toEqual([]);
   });
 });

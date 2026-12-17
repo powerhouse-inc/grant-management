@@ -36,7 +36,9 @@
     {
       "id": "grant-management",
       "name": "Grant Management",
-      "documentTypes": ["powerhouse/document-drive"]
+      "documentTypes": [
+        "powerhouse/document-drive"
+      ]
     }
   ],
   "editors": [],

@@ -80,6 +80,10 @@ type AppShellProps = {
   companyName?: string;
   /** Buttons at the right of the top bar. */
   actions?: ReactNode;
+  /** The docked side panel, when the chat is open beside the screen. */
+  chat?: ReactNode;
+  /** The full-view chat, replacing the screen content while open. */
+  fullView?: ReactNode;
   children: ReactNode;
 };
 
@@ -95,6 +99,8 @@ export function AppShell({
   counts,
   companyName,
   actions,
+  chat,
+  fullView,
   children,
 }: AppShellProps) {
   const [collapsed, setCollapsed] = useState(false);
@@ -189,7 +195,13 @@ export function AppShell({
     : strings.shell.collapseSidebar;
 
   return (
-    <div className={"gm-live-shell" + (isRail ? " gs-collapsed" : "")}>
+    <div
+      className={
+        "gm-live-shell" +
+        (isRail ? " gs-collapsed" : "") +
+        (chat ? " gm-live-shell--chat" : "")
+      }
+    >
       {!mobile && (
         <aside className="gs-side" aria-label={strings.shell.sidebarLabel}>
           <div className="gs-brand">
@@ -239,10 +251,14 @@ export function AppShell({
           <div className="gs-actions">{actions}</div>
         </header>
 
-        <div className="gs-scroll" ref={scrollRef}>
-          <section className="ds-content">{children}</section>
+        <div
+          className={"gs-scroll" + (fullView ? " gs-scroll--fill" : "")}
+          ref={scrollRef}
+        >
+          {fullView ?? <section className="ds-content">{children}</section>}
         </div>
       </div>
+      {chat}
     </div>
   );
 }

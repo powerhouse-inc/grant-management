@@ -5,6 +5,7 @@ import {
   CircleCheck,
   CircleMinus,
   FilePenLine,
+  FileText,
   GraduationCap,
   LockKeyhole,
   Paperclip,
@@ -68,6 +69,16 @@ function limitsLine(item: AskedItem): string {
   return parts.join(" · ");
 }
 
+/** The funder's form an item belongs in, when the call names one. */
+function formLine(
+  item: AskedItem,
+  call: ScreenContext["call"],
+): string | null {
+  if (item.formFileId === null) return null;
+  const file = call?.files.find((each) => each.id === item.formFileId);
+  return fill(t.rowForm, { form: file?.name ?? t.rowFormUnknown });
+}
+
 function sourcesLine(statement: Statement): string {
   return statement.sources
     .map((source) => {
@@ -115,6 +126,7 @@ export function RowCard({
   );
   const owner = ctx.people.find((each) => each.id === row.ownerId);
   const limits = limitsLine(item);
+  const form = formLine(item, ctx.call);
   const whyLocked =
     off === "ROW_NOT_IN_REQUEST"
       ? t.why.rowNotInRequest
@@ -171,6 +183,12 @@ export function RowCard({
       <h3>{itemText(item)}</h3>
       {item.gone && <p className="gm-note">{t.rowGone}</p>}
       {limits !== "" && <p className="gm-note">{limits}</p>}
+      {form !== null && (
+        <p className="gm-note gm-row">
+          <FileText size={14} aria-hidden />
+          {form}
+        </p>
+      )}
 
       {item.source !== null && (
         <details className="gm-app-details">

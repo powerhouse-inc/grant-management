@@ -45,6 +45,11 @@ export function daysUntilExpiry(
 
 const PERSONAL_FILE_NAME = /^personal file (\d+)$/i;
 
+/** True when a drive entry already has the neutral name of a personal file. */
+export function isNeutralPersonalFileName(name: string): boolean {
+  return PERSONAL_FILE_NAME.test(name.trim());
+}
+
 /**
  * Returns the next neutral document name for a personal file, such as
  * `"Personal file 3"`, strictly higher than any existing numbered personal file.
@@ -60,6 +65,54 @@ export function nextPersonalFileName(existingNames: readonly string[]): string {
     }
   }
   return `Personal file ${highest + 1}`;
+}
+
+export type PrivacyLabels = {
+  kind: string;
+  confidential: boolean;
+  personal: boolean;
+};
+
+/**
+ * What the privacy marks become when a person picks a kind. A CV or an
+ * employment form is always confidential and personal; other kinds keep the
+ * marks the person already chose.
+ */
+export function privacyLabelsForKind(
+  kind: string,
+  current: Pick<PrivacyLabels, "confidential" | "personal">,
+): PrivacyLabels {
+  return isAlwaysPrivateKind(kind)
+    ? { kind, confidential: true, personal: true }
+    : { kind, confidential: current.confidential, personal: current.personal };
+}
+
+/** A personal file is always confidential. */
+export function privacyLabelsForPersonal(
+  personal: boolean,
+  confidential: boolean,
+): Pick<PrivacyLabels, "confidential" | "personal"> {
+  return { personal, confidential: personal ? true : confidential };
+}
+
+/** True when any privacy label differs from what is saved. */
+export function privacyLabelsChanged(
+  saved: PrivacyLabels,
+  draft: PrivacyLabels,
+): boolean {
+  return (
+    saved.kind !== draft.kind ||
+    saved.confidential !== draft.confidential ||
+    saved.personal !== draft.personal
+  );
+}
+
+/** True when a personal drive entry still needs a neutral document name. */
+export function needsPersonalFileName(
+  personal: boolean,
+  currentName: string,
+): boolean {
+  return personal && !isNeutralPersonalFileName(currentName);
 }
 
 /** Ensures a browser File has a non-empty MIME type before Switchboard upload. */

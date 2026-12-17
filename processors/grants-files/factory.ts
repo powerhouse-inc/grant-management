@@ -7,8 +7,8 @@ import type { PHDocumentHeader } from "document-model";
 import { readFileText } from "../../editors/grant-management/kit/files/index.js";
 import { GrantsFiles, type GrantsFilesPorts } from "./processor.js";
 
-/** The slug of the drive that holds sources and calls. */
-export const CALLS_DRIVE_SLUG = "grant-calls";
+/** The slug of the single Grant Management drive. */
+export const CALLS_DRIVE_SLUG = "grant-management";
 
 /** The host's network, attachment store and write path, as the work needs them. */
 export function hostPorts(

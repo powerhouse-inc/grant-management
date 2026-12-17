@@ -10,7 +10,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { fill } from "../../lib/call/text.js";
-import { useGrantsQuery } from "../../lib/use-grants.js";
+import { useVaultQuery } from "../../lib/vault/use-vault.js";
 import {
   VAULT_TOPICS_QUERY,
   vaultNodes,
@@ -59,17 +59,15 @@ export function VaultTopicsPanel({
   onWithdraw,
 }: VaultTopicsPanelProps) {
   const driveId = vaultDriveId?.trim() ?? "";
-  const vault = useGrantsQuery<VaultTopicsData>(
-    VAULT_TOPICS_QUERY,
-    { driveId },
-    { skip: driveId === "" },
-  );
+  const vault = useVaultQuery<VaultTopicsData>(driveId, VAULT_TOPICS_QUERY, {
+    skip: driveId === "",
+  });
 
   const [topicInput, setTopicInput] = useState("");
   const [filter, setFilter] = useState("");
   const [showAll, setShowAll] = useState(false);
 
-  const nodes = vaultNodes(vault.data);
+  const nodes = vault.problem ? null : vaultNodes(vault.data);
   const report = useMemo(
     () =>
       nodes === null
@@ -80,7 +78,10 @@ export function VaultTopicsPanel({
           }),
     [nodes, approvedTopics, keptFromModels],
   );
-  const names = useMemo(() => vaultTopicNames(vault.data), [vault.data]);
+  const names = useMemo(
+    () => vaultTopicNames(vault.problem ? undefined : vault.data),
+    [vault.data, vault.problem],
+  );
 
   // Exactly why there is no count, when there is none.
   const trouble: VaultTrouble | null =
@@ -98,7 +99,6 @@ export function VaultTopicsPanel({
     MAY_NOT_READ: text.vaultMayNotRead,
     NO_VAULT_HERE: text.vaultNoVaultHere,
     DRIVE_NOT_FOUND: text.vaultDriveNotFound,
-    NO_CALLS_DRIVE: text.vaultNeedsCallsDrive,
     OFFLINE: vault.problem?.message ?? strings.server.offline,
     OTHER: `${text.vaultNoAnswerPrefix}${vault.problem?.message ?? strings.server.other}`,
   };

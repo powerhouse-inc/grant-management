@@ -329,13 +329,47 @@ describe("items", () => {
 
   it("keeps the funder form a required item belongs in", () => {
     const held = requirement("1", { formFileId: "file-form" });
-    const correction = value(
-      itemCorrection(held, {
-        ...itemFormOf("REQUIREMENT", held, GUIDE),
-        mandatory: false,
+    const form = itemFormOf("REQUIREMENT", held, GUIDE);
+    expect(form.formFileId).toBe("file-form");
+    const correction = value(itemCorrection(held, { ...form, mandatory: false }));
+    expect(correction).toEqual({ id: held.id, mandatory: false });
+  });
+
+  it("adds a required item's funder form, changes it and clears it", () => {
+    const id = "requirement-new";
+    const added = value(
+      newItem({ ...blank("REQUIREMENT"), formFileId: "file-form" }, id),
+    );
+    let document = apply(withGuide(), actions.addItem(added));
+    const first = shownOf(document).requirements[0];
+    expect(first).toMatchObject({
+      id,
+      formFileId: "file-form",
+      corrected: true,
+    });
+
+    const changed = value(
+      itemCorrection(first, {
+        ...itemFormOf("REQUIREMENT", first, GUIDE),
+        formFileId: "file-other",
       }),
     );
-    expect(correction).toEqual({ id: held.id, mandatory: false });
+    expect(changed).toEqual({ id, formFileId: "file-other" });
+    if (changed === null) throw new Error("unreachable");
+    document = apply(document, actions.correctItem(changed));
+    expect(shownOf(document).requirements[0].formFileId).toBe("file-other");
+
+    const held = shownOf(document).requirements[0];
+    const cleared = value(
+      itemCorrection(held, {
+        ...itemFormOf("REQUIREMENT", held, GUIDE),
+        formFileId: "",
+      }),
+    );
+    expect(cleared).toEqual({ id, formFileId: null });
+    if (cleared === null) throw new Error("unreachable");
+    document = apply(document, actions.correctItem(cleared));
+    expect(shownOf(document).requirements[0].formFileId).toBeNull();
   });
 
   it("marks an item the call dropped, and renames a criterion", () => {

@@ -1,11 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import {
-  addDocument,
-  dispatchActions,
-  usePHToast,
-  useRenownAuth,
-} from "@powerhousedao/reactor-browser";
+import { usePHToast, useRenownAuth } from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
 import type { DocumentOf } from "document-model";
 import { GrantSettings } from "document-models/grant-settings";
@@ -13,13 +8,13 @@ import { ArrowRight, FileBadge2, ShieldAlert } from "lucide-react";
 import { formatDispatchErrors } from "../lib/errors.js";
 import { isValidEmail, isValidEthereumAddress } from "../lib/settings.js";
 import { Button, Callout, Panel } from "../ui/components.js";
+import { useDriveCreate, useDriveWrite } from "./data/driveData.js";
 import { SetupProgress } from "./SetupProgress.js";
 import { strings } from "../ui/strings.js";
 
 type SettingsDocument = DocumentOf<typeof GrantSettings>;
 
 type FirstRunScreenProps = {
-  driveId: string;
   hasCompany: boolean;
   existingSettings?: SettingsDocument;
 };
@@ -30,12 +25,13 @@ type FirstRunScreenProps = {
  * settings document if needed and adds the first person, who may decide.
  */
 export function FirstRunScreen({
-  driveId,
   existingSettings,
   hasCompany,
 }: FirstRunScreenProps) {
   const auth = useRenownAuth();
   const toast = usePHToast();
+  const write = useDriveWrite();
+  const { createDocument } = useDriveCreate();
 
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [addressDraft, setAddressDraft] = useState<string | null>(null);
@@ -87,12 +83,10 @@ export function FirstRunScreen({
     try {
       let settingsId = existingSettings?.header.id;
       if (!settingsId) {
-        const created = await addDocument(
-          driveId,
+        settingsId = await createDocument(
           strings.settings.documentName,
           GrantSettings.documentModel.global.id,
         );
-        settingsId = created.id;
       }
 
       const action = GrantSettings.actions.setPerson({
@@ -103,7 +97,7 @@ export function FirstRunScreen({
         mayDecide: true,
       });
 
-      await dispatchActions(
+      await write.dispatchTo(
         action,
         settingsId,
         (errors) => {

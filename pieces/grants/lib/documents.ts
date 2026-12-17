@@ -23,8 +23,8 @@ export const TYPES = {
 
 export type DocumentType = (typeof TYPES)[keyof typeof TYPES];
 
-/** The slug of the drive that holds sources and calls. */
-export const CALLS_DRIVE_SLUG = "grant-calls";
+/** The slug of the single Grant Management drive. */
+export const CALLS_DRIVE_SLUG = "grant-management";
 
 export type CompanyState = GlobalStateOf<typeof GrantCompany>;
 export type EvidenceState = GlobalStateOf<typeof GrantEvidence>;

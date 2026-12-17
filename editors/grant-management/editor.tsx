@@ -4,12 +4,11 @@
  * screens. The layout rules are in `design-system/screens.css`.
  */
 import { DefaultEditorLoader } from "@powerhousedao/design-system/connect";
-import {
-  useSelectedDriveId,
-  useSetPHAppConfig,
-} from "@powerhousedao/reactor-browser";
+import { useSetPHAppConfig } from "@powerhousedao/reactor-browser";
 import type { EditorProps } from "document-model";
 import { Suspense } from "react";
+import { AccessGate } from "./components/access/AccessGate.js";
+import { DriveDataProvider } from "./components/data/driveData.js";
 import { GrantManagementApp } from "./components/GrantManagementApp.js";
 import { editorConfig } from "./config.js";
 import { strings } from "./ui/strings.js";
@@ -17,21 +16,20 @@ import { strings } from "./ui/strings.js";
 /** Editor component for the Grant Management drive app */
 export default function Editor({ document, children }: EditorProps) {
   useSetPHAppConfig(editorConfig);
-  const selectedDriveId = useSelectedDriveId();
-  const driveId = document?.header.id ?? selectedDriveId;
+  if (!document) return null;
+  const driveId = document.header.id;
 
   return (
     <div className="grant-management">
-      {children ??
-        (driveId ? (
+      <AccessGate driveId={driveId}>
+        <DriveDataProvider driveId={driveId}>
           <Suspense
-            fallback={<DefaultEditorLoader message={strings.common.loading} />}
+            fallback={<DefaultEditorLoader message={strings.drive.loading} />}
           >
-            <GrantManagementApp driveId={driveId} />
+            {children ?? <GrantManagementApp driveId={driveId} />}
           </Suspense>
-        ) : (
-          <DefaultEditorLoader message={strings.common.loading} />
-        ))}
+        </DriveDataProvider>
+      </AccessGate>
     </div>
   );
 }

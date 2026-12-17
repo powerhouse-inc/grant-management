@@ -206,6 +206,9 @@ export const GrantsCall = ph.object("GrantsCall", {
       ph.ref(GrantsEarlierDecision, { required: true }),
       { required: true },
     ),
+    powerBdUrl: ph.String({
+      description: "The Power BD record this lead came from, when migrated.",
+    }),
   },
 });
 

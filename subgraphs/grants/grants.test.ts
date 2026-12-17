@@ -69,6 +69,7 @@ async function createWorld() {
     [DRIVE, []],
   ]);
   const settingsOf = new Map<string, string[]>();
+  const powerBdLinks = new Map<string, string>();
   const hidden = new Set<string>();
   const asked: string[] = [];
   const pending: OperationWithContext[] = [];
@@ -127,6 +128,8 @@ async function createWorld() {
           return found === undefined ? [] : [found.state as never];
         }),
       ),
+    powerBdUrl: (documentId) =>
+      Promise.resolve(powerBdLinks.get(documentId) ?? null),
   };
 
   /** Stores a document, lists it in a drive, and queues it for the index. */
@@ -174,6 +177,7 @@ async function createWorld() {
     hidden,
     asked,
     settingsOf,
+    powerBdLinks,
     documents,
     drives,
   };
@@ -653,6 +657,7 @@ describe("grantsCall", () => {
       }),
     );
     world.put("application-now", APPLICATION, applicationState());
+    world.powerBdLinks.set("call-1", "https://connect.example/d/powerhouse/opp-1");
     await world.indexed();
 
     const call = await grantsCall(world.host, {
@@ -697,6 +702,9 @@ describe("grantsCall", () => {
     expect(call?.state).toMatchObject({
       requirements: [{ id: "requirement-1" }],
     });
+    expect(call?.powerBdUrl).toBe(
+      "https://connect.example/d/powerhouse/opp-1",
+    );
     expect(JSON.stringify(call)).not.toMatch(/score|91|12,/);
   });
 

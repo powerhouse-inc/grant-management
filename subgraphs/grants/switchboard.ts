@@ -4,7 +4,7 @@
  *
  * Every check goes through Switchboard's authorization policy, so the same
  * code is right on an open local server and on a protected one. Rows of the
- * index are narrowed with the caller's filter for the Grant calls drive, and
+ * index are narrowed with the caller's filter for the Grant Management drive, and
  * undos with the filter for the company drive.
  */
 import {
@@ -32,6 +32,7 @@ import {
 } from "./queries.js";
 
 const SETTINGS_TYPE = "grant-management/settings";
+const POWERBD_RELATIONSHIP = "powerbd-opportunity";
 
 type DriveState = {
   global?: { nodes?: { id: string; kind: string; documentType?: string }[] };
@@ -69,7 +70,7 @@ export function switchboardHost(
   const files = () => GrantsFiles.query("", subgraph.relationalDb);
 
   let calls: Promise<Readable> | undefined;
-  /** The caller's filter for the Grant calls drive. No drive, or no access, reads no row. */
+  /** The caller's filter for the Grant Management drive. No drive, or no access, reads no row. */
   const callsReadable = () => {
     calls ??= (async () => {
       try {
@@ -133,6 +134,20 @@ export function switchboardHost(
       return (await documents(ids)).map(
         (document) => document.state as ReadSettings,
       );
+    },
+    powerBdUrl: async (documentId) => {
+      try {
+        const edges = await read.getOutgoingRelationshipEdges(
+          documentId,
+          POWERBD_RELATIONSHIP,
+        );
+        const url = edges.results.at(0)?.metadata?.url;
+        return typeof url === "string" && /^https?:\/\//i.test(url)
+          ? url
+          : null;
+      } catch {
+        return null;
+      }
     },
   };
 }

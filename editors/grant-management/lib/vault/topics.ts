@@ -9,18 +9,17 @@
  */
 import { mayRead } from "../../kit/rules/may-read.js";
 import type { ReadSettings } from "../../kit/rules/may-read.js";
+import { isVaultNote } from "../../kit/rules/vault-note.js";
 
 /** A node of the vault's graph, as its query gives it. */
 export type VaultNode = {
   documentId: string;
   title?: string | null;
   status?: string | null;
+  documentType?: string | null;
   noteType?: string | null;
   topics?: readonly string[] | null;
 };
-
-/** Maps of content, scopes of work and work breakdowns are not notes. */
-const NOT_NOTES = ["MOC", "SCOPE", "WBS"];
 
 /** How many titles a topic shows as examples. */
 const EXAMPLES = 5;
@@ -65,11 +64,9 @@ export type TopicReport = {
 
 const keyOf = (topic: string) => topic.trim().toLowerCase();
 
-/** The nodes that are notes. */
+/** The nodes that are notes: approved knowledge notes, never other graph records. */
 export function notesOf(nodes: readonly VaultNode[]): VaultNode[] {
-  return nodes.filter(
-    (node) => !NOT_NOTES.includes((node.status ?? "").trim().toUpperCase()),
-  );
+  return nodes.filter(isVaultNote);
 }
 
 export function topicReport(

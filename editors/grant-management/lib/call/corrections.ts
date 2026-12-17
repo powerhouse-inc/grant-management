@@ -299,6 +299,8 @@ export type ItemForm = {
   testYear: string;
   kind: Requirement["kind"];
   mandatory: boolean;
+  /** The call file that is the funder's own form this requirement belongs in. */
+  formFileId: string;
   limit: string;
   limitUnit: NonNullable<Requirement["limitUnit"]> | "";
   copies: string;
@@ -340,6 +342,7 @@ export function itemFormOf(
     testYear: shown(condition?.test?.year),
     kind: requirement?.kind ?? "ANSWER",
     mandatory: requirement?.mandatory ?? true,
+    formFileId: requirement?.formFileId ?? "",
     limit: shown(requirement?.limit),
     limitUnit: requirement?.limitUnit ?? "",
     copies: shown(requirement?.copies),
@@ -447,7 +450,7 @@ function requirementOf(form: ItemForm, parsed: Parsed) {
     text: parsed.text,
     kind: form.kind,
     mandatory: form.mandatory,
-    formFileId: null as string | null,
+    formFileId: textOrNull(form.formFileId),
     limit: parsed.limit,
     // A unit without a limit says nothing, so it is left out.
     limitUnit:
@@ -510,11 +513,7 @@ export function itemCorrection(
     form.itemKind === "CONDITION"
       ? conditionOf(form, parsed.value)
       : form.itemKind === "REQUIREMENT"
-        ? {
-            ...requirementOf(form, parsed.value),
-            // The form doesn't edit which funder form an item belongs in.
-            formFileId: (held as Requirement).formFileId ?? null,
-          }
+        ? requirementOf(form, parsed.value)
         : criterionOf(parsed.value);
   const changed: Record<string, unknown> = {};
   for (const [field, value] of Object.entries(next)) {

@@ -1,4 +1,4 @@
-import { Pencil, Plus, UserCheck } from "lucide-react";
+import { FileText, Pencil, Plus, UserCheck } from "lucide-react";
 import type { PageRef } from "../../lib/call/judgements.js";
 import { fill } from "../../lib/call/text.js";
 import type { CallFile, Criterion, Requirement } from "../../lib/call/types.js";
@@ -13,6 +13,16 @@ const UNITS: Record<NonNullable<Requirement["limitUnit"]>, string> = {
   WORDS: text.unitWords,
   PAGES: text.unitPages,
 };
+
+/** The funder's form a required item belongs in, when it names one. */
+function formLine(
+  item: Requirement,
+  files: readonly CallFile[],
+): string | null {
+  if (item.formFileId == null) return null;
+  const file = files.find((each) => each.id === item.formFileId);
+  return fill(text.formLine, { form: file?.name ?? text.formFileUnknown });
+}
 
 function Marks({ corrected, gone }: { corrected: boolean; gone: boolean }) {
   return (
@@ -76,58 +86,70 @@ export function ItemsPanel({
         {requirements.length === 0 && (
           <p className="gm-note">{text.noRequirements}</p>
         )}
-        {requirements.map((item) => (
-          <details key={item.id} className={cardClass}>
-            <summary className="gm-call-summary">
-              <span className="gm-num">{item.number}</span>
-              <span className="gm-call-grow">{item.text}</span>
-              <RequirementKindBadge value={item.kind} />
-            </summary>
-            <div className="gm-stack-sm">
-              <div className="gm-row gm-wrap-row">
-                <span className="gm-badge" data-tone="slate">
-                  {item.mandatory ? text.mandatory : text.optional}
-                </span>
-                {item.limit != null && item.limitUnit && (
+        {requirements.map((item) => {
+          const form = formLine(item, files);
+          return (
+            <details key={item.id} className={cardClass}>
+              <summary className="gm-call-summary">
+                <span className="gm-num">{item.number}</span>
+                <span className="gm-call-grow">{item.text}</span>
+                <RequirementKindBadge value={item.kind} />
+              </summary>
+              <div className="gm-stack-sm">
+                <div className="gm-row gm-wrap-row">
                   <span className="gm-badge" data-tone="slate">
-                    {fill(text.limitLine, {
-                      limit: item.limit,
-                      unit: UNITS[item.limitUnit],
-                    })}
+                    {item.mandatory ? text.mandatory : text.optional}
                   </span>
-                )}
-                {item.copies != null && (
-                  <span className="gm-badge" data-tone="slate">
-                    {fill(text.copiesLine, { copies: item.copies })}
-                  </span>
-                )}
-                {item.maxAgeDays != null && (
-                  <span className="gm-badge" data-tone="slate">
-                    {fill(text.maxAgeLine, { days: item.maxAgeDays })}
-                  </span>
-                )}
-                {item.formats.length > 0 && (
-                  <span className="gm-badge" data-tone="slate">
-                    {item.formats.join(", ")}
-                  </span>
-                )}
-                <Marks corrected={item.corrected} gone={item.gone} />
+                  {form !== null && (
+                    <span className="gm-badge" data-tone="blue">
+                      <FileText size={14} aria-hidden />
+                      {form}
+                    </span>
+                  )}
+                  {item.limit != null && item.limitUnit && (
+                    <span className="gm-badge" data-tone="slate">
+                      {fill(text.limitLine, {
+                        limit: item.limit,
+                        unit: UNITS[item.limitUnit],
+                      })}
+                    </span>
+                  )}
+                  {item.copies != null && (
+                    <span className="gm-badge" data-tone="slate">
+                      {fill(text.copiesLine, { copies: item.copies })}
+                    </span>
+                  )}
+                  {item.maxAgeDays != null && (
+                    <span className="gm-badge" data-tone="slate">
+                      {fill(text.maxAgeLine, { days: item.maxAgeDays })}
+                    </span>
+                  )}
+                  {item.formats.length > 0 && (
+                    <span className="gm-badge" data-tone="slate">
+                      {item.formats.join(", ")}
+                    </span>
+                  )}
+                  <Marks corrected={item.corrected} gone={item.gone} />
+                </div>
+                <QuoteBlock
+                  quote={item.source}
+                  files={files}
+                  callId={callId}
+                  onOpenPage={onOpenPage}
+                />
+                <div className="gm-condition-actions">
+                  <Button
+                    kind="quiet"
+                    onClick={() => onCorrectRequirement(item)}
+                  >
+                    <Pencil size={15} aria-hidden />
+                    {text.correctItem}
+                  </Button>
+                </div>
               </div>
-              <QuoteBlock
-                quote={item.source}
-                files={files}
-                callId={callId}
-                onOpenPage={onOpenPage}
-              />
-              <div className="gm-condition-actions">
-                <Button kind="quiet" onClick={() => onCorrectRequirement(item)}>
-                  <Pencil size={15} aria-hidden />
-                  {text.correctItem}
-                </Button>
-              </div>
-            </div>
-          </details>
-        ))}
+            </details>
+          );
+        })}
       </section>
 
       <section className="gm-stack-sm" aria-labelledby="gm-call-criteria">

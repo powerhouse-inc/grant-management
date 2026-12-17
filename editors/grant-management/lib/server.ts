@@ -1,10 +1,10 @@
 /**
  * The one place this app talks to its server.
  *
- * The calls drive (slug `grant-calls`) is kept on the server only, so a
- * screen can't read or change a call through Connect's own copy of a drive.
- * It asks the `grants` subgraph for what to show, and it writes to call and
- * source documents on the server, signed by the person who is signed in.
+ * Everything lives in the Grant Management drive on the server: calls,
+ * sources, settings, companies, evidence and applications. The screens ask
+ * the `grants` subgraph for what to show, and write to call and source
+ * documents on the server, signed by the person who is signed in.
  *
  * Nothing here throws. Every function answers with a result that says what
  * went wrong in plain words, so a screen never shows an empty list when the
@@ -16,13 +16,20 @@ import {
   ambientRenownSigner,
   ambientRenownTokenProvider,
   baseDocumentModels,
-  fetchDriveInfo,
   getAttachmentClient,
   getPHStore,
   resolveSwitchboard,
+  subgraphUrlFromGraphqlUrl,
 } from "@powerhousedao/reactor-browser";
 import type { Action, PHDocument } from "document-model";
 import { documentModels } from "../../../document-models/document-models.js";
+import {
+  POWERBD_CONTACT_TYPE,
+  POWERBD_OPPORTUNITY_TYPE,
+  POWERBD_RELATIONSHIP,
+  convertPowerBdOpportunity,
+  type ConvertedPowerBdLead,
+} from "./powerbd/convert.js";
 import { strings } from "../ui/strings.js";
 
 export type ServerProblem = {
@@ -31,7 +38,6 @@ export type ServerProblem = {
     | "FORBIDDEN"
     | "OFFLINE"
     | "REJECTED"
-    | "NO_CALLS_DRIVE"
     | "OTHER";
   message: string;
 };
@@ -39,10 +45,6 @@ export type ServerProblem = {
 export type ServerResult<T> =
   | { ok: true; value: T }
   | { ok: false; problem: ServerProblem };
-
-/** The calls drive's address on the server, and its name. */
-export const CALLS_DRIVE_SLUG = "grant-calls";
-export const CALLS_DRIVE_NAME = "Grant calls";
 
 const DRIVE_TYPE = "powerhouse/document-drive";
 
@@ -85,24 +87,27 @@ export type ServerPorts = {
   /** The address of the server's GraphQL endpoint, such as `https://host/graphql`. */
   graphqlUrl(): Promise<string>;
   client(graphqlUrl: string): ServerClient;
-  /** The id of the drive at `<base>/d/<slug>`. Throws with `statusCode` 404 when there is none. */
-  driveId(graphqlUrl: string, slug: string): Promise<string>;
   /** True when a person is signed in and can sign an action. */
   signedIn(): boolean;
   /** Sends a file's bytes to the server and gives its reference. */
   upload(file: File, documentId: string): Promise<string>;
+  /** The address of the knowledge vault's graph route on the server that holds the drive. */
+  vaultGraphqlUrl(driveId: string, route: string): Promise<string>;
 };
+
+/**
+ * Where a vault's knowledge-graph subgraph is served. The current route is
+ * kebab-case; servers running a vault before the `Subgraph` conversion serve
+ * the camel-case one. A 404 on one tries the other, and the route that
+ * answered is remembered.
+ */
+const VAULT_ROUTES = ["knowledge-graph", "knowledgeGraph"] as const;
 
 const ok = <T>(value: T): ServerResult<T> => ({ ok: true, value });
 const fail = (
   kind: ServerProblem["kind"],
   message: string,
 ): ServerResult<never> => ({ ok: false, problem: { kind, message } });
-
-/** The address of the drive's own page on the server that serves `graphqlUrl`. */
-export function driveUrlOf(graphqlUrl: string, slug: string): string {
-  return `${graphqlUrl.replace(/\/graphql\/?$/, "")}/d/${slug}`;
-}
 
 type Loose = Record<string, unknown>;
 const asLoose = (value: unknown): Loose =>
@@ -236,13 +241,6 @@ export const browserPorts: ServerPorts = {
         client.create<PHDocument>(document as PHDocument, parentId),
     };
   },
-  driveId: async (graphqlUrl, slug) =>
-    (
-      await fetchDriveInfo(
-        driveUrlOf(graphqlUrl, slug),
-        ambientRenownTokenProvider,
-      )
-    ).id,
   signedIn: () => ambientRenownSigner() !== undefined,
   upload: async (file, documentId) => {
     const attachments = getAttachmentClient();
@@ -255,19 +253,27 @@ export const browserPorts: ServerPorts = {
     });
     return uploaded.ref;
   },
+  vaultGraphqlUrl: async (driveId, route) => {
+    // The vault's own drive comes from Connect's directory, so a vault on
+    // another of the app's servers is found without a job's key.
+    const found = await resolveSwitchboard(getPHStore()?.switchboards, {
+      documentId: driveId,
+    });
+    return subgraphUrlFromGraphqlUrl(found.graphqlUrl, route);
+  },
 };
 
 let ports: ServerPorts = browserPorts;
-let callsDrive: { graphqlUrl: string; id: string } | undefined;
+let vaultRoute = new Map<string, string>();
 
 /** Swaps the ports, for tests. Returns a function that puts the old ones back. */
 export function setServerPorts(next: ServerPorts): () => void {
   const before = ports;
   ports = next;
-  callsDrive = undefined;
+  vaultRoute = new Map();
   return () => {
     ports = before;
-    callsDrive = undefined;
+    vaultRoute = new Map();
   };
 }
 
@@ -280,71 +286,300 @@ async function attempt<T>(work: () => Promise<T>): Promise<ServerResult<T>> {
   }
 }
 
-/**
- * The id of the calls drive on the server. A found drive is remembered,
- * a missing one is asked for again, so creating it shows at once.
- */
-export async function findCallsDrive(): Promise<ServerResult<{ id: string }>> {
-  const url = await attempt(() => ports.graphqlUrl());
-  if (!url.ok) return url;
-  if (callsDrive?.graphqlUrl === url.value) return ok({ id: callsDrive.id });
-  try {
-    const id = await ports.driveId(url.value, CALLS_DRIVE_SLUG);
-    callsDrive = { graphqlUrl: url.value, id };
-    return ok({ id });
-  } catch (error) {
-    // The server gives the same 404 for "no such drive" and "you may not see it".
-    if (statusOf(error) === 404) {
-      return fail(
-        "NO_CALLS_DRIVE",
-        ports.signedIn()
-          ? strings.server.noCallsDrive
-          : strings.server.noCallsDriveSignedOut,
-      );
-    }
-    return { ok: false, problem: problemOf(error, ports.signedIn()) };
-  }
-}
-
-/**
- * Creates the calls drive on the server, with its slug. Only a signed-in
- * person may: the server would otherwise sign the creation as itself.
- */
-export async function createCallsDrive(): Promise<
-  ServerResult<{ id: string }>
-> {
-  if (!ports.signedIn()) return fail("NOT_SIGNED_IN", strings.server.signIn);
-  const existing = await findCallsDrive();
-  if (existing.ok) return existing;
-  if (existing.problem.kind !== "NO_CALLS_DRIVE") return existing;
-  return attempt(async () => {
-    const graphqlUrl = await ports.graphqlUrl();
-    const client = ports.client(graphqlUrl);
-    const drive = await client.newDocument(DRIVE_TYPE, {
-      name: CALLS_DRIVE_NAME,
-      initialState: {
-        global: { name: CALLS_DRIVE_NAME, icon: null, nodes: [] },
-      },
-    });
-    drive.header.name = CALLS_DRIVE_NAME;
-    drive.header.slug = CALLS_DRIVE_SLUG;
-    const created = await client.create(drive);
-    callsDrive = { graphqlUrl, id: created.header.id };
-    return { id: created.header.id };
-  });
-}
-
 /** Runs a query of the `grants` subgraph (or any Switchboard query) as the signed-in person. */
 export async function grantsQuery<T>(
   query: string,
   variables?: Record<string, unknown>,
 ): Promise<ServerResult<T>> {
-  // Without the calls drive the subgraph answers with empty lists, which would read as "no calls".
-  const drive = await findCallsDrive();
-  if (!drive.ok) return drive;
   return attempt(async () => {
     const client = ports.client(await ports.graphqlUrl());
     return client.request<T>(query, variables);
+  });
+}
+
+/** A knowledge vault drive running on this Switchboard, as Settings can choose it. */
+export type ServerVault = { id: string; name: string };
+
+const SWITCHBOARD_DRIVES_QUERY = `query SwitchboardDrives($type: String!) {
+  findDocuments(search: { type: $type }) { items { id name } }
+}`;
+
+const SWITCHBOARD_DRIVE_QUERY = `query SwitchboardDrive($id: String!) {
+  document(idOrSlug: $id) { document { id preferredEditor name } }
+}`;
+
+/**
+ * The knowledge vault drives running on the server, so Settings can list the
+ * vaults a person may connect to without opening them in Connect first.
+ */
+export async function listVaultsOnServer(): Promise<
+  ServerResult<ServerVault[]>
+> {
+  return attempt(async () => {
+    const client = ports.client(await ports.graphqlUrl());
+    const found = await client.request<{
+      findDocuments?: {
+        items?: { id: string; name?: string | null }[] | null;
+      } | null;
+    }>(SWITCHBOARD_DRIVES_QUERY, { type: DRIVE_TYPE });
+    const items = found.findDocuments?.items ?? [];
+    const checked = await Promise.all(
+      items.map(async (item) => {
+        try {
+          const answer = await client.request<{
+            document?: {
+              document?: {
+                id?: string | null;
+                name?: string | null;
+                preferredEditor?: string | null;
+              } | null;
+            } | null;
+          }>(SWITCHBOARD_DRIVE_QUERY, { id: item.id });
+          const drive = answer.document?.document;
+          if (drive?.preferredEditor !== "knowledge-vault") return null;
+          const id = drive.id ?? item.id;
+          const name =
+            (drive.name ?? "").trim() ||
+            (item.name ?? "").trim() ||
+            strings.settings.vaultUnnamed;
+          return { id, name };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    return checked.filter((vault): vault is ServerVault => vault !== null);
+  });
+}
+
+/**
+ * Runs a read-only query against the server that holds a knowledge vault
+ * drive `driveId`, as the signed-in person. The vault's notes exist without
+ * any Grant Management document.
+ *
+ * The vault is reached through Connect's own switchboard directory with the
+ * reader's Renown token; a job's vault connection address and key never come
+ * near the browser. When no server holds the drive, the answer is a problem
+ * the Settings screen can show as unavailable.
+ */
+export async function vaultQuery<T>(
+  driveId: string,
+  query: string,
+  variables?: Record<string, unknown>,
+): Promise<ServerResult<T>> {
+  const trimmed = driveId.trim();
+  const remembered = vaultRoute.get(trimmed);
+  const routes =
+    remembered === undefined
+      ? [...VAULT_ROUTES]
+      : [
+          remembered,
+          ...VAULT_ROUTES.filter((route) => route !== remembered),
+        ];
+  for (let at = 0; at < routes.length; at += 1) {
+    const route = routes[at];
+    let url: string;
+    try {
+      url = await ports.vaultGraphqlUrl(trimmed, route);
+    } catch (error) {
+      const problem = problemOf(error, ports.signedIn());
+      const lookup =
+        problem.kind === "OTHER" &&
+        (error as { name?: unknown } | null)?.name === "SwitchboardLookupError";
+      return {
+        ok: false,
+        problem: lookup
+          ? { kind: "OTHER", message: strings.server.noVaultServer }
+          : problem,
+      };
+    }
+    try {
+      const value = await ports.client(url).request<T>(query, variables);
+      vaultRoute.set(trimmed, route);
+      return ok(value);
+    } catch (error) {
+      // An old or new vault serves only its own graph route: a 404 at one is
+      // tried at the other. Any other refusal is the vault's own answer.
+      if (statusOf(error) === 404 && at < routes.length - 1) continue;
+      if (statusOf(error) === 404) {
+        return fail("OTHER", `${strings.server.noVaultRoute} (${route})`);
+      }
+      return { ok: false, problem: problemOf(error, ports.signedIn()) };
+    }
+  }
+  return fail("OTHER", strings.server.noVaultRoute);
+}
+
+/** A Power BD lead found on this Switchboard, ready for the Settings list. */
+export type ServerPowerBdLead = ConvertedPowerBdLead & {
+  /** The Power BD drive it lives in, when known. */
+  driveName: string | null;
+};
+
+/** A document returned by `findDocuments` on a Switchboard. */
+type FoundDocument = {
+  id: string;
+  state?: unknown;
+};
+
+type FindDocumentsAnswer = {
+  findDocuments?: {
+    items?: {
+      id?: unknown;
+      state?: unknown;
+    }[] | null;
+    hasNextPage?: boolean | null;
+    cursor?: string | null;
+  } | null;
+};
+
+const FIND_DOCUMENTS_QUERY = `query GrantsFindDocuments($type: String!, $limit: Int!, $cursor: String) {
+  findDocuments(search: { type: $type }, paging: { limit: $limit, cursor: $cursor }) {
+    items { id state }
+    hasNextPage
+    cursor
+  }
+}`;
+
+const PARENT_DRIVE_QUERY = `query GrantsParentDrive($id: String!) {
+  documentIncomingRelationships(targetIdOrSlug: $id, relationshipType: "child") {
+    items { id name slug documentType }
+  }
+}`;
+
+/** Every readable document of one type on the server. */
+async function findAllDocuments(
+  client: ServerClient,
+  type: string,
+): Promise<FoundDocument[]> {
+  const all: FoundDocument[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const answer = await client.request<FindDocumentsAnswer>(
+      FIND_DOCUMENTS_QUERY,
+      { type, limit: 200, ...(cursor === undefined ? {} : { cursor }) },
+    );
+    const page = answer.findDocuments;
+    for (const item of page?.items ?? []) {
+      if (typeof item.id === "string" && item.id !== "") {
+        all.push({ id: item.id, state: item.state });
+      }
+    }
+    const next = typeof page?.cursor === "string" ? page.cursor : "";
+    if (!page?.hasNextPage || next === "" || seenCursors.has(next)) break;
+    seenCursors.add(next);
+    cursor = next;
+  }
+  return all;
+}
+
+type DriveReference = {
+  id: string;
+  name: string | null;
+  slug: string | null;
+};
+
+async function parentDriveOf(
+  client: ServerClient,
+  documentId: string,
+): Promise<DriveReference | null> {
+  try {
+    const answer = await client.request<{
+      documentIncomingRelationships?: {
+        items?: {
+          id?: unknown;
+          name?: unknown;
+          slug?: unknown;
+          documentType?: unknown;
+        }[] | null;
+      } | null;
+    }>(PARENT_DRIVE_QUERY, { id: documentId });
+    const parent = (answer.documentIncomingRelationships?.items ?? []).find(
+      (item) => item.documentType === DRIVE_TYPE && typeof item.id === "string",
+    );
+    if (!parent || typeof parent.id !== "string") return null;
+    return {
+      id: parent.id,
+      name: typeof parent.name === "string" ? parent.name : null,
+      slug: typeof parent.slug === "string" ? parent.slug : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Power BD funding opportunities on this Switchboard, with their funders and
+ * Power BD record links, ready to import. Only documents the caller may read
+ * come back. A link is built from the Connect origin the app is open on and
+ * the Power BD drive's slug.
+ */
+export async function listPowerBdLeads(
+  appOrigin: string,
+): Promise<ServerResult<ServerPowerBdLead[]>> {
+  return attempt(async () => {
+    const client = ports.client(await ports.graphqlUrl());
+    const [opportunities, contacts] = await Promise.all([
+      findAllDocuments(client, POWERBD_OPPORTUNITY_TYPE),
+      findAllDocuments(client, POWERBD_CONTACT_TYPE),
+    ]);
+    const funders = new Map<string, string>();
+    for (const contact of contacts) {
+      const name = globalName(contact.state);
+      if (name !== null) funders.set(contact.id, name);
+    }
+    const parents = await Promise.all(
+      opportunities.map((opportunity) => parentDriveOf(client, opportunity.id)),
+    );
+    const origin = appOrigin.replace(/\/+$/, "");
+    return opportunities
+      .map((opportunity, index): ServerPowerBdLead => {
+        const parent = parents[index];
+        const slug = parent?.slug?.trim() || parent?.id || "powerhouse";
+        const linkBase = `${origin}/d/${encodeURIComponent(slug)}`;
+        return {
+          ...convertPowerBdOpportunity(opportunity, { funders, linkBase }),
+          driveName: parent?.name?.trim() || null,
+        };
+      })
+      .sort((a, b) => a.title.localeCompare(b.title));
+  });
+}
+
+/** The name of a Power BD contact document, when it has one. */
+function globalName(state: unknown): string | null {
+  const top = asLoose(state);
+  const global = asLoose(top.global ?? state);
+  const name = global.name;
+  return typeof name === "string" && name.trim() !== "" ? name.trim() : null;
+}
+
+/** Links a newly imported call to its Power BD record. */
+export async function relateToPowerBdOnServer(
+  callId: string,
+  opportunityId: string,
+  powerBdUrl: string,
+): Promise<ServerResult<void>> {
+  if (!ports.signedIn()) return fail("NOT_SIGNED_IN", strings.server.signIn);
+  return attempt(async () => {
+    const client = ports.client(await ports.graphqlUrl());
+    await client.request(
+      `mutation GrantsLinkPowerBd($source: String!, $target: String!, $type: String!, $metadata: JSONObject) {
+        addRelationship(
+          sourceIdOrSlug: $source
+          targetIdOrSlug: $target
+          relationshipType: $type
+          metadata: $metadata
+        ) { id }
+      }`,
+      {
+        source: callId,
+        target: opportunityId,
+        type: POWERBD_RELATIONSHIP,
+        metadata: { url: powerBdUrl },
+      },
+    );
   });
 }
 
@@ -384,26 +619,6 @@ export async function writeOnServer(
   const reasons = refusalsOf(written.value, actions);
   if (reasons.length > 0) return fail("REJECTED", reasons.join(" "));
   return ok(undefined);
-}
-
-/** Creates a document in the calls drive on the server and returns its id. */
-export async function createInCallsDrive(input: {
-  documentType: string;
-  name: string;
-}): Promise<ServerResult<{ id: string }>> {
-  if (!ports.signedIn()) return fail("NOT_SIGNED_IN", strings.server.signIn);
-  const drive = await findCallsDrive();
-  if (!drive.ok) return drive;
-  return attempt(async () => {
-    const client = ports.client(await ports.graphqlUrl());
-    const document = await client.newDocument(input.documentType, {
-      parentIdentifier: drive.value.id,
-      name: input.name,
-    });
-    document.header.name = input.name;
-    const created = await client.create(document, drive.value.id);
-    return { id: created.header.id };
-  });
 }
 
 /** Uploads a file to the server so a call document can point at it; returns the attachment ref. */

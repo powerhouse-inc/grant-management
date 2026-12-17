@@ -6,14 +6,14 @@ import type {
 import type { PHDocumentHeader } from "document-model";
 import { GrantsIndex } from "./processor.js";
 
-/** The slug of the drive that holds sources and calls. */
-export const CALLS_DRIVE_SLUG = "grant-calls";
+/** The slug of the single Grant Management drive. */
+export const CALLS_DRIVE_SLUG = "grant-management";
 
 export const grantsIndexFactoryBuilder: ProcessorFactoryBuilder =
   (module: IProcessorHostModule) => async (driveHeader: PHDocumentHeader) => {
     // One copy only. The host calls this for every drive, and every drive's
     // processor would receive the documents of all drives. The one built for
-    // the Grant calls drive sees company drives too.
+    // the Grant Management drive sees company drives too.
     if (driveHeader.slug !== CALLS_DRIVE_SLUG) return [];
 
     // One namespace for all drives (see GrantsIndex.getNamespace).

@@ -46,7 +46,7 @@ export type AddCallInput = {
 };
 
 export type AddCallPorts = {
-  /** Creates a document in the Grant calls drive on the server. */
+  /** Creates a document in the Grant Management drive on the server. */
   createCall(name: string): Promise<ServerResult<{ id: string }>>;
   upload(
     file: File,

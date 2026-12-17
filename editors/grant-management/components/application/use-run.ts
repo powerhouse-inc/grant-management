@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
-import { dispatchActions, usePHToast } from "@powerhousedao/reactor-browser";
+import { usePHToast } from "@powerhousedao/reactor-browser";
 import { formatDispatchErrors } from "../../lib/errors.js";
 import { strings } from "../../ui/strings.js";
+import { useDriveWrite } from "../data/driveData.js";
 import type { Run, RunResult } from "./context.js";
 
 /**
@@ -15,6 +16,7 @@ export function useRun(
   signedIn: boolean,
 ): { run: Run; busy: boolean } {
   const toast = usePHToast();
+  const write = useDriveWrite();
   const [pending, setPending] = useState(0);
 
   const run = useCallback<Run>(
@@ -22,7 +24,7 @@ export function useRun(
       setPending((count) => count + 1);
       let result: RunResult = { ok: true, message: null };
       try {
-        await dispatchActions(
+        await write.dispatchTo(
           actions,
           documentId,
           (errors) => {
@@ -56,7 +58,7 @@ export function useRun(
         toast?.(result.message ?? strings.errors.notSaved, { type: "error" });
       return result;
     },
-    [documentId, signedIn, toast],
+    [documentId, signedIn, toast, write],
   );
 
   return { run, busy: pending > 0 };

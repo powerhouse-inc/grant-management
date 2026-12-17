@@ -14,3 +14,4 @@ export * from "./quote-is-on-page.js";
 export * from "./test-condition.js";
 export * from "./types.js";
 export * from "./finding-id.js";
+export * from "./vault-note.js";

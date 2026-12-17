@@ -1,9 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import {
-  addDocument,
-  addFolder,
-  dispatchActions,
   usePHToast,
   useRenownAuth,
 } from "@powerhousedao/reactor-browser";
@@ -12,10 +9,10 @@ import { GrantCompany } from "document-models/grant-company";
 import { ShieldAlert } from "lucide-react";
 import { formatDispatchErrors } from "../lib/errors.js";
 import { Button, Callout, Dialog } from "../ui/components.js";
+import { useDriveCreate, useDriveWrite } from "./data/driveData.js";
 import { strings } from "../ui/strings.js";
 
 type CreateCompanyDialogProps = {
-  driveId: string;
   onCreated: (companyDocumentId: string) => void;
   onClose: () => void;
 };
@@ -25,13 +22,14 @@ type CreateCompanyDialogProps = {
  * and sets the company's initial NAME fact.
  */
 export function CreateCompanyDialog({
-  driveId,
   onCreated,
   onClose,
 }: CreateCompanyDialogProps) {
   const auth = useRenownAuth();
   const toast = usePHToast();
   const signedIn = Boolean(auth.address);
+  const write = useDriveWrite();
+  const { createFolder, createDocument } = useDriveCreate();
 
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
@@ -48,16 +46,15 @@ export function CreateCompanyDialog({
 
     setSaving(true);
     try {
-      const folder = await addFolder(driveId, trimmed);
-      const companyNode = await addDocument(
-        driveId,
+      const folderId = await createFolder(trimmed);
+      const companyId = await createDocument(
         trimmed,
         GrantCompany.documentModel.global.id,
-        folder.id,
+        folderId,
       );
 
       let rejectedError: string | undefined;
-      await dispatchActions(
+      await write.dispatchTo(
         GrantCompany.actions.setFact({
           id: generateId(),
           key: "NAME",
@@ -67,7 +64,7 @@ export function CreateCompanyDialog({
             seenAt: new Date().toISOString(),
           },
         }),
-        companyNode.id,
+        companyId,
         (errors) => {
           rejectedError = formatDispatchErrors(errors, { signedIn });
           setError(rejectedError);
@@ -81,7 +78,7 @@ export function CreateCompanyDialog({
       );
 
       if (!rejectedError) {
-        onCreated(companyNode.id);
+        onCreated(companyId);
         onClose();
       }
     } catch (err) {

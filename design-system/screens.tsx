@@ -55,6 +55,12 @@ import type {
   FindingItem,
   StageStep,
 } from "./components.js";
+import {
+  ChatMock,
+  INITIAL_CHAT_MESSAGES,
+  type ChatApproval,
+  type ChatPreviewMessage,
+} from "./chat.js";
 import { GrantShell } from "./shell.js";
 import type { Preview, ScreenId } from "./shell.js";
 import { strings } from "./strings.js";
@@ -1498,6 +1504,14 @@ export function Screens({
     state.applications[0].id,
   );
   const [notice, setNotice] = useState("");
+  // The chat preview: one fictional conversation in either presentation.
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMode, setChatMode] = useState<"full" | "side">("full");
+  const [chatMessages, setChatMessages] = useState<ChatPreviewMessage[]>([
+    ...INITIAL_CHAT_MESSAGES,
+  ]);
+  const [chatApproval, setChatApproval] = useState<ChatApproval>("waiting");
+  const [autoApprove, setAutoApprove] = useState(false);
 
   // Dialog states
   const [addCallOpen, setAddCallOpen] = useState(false);
@@ -3363,6 +3377,33 @@ export function Screens({
     );
   }
 
+  const chatProps = {
+    messages: chatMessages,
+    approval: chatApproval,
+    autoApprove,
+    onAutoApprove: setAutoApprove,
+    onSend: (text: string) =>
+      setChatMessages((prev) => [
+        ...prev,
+        { id: `u-${prev.length + 1}`, role: "user", text },
+        {
+          id: `a-${prev.length + 2}`,
+          role: "assistant",
+          text: strings.chat.preview.cannedReply,
+        },
+      ]),
+    onClear: () => {
+      setChatMessages([]);
+      setChatApproval("waiting");
+    },
+    onApproval: (decision: "approved" | "rejected") =>
+      setChatApproval(decision),
+    onOpenSettings: () => {
+      setChatOpen(false);
+      navigate("Settings");
+    },
+  };
+
   return (
     <>
       <GrantShell
@@ -3379,6 +3420,30 @@ export function Screens({
         }
         initials={actor.initials}
         onAddCall={() => setAddCallOpen(true)}
+        chatOpen={chatOpen}
+        onChat={() => setChatOpen((on) => !on)}
+        chat={
+          chatOpen && chatMode === "side" ? (
+            <ChatMock
+              {...chatProps}
+              mode="side"
+              onFull={() => setChatMode("full")}
+              onBeside={() => setChatMode("side")}
+              onClose={() => setChatOpen(false)}
+            />
+          ) : null
+        }
+        fullView={
+          chatOpen && chatMode === "full" ? (
+            <ChatMock
+              {...chatProps}
+              mode="full"
+              onFull={() => setChatMode("full")}
+              onBeside={() => setChatMode("side")}
+              onClose={() => setChatOpen(false)}
+            />
+          ) : null
+        }
       >
         <section className="ds-content">
           {notice && (

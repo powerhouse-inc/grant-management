@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { dispatchActions, useDispatch } from "@powerhousedao/reactor-browser";
+import type { ActionOf } from "document-model";
 import { GrantApplication } from "document-models/grant-application";
 import { GrantEvidence } from "document-models/grant-evidence";
 import {
@@ -48,6 +48,7 @@ import type {
   ReadingState,
 } from "../../lib/evidence.js";
 import { Button, EvidenceKindBadge } from "../../ui/components.js";
+import { useDriveWrite, useEditorRecord } from "../data/driveData.js";
 import { strings } from "../../ui/strings.js";
 import { isEvidenceKind } from "../../ui/vocabulary.js";
 
@@ -183,8 +184,12 @@ export function EvidenceRow({
   onError,
   onSaved,
 }: EvidenceRowProps) {
-  const [liveDoc, dispatch] = useDispatch(doc);
-  const current = liveDoc ?? doc;
+  const [liveDoc, dispatch] = useEditorRecord<
+    EvidenceDocument,
+    ActionOf<typeof GrantEvidence>
+  >(doc);
+  const write = useDriveWrite();
+  const current = liveDoc;
   const evState = current.state.global;
   const [contractDay, setContractDay] = useState("");
   const [contractError, setContractError] = useState<string>();
@@ -241,7 +246,7 @@ export function EvidenceRow({
       setContractError(text.contractDateRequired);
       return;
     }
-    void dispatchActions(
+    void write.dispatchTo(
       GrantApplication.actions.setKeepFilesUntil({
         date: toMidnightUtc(contractDay),
       }),

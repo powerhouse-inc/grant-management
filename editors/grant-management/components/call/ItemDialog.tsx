@@ -337,6 +337,27 @@ export function ItemDialog({
 
         {kind === "REQUIREMENT" && (
           <>
+            <label>
+              {text.fieldFormFile}
+              <select
+                value={form.formFileId}
+                onChange={(e) => set("formFileId", e.target.value)}
+              >
+                <option value="">{text.noFormFile}</option>
+                {form.formFileId !== "" &&
+                  !files.some((file) => file.id === form.formFileId) && (
+                    <option value={form.formFileId}>
+                      {text.formFileUnknown}
+                    </option>
+                  )}
+                {files.map((file) => (
+                  <option key={file.id} value={file.id}>
+                    {file.name}
+                  </option>
+                ))}
+              </select>
+              <span className="gm-note">{text.fieldFormFileNote}</span>
+            </label>
             <div className="gm-call-grid">
               <label>
                 {text.fieldRequirementKind}

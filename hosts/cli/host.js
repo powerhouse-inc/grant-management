@@ -54,14 +54,14 @@ export default {
         // the override is a full statement: keep the connect host's protocol
         protocol: connect.reactor.protocol,
         backends: {
-          // The switchboard, by the address of its powerhouse drive.
+          // The switchboard, by the address of its Grant Management drive.
           sb: {
             kind: "remote",
             remote: {
               url: {
                 $output: {
                   host: "switchboard",
-                  path: ["drives", "powerhouse", "url"],
+                  path: ["drives", "grant-management", "url"],
                 },
               },
             },

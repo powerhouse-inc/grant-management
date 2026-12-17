@@ -311,9 +311,10 @@ export async function grantsCall(
   const state = document.state as CallState;
   const companyIds = idsOf(COMPANY_TYPE);
 
-  const [reasons, applicationDocuments] = await Promise.all([
+  const [reasons, applicationDocuments, powerBdUrl] = await Promise.all([
     host.ruledOutRows(companyIds, callId),
     host.documents(idsOf(APPLICATION_TYPE)),
+    host.powerBdUrl(callId),
   ]);
   const applications = applicationDocuments.map((each) =>
     withId<EarlierApplication>(each),
@@ -361,6 +362,7 @@ export async function grantsCall(
       applications,
       calls,
     }),
+    powerBdUrl,
   };
 }
 
@@ -451,7 +453,7 @@ export async function grantsSources(
   host: GrantsHost,
   args: { driveId: string },
 ) {
-  // Sources live in the Grant calls drive. The drive named here only says who is asking.
+  // Sources live in the Grant Management drive. The drive named here only says who is asking.
   await host.assertCanRead(args.driveId);
   return (await host.sourceRows()).map((row: SourcesTable) => ({
     id: row.document_id,

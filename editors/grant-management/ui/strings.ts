@@ -45,11 +45,50 @@ export const strings = {
     other: "Something went wrong on the server.",
     noServer:
       "This app can't tell which server holds the calls. Open the drive from its server, then try again.",
-    noCallsDrive: "The server has no Grant calls drive yet.",
-    noCallsDriveSignedOut:
-      "The server shows no Grant calls drive. Sign in: it may be there for people who are signed in.",
+    noVaultServer:
+      "This app can't tell which server holds the knowledge vault. Open the vault drive from its server, then try again.",
+    noVaultRoute:
+      "The server has no knowledge vault at its graph address.",
     noFileStore:
       "This app has nowhere to send files. It needs a server that stores attachments.",
+  },
+  drive: {
+    noContents: "The server did not hand over the drive's contents.",
+    unavailableTitle: "This drive's server could not be found",
+    unavailableBody:
+      "Grant Management keeps every document on a Switchboard server. Open this drive from its server, then try again.",
+    problemTitle: "This drive could not be loaded",
+    readOnly: "You can view this drive but not change it. Ask an admin for edit access.",
+    loading: "Loading this drive…",
+    noServer: "This drive is not on a server.",
+    setUpFailed: "Some of the drive's setup could not be finished. Reload to try again.",
+  },
+  access: {
+    addressRequired: "Type a wallet address.",
+    addressInvalid:
+      "A wallet address starts with 0x, followed by 40 letters a–f and digits.",
+    notSignedIn: "Not signed in, or the session has ended.",
+    httpStatus: "The server answered HTTP {status}.",
+    unsaid: "The server refused without saying why.",
+    notFound: "The space was not found on this server.",
+    viewOnly:
+      "You can view this space but not change it. Ask an admin of the space for access to edit.",
+    you: "you",
+    levels: {
+      READ: "View",
+      WRITE: "Edit",
+      ADMIN: "Manage",
+    },
+    signInTitle: "Sign in to open this space",
+    signInBody:
+      "This space is protected, so it needs to know who you are. Signing in uses your Renown identity: no password, and only your wallet address is shared.",
+    noAccessTitle: "You don't have access to this space yet",
+    noAccessBody:
+      "Send this address to an admin of the space. Once they add you in Settings, under Access, reload this page.",
+    copyAddress: "Copy address",
+    copied: "Copied",
+    copyFailed: "Copy failed",
+    reassure: "Signing in again won't change this: an admin has to add your address.",
   },
   common: {
     confirmed: "Confirmed",
@@ -117,7 +156,6 @@ export const strings = {
     subtitle:
       "Track funding calls, decide which to pursue and prepare applications together.",
     decider: "First decider",
-    calls: "Grant calls drive",
     company: "Company",
     done: "Complete",
     formTitle: "Who can make decisions?",
@@ -235,6 +273,10 @@ export const strings = {
     reviewCallAction: "Open call to decide",
     answerQuestionAction: "Answer question",
     openSettingsAction: "Open Settings",
+    powerBdLeadsTitle: "Leads in Power BD",
+    powerBdLeadsOne: "1 funding lead in Power BD is not in this drive yet.",
+    powerBdLeadsMany: "{count} funding leads in Power BD are not in this drive yet.",
+    powerBdLeadsAction: "Choose leads",
     openCompanyAction: "Update evidence",
     markReviewedAction: "Mark reviewed",
     loading: "Loading what needs you…",
@@ -431,16 +473,6 @@ export const strings = {
       pastAwardUnnamed: "A past award rules {company} out.",
       pastAwardCondition: "See condition {number}.",
     },
-    drive: {
-      title: "Set up the Grant calls drive",
-      body: "Calls and the sources we watch live in one drive on the server, shared by every company drive. The server has none yet.",
-      create: "Create the Grant calls drive",
-      creating: "Creating…",
-      created: "The Grant calls drive is ready.",
-      deciderOnly:
-        "Only a person who may decide can create it. Ask one of them to open this screen.",
-      signIn: "Sign in to do this.",
-    },
     notBuilt: "This screen is not built yet.",
   },
   applications: {
@@ -541,6 +573,7 @@ export const strings = {
     readByModelConfirmed: "Read by a model ({model}).",
     readByJobConfirmed: "Read by a job.",
     openCallPage: "Open the call's page",
+    openPowerBdRecord: "Open the Power BD record",
     noDeadlineRead:
       "No deadline was read from this call. Add the date under Dates if the funder gives one.",
     notKnownYet: "Not known yet",
@@ -841,6 +874,12 @@ export const strings = {
     fieldTestValuesHint: "SI, AT or 10, 250",
     fieldTestYear: "Year, if the fact has one",
     fieldRequirementKind: "Kind",
+    fieldFormFile: "Funder's form (optional)",
+    fieldFormFileNote:
+      "Choose the call file that is the funder's own form this item belongs in. A filled copy of that form is checked against the confirmed answers.",
+    noFormFile: "Not part of a funder's form",
+    formFileUnknown: "Unknown form file",
+    formLine: "Funder's form: {form}",
     fieldLimit: "Limit",
     fieldLimitUnit: "Limit counted in",
     noLimitUnit: "No limit",
@@ -1177,6 +1216,8 @@ export const strings = {
     rowCopies: "{copies} copies",
     rowMaxAge: "not older than {days} days",
     rowFormats: "as {formats}",
+    rowForm: "Funder's form: {form}",
+    rowFormUnknown: "Unknown form file",
     rowDue: "due {day}",
     rowFunderWords: "The funder's words",
     rowLessons: "Lessons for this kind of item: {count}",
@@ -1611,8 +1652,16 @@ export const strings = {
     chooseKind: "Choose what this file is",
     chooseKindRequired: "Say what kind of file this is.",
     dateOrderError: "Expiry date cannot be earlier than the issue date.",
-    editEvidenceTitle: "Edit evidence details",
-    editEvidenceAction: "Edit details",
+    privacyHeading: "Kind and privacy",
+    privacyHelp:
+      "These labels decide who may read the file and when a personal file is deleted.",
+    detailsHeading: "File details",
+    alwaysPrivateKindLocked:
+      "A CV or an employment form keeps its kind. Upload the file again under the right kind.",
+    notConfidentialWarning:
+      "AI models may read this file when the call allows AI.",
+    editEvidenceTitle: "Edit evidence",
+    editEvidenceAction: "Edit evidence",
     downloadFile: "Download",
     issuerPrefix: "Issuer",
     signedByPrefix: "Signed by",
@@ -1694,6 +1743,49 @@ export const strings = {
   settings: {
     title: "Settings",
     documentName: "Grant Settings",
+    accessHeading: "Access",
+    accessNote:
+      "Who may open and change this drive. View can read it, Edit can change records, and Manage can also change this list.",
+    accessLoading: "Reading who has access…",
+    accessAdminOnly: "Only an admin of this drive can see and change who has access.",
+    accessUnavailable: "The server did not hand over who has access to this drive.",
+    accessEmpty: "Only admins can open this drive. Add a wallet address to let someone else in.",
+    accessAdd: "Add access",
+    accessAddTitle: "Add access to this drive",
+    accessAddressLabel: "Wallet address",
+    accessAddressPlaceholder: "0x…",
+    accessLevelLabel: "What they may do",
+    accessLevelHint:
+      "Edit is needed to work on grants. View is for reading only; Manage also lets them change this list.",
+    accessLevelFor: "Access for {who}",
+    accessAdded: "Added {day} by {by}",
+    accessSaved: "Access saved.",
+    accessRemoved: "Access removed.",
+    accessRemove: "Remove",
+    accessRemoveTitle: "Remove access",
+    accessRemoveBody:
+      "Remove access for {who}? They will no longer be able to open this drive.",
+    powerBdHeading: "Power BD leads",
+    powerBdNote:
+      "Move funding opportunities from Power BD into this drive. Each lead moves once, keeps a link to its Power BD record, and Power BD is not changed.",
+    powerBdLoading: "Looking for Power BD opportunities…",
+    powerBdEmpty:
+      "No Power BD funding opportunities to import yet. Add one in Power BD, or check that you have read access to it.",
+    powerBdReadOnly:
+      "You can see these leads, but you need edit access to this drive to import one.",
+    powerBdImportSelected: "Import selected",
+    powerBdImportSelectedCount: "Import selected ({count})",
+    powerBdSelectLead: "Select {title}",
+    powerBdSelectAll: "Select all",
+    powerBdClearSelection: "Clear selection",
+    powerBdImporting: "Importing…",
+    powerBdImportedBadge: "Imported",
+    powerBdAllImported: "All Power BD funding leads are already in this drive.",
+    powerBdImportedToastOne: "Imported {title} into Calls.",
+    powerBdImportedToastMany: "Imported {count} leads into Calls.",
+    powerBdImportErrorTitle: "The lead was not imported",
+    powerBdNoFunder: "Funder and programme not set in Power BD",
+    powerBdDialogTitle: "Leads in Power BD",
     peopleHeading: "People and who may decide",
     peopleNote:
       "Only a decider can change the people list, approve topics, allow kept items again, turn suggestions on or change the monthly AI limit.",
@@ -1713,17 +1805,28 @@ export const strings = {
     noAddress: "No address",
     vaultDriveHeading: "Knowledge vault",
     vaultDriveNote:
-      "The drive holding the team's shared notes. AI reads a note only when every one of its topics is approved.",
-    vaultDriveIdLabel: "Knowledge vault drive id",
-    vaultDrivePlaceholder: "Enter drive id",
-    saveVaultDrive: "Save drive id",
+      "The vault holding the team's shared notes. AI reads a note only when every one of its topics is approved.",
+    vaultFieldLabel: "Vault",
+    vaultDrivePlaceholder: "Choose a vault",
+    vaultDriveSearching: "Looking for vaults on this switchboard…",
+    vaultDriveSearchingHelp:
+      "Reading the knowledge vault drives running on this switchboard.",
+    vaultDriveNoVault: "No vault running on this switchboard",
+    vaultDriveEarlier: "The vault chosen earlier (not found on this switchboard)",
+    vaultUnnamed: "Unnamed vault",
+    vaultDriveHelp:
+      "Find facts, drafts and refreshes look up notes in this vault. Knowledge vaults running on this switchboard are listed here.",
+    vaultDriveNoVaultHelp:
+      "No knowledge vault is running on this switchboard yet. Start one on the switchboard, then choose it here.",
+    vaultReassure:
+      "Choosing a vault changes nothing in it. Everything else works without one, and you can change it here at any time.",
     clearVaultDrive: "Clear",
     vaultHeading: "Approved knowledge-vault topics",
     vaultNote:
       "AI may read a vault note only when every one of its topics is listed here. Any listed person can withdraw a topic; only a decider can approve one.",
     vaultCounting: "Counting the vault's notes…",
     vaultNoDriveId:
-      "No knowledge vault is chosen. Enter its drive id above to see what each topic would open.",
+      "No knowledge vault is chosen. Choose a vault above to see what each topic would open.",
     vaultNotSignedIn:
       "Sign in to see what each topic would open. The vault's notes can't be counted for someone the server doesn't know.",
     vaultMayNotRead:
@@ -1731,9 +1834,7 @@ export const strings = {
     vaultNoVaultHere:
       "This server has no knowledge vault: it doesn't answer the vault's queries. Topics can still be approved by name.",
     vaultDriveNotFound:
-      "The server has no vault drive with this id. Check the drive id above.",
-    vaultNeedsCallsDrive:
-      "The vault's notes can't be counted until the server has its Grant calls drive.",
+      "The server has no vault drive with this id. Clear it and choose another vault above.",
     vaultNoAnswerPrefix: "The vault's notes could not be counted: ",
     vaultEmpty: "This vault has no notes yet.",
     vaultOpenNow: "{open} of {notes} notes are open to AI now.",
@@ -1828,11 +1929,10 @@ export const strings = {
     addSourceTitle: "Add a source",
     editSourceTitle: "Change source",
     sourcesOnServerNote:
-      "Sources are kept on the server, in the Grant calls drive. Changing one needs you to be signed in and online.",
+      "Sources are kept on the server, in this drive. Changing one needs you to be signed in and online.",
     sourcesLoading: "Loading the sources…",
     sourcesEmpty:
       "No sources yet. Add one, so the daily Watch job has something to check.",
-    createCallsDrive: "Create the Grant calls drive",
     sourcePresetsHeading: "Sources this app knows",
     sourcePresetsNote:
       "Public sources that can be added as they are. Each has something to watch for.",
@@ -1895,6 +1995,231 @@ export const strings = {
     sourceTrapHorizonWinners:
       "It lists winners, not calls, as a zip of semicolon-separated files.",
     savedToast: "Saved.",
+  },
+  chat: {
+    entry: "Ask the agent",
+    closeAgent: "Close the agent",
+    title: "Ask the agent",
+    clear: "Clear",
+    defaultDrive: "this Grant Management drive",
+    defaultVault: "named in Settings",
+    readsDrive: "Reads {drive}",
+    readsVaultAnd: "and the vault {vault}",
+    readsVaultNone: "No vault named in Settings",
+    readsVaultLocked: "No access to the vault {vault}",
+    connecting: "Connecting to the agent…",
+    unreachableTitle: "The agent cannot be reached",
+    unreachableRetry: "Trying again by itself…",
+    autoOn:
+      "Auto-approve is on: changes run without asking. Turn it off in Set-up.",
+    autoOff:
+      "Anything that changes a record asks you first, the steps that are yours included.",
+    welcome: {
+      hi: "Hi {name}. ",
+      ask: "Ask about your calls, applications and the vault.",
+      askLocked: "Ask about your calls, applications and company records.",
+      reads: "It reads this drive and the vault.",
+      readsLocked:
+        "It reads this drive. You don't have access to the vault, so it can't read it.",
+      readsNoVault:
+        "It reads this drive. No vault is named in Settings, so it can't read vault notes.",
+      autoOn:
+        "Auto-approve is on, so it changes records and takes the steps you ask for without asking you first.",
+      autoOff: "Anything that changes a record asks you first.",
+      promise:
+        "Your approval governs every change, and Grant Management has no undo controls.",
+    },
+    suggestions: [
+      "What needs my attention?",
+      "Which applications need answers?",
+      "What changed this week?",
+    ],
+    setup: {
+      title: "Set-up",
+      whatReads: "What the agent reads",
+      thisDrive: "this drive",
+      vaultLabel: "the vault",
+      noVault: "No vault named in Settings",
+      noAccess: "no access",
+      lockedNote:
+        "You don't have access to this vault, so the agent can't read it. An admin of the vault can give you access.",
+      noVaultNote:
+        "Name a knowledge vault in Settings so the agent can read its notes too.",
+      openSettings: "Open Settings",
+    },
+    states: {
+      onServer: "On for you on this server",
+      notHere: "Not here",
+      ownKey: "Your own key",
+      addInSetup: "Add it in Set-up",
+      addBelow: "Add it below",
+      ownKeyTitle: "Use your own key in this browser",
+      ownKeyBody:
+        "This server doesn't run the agent for you. With your own key from OpenRouter, it runs here in this browser, for you only.",
+      addKey: "Add your key",
+      noKeyTitle: "No key yet",
+      noKeyBody:
+        "The agent needs an OpenRouter key before it can start. An admin adds it once, in Set-up.",
+      key: "A key",
+      addAdminKey: "Add the key",
+    },
+    keyCard: {
+      title: "OpenRouter key",
+      set: "Set",
+      notSet: "Not set",
+      setOn: "set {day}",
+      model: "model {model}",
+      text: "The agent runs on your server with a key from OpenRouter. An admin adds it once, for the server's admins.",
+      demoKey: "Use the key included with your server",
+      orAddOwn: "or add your own below",
+      newKey: "New key",
+      keyLabel: "Key",
+      placeholder: "sk-or-v1-…",
+      help: "Tested with OpenRouter before it is kept.",
+      saveAndTest: "Save and test",
+      testing: "Testing…",
+      cancel: "Cancel",
+      reassure:
+        "Stored encrypted on your server and never shown again. The agent never sees it.",
+      removeQuestion: "Remove the key?",
+      removeBody:
+        "The agent stops for everyone on this server until a new key is set.",
+      removeKey: "Remove key",
+      keepIt: "Keep it",
+      replaceKey: "Replace key",
+      removeInfo: "Removing it stops the agent until a new key is set.",
+      autoApprove: "Auto-approve",
+      autoHelp:
+        "When on, the agent changes records and takes the steps you ask for without asking you first. It is yours alone, in this browser.",
+    },
+    ownKey: {
+      title: "Your OpenRouter key",
+      set: "Set",
+      notSet: "Not set",
+      inThisBrowser: "in this browser",
+      text: "This server doesn't run the agent for you. With your own key from OpenRouter, it runs here in this browser instead.",
+      newKey: "New key",
+      keyLabel: "Key",
+      placeholder: "sk-or-v1-…",
+      helpNew: "Tested with OpenRouter before it is kept. The test spends nothing.",
+      helpReplace: "Your current key stays until this one passes the test.",
+      saveAndTest: "Save and test",
+      testing: "Testing…",
+      cancel: "Cancel",
+      modelLabel: "Model",
+      modelHelp: "An OpenRouter model id, such as {model}.",
+      useModel: "Use this model",
+      removeQuestion: "Remove your key from this browser?",
+      removeBody:
+        "The agent stops until you add a key again. The key itself stays valid at OpenRouter.",
+      removeKey: "Remove key",
+      keepIt: "Keep it",
+      replaceKey: "Replace key",
+      changeModel: "Change model",
+      reassure:
+        "Your key stays in this browser, for you only, and goes only to OpenRouter. The agent never sees it.",
+      adminNote: "An admin can set a server key instead, which is safer.",
+      refused: "OpenRouter didn't accept this key. Check it and try again.",
+      unreachable: "OpenRouter couldn't be reached. Check your connection and try again.",
+    },
+    view: {
+      clear: "Clear",
+      openBeside: "Open beside",
+      openBesideTitle: "Open beside: the chat stays open beside the current screen",
+      openFull: "Open full view",
+      openSetUp: "Open set-up",
+      backToConversation: "Back to the conversation",
+      setUpTitle: "Set-up",
+      closeSetUp: "Close set-up",
+      openSetUpTitle: "Set-up: the key and auto-approve",
+      ready: "Ready",
+    },
+    settingsNeverDeleted:
+      "The settings document is never deleted; change its values instead.",
+    local: {
+      whoAnswers: "Who answers",
+      thisServer: "This server",
+      openRouter: "OpenRouter",
+      connectOwn: "Connect your own model",
+      changingNote:
+        "Changing connections clears the conversation and keeps your switches.",
+      yourOwnModel: "Your own model",
+      other: "Other",
+      baseUrl: "Base URL",
+      baseUrlAria: "Server base URL",
+      apiKeyOptional: "API key (optional)",
+      apiKeyAria: "Server API key",
+      tryNote:
+        "Try asks this server for its models. The key goes only to this server and is kept in this browser when you connect.",
+      errors: {
+        unreachable: "The server didn’t answer.",
+        refused: "The server refused access. Check the key.",
+        invalid: "Enter a valid server address.",
+        failed: "The server couldn’t list its models.",
+        model: "Enter a valid model ID.",
+      },
+      hint: {
+        check:
+          "Check that the server is running and allow local network access if prompted.",
+        ollamaBefore: "Restart Ollama with ",
+        lmstudio: "Turn on Enable CORS in LM Studio’s server settings.",
+        corsBefore: "The server has to accept calls from this page, ",
+        corsAfter:
+          ", in its CORS settings. A desktop app can reach a server that a web page cannot: the browser asks the server for this permission first. For a server on this computer without such a setting, run Grant Management’s pass-through in front of it and try again:",
+      },
+      searchModels: "Search models",
+      modelLabel: "Model",
+      serverModelAria: "Server model",
+      noModels: "No models listed. Enter a model ID",
+      serverModelIdAria: "Server model ID",
+      throughNote:
+        "{host} does not accept calls from web pages, so Grant Management reaches it through the pass-through running on this computer, {local}.",
+      disclosureLocal:
+        "With a model running locally, your messages and what the agent reads stay on this machine.",
+      disclosureRemote: "Your messages and what the agent reads go to {host}.",
+      toolNote: "Choose a model that supports tool calling to work with grants.",
+      try: "Try server",
+      trying: "Trying…",
+      connect: "Connect",
+      cancel: "Cancel",
+      removeServer: "Remove server",
+      removeQuestion:
+        "Remove this server and its key from this browser?",
+      keepIt: "Keep it",
+      storageFailed:
+        "Storage unavailable. This change only lasts until reload.",
+      hostModel: "{host} · {model}",
+    },
+    preview: {
+      drive: "Grant Management",
+      vault: "Team knowledge vault",
+      question: "What needs my attention today?",
+      answer:
+        "Two go/no-go decisions are overdue and one question is waiting. The nearest cut-off is Coastal Microgrid Resilience Pilot on Friday at 17:00 CET.",
+      citationKind: "source",
+      citationTitle: "Coastal microgrid eligibility notes",
+      citationFound: "Found with 1 search of the vault.",
+      approvalTitle: "Approve addActions on Green Workshop pilot?",
+      approvalDetail:
+        '{\n  "documentId": "app-1",\n  "actions": [{ "type": "CONFIRM_BRIEF" }]\n}',
+      approve: "Approve",
+      reject: "Reject",
+      approveAll: "Approve all",
+      approved: "Approved — the change was sent.",
+      rejected: "Rejected — nothing was sent.",
+      placeholder: "Ask about calls, applications or the vault…",
+      send: "Send",
+      cannedReply:
+        "Here is what the preview records show. This is fictional data and no live model ran.",
+      keySet: "sk-or-v1-…0000",
+      keyModel: "qwen/qwen3-max",
+      invented: "Fictional preview · No live AI or submissions",
+      toolName: "getDocumentModels",
+      toolArgs: '{"driveId":"grant-management"}',
+    },
+    toolsLoadError: "The agent's tools could not load: {detail}",
+    noTools: "The agent has no tools to work with.",
+    reactorUnavailable: "The reactor client is not available yet. Try again shortly.",
   },
   showcase: {
     skip: "Skip to content",

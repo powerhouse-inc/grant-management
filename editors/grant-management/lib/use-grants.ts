@@ -5,8 +5,6 @@
 import { useRenownAuth } from "@powerhousedao/reactor-browser";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  createCallsDrive,
-  findCallsDrive,
   grantsQuery,
   type ServerProblem,
   type ServerResult,
@@ -95,56 +93,6 @@ export function useGrantsQuery<T>(
     data: current?.data,
     problem: skip ? undefined : current?.problem,
     loading: !skip && (current === undefined || current.turn !== turn),
-    reload,
-  };
-}
-
-export type CallsDriveState = {
-  /** The drive's id once it is known to exist. */
-  id: string | undefined;
-  /** `NO_CALLS_DRIVE` when the server has none; any other problem as it is. */
-  problem: ServerProblem | undefined;
-  loading: boolean;
-  /** True while `create` runs. */
-  creating: boolean;
-  /** Creates the drive on the server as the signed-in person. */
-  create: () => Promise<ServerResult<{ id: string }>>;
-  reload: () => void;
-};
-
-/** Whether the server has the Grant calls drive, and a way to create it. */
-export function useCallsDrive(): CallsDriveState {
-  const { address } = useRenownAuth();
-  const [found, setFound] = useState<ServerResult<{ id: string }>>();
-  const [creating, setCreating] = useState(false);
-  const [turn, setTurn] = useState(0);
-
-  useEffect(() => {
-    let alive = true;
-    void findCallsDrive().then((result) => {
-      if (alive) setFound(result);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [address, turn]);
-
-  const create = useCallback(async () => {
-    setCreating(true);
-    const result = await createCallsDrive();
-    setFound(result);
-    setCreating(false);
-    return result;
-  }, []);
-
-  const reload = useCallback(() => setTurn((n) => n + 1), []);
-
-  return {
-    id: found?.ok ? found.value.id : undefined,
-    problem: found && !found.ok ? found.problem : undefined,
-    loading: found === undefined,
-    creating,
-    create,
     reload,
   };
 }

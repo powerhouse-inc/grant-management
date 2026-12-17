@@ -12,7 +12,7 @@ import type {
 } from "../../processors/grants-index/schema.js";
 import type { ReadSettings } from "../../editors/grant-management/kit/rules/may-read.js";
 
-export const CALLS_DRIVE_SLUG = "grant-calls";
+export const CALLS_DRIVE_SLUG = "grant-management";
 
 export type HostDocument = {
   id: string;
@@ -48,4 +48,6 @@ export type GrantsHost = {
   ): Promise<{ text: string; pages: number } | null>;
   /** The settings of every drive that holds the document. */
   settingsFor(documentId: string): Promise<ReadSettings[]>;
+  /** The link to the Power BD record a migrated call came from, when any. */
+  powerBdUrl(documentId: string): Promise<string | null>;
 };

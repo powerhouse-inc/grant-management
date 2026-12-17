@@ -1,7 +1,11 @@
-import { useCallback, useMemo, useRef, useState } from "react";
 import {
-  useDocumentsInSelectedDrive,
-  useNodesInSelectedDrive,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
   useRenownAuth,
   useSearchParams,
   useSetSearchParams,
@@ -11,10 +15,20 @@ import { GrantCompany } from "document-models/grant-company";
 import { GrantEvidence } from "document-models/grant-evidence";
 import { GrantSettings } from "document-models/grant-settings";
 import { Plus } from "lucide-react";
+import { driveIconToSet } from "../kit/app-icon.js";
+import {
+  addressNamesRoute,
+  openingSpot,
+  spotStore,
+  type ChatOpen,
+} from "../kit/chat/last-spot.js";
+import { planDriveSetup } from "../kit/drive-plan.js";
+import { setUpDrive } from "../kit/init-drive.js";
 import { countOpen } from "../lib/calls/applications.js";
 import { groupDriveCompanies } from "../lib/companies.js";
 import { GRANTS_NOW_QUERY, type GrantsNowData } from "../lib/grants-types.js";
 import {
+  ROUTE_KEYS,
   navOf,
   paramsOfRoute,
   routeFromParams,
@@ -23,21 +37,54 @@ import {
 } from "../lib/routes.js";
 import { hasDeciderWithAddress } from "../lib/settings.js";
 import { useGrantsQuery } from "../lib/use-grants.js";
+import { Button, Panel } from "../ui/components.js";
 import { strings } from "../ui/strings.js";
+import { readServerDrive } from "./access/accessApi.js";
 import { ApplicationScreen } from "./application/ApplicationScreen.js";
 import { ApplicationsScreen } from "./applications/ApplicationsScreen.js";
 import { AppShell } from "./AppShell.js";
+import { AgentView } from "./chat/AgentView.js";
+import { ChatDock } from "./chat/ChatDock.js";
+import { ChatEntry } from "./chat/ChatEntry.js";
+import { ChatHolder } from "./chat/ChatHolder.js";
+import {
+  browserStorage,
+  useChatPresentation,
+  usePerson,
+} from "./chat/useChatChoices.js";
 import { CallScreen } from "./call/CallScreen.js";
 import { CallsScreen } from "./calls/CallsScreen.js";
 import type { Actor } from "./calls/ServerNotice.js";
 import { CompanyScreen } from "./CompanyScreen.js";
+import {
+  useDriveBackend,
+  useDriveDocuments,
+  useDriveIcon,
+  useDriveNodes,
+  useDriveProblem,
+  useDriveWritable,
+  useRefreshDrive,
+} from "./data/driveData.js";
 import { FirstRunScreen } from "./FirstRunScreen.js";
 import { AddCallDialog } from "./now/AddCallDialog.js";
 import { NowScreen } from "./now/NowScreen.js";
+import {
+  addFoldersOnServer,
+  createOnServer,
+  setIconOnServer,
+} from "./serverWrites.js";
 import { SettingsScreen } from "./SettingsScreen.js";
 
 /** How often the Now list is read again while the app is open. */
 const NOW_REFRESH_MS = 60_000;
+
+/** Where each person last was in each drive, and whether the chat was open, in this browser. */
+const spots = spotStore(browserStorage);
+
+const addressKeyOf = (params: Record<string, string | undefined>) =>
+  JSON.stringify(ROUTE_KEYS.map((key) => params[key] ?? ""));
+
+const routeKeyOf = (route: Route) => addressKeyOf(paramsOfRoute(route));
 
 type GrantManagementAppProps = {
   driveId: string;
@@ -45,31 +92,112 @@ type GrantManagementAppProps = {
 
 /**
  * The Grant Management workspace of one company drive. It reads the drive's
- * own documents through the `@powerhousedao/reactor-browser` hooks, the Now
- * list from the server, and the screen to show from the address bar.
+ * own documents from the Switchboard server that holds it, the Now list from
+ * the server, and the screen to show from the address bar.
  */
 export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
-  const rawNodes = useNodesInSelectedDrive();
-  const rawDocuments = useDocumentsInSelectedDrive();
+  const rawNodes = useDriveNodes();
+  const rawDocuments = useDriveDocuments();
+  const problem = useDriveProblem();
+  const refresh = useRefreshDrive();
+  const backend = useDriveBackend();
+  const writable = useDriveWritable();
+  const icon = useDriveIcon();
   const auth = useRenownAuth();
   const params = useSearchParams();
   const setParams = useSetSearchParams();
-
+  const person = usePerson();
+  // Where this person last was here, restored before the first render so a
+  // return from a vault citation finds the screen and the chat as they were.
+  const [opening] = useState(() =>
+    openingSpot(
+      {
+        namesRoute: addressNamesRoute(params),
+        route: routeFromParams(params),
+      },
+      spots.read(driveId, person),
+    ),
+  );
+  const [route, setRoute] = useState<Route>(opening.route);
   const [addCallOpen, setAddCallOpen] = useState(false);
+  // The agent: in full view it replaces the screen; beside, a panel that
+  // stays open across screens. "Ask the agent" opens the person's choice.
+  const [presentation, setPresentation] = useChatPresentation();
+  const [chatBeside, setChatBeside] = useState(opening.chat === "side");
+  const [atAgent, setAtAgent] = useState(opening.chat === "full");
   // The company last chosen, kept while other screens show.
   const [chosenCompanyId, setChosenCompanyId] = useState<string | null>(null);
   // How many screens were opened from inside the app, so Back knows it has somewhere to go.
   const opened = useRef(0);
 
-  const route = useMemo(() => routeFromParams(params), [params]);
+  const plan = rawNodes === undefined ? undefined : planDriveSetup(rawNodes);
+  const needsSetUp =
+    plan !== undefined &&
+    (plan.folders.length + plan.singletons.length > 0 ||
+      driveIconToSet(icon) !== null);
+  const [setUpState, setSetUpState] = useState<
+    "idle" | "done" | "failed"
+  >("idle");
+
+  useEffect(() => {
+    if (!needsSetUp || !backend || !writable || setUpState !== "idle") return;
+    void setUpDrive(driveId, {
+      loadDrive: () => readServerDrive(backend.base, driveId),
+      addFolders: (names) => addFoldersOnServer(backend.base, driveId, names),
+      addDocument: (name, type) =>
+        createOnServer(backend.base, driveId, name, type),
+      setIcon: (next) => setIconOnServer(backend.base, driveId, next),
+    })
+      .then(() => backend.live.syncTree())
+      .then(() => setSetUpState("done"))
+      .catch((error: unknown) => {
+        console.error("Grant Management: drive set-up failed", error);
+        setSetUpState("failed");
+      });
+  }, [driveId, needsSetUp, backend, writable, setUpState]);
+
   const routeKey = JSON.stringify(route);
+
+  // The query the address named when the page last synced with it.
+  const syncedAddress = useRef(addressKeyOf(params));
+  const restoredAddress = useRef(false);
+  const addressKey = addressKeyOf(params);
+
+  // The address named no route: put the restored one there so a reload and a
+  // shared link keep it.
+  useEffect(() => {
+    if (restoredAddress.current) return;
+    restoredAddress.current = true;
+    if (addressNamesRoute(params)) return;
+    const wanted = routeKeyOf(opening.route);
+    if (addressKeyOf(params) === wanted) return;
+    syncedAddress.current = wanted;
+    setParams(paramsOfRoute(opening.route), { replace: true });
+  }, [opening.route, params, setParams]);
+
+  // Back and Forward, and any other rewrite of the address, move the screen.
+  useEffect(() => {
+    if (syncedAddress.current === addressKey) return;
+    syncedAddress.current = addressKey;
+    const next = routeFromParams(params);
+    setRoute((prev) => (routeKeyOf(prev) === routeKeyOf(next) ? prev : next));
+  }, [addressKey, params]);
+
+  const showRoute = useCallback(
+    (next: Route, options?: { replace?: boolean }) => {
+      setRoute(next);
+      syncedAddress.current = routeKeyOf(next);
+      setParams(paramsOfRoute(next), { replace: options?.replace });
+    },
+    [setParams],
+  );
 
   const go = useCallback(
     (next: Route, options?: { replace?: boolean }) => {
       if (!options?.replace) opened.current += 1;
-      setParams(paramsOfRoute(next), { replace: options?.replace });
+      showRoute(next, options);
     },
-    [setParams],
+    [showRoute],
   );
 
   /** Back to where the person came from, or to `fallback` after a reload or a shared link. */
@@ -79,11 +207,22 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
         opened.current -= 1;
         window.history.back();
       } else {
-        setParams(paramsOfRoute(fallback), { replace: true });
+        showRoute(fallback, { replace: true });
       }
     },
-    [setParams],
+    [showRoute],
   );
+
+  // Keep where this person was, and whether the chat was open, for the next
+  // time this drive opens: from Connect's sidebar, or Back from the vault.
+  const chatState: ChatOpen = atAgent
+    ? "full"
+    : chatBeside
+      ? "side"
+      : "closed";
+  useEffect(() => {
+    spots.write(driveId, person, { route, chat: chatState });
+  }, [driveId, person, route, chatState]);
 
   const settingsDoc = useMemo(
     () => rawDocuments?.find(GrantSettings.utils.isDocumentOfType),
@@ -118,11 +257,65 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
     { skip: !ready, refreshMs: NOW_REFRESH_MS },
   );
 
+  // The first read is suspended on; a failed read has no documents to show.
+  if (rawDocuments === undefined) {
+    return (
+      <main className="gm-entry">
+        <div className="gm-first-run">
+          <header className="gm-stack">
+            <h1 tabIndex={-1}>
+              {problem ? strings.drive.problemTitle : strings.drive.loading}
+            </h1>
+            {problem && <p role="alert">{problem}</p>}
+          </header>
+          {problem && (
+            <Panel className="gm-stack">
+              <div className="gm-actions">
+                <Button onClick={refresh}>{strings.common.tryAgain}</Button>
+              </div>
+            </Panel>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  if (needsSetUp && writable && setUpState === "idle") {
+    return (
+      <main className="gm-entry">
+        <div className="gm-first-run">
+          <header className="gm-stack">
+            <h1 tabIndex={-1}>{strings.drive.loading}</h1>
+          </header>
+        </div>
+      </main>
+    );
+  }
+
+  if (needsSetUp && writable && setUpState === "failed") {
+    return (
+      <main className="gm-entry">
+        <div className="gm-first-run">
+          <header className="gm-stack">
+            <h1 tabIndex={-1}>{strings.drive.problemTitle}</h1>
+            <p role="alert">{strings.drive.setUpFailed}</p>
+          </header>
+          <Panel className="gm-stack">
+            <div className="gm-actions">
+              <Button onClick={() => setSetUpState("idle")}>
+                {strings.common.tryAgain}
+              </Button>
+            </div>
+          </Panel>
+        </div>
+      </main>
+    );
+  }
+
   if (!settingsDoc || !ready) {
     return (
       <FirstRunScreen
         hasCompany={companies.length > 0}
-        driveId={driveId}
         existingSettings={settingsDoc}
       />
     );
@@ -179,7 +372,6 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
             applications={applications}
             companyId={activeCompanyId}
             suggesting={settings.suggesting}
-            actor={actor}
             onOpenCall={openCall}
           />
         );
@@ -228,66 +420,117 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
           />
         );
       case "settings":
-        return <SettingsScreen settingsDoc={settingsDoc} />;
+        return <SettingsScreen driveId={driveId} settingsDoc={settingsDoc} />;
+    }
+  };
+
+  const chatShown = chatBeside || atAgent;
+  const openAgentFull = () => {
+    setChatBeside(false);
+    setAtAgent(true);
+  };
+  const askTheAgent = () => {
+    if (chatBeside) setChatBeside(false);
+    else if (atAgent) setAtAgent(false);
+    else if (presentation === "side") setChatBeside(true);
+    else openAgentFull();
+  };
+  const leaveAgentFull = () => {
+    if (presentation === "side") {
+      setAtAgent(false);
+      setChatBeside(true);
+    } else {
+      setAtAgent(false);
     }
   };
 
   return (
-    <AppShell
-      nav={navOf(route)}
-      routeKey={routeKey}
-      onNavigate={(nav) => go(routeOfNav(nav))}
-      counts={{
-        Now: now.data?.grantsNow.items.length,
-        Applications: countOpen(
-          applications.map((each) => ({
-            id: each.header.id,
-            stage: each.state.global.stage,
-          })),
-        ),
-      }}
-      companyName={activeCompany?.displayName}
-      actions={
-        route.screen === "now" &&
-        now.problem?.kind === "NO_CALLS_DRIVE" ? undefined : (
-          <button
-            type="button"
-            className="gs-create"
-            aria-label={strings.shell.addCall}
-            title={strings.shell.addCall}
-            onClick={() => setAddCallOpen(true)}
-          >
-            <Plus aria-hidden />
-            <span>{strings.shell.addCall}</span>
-          </button>
-        )
-      }
-    >
-      {renderScreen()}
-      {addCallOpen && (
-        <AddCallDialog
-          driveId={driveId}
-          companies={companies}
-          companyId={activeCompanyId}
-          people={settings.people.flatMap((person) =>
-            person.address
-              ? [
-                  {
-                    address: person.address,
-                    name: person.name,
-                    mayDecide: person.mayDecide,
-                  },
-                ]
-              : [],
-          )}
-          signedIn={actor.signedIn}
-          onOpenCall={(callId, applicationId) => {
-            now.reload();
-            openCall(callId, applicationId);
-          }}
-          close={() => setAddCallOpen(false)}
-        />
-      )}
-    </AppShell>
+    <ChatHolder driveId={driveId}>
+      <AppShell
+        nav={navOf(route)}
+        routeKey={routeKey}
+        onNavigate={(nav) => {
+          setAtAgent(false);
+          go(routeOfNav(nav));
+        }}
+        counts={{
+          Now: now.data?.grantsNow.items.length,
+          Applications: countOpen(
+            applications.map((each) => ({
+              id: each.header.id,
+              stage: each.state.global.stage,
+            })),
+          ),
+        }}
+        companyName={activeCompany?.displayName}
+        chat={
+          chatBeside && !atAgent ? (
+            <ChatDock
+              driveId={driveId}
+              onClose={() => setChatBeside(false)}
+              onFull={() => {
+                setPresentation("full");
+                openAgentFull();
+              }}
+            />
+          ) : null
+        }
+        fullView={
+          atAgent ? (
+            <AgentView
+              driveId={driveId}
+              onBeside={() => {
+                setPresentation("side");
+                leaveAgentFull();
+              }}
+              onOpenSettings={() => {
+                setAtAgent(false);
+                go({ screen: "settings" });
+              }}
+            />
+          ) : null
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              className="gs-create"
+              aria-label={strings.shell.addCall}
+              title={strings.shell.addCall}
+              onClick={() => setAddCallOpen(true)}
+            >
+              <Plus aria-hidden />
+              <span>{strings.shell.addCall}</span>
+            </button>
+            <ChatEntry open={chatShown} onToggle={askTheAgent} />
+          </>
+        }
+      >
+        {atAgent ? null : renderScreen()}
+        {!atAgent && addCallOpen && (
+          <AddCallDialog
+            companies={companies}
+            companyId={activeCompanyId}
+            people={settings.people.flatMap((person) =>
+              person.address
+                ? [
+                    {
+                      address: person.address,
+                      name: person.name,
+                      mayDecide: person.mayDecide,
+                    },
+                  ]
+                : [],
+            )}
+            signedIn={actor.signedIn}
+            onOpenCall={(callId, applicationId) => {
+              now.reload();
+              openCall(callId, applicationId);
+            }}
+            close={() => setAddCallOpen(false)}
+          />
+        )}
+      </AppShell>
+    </ChatHolder>
   );
 }

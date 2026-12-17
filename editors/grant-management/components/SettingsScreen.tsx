@@ -1,12 +1,9 @@
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import {
-  dispatchActions,
-  useDispatch,
-  useDocumentsInSelectedDrive,
+  useDrives,
   usePHToast,
   useRenownAuth,
-  useSelectedDriveId,
 } from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
 import type { ActionOf, DocumentOf, GlobalStateOf } from "document-model";
@@ -18,6 +15,7 @@ import {
   LockKeyhole,
   Pencil,
   Plus,
+  Shield,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -40,9 +38,18 @@ import {
   spendingState,
 } from "../lib/settings.js";
 import type { PeopleChange, PeoplePlan } from "../lib/settings.js";
+import {
+  VAULT_APP_ID,
+  vaultChoice,
+  type DriveLike,
+} from "../lib/vault/choice.js";
+import { useServerVaults } from "../lib/vault/use-vault.js";
 import { Button, Callout, Dialog, Panel } from "../ui/components.js";
 import { strings } from "../ui/strings.js";
 import { euros } from "../ui/vocabulary.js";
+import { useDriveDocuments, useDriveWrite, useEditorRecord } from "./data/driveData.js";
+import { AccessPanel } from "./settings/AccessPanel.js";
+import { PowerBdPanel } from "./settings/PowerBdPanel.js";
 import { SourcesPanel } from "./settings/SourcesPanel.js";
 import { VaultTopicsPanel } from "./settings/VaultTopicsPanel.js";
 
@@ -56,18 +63,19 @@ type KeptItem = SettingsState["keptFromModels"][number];
 type PeopleRefusal = { id: string; name: string; message: string };
 
 type SettingsScreenProps = {
+  driveId: string;
   settingsDoc: SettingsDocument;
 };
 
-export function SettingsScreen({ settingsDoc }: SettingsScreenProps) {
-  const [liveDoc, dispatch] = useDispatch(settingsDoc);
+export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
+  const [liveDoc, dispatch] = useEditorRecord<SettingsDocument, SettingsAction>(settingsDoc);
+  const write = useDriveWrite();
   const auth = useRenownAuth();
   const toast = usePHToast();
   const signedIn = Boolean(auth.address);
 
-  const state = (liveDoc ?? settingsDoc).state.global;
-  const driveId = useSelectedDriveId();
-  const driveDocuments = useDocumentsInSelectedDrive();
+  const state = liveDoc.state.global;
+  const driveDocuments = useDriveDocuments();
   // Every application keeps its own copy of the people list.
   const applications = useMemo(
     () =>
@@ -100,9 +108,22 @@ export function SettingsScreen({ settingsDoc }: SettingsScreenProps) {
 
   const [error, setError] = useState<string>();
 
+  const drives = useDrives();
+  const serverVaults = useServerVaults();
+  const vault = useMemo(() => {
+    const found = new Map<string, DriveLike>();
+    for (const drive of drives ?? []) found.set(drive.header.id, drive);
+    for (const each of serverVaults.vaults ?? []) {
+      found.set(each.id, {
+        header: { id: each.id, meta: { preferredEditor: VAULT_APP_ID } },
+        state: { global: { name: each.name } },
+      });
+    }
+    return vaultChoice([...found.values()], driveId, state.vaultDriveId);
+  }, [drives, serverVaults.vaults, driveId, state.vaultDriveId]);
+  const vaultLoading = serverVaults.loading && serverVaults.vaults === undefined;
+
   // Draft values override the document state while the person is editing
-  const [vaultDriveDraft, setVaultDriveDraft] = useState<string | null>(null);
-  const vaultDriveInput = vaultDriveDraft ?? state.vaultDriveId ?? "";
 
   const [limitDraft, setLimitDraft] = useState<string | null>(null);
   const limitInput = limitDraft ?? String(state.monthlyLimitEur);
@@ -175,7 +196,7 @@ export function SettingsScreen({ settingsDoc }: SettingsScreenProps) {
     for (const application of plan.applications) {
       const outcome: { message?: string } = {};
       try {
-        await dispatchActions(
+        await write.dispatchTo(
           GrantApplication.actions.setPeople({ people: plan.allowed }),
           application.id,
           (errors) => {
@@ -332,17 +353,6 @@ export function SettingsScreen({ settingsDoc }: SettingsScreenProps) {
     void applyPeopleChange(
       { kind: "REMOVE", personId: removingPerson.id },
       () => setRemovingPerson(null),
-    );
-  }
-
-  function handleSaveVaultDrive(e: FormEvent) {
-    e.preventDefault();
-    const trimmed = vaultDriveInput.trim();
-    runAction(
-      GrantSettings.actions.setVaultDrive({
-        vaultDriveId: trimmed || null,
-      }),
-      () => setVaultDriveDraft(null),
     );
   }
 
@@ -510,40 +520,70 @@ export function SettingsScreen({ settingsDoc }: SettingsScreenProps) {
         </div>
       </Panel>
 
-      {/* Knowledge vault drive id */}
+      <AccessPanel driveId={driveId} people={state.people} />
+
+      <PowerBdPanel />
+
+      {/* Knowledge vault */}
       <Panel className="gm-stack">
         <div>
           <h2>{strings.settings.vaultDriveHeading}</h2>
           <p className="gm-note">{strings.settings.vaultDriveNote}</p>
         </div>
 
-        <form className="gm-inline-form" onSubmit={handleSaveVaultDrive}>
-          <label>
-            {strings.settings.vaultDriveIdLabel}
-            <input
-              type="text"
-              className="gm-mono"
-              value={vaultDriveInput}
-              placeholder={strings.settings.vaultDrivePlaceholder}
-              onChange={(e) => setVaultDriveDraft(e.target.value)}
-            />
-          </label>
-          <Button type="submit" kind="primary">
-            {strings.settings.saveVaultDrive}
-          </Button>
-          {state.vaultDriveId && (
+        <label>
+          {strings.settings.vaultFieldLabel}
+          <select
+            value={vault.value}
+            disabled={vault.disabled || vaultLoading}
+            onChange={(e) => {
+              const next = e.target.value.trim();
+              if (next === vault.value) return;
+              runAction(
+                GrantSettings.actions.setVaultDrive({
+                  vaultDriveId: next || null,
+                }),
+              );
+            }}
+          >
+            {vault.placeholder !== null && (
+              <option value="">
+                {vaultLoading ? strings.settings.vaultDriveSearching : vault.placeholder}
+              </option>
+            )}
+            {vault.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <span className="gm-note">
+            {vaultLoading
+              ? strings.settings.vaultDriveSearchingHelp
+              : serverVaults.problem && !vault.value
+                ? serverVaults.problem.message
+                : vault.help}
+          </span>
+        </label>
+
+        {state.vaultDriveId && (
+          <div className="gm-row gm-wrap-row">
             <Button
               onClick={() =>
                 runAction(
                   GrantSettings.actions.setVaultDrive({ vaultDriveId: null }),
-                  () => setVaultDriveDraft(null),
                 )
               }
             >
               {strings.settings.clearVaultDrive}
             </Button>
-          )}
-        </form>
+          </div>
+        )}
+
+        <p className="gm-note gm-row">
+          <Shield size={15} aria-hidden />
+          <span>{strings.settings.vaultReassure}</span>
+        </p>
       </Panel>
 
       {/* Approved knowledge-vault topics, and what each other topic would open */}

@@ -1,9 +1,9 @@
 import { Check } from "lucide-react";
 import { strings } from "../ui/strings.js";
 
-type Step = "decider" | "calls" | "company";
+type Step = "decider" | "company";
 
-/** Only mark records we have seen. Calls and companies may exist in either order. */
+/** Only mark records we have seen. */
 export function SetupProgress({
   current,
   hasCompany,
@@ -14,7 +14,6 @@ export function SetupProgress({
   const t = strings.firstRun;
   const steps = [
     { id: "decider", label: t.decider, done: current !== "decider" },
-    { id: "calls", label: t.calls, done: current === "company" },
     { id: "company", label: t.company, done: hasCompany },
   ];
   return (

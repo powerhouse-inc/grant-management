@@ -1,42 +1,100 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import {
-  useDispatch,
-  usePHToast,
-  useRenownAuth,
-} from "@powerhousedao/reactor-browser";
+import { usePHToast, useRenownAuth } from "@powerhousedao/reactor-browser";
 import { GrantEvidence } from "document-models/grant-evidence";
-import { ShieldAlert } from "lucide-react";
+import { LockKeyhole, ShieldAlert, TriangleAlert } from "lucide-react";
+import type { ActionOf } from "document-model";
 import type { EvidenceDocument } from "../lib/companies.js";
 import { dayPart, isDayString, toMidnightUtc } from "../lib/dates.js";
+import {
+  isAlwaysPrivateKind,
+  needsPersonalFileName,
+  nextPersonalFileName,
+  privacyLabelsChanged,
+  privacyLabelsForKind,
+  privacyLabelsForPersonal,
+} from "../lib/evidence.js";
 import { formatDispatchErrors } from "../lib/errors.js";
 import { Button, Callout, Dialog } from "../ui/components.js";
+import { useDriveWrite, useEditorRecord } from "./data/driveData.js";
 import { strings } from "../ui/strings.js";
+import { evidenceKinds, isEvidenceKind } from "../ui/vocabulary.js";
+import type { EvidenceKind } from "../ui/vocabulary.js";
+
+const EVIDENCE_KIND_OPTIONS = Object.keys(evidenceKinds) as EvidenceKind[];
+type EvidenceAction = ActionOf<typeof GrantEvidence>;
 
 type EditEvidenceDialogProps = {
   evidenceDoc: EvidenceDocument;
+  /** Names already in the drive, so a newly personal file gets the next neutral name. */
+  existingDocumentNames: readonly string[];
   onClose: () => void;
 };
 
-/** Edits title, issuer, signed-by, issue date and expiry date on one evidence document. */
+/**
+ * Edits one evidence document's kind, privacy labels and details. Kind and
+ * privacy follow the upload dialog's rules: a CV or employment form is locked
+ * always private, a personal file is always confidential, and marking a file
+ * not confidential asks for explicit confirmation first.
+ */
 export function EditEvidenceDialog({
   evidenceDoc,
+  existingDocumentNames,
   onClose,
 }: EditEvidenceDialogProps) {
-  const [liveDoc, dispatch] = useDispatch(evidenceDoc);
+  const [liveDoc] = useEditorRecord<
+    EvidenceDocument,
+    ActionOf<typeof GrantEvidence>
+  >(evidenceDoc);
+  const write = useDriveWrite();
   const auth = useRenownAuth();
   const toast = usePHToast();
   const signedIn = Boolean(auth.address);
 
-  const state = (liveDoc ?? evidenceDoc).state.global;
+  const state = liveDoc.state.global;
+  const savedKind =
+    state.kind && isEvidenceKind(state.kind) ? state.kind : "";
+  const saved = {
+    kind: savedKind,
+    confidential: state.confidential,
+    personal: state.personal,
+  };
+  const kindLocked = isAlwaysPrivateKind(savedKind);
+
   const [title, setTitle] = useState(state.title ?? "");
   const [issuer, setIssuer] = useState(state.issuer ?? "");
   const [signedBy, setSignedBy] = useState(state.signedBy ?? "");
   const [issuedDay, setIssuedDay] = useState(dayPart(state.issuedOn));
   const [expiryDay, setExpiryDay] = useState(dayPart(state.validUntil));
+  const [kind, setKind] = useState<EvidenceKind | "">(savedKind);
+  const [confidential, setConfidential] = useState(state.confidential);
+  const [personal, setPersonal] = useState(state.personal);
+  const [confirmNotConfStep, setConfirmNotConfStep] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
 
-  function handleSubmit(e: FormEvent) {
+  const alwaysPrivate = isAlwaysPrivateKind(kind);
+  const effectivePersonal = alwaysPrivate || personal;
+  const effectiveConfidential = effectivePersonal || confidential;
+
+  function handleKindChange(nextKind: EvidenceKind | "") {
+    if (kindLocked) return;
+    setKind(nextKind);
+    if (isAlwaysPrivateKind(nextKind)) {
+      setConfidential(true);
+      setPersonal(true);
+      setConfirmNotConfStep(false);
+    }
+  }
+
+  function handlePersonalChange(nextPersonal: boolean) {
+    setPersonal(nextPersonal);
+    const labels = privacyLabelsForPersonal(nextPersonal, confidential);
+    setConfidential(labels.confidential);
+    if (nextPersonal) setConfirmNotConfStep(false);
+  }
+
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(undefined);
 
@@ -53,100 +111,314 @@ export function EditEvidenceDialog({
       return;
     }
 
-    dispatch(
-      GrantEvidence.actions.setDetails({
-        title: title.trim() || null,
-        issuer: issuer.trim() || null,
-        signedBy: signedBy.trim() || null,
-        issuedOn: issuedDay ? toMidnightUtc(issuedDay) : null,
-        validUntil: expiryDay ? toMidnightUtc(expiryDay) : null,
-      }),
-      (errors) => {
-        const message = formatDispatchErrors(errors, { signedIn });
-        setError(message);
-        toast?.(message, { type: "error" });
-      },
-      (_nextDoc, { rejected }) => {
-        if (rejected.length === 0) {
-          toast?.(strings.settings.savedToast, { type: "success" });
-          onClose();
-        }
-      },
+    const privacyDraft = privacyLabelsForKind(kind, {
+      confidential: effectiveConfidential,
+      personal: effectivePersonal,
+    });
+    const privacyChanged = privacyLabelsChanged(saved, privacyDraft);
+    if (privacyChanged && kind === "") {
+      setError(strings.company.chooseKindRequired);
+      return;
+    }
+
+    const detailChanges: Partial<
+      Record<
+        "title" | "issuer" | "signedBy" | "issuedOn" | "validUntil",
+        string | null
+      >
+    > = {};
+    const nextTitle = title.trim() || null;
+    if ((state.title ?? null) !== nextTitle) detailChanges.title = nextTitle;
+    const nextIssuer = issuer.trim() || null;
+    if ((state.issuer ?? null) !== nextIssuer) detailChanges.issuer = nextIssuer;
+    const nextSignedBy = signedBy.trim() || null;
+    if ((state.signedBy ?? null) !== nextSignedBy) {
+      detailChanges.signedBy = nextSignedBy;
+    }
+    const savedIssuedDay = dayPart(state.issuedOn);
+    if (issuedDay !== savedIssuedDay) {
+      detailChanges.issuedOn = issuedDay ? toMidnightUtc(issuedDay) : null;
+    }
+    const savedExpiryDay = dayPart(state.validUntil);
+    if (expiryDay !== savedExpiryDay) {
+      detailChanges.validUntil = expiryDay ? toMidnightUtc(expiryDay) : null;
+    }
+
+    const actions: EvidenceAction[] = [];
+    if (Object.keys(detailChanges).length > 0) {
+      actions.push(GrantEvidence.actions.setDetails(detailChanges));
+    }
+    if (privacyChanged) {
+      actions.push(
+        GrantEvidence.actions.setPrivacy({
+          kind: kind as EvidenceKind,
+          confidential: effectiveConfidential,
+          personal: effectivePersonal,
+        }),
+      );
+    }
+
+    const needsRename = needsPersonalFileName(
+      effectivePersonal,
+      liveDoc.header.name,
     );
+    if (actions.length === 0 && !needsRename) {
+      onClose();
+      return;
+    }
+
+    setSaving(true);
+    let failure: string | undefined;
+    try {
+      // A personal file's drive entry gets a neutral name before the privacy
+      // mark is accepted, so the real filename never stays in the drive header.
+      if (needsRename) {
+        await write.rename(
+          liveDoc.header.id,
+          nextPersonalFileName(existingDocumentNames),
+        );
+      }
+      if (actions.length > 0) {
+        await write.dispatchTo(
+          actions,
+          liveDoc.header.id,
+          (errors) => {
+            failure = formatDispatchErrors(errors, { signedIn });
+          },
+          (_nextDoc, { rejected }) => {
+            if (rejected.length > 0) {
+              failure = formatDispatchErrors(rejected, { signedIn });
+            }
+          },
+        );
+      }
+    } catch (err) {
+      failure = formatDispatchErrors(
+        [err instanceof Error ? err : new Error(String(err))],
+        { signedIn },
+      );
+    }
+    setSaving(false);
+    if (failure !== undefined) {
+      setError(failure);
+      toast?.(failure, { type: "error" });
+      return;
+    }
+    toast?.(strings.settings.savedToast, { type: "success" });
+    onClose();
   }
 
+  const fileName =
+    liveDoc.state.global.file?.name ?? liveDoc.header.name;
+
   return (
-    <Dialog title={strings.company.editEvidenceTitle} close={onClose}>
-      <form className="gm-stack" onSubmit={handleSubmit}>
-        {error && (
+    <Dialog
+      title={
+        confirmNotConfStep
+          ? strings.company.notConfidentialConfirmTitle
+          : strings.company.editEvidenceTitle
+      }
+      close={() => {
+        if (!saving) onClose();
+      }}
+    >
+      {confirmNotConfStep ? (
+        <div className="gm-stack">
           <Callout
-            tone="red"
-            role="alert"
-            icon={<ShieldAlert size={18} aria-hidden />}
+            tone="amber"
+            icon={<TriangleAlert size={18} aria-hidden />}
+            title={strings.company.notConfidentialConfirmTitle}
           >
-            {error}
+            {strings.company.notConfidentialConfirmBody}
           </Callout>
-        )}
-
-        <label>
-          {strings.company.fileTitleLabel}
-          <input
-            type="text"
-            value={title}
-            placeholder={strings.company.fileTitlePlaceholder}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </label>
-
-        <div className="gm-grid-two">
-          <label>
-            {strings.company.issuerLabel}
-            <input
-              type="text"
-              value={issuer}
-              placeholder={strings.company.issuerPlaceholder}
-              onChange={(e) => setIssuer(e.target.value)}
-            />
-          </label>
-
-          <label>
-            {strings.company.signedByLabel}
-            <input
-              type="text"
-              value={signedBy}
-              placeholder={strings.company.signedByPlaceholder}
-              onChange={(e) => setSignedBy(e.target.value)}
-            />
-          </label>
+          <p className="gm-note">
+            {strings.company.fileNameLabel}: <strong>{fileName}</strong>
+          </p>
+          <div className="gm-actions">
+            <Button
+              onClick={() => {
+                setConfidential(true);
+                setConfirmNotConfStep(false);
+              }}
+            >
+              {strings.company.notConfidentialKeep}
+            </Button>
+            <Button
+              kind="primary"
+              onClick={() => {
+                setConfidential(false);
+                setConfirmNotConfStep(false);
+              }}
+            >
+              {strings.company.notConfidentialAccept}
+            </Button>
+          </div>
         </div>
+      ) : (
+        <form className="gm-stack" onSubmit={(e) => void handleSubmit(e)}>
+          {error && (
+            <Callout
+              tone="red"
+              role="alert"
+              icon={<ShieldAlert size={18} aria-hidden />}
+            >
+              {error}
+            </Callout>
+          )}
 
-        <div className="gm-grid-two">
-          <label>
-            {strings.company.issueDateLabel}
-            <input
-              type="date"
-              value={issuedDay}
-              onChange={(e) => setIssuedDay(e.target.value)}
-            />
-          </label>
+          <div className="gm-stack-sm">
+            <h3>{strings.company.privacyHeading}</h3>
+            <p className="gm-note">{strings.company.privacyHelp}</p>
 
-          <label>
-            {strings.company.expiryDateLabel}
-            <input
-              type="date"
-              value={expiryDay}
-              onChange={(e) => setExpiryDay(e.target.value)}
-            />
-          </label>
-        </div>
+            <label>
+              {strings.company.evidenceKindLabel}
+              <select
+                value={kind}
+                disabled={saving || kindLocked}
+                onChange={(e) =>
+                  handleKindChange(e.target.value as EvidenceKind | "")
+                }
+              >
+                <option value="">{strings.company.chooseKind}</option>
+                {EVIDENCE_KIND_OPTIONS.map((k) => (
+                  <option key={k} value={k}>
+                    {evidenceKinds[k][0]}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-        <div className="gm-actions">
-          <Button onClick={onClose}>{strings.common.cancel}</Button>
-          <Button type="submit" kind="primary">
-            {strings.common.save}
-          </Button>
-        </div>
-      </form>
+            <fieldset className="gm-fieldset">
+              <legend>{strings.company.confidentialityLabel}</legend>
+              <label className="gm-check">
+                <input
+                  type="radio"
+                  name="gm-edit-confidentiality"
+                  checked={effectiveConfidential}
+                  disabled={saving || kindLocked}
+                  onChange={() => setConfidential(true)}
+                />
+                {strings.company.confidentialOption}
+              </label>
+              <label className="gm-check">
+                <input
+                  type="radio"
+                  name="gm-edit-confidentiality"
+                  checked={!effectiveConfidential}
+                  disabled={saving || kindLocked || effectivePersonal}
+                  onChange={() => setConfirmNotConfStep(true)}
+                />
+                {strings.company.notConfidentialOption}
+              </label>
+            </fieldset>
+
+            <label className="gm-check">
+              <input
+                type="checkbox"
+                checked={effectivePersonal}
+                disabled={saving || kindLocked || alwaysPrivate}
+                onChange={(e) => handlePersonalChange(e.target.checked)}
+              />
+              {strings.company.personalCheckLabel}
+            </label>
+
+            {alwaysPrivate ? (
+              <Callout
+                tone="blue"
+                icon={<LockKeyhole size={16} aria-hidden />}
+              >
+                {kindLocked && `${strings.company.alwaysPrivateKindLocked} `}
+                {strings.company.alwaysPrivateNote}{" "}
+                {strings.company.personalConfidentialNote}
+              </Callout>
+            ) : effectivePersonal ? (
+              <Callout
+                tone="blue"
+                icon={<LockKeyhole size={16} aria-hidden />}
+              >
+                {strings.company.personalConfidentialNote}
+              </Callout>
+            ) : !effectiveConfidential ? (
+              <Callout
+                tone="amber"
+                icon={<TriangleAlert size={16} aria-hidden />}
+              >
+                {strings.company.notConfidentialWarning}
+              </Callout>
+            ) : null}
+          </div>
+
+          <div className="gm-stack-sm">
+            <h3>{strings.company.detailsHeading}</h3>
+
+            <label>
+              {strings.company.fileTitleLabel}
+              <input
+                type="text"
+                value={title}
+                disabled={saving}
+                placeholder={strings.company.fileTitlePlaceholder}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </label>
+
+            <div className="gm-grid-two">
+              <label>
+                {strings.company.issuerLabel}
+                <input
+                  type="text"
+                  value={issuer}
+                  disabled={saving}
+                  placeholder={strings.company.issuerPlaceholder}
+                  onChange={(e) => setIssuer(e.target.value)}
+                />
+              </label>
+
+              <label>
+                {strings.company.signedByLabel}
+                <input
+                  type="text"
+                  value={signedBy}
+                  disabled={saving}
+                  placeholder={strings.company.signedByPlaceholder}
+                  onChange={(e) => setSignedBy(e.target.value)}
+                />
+              </label>
+            </div>
+
+            <div className="gm-grid-two">
+              <label>
+                {strings.company.issueDateLabel}
+                <input
+                  type="date"
+                  value={issuedDay}
+                  disabled={saving}
+                  onChange={(e) => setIssuedDay(e.target.value)}
+                />
+              </label>
+
+              <label>
+                {strings.company.expiryDateLabel}
+                <input
+                  type="date"
+                  value={expiryDay}
+                  disabled={saving}
+                  onChange={(e) => setExpiryDay(e.target.value)}
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="gm-actions">
+            <Button disabled={saving} onClick={onClose}>
+              {strings.common.cancel}
+            </Button>
+            <Button type="submit" kind="primary" disabled={saving}>
+              {saving ? strings.common.saving : strings.common.save}
+            </Button>
+          </div>
+        </form>
+      )}
     </Dialog>
   );
 }

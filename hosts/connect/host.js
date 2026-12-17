@@ -68,6 +68,10 @@ export default {
     backends: {
       main: { kind: "worker" },
     },
-    drives: [{ slug: "powerhouse", name: "grant-management" }],
+    // Connect's own default drive is a plain "Powerhouse" drive that opens
+    // the generic Drive Explorer. Grant Management opens from the
+    // Switchboard's Grant Management drive (hosts/switchboard/host.js), which
+    // carries the app and its icon.
+    drives: [{ slug: "powerhouse", name: "Powerhouse" }],
   },
 };

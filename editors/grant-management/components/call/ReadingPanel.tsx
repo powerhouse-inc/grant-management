@@ -40,6 +40,7 @@ export type ReadingCheckShown = {
  */
 export function ReadingPanel({
   call,
+  powerBdUrl,
   deadline,
   share,
   fitBecause,
@@ -53,6 +54,8 @@ export function ReadingPanel({
   onCorrectDetails,
 }: {
   call: CallState;
+  /** The Power BD record a migrated lead came from, when any. */
+  powerBdUrl: string | null;
   /** Null when the call is not rolling and gives no deadline. */
   deadline: ListDeadline | null;
   share: OwnShare | null;
@@ -123,16 +126,29 @@ export function ReadingPanel({
       )}
 
       {call.summary && <p>{call.summary}</p>}
-      {call.url && (
-        <p>
-          <a
-            className="gm-call-link"
-            href={call.url}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            <ExternalLink size={14} aria-hidden /> {text.openCallPage}
-          </a>
+      {(call.url || powerBdUrl) && (
+        <p className="gm-row gm-wrap-row">
+          {call.url && (
+            <a
+              className="gm-call-link"
+              href={call.url}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              <ExternalLink size={14} aria-hidden /> {text.openCallPage}
+            </a>
+          )}
+          {powerBdUrl && (
+            <a
+              className="gm-call-link"
+              href={powerBdUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              <ExternalLink size={14} aria-hidden />{" "}
+              {text.openPowerBdRecord}
+            </a>
+          )}
         </p>
       )}
 

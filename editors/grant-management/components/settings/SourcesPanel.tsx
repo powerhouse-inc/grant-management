@@ -16,7 +16,7 @@ import { fill } from "../../lib/call/text.js";
 import { formatDayTime } from "../../lib/dates.js";
 import { GRANTS_SOURCES_QUERY } from "../../lib/grants-types.js";
 import type { GrantsSourcesData } from "../../lib/grants-types.js";
-import { createInCallsDrive, writeOnServer } from "../../lib/server.js";
+import { writeOnServer } from "../../lib/server.js";
 import type { ServerProblem } from "../../lib/server.js";
 import {
   SOURCE_PRESETS,
@@ -41,7 +41,7 @@ import type {
   SourceRow,
   SourceStatus,
 } from "../../lib/sources/status.js";
-import { useCallsDrive, useGrantsQuery } from "../../lib/use-grants.js";
+import { useGrantsQuery } from "../../lib/use-grants.js";
 import {
   Button,
   Callout,
@@ -49,6 +49,7 @@ import {
   SourceProblemBadge,
 } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
+import { useDriveCreate } from "../data/driveData.js";
 import { SourceDialog } from "./SourceDialog.js";
 
 const text = strings.settings;
@@ -171,18 +172,17 @@ type SourcesPanelProps = {
 };
 
 /**
- * The sources we watch. They live in the Grant calls drive on the server, so
- * the list comes from the subgraph and every change is written on the server.
+ * The sources we watch. They live in this drive on the server, so the list
+ * comes from the subgraph and every change is written on the server.
  */
 export function SourcesPanel({ driveId }: SourcesPanelProps) {
+  const { createDocument } = useDriveCreate();
   const [edits, setEdits] = useState<SourceEdit[]>([]);
   const sources = useGrantsQuery<GrantsSourcesData>(
     GRANTS_SOURCES_QUERY,
     { driveId },
     { refreshMs: edits.length > 0 ? CATCH_UP_MS : undefined },
   );
-  const callsDrive = useCallsDrive();
-
   const [dialog, setDialog] = useState<
     { mode: "add" } | { mode: "edit"; row: SourceRow } | null
   >(null);
@@ -202,7 +202,6 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
   const rows = sortSources(withEdits(listed ?? [], edits), nowMs);
   const offered = presetsNotAdded(SOURCE_PRESETS, rows);
   const problem: ServerProblem | undefined = sources.problem;
-  const noDrive = problem?.kind === "NO_CALLS_DRIVE";
 
   function remember(edit: SourceEdit) {
     setEdits((before) => [...before, edit]);
@@ -229,16 +228,15 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
     fail: (message: string) => void,
   ): Promise<boolean> {
     setBusy(key);
-    const created = await createInCallsDrive({
-      documentType: SOURCE_TYPE,
-      name: draft.title,
-    });
-    if (!created.ok) {
+    let id: string;
+    try {
+      id = await createDocument(draft.title, SOURCE_TYPE);
+    } catch (error) {
       setBusy(null);
-      fail(created.problem.message);
+      fail(error instanceof Error ? error.message : String(error));
       return false;
     }
-    const written = await writeOnServer(created.value.id, [
+    const written = await writeOnServer(id, [
       GrantSource.actions.setSource({
         title: draft.title,
         url: draft.url || null,
@@ -252,7 +250,7 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
       return false;
     }
     remember({
-      id: created.value.id,
+      id,
       title: draft.title,
       url: draft.url || null,
       reader: draft.reader,
@@ -316,7 +314,6 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
         </div>
         <Button
           kind="primary"
-          disabled={noDrive}
           onClick={() => {
             setDialogError(undefined);
             setDialog({ mode: "add" });
@@ -343,26 +340,10 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
           role="status"
           icon={<TriangleAlert size={18} aria-hidden />}
           action={
-            noDrive ? (
-              <Button
-                disabled={callsDrive.creating}
-                onClick={() => {
-                  setError(undefined);
-                  void callsDrive.create().then((made) => {
-                    if (made.ok) sources.reload();
-                    else setError(made.problem.message);
-                  });
-                }}
-              >
-                <Plus size={15} aria-hidden />
-                {text.createCallsDrive}
-              </Button>
-            ) : (
-              <Button onClick={sources.reload}>
-                <RefreshCw size={15} aria-hidden />
-                {strings.common.tryAgain}
-              </Button>
-            )
+            <Button onClick={sources.reload}>
+              <RefreshCw size={15} aria-hidden />
+              {strings.common.tryAgain}
+            </Button>
           }
         >
           {problem.message}
@@ -441,7 +422,7 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
         </div>
       )}
 
-      {!noDrive && offered.length > 0 && (
+      {offered.length > 0 && (
         <section className="gm-stack-sm" aria-label={text.sourcePresetsHeading}>
           <div>
             <h3>{text.sourcePresetsHeading}</h3>

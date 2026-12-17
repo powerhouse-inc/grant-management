@@ -67,7 +67,8 @@ a host, `ctx.clients` in a subgraph resolver). The single client object
 (`window.ph.reactorClient`, `module.client`) is the facade over both, kept
 for code that has not moved.
 
-The single project drive (`powerhouse`) is OWNED by the switchboard; standalone
-Connect has its own local copy; the `cli`/`desktop` compounds re-point Connect
-at the switchboard's — every drive it serves, plugin-created ones (Workflows)
-included, by `$map` over its `drives` output.
+The project's Grant Management drive (`grant-management`) is OWNED by the
+switchboard; standalone Connect keeps its own plain `powerhouse` default drive;
+the `cli`/`desktop` compounds re-point Connect at the switchboard's drives —
+every drive it serves, plugin-created ones (Workflows) included, by `$map` over
+its `drives` output.

@@ -1,0 +1,350 @@
+import { usePHToast, useRenownAuth } from "@powerhousedao/reactor-browser";
+import { Plus, ShieldAlert, Trash2, UserRound } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import {
+  LEVELS,
+  readAddress,
+  rosterRows,
+  type Answer,
+  type Grant,
+  type Level,
+  type RosterRow,
+} from "../../kit/access/access.js";
+import { fill } from "../../lib/call/text.js";
+import { formatDayHere } from "../../lib/dates.js";
+import type { SettingsPerson } from "../../lib/settings.js";
+import { Button, Callout, Dialog, Panel } from "../../ui/components.js";
+import { strings } from "../../ui/strings.js";
+import { askGrants, grantAccess, revokeAccess } from "../access/accessApi.js";
+import { useDriveBackend } from "../data/driveData.js";
+
+const text = strings.settings;
+
+type LoadState = "loading" | "ready" | "forbidden" | "error";
+
+/** A person's name when the settings list knows their address. */
+function nameOf(row: RosterRow, people: readonly SettingsPerson[]): string {
+  return (
+    people.find(
+      (person) => person.address?.toLowerCase() === row.address.toLowerCase(),
+    )?.name ?? row.short
+  );
+}
+
+/**
+ * Who may open and change this drive. The server answers only an admin of the
+ * drive, so a view-only or edit member sees why the list is closed to them.
+ */
+export function AccessPanel({
+  driveId,
+  people,
+}: {
+  driveId: string;
+  people: readonly SettingsPerson[];
+}) {
+  const backend = useDriveBackend();
+  const auth = useRenownAuth();
+  const toast = usePHToast();
+
+  const [state, setState] = useState<LoadState>("loading");
+  const [grants, setGrants] = useState<Grant[]>([]);
+  const [problem, setProblem] = useState<string>();
+  const [busy, setBusy] = useState(false);
+
+  const [adding, setAdding] = useState(false);
+  const [addressInput, setAddressInput] = useState("");
+  const [levelInput, setLevelInput] = useState<Level>("WRITE");
+  const [formError, setFormError] = useState<string>();
+
+  const [removing, setRemoving] = useState<RosterRow | null>(null);
+  const [removeError, setRemoveError] = useState<string>();
+
+  const base = backend?.base;
+  const applyAnswer = useCallback(
+    (answer: Answer<{ documentAccess: { permissions: Grant[] } }>) => {
+      if (answer.error !== undefined) {
+        setProblem(answer.forbidden ? undefined : answer.error);
+        setState(answer.forbidden ? "forbidden" : "error");
+        return;
+      }
+      setProblem(undefined);
+      setGrants(answer.data?.documentAccess.permissions ?? []);
+      setState("ready");
+    },
+    [],
+  );
+
+  const reload = useCallback(async () => {
+    if (!backend || !base || backend.driveId !== driveId) return;
+    applyAnswer(await askGrants(base, driveId));
+  }, [applyAnswer, backend, base, driveId]);
+
+  useEffect(() => {
+    if (!backend || !base || backend.driveId !== driveId) return;
+    let live = true;
+    void askGrants(base, driveId).then((answer) => {
+      if (live) applyAnswer(answer);
+    });
+    return () => {
+      live = false;
+    };
+  }, [applyAnswer, auth.address, backend, base, driveId]);
+
+  const rows = rosterRows(grants, auth.address);
+
+  async function handleAdd(e: FormEvent) {
+    e.preventDefault();
+    if (!base) return;
+    setFormError(undefined);
+    const parsed = readAddress(addressInput);
+    if ("problem" in parsed) {
+      setFormError(parsed.problem);
+      return;
+    }
+    setBusy(true);
+    const answer = await grantAccess(base, driveId, parsed.address, levelInput);
+    setBusy(false);
+    if (answer.error !== undefined) {
+      setFormError(answer.error);
+      return;
+    }
+    setAdding(false);
+    setAddressInput("");
+    toast?.(text.accessSaved, { type: "success" });
+    await reload();
+  }
+
+  async function handleLevel(row: RosterRow, next: Level) {
+    if (!base || busy || row.level === next) return;
+    setProblem(undefined);
+    setBusy(true);
+    const answer = await grantAccess(base, driveId, row.address, next);
+    setBusy(false);
+    if (answer.error !== undefined) {
+      setProblem(answer.error);
+      toast?.(answer.error, { type: "error" });
+      return;
+    }
+    toast?.(text.accessSaved, { type: "success" });
+    await reload();
+  }
+
+  async function handleRemove() {
+    if (!base || !removing) return;
+    setRemoveError(undefined);
+    setBusy(true);
+    const answer = await revokeAccess(base, driveId, removing.address);
+    setBusy(false);
+    if (answer.error !== undefined) {
+      setRemoveError(answer.error);
+      return;
+    }
+    setRemoving(null);
+    toast?.(text.accessRemoved, { type: "success" });
+    await reload();
+  }
+
+  return (
+    <Panel className="gm-stack">
+      <div className="gm-between">
+        <div>
+          <h2>{text.accessHeading}</h2>
+          <p className="gm-note">{text.accessNote}</p>
+        </div>
+        {state === "ready" && (
+          <Button
+            kind="primary"
+            disabled={busy}
+            onClick={() => {
+              setAddressInput("");
+              setLevelInput("WRITE");
+              setFormError(undefined);
+              setAdding(true);
+            }}
+          >
+            <Plus size={16} aria-hidden />
+            {text.accessAdd}
+          </Button>
+        )}
+      </div>
+
+      {problem !== undefined && (
+        <Callout
+          tone="red"
+          role="alert"
+          icon={<ShieldAlert size={18} aria-hidden />}
+        >
+          {problem}
+        </Callout>
+      )}
+
+      {state === "loading" && (
+        <p className="gm-note" role="status">
+          {text.accessLoading}
+        </p>
+      )}
+      {state === "forbidden" && (
+        <p className="gm-note">{text.accessAdminOnly}</p>
+      )}
+      {state === "error" && problem === undefined && (
+        <Callout
+          tone="red"
+          role="alert"
+          icon={<ShieldAlert size={18} aria-hidden />}
+        >
+          {text.accessUnavailable}
+        </Callout>
+      )}
+      {state === "ready" && rows.length === 0 && (
+        <p className="gm-note">{text.accessEmpty}</p>
+      )}
+
+      {state === "ready" && rows.length > 0 && (
+        <div className="gm-stack-sm">
+          {rows.map((row) => {
+            const name = nameOf(row, people);
+            return (
+              <article key={row.address} className="gm-list-item gm-stack-sm">
+                <div className="gm-between">
+                  <div className="gm-stack-sm" style={{ gap: "2px" }}>
+                    <div className="gm-row gm-wrap-row">
+                      <UserRound size={15} aria-hidden />
+                      <strong>{name}</strong>
+                      {name !== row.short && (
+                        <span className="gm-mono gm-note">{row.short}</span>
+                      )}
+                      {row.isYou && (
+                        <span className="gm-badge" data-tone="slate">
+                          {strings.access.you}
+                        </span>
+                      )}
+                    </div>
+                    <p className="gm-note">
+                      {fill(text.accessAdded, {
+                        day: formatDayHere(row.grantedAt),
+                        by: row.grantedBy,
+                      })}
+                    </p>
+                  </div>
+                  <div className="gm-row gm-wrap-row">
+                    <select
+                      aria-label={fill(text.accessLevelFor, {
+                        who: name,
+                      })}
+                      disabled={busy}
+                      value={row.level}
+                      onChange={(e) =>
+                        void handleLevel(row, e.target.value as Level)
+                      }
+                    >
+                      {LEVELS.map((level) => (
+                        <option key={level} value={level}>
+                          {strings.access.levels[level]}
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      kind="danger"
+                      disabled={busy}
+                      onClick={() => {
+                        setRemoveError(undefined);
+                        setRemoving(row);
+                      }}
+                    >
+                      <Trash2 size={15} aria-hidden />
+                      {text.accessRemove}
+                    </Button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {adding && (
+        <Dialog title={text.accessAddTitle} close={() => setAdding(false)}>
+          <form className="gm-stack" onSubmit={(e) => void handleAdd(e)}>
+            {formError !== undefined && (
+              <Callout
+                tone="red"
+                role="alert"
+                icon={<ShieldAlert size={18} aria-hidden />}
+              >
+                {formError}
+              </Callout>
+            )}
+            <label>
+              {text.accessAddressLabel}
+              <input
+                type="text"
+                required
+                className="gm-mono"
+                value={addressInput}
+                placeholder={text.accessAddressPlaceholder}
+                onChange={(e) => setAddressInput(e.target.value)}
+              />
+            </label>
+            <label>
+              {text.accessLevelLabel}
+              <select
+                value={levelInput}
+                onChange={(e) => setLevelInput(e.target.value as Level)}
+              >
+                {LEVELS.map((level) => (
+                  <option key={level} value={level}>
+                    {strings.access.levels[level]}
+                  </option>
+                ))}
+              </select>
+              <span className="gm-note">{text.accessLevelHint}</span>
+            </label>
+            <div className="gm-actions">
+              <Button disabled={busy} onClick={() => setAdding(false)}>
+                {strings.common.cancel}
+              </Button>
+              <Button type="submit" kind="primary" disabled={busy}>
+                {busy ? strings.common.saving : text.accessAdd}
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+
+      {removing !== null && (
+        <Dialog title={text.accessRemoveTitle} close={() => setRemoving(null)}>
+          <div className="gm-stack">
+            {removeError !== undefined && (
+              <Callout
+                tone="red"
+                role="alert"
+                icon={<ShieldAlert size={18} aria-hidden />}
+              >
+                {removeError}
+              </Callout>
+            )}
+            <p>
+              {fill(text.accessRemoveBody, {
+                who: nameOf(removing, people),
+              })}
+            </p>
+            <div className="gm-actions">
+              <Button disabled={busy} onClick={() => setRemoving(null)}>
+                {strings.common.cancel}
+              </Button>
+              <Button
+                kind="danger"
+                disabled={busy}
+                onClick={() => void handleRemove()}
+              >
+                <Trash2 size={15} aria-hidden />
+                {text.accessRemove}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </Panel>
+  );
+}

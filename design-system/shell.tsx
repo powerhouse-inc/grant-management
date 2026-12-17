@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Button, Dialog, Segment } from "./components.js";
+import { AgentMark } from "./chat.js";
 import { strings } from "./strings.js";
 
 export type ScreenId = "Now" | "Calls" | "Applications" | "Company" | "Settings";
@@ -186,6 +187,14 @@ type ShellProps = Preview & {
   actorRole: string;
   initials: string;
   onAddCall: () => void;
+  /** Whether the chat shows (full view or side panel). */
+  chatOpen?: boolean;
+  /** Opens or closes the chat the way the person last chose. */
+  onChat?: () => void;
+  /** The docked side panel, when the chat is open beside the screen. */
+  chat?: ReactNode;
+  /** The full-view chat, replacing the screen content while open. */
+  fullView?: ReactNode;
   children: ReactNode;
 };
 
@@ -198,6 +207,10 @@ export function GrantShell({
   actorRole,
   initials,
   onAddCall,
+  chatOpen = false,
+  onChat,
+  chat,
+  fullView,
   children,
   expanded,
   expand,
@@ -290,7 +303,13 @@ export function GrantShell({
     : strings.shell.fullView;
 
   return (
-    <div className={"ds-app" + (isRail ? " gs-collapsed" : "")}>
+    <div
+      className={
+        "ds-app" +
+        (isRail ? " gs-collapsed" : "") +
+        (chat ? " gm-live-shell--chat" : "")
+      }
+    >
       {!mobile && rail}
       {!mobile && (
         <aside className="gs-side" aria-label={strings.shell.sidebarLabel}>
@@ -346,6 +365,19 @@ export function GrantShell({
               <Plus />
               <span>{strings.shell.addCall}</span>
             </button>
+            {onChat ? (
+              <button
+                type="button"
+                className="gm-chat-entry"
+                aria-pressed={chatOpen}
+                aria-label={strings.chat.entry}
+                title={chatOpen ? strings.chat.closeAgent : strings.chat.entry}
+                onClick={onChat}
+              >
+                <AgentMark />
+                <span className="gm-chat-entry__label">{strings.chat.entry}</span>
+              </button>
+            ) : null}
             <button
               type="button"
               title={expandLabel}
@@ -356,10 +388,14 @@ export function GrantShell({
             </button>
           </div>
         </header>
-        <div className="gs-scroll" ref={scrollRef}>
-          {children}
+        <div
+          className={"gs-scroll" + (fullView ? " gs-scroll--fill" : "")}
+          ref={scrollRef}
+        >
+          {fullView ?? children}
         </div>
       </div>
+      {chat}
     </div>
   );
 }

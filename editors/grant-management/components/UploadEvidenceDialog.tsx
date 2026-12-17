@@ -1,8 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import {
-  addDocument,
-  dispatchActions,
   useAttachments,
   useAttachmentUpload,
   usePHToast,
@@ -23,6 +21,7 @@ import {
 } from "../lib/evidence.js";
 import type { KeptFile } from "../lib/evidence.js";
 import { Button, Callout, Dialog } from "../ui/components.js";
+import { useDriveCreate, useDriveWrite } from "./data/driveData.js";
 import { strings } from "../ui/strings.js";
 import { evidenceKinds } from "../ui/vocabulary.js";
 import type { EvidenceKind } from "../ui/vocabulary.js";
@@ -58,6 +57,8 @@ export function UploadEvidenceDialog({
   const auth = useRenownAuth();
   const toast = usePHToast();
   const signedIn = Boolean(auth.address);
+  const write = useDriveWrite();
+  const { createDocument } = useDriveCreate();
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [kind, setKind] = useState<EvidenceKind | "">("");
@@ -194,11 +195,10 @@ export function UploadEvidenceDialog({
         ? nextPersonalFileName(existingDocumentNames)
         : title.trim() || selectedFile.name;
 
-      const created = await addDocument(
-        driveId,
+      const createdId = await createDocument(
         docName,
         GrantEvidence.documentModel.global.id,
-        companyFolderId ?? undefined,
+        companyFolderId,
       );
 
       // 3. Dispatch setFile with kind, confidential and personal in one action.
@@ -245,9 +245,9 @@ export function UploadEvidenceDialog({
       );
 
       let rejectedMessage: string | undefined;
-      await dispatchActions(
+      await write.dispatchTo(
         actions,
-        created.id,
+        createdId,
         (errors) => {
           rejectedMessage = formatDispatchErrors(errors, { signedIn });
           setError(rejectedMessage);

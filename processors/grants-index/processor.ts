@@ -5,7 +5,7 @@
  *
  * There is one copy. Powerhouse makes a processor for every drive and each
  * receives the documents of all drives, so the factory builds this one only
- * for the Grant calls drive and it writes one namespace. It still sees the
+ * for the Grant Management drive and it writes one namespace. It still sees the
  * companies and applications of every company drive.
  *
  * It never throws. An error would stop the processor until an admin
@@ -97,7 +97,7 @@ export class GrantsIndex extends RelationalDbProcessor<DB> {
     for (const { operation, context } of operations) {
       const deleted = deletedDocumentId({ operation, context });
       if (deleted !== undefined) {
-        // The Grant calls drive is gone, and the index with it.
+        // The Grant Management drive is gone, and the index with it.
         if (deleted === this._driveId) {
           await this.dropNamespace();
           return;

@@ -1,9 +1,4 @@
-import {
-  addDocument,
-  useDocumentsInSelectedDrive,
-  useNodesInSelectedDrive,
-  useRenownAuth,
-} from "@powerhousedao/reactor-browser";
+import { useRenownAuth } from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
 import type { Action } from "document-model";
 import { GrantApplication } from "document-models/grant-application";
@@ -70,6 +65,12 @@ import { APPLICATION_TYPE } from "../../lib/now/add-call.js";
 import { grantsQuery } from "../../lib/server.js";
 import { shortAddress } from "../../lib/settings.js";
 import { useGrantsQuery } from "../../lib/use-grants.js";
+import {
+  useDriveCreate,
+  useDriveDocuments,
+  useDriveNodes,
+  useDriveWrite,
+} from "../data/driveData.js";
 import { Button, Callout, CallStatusBadge } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { AiRulePanel } from "./AiRulePanel.js";
@@ -207,8 +208,10 @@ function CallView({
   onWaiting: (waiting: boolean) => void;
 }) {
   const auth = useRenownAuth();
-  const rawDocuments = useDocumentsInSelectedDrive();
-  const rawNodes = useNodesInSelectedDrive();
+  const write = useDriveWrite();
+  const { createDocument } = useDriveCreate();
+  const rawDocuments = useDriveDocuments();
+  const rawNodes = useDriveNodes();
   const now = useNow();
   const signedIn = Boolean(auth.address);
 
@@ -376,7 +379,7 @@ function CallView({
     }
     const built = build(make);
     if (!built.ok) return Promise.resolve(built.message);
-    return sendToApplication(shownApplicationId, built.action, signedIn);
+    return sendToApplication(write, shownApplicationId, built.action, signedIn);
   }
 
   async function toCall(make: () => Action): Promise<Refusal> {
@@ -483,13 +486,12 @@ function CallView({
               return { ok: true, id: untied.current };
             }
             try {
-              const node = await addDocument(
-                driveId,
+              const id = await createDocument(
                 name,
                 APPLICATION_TYPE,
-                entry.folderId ?? undefined,
+                entry.folderId,
               );
-              return { ok: true, id: node.id };
+              return { ok: true, id };
             } catch (error) {
               return {
                 ok: false,
@@ -500,7 +502,7 @@ function CallView({
           setCall: (id, input) => {
             const built = build(() => GrantApplication.actions.setCall(input));
             return built.ok
-              ? sendToApplication(id, built.action, signedIn)
+              ? sendToApplication(write, id, built.action, signedIn)
               : Promise.resolve(built.message);
           },
         },
@@ -527,6 +529,7 @@ function CallView({
       // `setCall` takes no lead's name, so a partner's lead is set right after.
       if (wanted.role === "PARTNER" && wanted.leadName !== "") {
         const refused = await sendToApplication(
+          write,
           id,
           GrantApplication.actions.setApplicant(wanted),
           signedIn,
@@ -534,6 +537,7 @@ function CallView({
         if (refused !== null) return refused;
       }
       const refused = await sendToApplication(
+        write,
         id,
         GrantApplication.actions.requestRefresh({ at: nowIso() }),
         signedIn,
@@ -684,6 +688,7 @@ function CallView({
 
       <ReadingPanel
         call={call}
+        powerBdUrl={found.powerBdUrl ?? null}
         deadline={deadline}
         share={share}
         fitBecause={fit?.because ?? null}
@@ -923,6 +928,7 @@ function CallView({
               if (refused !== null) return refused;
               // The stage is "considering" again, so the checks can be asked for.
               const refresh = await sendToApplication(
+                write,
                 shownApplicationId,
                 GrantApplication.actions.requestRefresh({ at: nowIso() }),
                 signedIn,

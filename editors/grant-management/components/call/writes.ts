@@ -6,16 +6,17 @@
  * Both answer the same way: null when the change applied, or the refusal
  * in plain words. A refusal is never dropped.
  */
-import { dispatchActions } from "@powerhousedao/reactor-browser";
 import type { Action } from "document-model";
 import { formatDispatchErrors } from "../../lib/errors.js";
 import { writeOnServer } from "../../lib/server.js";
 import { strings } from "../../ui/strings.js";
+import type { DriveWrite } from "../data/driveData.js";
 
 export type Refusal = string | null;
 
 /** Applies actions to an application in the company drive. */
 export async function sendToApplication(
+  write: DriveWrite,
   applicationId: string,
   actions: Action | Action[],
   signedIn: boolean,
@@ -25,7 +26,7 @@ export async function sendToApplication(
     landed: false,
   };
   try {
-    const document = await dispatchActions(
+    await write.dispatchTo(
       actions,
       applicationId,
       (errors) => {
@@ -36,8 +37,7 @@ export async function sendToApplication(
       },
     );
     if (heard.refusal !== null) return heard.refusal;
-    // Neither callback ran and no document came back: nothing was written.
-    return heard.landed || document ? null : strings.errors.notSaved;
+    return heard.landed ? null : strings.errors.notSaved;
   } catch (error) {
     return formatDispatchErrors(
       [error instanceof Error ? error : new Error(String(error))],

@@ -7,7 +7,7 @@
  * still waits for. `REQUEST_FILE_READING` reads an evidence file. It answers
  * through the models' own operations, `setFileCopy` and `setFileText`.
  *
- * There is one copy, built for the Grant calls drive, with one namespace.
+ * There is one copy, built for the Grant Management drive, with one namespace.
  * It still receives the evidence of every company drive.
  *
  * It never throws, because an error stops a processor until an admin
@@ -95,7 +95,7 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
   }: OperationWithContext): Promise<boolean> {
     const deleted = deletedDocumentId({ operation, context });
     if (deleted !== undefined) {
-      // The Grant calls drive is gone, and the pages with it.
+      // The Grant Management drive is gone, and the pages with it.
       if (deleted === this._driveId) {
         await this.dropNamespace();
         return true;

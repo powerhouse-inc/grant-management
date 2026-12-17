@@ -140,6 +140,7 @@ export type GrantsCall<State = Record<string, unknown>> = {
   fits: GrantsFit[];
   pastAwards: GrantsPastAward[];
   earlierDecisions: GrantsEarlierDecision[];
+  powerBdUrl: string | null;
 };
 
 export type GrantsPage = {
@@ -211,6 +212,7 @@ export const GRANTS_CALL_QUERY = `query GrantsCall($driveId: String!, $callId: S
     fits { companyId fits because callVersion }
     pastAwards { id company project amount year url page }
     earlierDecisions { applicationId callId callTitle companyId stage go reason decidedAt missedWhy submittedAt funded resultReason resultOn }
+    powerBdUrl
   }
 }`;
 export type GrantsCallData<State = Record<string, unknown>> = {

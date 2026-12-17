@@ -54,6 +54,10 @@ async function createSwitchboard() {
     ["northwind", "drive-northwind"],
   ]);
   const deleted = new Set<string>();
+  const relationships = new Map<
+    string,
+    Array<{ metadata?: Record<string, unknown> }>
+  >();
 
   const read = {
     get: vi.fn((id: string) => {
@@ -77,6 +81,9 @@ async function createSwitchboard() {
             ),
         ),
       }),
+    ),
+    getOutgoingRelationshipEdges: vi.fn((id: string, _type?: string) =>
+      Promise.resolve({ results: relationships.get(id) ?? [] }),
     ),
   };
   const subgraph = {
@@ -221,7 +228,7 @@ async function createSwitchboard() {
 
   const host = () =>
     switchboardHost(subgraph as never, request as never, () => NOW);
-  return { host, subgraph, read, stored, denied, access, deleted, index };
+  return { host, subgraph, read, stored, denied, access, deleted, index, relationships };
 }
 
 describe("switchboardHost", () => {
@@ -340,6 +347,22 @@ describe("switchboardHost", () => {
       }),
     ]);
     expect(await host().settingsFor("call-1")).toEqual([]);
+  });
+
+  it("reads the Power BD link a migrated call keeps, when it is a web link", async () => {
+    const { host, relationships } = await createSwitchboard();
+
+    expect(await host().powerBdUrl("call-1")).toBeNull();
+    relationships.set("call-1", [
+      { metadata: { url: "https://connect.example/d/powerhouse/opp-1" } },
+    ]);
+    expect(await host().powerBdUrl("call-1")).toBe(
+      "https://connect.example/d/powerhouse/opp-1",
+    );
+    relationships.set("call-1", [{ metadata: { url: "not a link" } }]);
+    expect(await host().powerBdUrl("call-1")).toBeNull();
+    relationships.set("call-1", [{ metadata: { url: 7 } }]);
+    expect(await host().powerBdUrl("call-1")).toBeNull();
   });
 
   it("uses the clock unless a test gives one", async () => {

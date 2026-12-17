@@ -14,7 +14,7 @@ import type { Fetch } from "./http.js";
 
 export const ERASURE_TIMEOUT_MS = 30_000;
 
-const MUTATION = `mutation EraseDeletedDocument($ids: [String!]!) {
+const MUTATION = `mutation EraseDeletedDocument($ids: [ID!]!) {
   requestErasure(ids: $ids) { requestId status }
 }`;
 

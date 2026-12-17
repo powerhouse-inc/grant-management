@@ -4,7 +4,7 @@ import { mailOutbox } from "../adapters/mail-outbox.js";
 import { modelPort } from "../adapters/model-http.js";
 import { pagesPort } from "../adapters/pages.js";
 import { undosPort } from "../adapters/undos.js";
-import { vaultPort } from "../adapters/vault-graphql.js";
+import { searchVariants, vaultPort } from "../adapters/vault-graphql.js";
 import {
   MAX_FILE_BYTES,
   MAX_PAGE_BYTES,
@@ -219,16 +219,43 @@ describe("the vault adapter", () => {
     title: `Note ${id}`,
     content: `Text of ${id}`,
     topics: ["product"],
+    documentType: "bai/knowledge-note",
+    status: "CANONICAL",
     ...over,
   });
 
-  it("searches with a query, the key as a bearer token, and no mutation", async () => {
+  it("searches by meaning first, filters to canonical notes, and never mutates", async () => {
     const { fetch, sent } = net({
       body: JSON.stringify({
         data: {
-          knowledgeGraphFullSearch: [
-            node("n1"),
-            node("n2", { title: null, content: null, topics: null }),
+          knowledgeGraphSemanticSearch: [
+            { node: node("n1") },
+            {
+              node: node("n2", {
+                title: null,
+                content: null,
+                topics: null,
+              }),
+            },
+            { node: node("draft", { status: "DRAFT" }) },
+            { node: node("review", { status: "IN_REVIEW" }) },
+            { node: node("archived", { status: "ARCHIVED" }) },
+            { node: node("claim", { documentType: "bai/research-claim" }) },
+            { node: node("tension", { documentType: "bai/tension", status: "OPEN" }) },
+            {
+              node: node("observation", {
+                documentType: "bai/observation",
+                status: "PENDING",
+              }),
+            },
+            { node: node("moc", { documentType: "bai/moc", status: "MOC" }) },
+            {
+              node: node("scope", {
+                documentType: "powerhouse/scopeofwork",
+                status: "SCOPE",
+              }),
+            },
+            { node: node("wbs", { documentType: "bai/wbs", status: "WBS" }) },
           ],
         },
       }),
@@ -237,10 +264,11 @@ describe("the vault adapter", () => {
       { url: "https://vault.example/graphql", key: "vault-key" },
       fetch,
     );
-    expect(await port.search("vault", "Northwind Tools", 8)).toEqual([
+    expect(await port.search("vault", "Northwind Tools", 2)).toEqual([
       { id: "n1", title: "Note n1", topics: ["product"], text: "Text of n1" },
       { id: "n2", title: "", topics: [], text: "" },
     ]);
+    expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
       url: "https://vault.example/graphql",
       method: "POST",
@@ -253,13 +281,89 @@ describe("the vault adapter", () => {
     expect(body.variables).toEqual({
       driveId: "vault",
       query: "Northwind Tools",
-      limit: 8,
+      limit: 2,
     });
     expect(body.query).toMatch(/^query /);
+    expect(body.query).toContain("knowledgeGraphSemanticSearch");
+    expect(body.query).toContain("mode: SEMANTIC");
     expect(body.query).not.toContain("mutation");
   });
 
-  it("reads notes by id in batches of 25, and leaves out a missing one", async () => {
+  it("falls back to the phrase and its useful words when the vault has no semantic search", async () => {
+    const { fetch, sent } = net(
+      {
+        body: JSON.stringify({
+          errors: [
+            {
+              message:
+                'Cannot query field "knowledgeGraphSemanticSearch" on type "Query".',
+            },
+          ],
+        }),
+      },
+      {
+        body: JSON.stringify({
+          data: {
+            q0: [node("n1")],
+            q1: [node("n2"), node("draft", { status: "DRAFT" })],
+            q2: [node("n3")],
+            q3: [node("n1"), node("n4")],
+          },
+        }),
+      },
+    );
+    const notes = await vaultPort(
+      { url: "https://vault.example/graphql", key: "vault-key" },
+      fetch,
+    ).search("vault", "Northwind Tools d.o.o.", 8);
+    expect(notes.map((note) => note.id)).toEqual(["n1", "n2", "n3", "n4"]);
+    expect(sent).toHaveLength(2);
+    const body = JSON.parse(sent[1].body ?? "{}") as {
+      query: string;
+      variables: Record<string, unknown>;
+    };
+    expect(body.query).not.toContain("mutation");
+    expect(body.query).toContain(
+      "q0: knowledgeGraphFullSearch(driveId: $driveId, query: $q0, limit: $limit)",
+    );
+    expect(body.variables).toEqual({
+      driveId: "vault",
+      limit: 8,
+      q0: "Northwind Tools d.o.o.",
+      q1: "Northwind Tools",
+      q2: "Northwind",
+      q3: "Tools",
+    });
+  });
+
+  it("keeps semantic hits first and fills the rest from word search", async () => {
+    const { fetch, sent } = net(
+      {
+        body: JSON.stringify({
+          data: {
+            knowledgeGraphSemanticSearch: [{ node: node("meaning") }],
+          },
+        }),
+      },
+      {
+        body: JSON.stringify({
+          data: {
+            q0: [node("meaning")],
+            q1: [],
+            q2: [node("words")],
+          },
+        }),
+      },
+    );
+    const notes = await vaultPort(
+      { url: "https://vault.example/graphql" },
+      fetch,
+    ).search("vault", "Northwind Tools", 8);
+    expect(notes.map((note) => note.id)).toEqual(["meaning", "words"]);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("reads notes by id in batches of 25, leaving out missing and non-note records", async () => {
     const ids = Array.from({ length: 27 }, (_, n) => `n${n}`);
     const { fetch, sent } = net(
       {
@@ -267,7 +371,10 @@ describe("the vault adapter", () => {
           data: Object.fromEntries(
             ids
               .slice(0, 25)
-              .map((id, i) => [`n${i}`, i === 3 ? null : node(id)]),
+              .map((id, i) => [
+                `n${i}`,
+                i === 3 ? null : i === 4 ? node(id, { status: "DRAFT" }) : node(id),
+              ]),
           ),
         }),
       },
@@ -277,8 +384,9 @@ describe("the vault adapter", () => {
       { url: "https://vault.example/graphql" },
       fetch,
     ).notes("vault", ids);
-    expect(notes).toHaveLength(26);
+    expect(notes).toHaveLength(25);
     expect(notes.map((note) => note.id)).not.toContain("n3");
+    expect(notes.map((note) => note.id)).not.toContain("n4");
     expect(sent).toHaveLength(2);
     expect(sent[0].headers).toEqual({ "Content-Type": "application/json" });
     const body = JSON.parse(sent[1].body ?? "{}") as {
@@ -318,9 +426,54 @@ describe("the vault adapter", () => {
         "n1",
       ]),
     ).rejects.toThrow("The knowledge vault refused the query: Forbidden");
+    await expect(
+      port({ body: '{"errors":[{"message":"Forbidden"}]}' }).search(
+        "vault",
+        "words",
+        5,
+      ),
+    ).rejects.toThrow("The knowledge vault refused the query: Forbidden");
     await expect(port({ body: "{}" }).notes("vault", ["n1"])).rejects.toThrow(
       "no data",
     );
+  });
+});
+
+describe("vault search variants", () => {
+  it("asks the phrase, the phrase without a company form, and its useful words", () => {
+    expect(searchVariants("Northwind Tools d.o.o.")).toEqual([
+      { text: "Northwind Tools d.o.o.", weight: 4 },
+      { text: "Northwind Tools", weight: 3 },
+      { text: "Northwind", weight: 1 },
+      { text: "Tools", weight: 1 },
+    ]);
+  });
+
+  it("keeps long combined prompts to the useful words", () => {
+    const variants = searchVariants(
+      "Northwind Tools headcount brief for the Lisbon workshop",
+    );
+    expect(variants[0]?.text).toBe(
+      "Northwind Tools headcount brief for the Lisbon workshop",
+    );
+    expect(variants.slice(1).map((variant) => variant.text)).toEqual(
+      expect.arrayContaining([
+        "Northwind",
+        "headcount",
+        "workshop",
+        "Lisbon",
+        "Tools",
+        "brief",
+      ]),
+    );
+    expect(variants.map((variant) => variant.text)).not.toContain("for");
+    expect(variants.map((variant) => variant.text)).not.toContain("the");
+  });
+
+  it("asks nothing for empty or punctuation-only text", () => {
+    expect(searchVariants("")).toEqual([]);
+    expect(searchVariants("  ")).toEqual([]);
+    expect(searchVariants("— —")).toEqual([]);
   });
 });
 
@@ -695,6 +848,7 @@ describe("the erasure adapter", () => {
       query: string;
       variables: object;
     };
+    expect(body.query).toContain("$ids: [ID!]!");
     expect(body.query).toContain("requestErasure(ids: $ids)");
     expect(body.variables).toEqual({ ids: ["evidence-1"] });
   });

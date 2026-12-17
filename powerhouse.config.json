@@ -10,7 +10,18 @@
   "reactor": {
     "port": 7179
   },
-  "packages": [],
+  "packages": [
+    {
+      "packageName": "@powerhousedao/knowledge-note",
+      "version": "1.0.54-dev.61",
+      "provider": "local"
+    },
+    {
+      "packageName": "@powerhousedao/power-bd",
+      "version": "1.0.26",
+      "provider": "local"
+    }
+  ],
   "packageRegistryUrl": "https://registry.vetra.io",
   "connect": {
     "branding": {
@@ -79,7 +90,10 @@
     }
   },
   "vetra": {
-    "connectPort": 2179
+    "connectPort": 2179,
+    "previewDrive": {
+      "app": "grant-management"
+    }
   },
   "assistant": {
     "port": 4910
