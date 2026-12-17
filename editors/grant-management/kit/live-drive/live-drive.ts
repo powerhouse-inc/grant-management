@@ -8,6 +8,7 @@
 import type { Action, PHDocument } from "document-model";
 import { asNode } from "../drive/server-drive.js";
 import type { NodeLike } from "../drive-plan.js";
+import { inOrder } from "./in-order.js";
 
 /** What the live copy needs from the drive's server. */
 export interface DriveSource {
@@ -222,7 +223,8 @@ export function createLiveDrive(driveId: string, source: DriveSource) {
 
   /** Writes to a document on the server and takes the result in at once. */
   async function write(id: string, actions: readonly Action[]) {
-    const document = await source.execute(id, actions);
+    // Keep the caller's order: the server sorts one write's actions by time.
+    const document = await source.execute(id, inOrder(actions));
     if (id === driveId) await takeTree(document, false);
     else takeRecords([document]);
     return { document, rejected: rejectedActions(document, actions) };

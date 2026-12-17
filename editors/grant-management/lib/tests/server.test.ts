@@ -120,13 +120,22 @@ describe("problemOf", () => {
     expect(problemOf(new Error("Unauthorized"), true).kind).toBe("FORBIDDEN");
   });
 
-  it("gives a refused change with the reducer's reason", () => {
+  it("gives a refused change with the reducer's reason in the app's words", () => {
     expect(
       problemOf(
-        graphql("OPERATION_REJECTED", "Only a decider may do this."),
+        graphql("OPERATION_REJECTED", "Only a person who may decide can do this."),
         true,
       ),
-    ).toEqual({ kind: "REJECTED", message: "Only a decider may do this." });
+    ).toEqual({
+      kind: "REJECTED",
+      message: "Only a person who may decide can do this.",
+    });
+    expect(
+      problemOf(graphql("OPERATION_REJECTED", "No person has id p-9."), true),
+    ).toEqual({
+      kind: "REJECTED",
+      message: "That person is no longer on the list. Reload to see the latest.",
+    });
     expect(problemOf(graphql("OPERATION_REJECTED", ""), true)).toEqual({
       kind: "REJECTED",
       message: "The change was refused.",
@@ -411,7 +420,7 @@ describe("writeOnServer", () => {
           Promise.resolve(
             answered([
               { action: { id: "older" }, error: "An older refusal." },
-              { action: { id: "a-1" }, error: "Only a decider may do this." },
+              { action: { id: "a-1" }, error: "No date of the call has id d-4." },
               { action: { id: "a-2" } },
             ]),
           ),
@@ -421,7 +430,10 @@ describe("writeOnServer", () => {
       await writeOnServer("call-1", [action("a-1"), action("a-2")]),
     ).toEqual({
       ok: false,
-      problem: { kind: "REJECTED", message: "Only a decider may do this." },
+      problem: {
+        kind: "REJECTED",
+        message: "That date is no longer on the call. Reload to see the latest.",
+      },
     });
   });
 
@@ -433,7 +445,7 @@ describe("writeOnServer", () => {
     });
     expect(await writeOnServer("call-1", [action("a-1")])).toMatchObject({
       ok: false,
-      problem: { kind: "REJECTED", message: "Refused." },
+      problem: { kind: "REJECTED", message: "The change was rejected." },
     });
   });
 

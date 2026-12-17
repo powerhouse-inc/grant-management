@@ -50,6 +50,7 @@ import {
   Landmark,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { strings } from "./strings.js";
 
 export type Tone = "slate" | "blue" | "purple" | "red" | "amber" | "green";
 export type VocabEntry = readonly [
@@ -249,7 +250,7 @@ export const findingBlocking: VocabEntry = [
   "Blocks the package",
   "red",
   ShieldAlert,
-  "This finding must be fixed or dismissed with a reason before packaging.",
+  "Fix the fault, then run the checks again. The finding closes only when the checks no longer report it, and the package to submit waits until then.",
 ];
 
 export const callStatuses = {
@@ -512,14 +513,15 @@ export function stageLabel(
   role?: Role,
   decision?: "funded" | "not_funded",
 ): string {
+  const words = strings.applications.stageLabels;
   if (stage === "SUBMITTED" && role === "PARTNER") {
-    return "Handed to the lead";
+    return words.handedToLead;
   }
   if (stage === "DECIDED" && decision === "funded") {
-    return "Decided · Funded";
+    return words.decidedFunded;
   }
   if (stage === "DECIDED" && decision === "not_funded") {
-    return "Decided · Not funded";
+    return words.decidedNotFunded;
   }
   return applicationStages[stage][0];
 }

@@ -156,6 +156,24 @@ describe("nextNeed", () => {
       });
     },
   );
+
+  it("asks for the keep-files date after a win, as the Application screen does", () => {
+    const won = { result: { funded: true } };
+    expect(nextNeed(application("a", "DECIDED", won)).code).toBe(
+      "SET_KEEP_FILES",
+    );
+    expect(
+      nextNeed(
+        application("a", "DECIDED", {
+          ...won,
+          keepFilesUntil: "2031-12-31T00:00:00.000Z",
+        }),
+      ).code,
+    ).toBe("NOTHING");
+    expect(
+      nextNeed(application("a", "DECIDED", { result: { funded: false } })).code,
+    ).toBe("NOTHING");
+  });
 });
 
 describe("nextDate", () => {

@@ -55,7 +55,7 @@ export class GrantsSubgraph extends Subgraph {
       }),
       schema.query("grantsCalls", {
         description:
-          "Open calls by deadline, or the ones ruled out for the drive's companies, with the reasons.",
+          "Open calls by deadline, the ones ruled out for the drive's companies with the reasons, or the ones that are over.",
         args: {
           driveId: ph.String({ required: true }),
           text: ph.String({

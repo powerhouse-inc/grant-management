@@ -349,6 +349,39 @@ describe("Grant Application v1 setup: setDecideBy", () => {
     expect(reopened.state.global.cutOff?.at).toBe(at(28));
   });
 
+  it("empties the go and the missed reason when it reopens a missed application", () => {
+    const missedAfterGo = run(
+      missed(preparing()),
+      bob(actions.explainMissed({ why: "Nobody had time." })),
+    );
+    expect(missedAfterGo.state.global.decision?.go).toBe(true);
+    const reopen = actions.setDecideBy({
+      cutOff: { ...cutOff, dateId: "date-2", at: at(28) },
+      decideBy: at(24),
+    });
+    refused(missedAfterGo, reopen, NotAllowed);
+    refused(missedAfterGo, job(reopen), NotAllowed);
+    refused(missedAfterGo, carol(reopen), NotAllowed);
+    const reopened = run(missedAfterGo, bob(reopen));
+    expect(reopened.state.global.stage).toBe("CONSIDERING");
+    expect(reopened.state.global.decision).toBeNull();
+    expect(reopened.state.global.missedWhy).toBeNull();
+    const goAgain = run(
+      reopened,
+      alice(actions.decide({ go: true, reason: "Still a fit.", at: at(22) })),
+    );
+    expect(goAgain.state.global.stage).toBe("PREPARING");
+    expect(goAgain.state.global.decision?.reason).toBe("Still a fit.");
+  });
+
+  it("keeps the decision when the date changes without reopening", () => {
+    const document = run(
+      preparing(),
+      bob(actions.setDecideBy({ decideBy: at(4) })),
+    );
+    expect(document.state.global.decision?.go).toBe(true);
+  });
+
   it("reopens an application missed without a deadline once it has one", () => {
     const document = run(
       utils.createDocument(),

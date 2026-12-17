@@ -4,8 +4,9 @@
  * fault that would get the application rejected blocks the final package.
  * No model takes part, so these run where AI is banned too.
  */
-import { checkBudget } from "./check-budget.js";
+import { checkBudget, codeFinding } from "./check-budget.js";
 import type { BudgetLine, CodeFinding } from "./check-budget.js";
+import type { FindingCheck, FindingParams } from "./finding-text.js";
 import type { RuleAward, RuleCutOff } from "./types.js";
 import { addDays, inZone } from "./zones.js";
 
@@ -38,7 +39,10 @@ export type RuleRequirement = Asked & {
 
 export type RuleEvidence = {
   kind: string | null;
+  /** The file's own name. Its extension is checked; a personal file's name is never put in a finding. */
   fileName: string | null;
+  /** A personal file is named in a finding only as "a personal file". */
+  personal?: boolean | null;
   issuer: string | null;
   issuedOn: string | null;
   validUntil: string | null;
@@ -96,11 +100,11 @@ export function checkApplication(input: CheckInput): CodeFinding[] {
   const { application, call, company } = input;
   const findings: CodeFinding[] = [];
   const add = (
-    check: string,
+    check: FindingCheck,
     blocks: boolean,
     rowId: string | null,
-    text: string,
-  ) => findings.push({ check, blocks, rowId, text });
+    params: FindingParams = {},
+  ) => findings.push(codeFinding(check, blocks, rowId, params));
 
   // The day proof must still hold on: the deadline's day where the funder is, or today when there is none.
   const cutOff = application.cutOff;
@@ -126,81 +130,59 @@ export function checkApplication(input: CheckInput): CodeFinding[] {
       requirement?.gone === true
     )
       continue;
-    const label =
-      requirement === undefined ? "This item" : `Item ${requirement.number}`;
+    const item = { number: requirement?.number ?? null };
 
     if (
       banned &&
       row.statements.some((statement) => statement.madeBy === "MODEL")
     ) {
-      add(
-        "ai.banned-text",
-        true,
-        row.id,
-        `${label} holds text written by AI, and this funder bans AI.`,
-      );
+      add("ai.banned-text", true, row.id, item);
     }
     if (row.mandatory && row.state !== "CONFIRMED") {
-      add(
-        "row.missing",
-        true,
-        row.id,
-        `${label} is required and isn't confirmed.`,
-      );
+      add("row.missing", true, row.id, item);
     }
 
     const files: RuleEvidence[] = [];
     for (const evidenceId of row.evidenceIds) {
       if (!Object.hasOwn(input.evidence, evidenceId)) {
-        add(
-          "evidence.missing",
-          true,
-          row.id,
-          `${label} points at a file that is gone.`,
-        );
+        add("evidence.missing", true, row.id, item);
         continue;
       }
       const file = input.evidence[evidenceId];
       files.push(file);
-      const title = file.fileName ?? "A file";
+      const named = { file: file.fileName, personal: file.personal === true };
       if (
         file.validUntil != null &&
         file.validUntil.slice(0, 10) < deadlineDay
       ) {
-        add(
-          "evidence.expired",
-          true,
-          row.id,
-          `${title} expires on ${file.validUntil.slice(0, 10)}, before the deadline on ${deadlineDay}.`,
-        );
+        add("evidence.expired", true, row.id, {
+          ...named,
+          expires: file.validUntil.slice(0, 10),
+          deadline: deadlineDay,
+        });
       }
       if (asked.maxAgeDays != null) {
         if (file.issuedOn == null) {
-          add(
-            "evidence.no-issue-date",
-            false,
-            row.id,
-            `${title} has no issue date, so its age can't be checked against the ${asked.maxAgeDays} days allowed.`,
-          );
+          add("evidence.no-issue-date", false, row.id, {
+            ...named,
+            days: asked.maxAgeDays,
+          });
         } else if (addDays(file.issuedOn, asked.maxAgeDays) < deadlineDay) {
-          add(
-            "evidence.too-old",
-            true,
-            row.id,
-            `${title} was issued on ${file.issuedOn.slice(0, 10)}, more than ${asked.maxAgeDays} days before the deadline.`,
-          );
+          add("evidence.too-old", true, row.id, {
+            ...named,
+            issued: file.issuedOn.slice(0, 10),
+            days: asked.maxAgeDays,
+          });
         }
       }
       if (asked.kind === "DECLARATION" || file.kind === "SIGNED_FORM") {
         if (!file.signedBy?.trim()) {
-          add("evidence.unsigned", true, row.id, `${title} isn't signed.`);
+          add("evidence.unsigned", true, row.id, named);
         } else if (!signers.includes(name(file.signedBy))) {
-          add(
-            "evidence.wrong-signer",
-            true,
-            row.id,
-            `${title} is signed by ${file.signedBy}, who isn't listed as a signer of the company.`,
-          );
+          add("evidence.wrong-signer", true, row.id, {
+            ...named,
+            signer: file.signedBy,
+          });
         }
       }
       const formats = (asked.formats ?? []).map((format) =>
@@ -210,44 +192,39 @@ export function checkApplication(input: CheckInput): CodeFinding[] {
         .split(".")
         .at(-1) as string;
       if (formats.length > 0 && !formats.includes(extension)) {
-        add(
-          "evidence.wrong-format",
-          true,
-          row.id,
-          `${title} must be one of: ${formats.join(", ")}.`,
-        );
+        add("evidence.wrong-format", true, row.id, {
+          ...named,
+          formats: formats.join(", "),
+        });
       }
     }
 
     if (asked.limit != null && asked.limitUnit != null) {
       const used = size(row, asked.limitUnit, files);
       if (used > asked.limit) {
-        add(
-          "row.over-limit",
-          true,
-          row.id,
-          `${label} is ${used} ${asked.limitUnit.toLowerCase()} long. The limit is ${asked.limit}.`,
-        );
+        add("row.over-limit", true, row.id, {
+          ...item,
+          used,
+          unit: asked.limitUnit,
+          limit: asked.limit,
+        });
       }
     }
     if (asked.copies != null) {
       if (files.length < asked.copies) {
-        add(
-          "row.too-few-copies",
-          true,
-          row.id,
-          `${label} needs ${asked.copies} files and has ${files.length}.`,
-        );
+        add("row.too-few-copies", true, row.id, {
+          ...item,
+          copies: asked.copies,
+          count: files.length,
+        });
       } else if (
         new Set(files.map((file) => name(file.issuer ?? ""))).size <
         asked.copies
       ) {
-        add(
-          "row.same-supplier",
-          true,
-          row.id,
-          `${label} needs ${asked.copies} files from ${asked.copies} different issuers.`,
-        );
+        add("row.same-supplier", true, row.id, {
+          ...item,
+          copies: asked.copies,
+        });
       }
     }
   }
@@ -256,12 +233,7 @@ export function checkApplication(input: CheckInput): CodeFinding[] {
     banned &&
     application.judgements.some((judgement) => judgement.madeBy === "MODEL")
   ) {
-    add(
-      "ai.banned-judgement",
-      true,
-      null,
-      "A condition was judged by AI, and this funder bans AI.",
-    );
+    add("ai.banned-judgement", true, null);
   }
 
   findings.push(

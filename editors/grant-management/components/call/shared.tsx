@@ -1,10 +1,16 @@
 import { usePHToast } from "@powerhousedao/reactor-browser";
-import { BookOpenText, LockKeyhole, ShieldAlert } from "lucide-react";
+import {
+  BookOpenText,
+  LockKeyhole,
+  NotebookPen,
+  ShieldAlert,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { PageRef } from "../../lib/call/judgements.js";
 import type { Allowed, WhyNot } from "../../lib/call/stage-actions.js";
 import { fill } from "../../lib/call/text.js";
+import { isPowerBdNote } from "../../lib/powerbd/convert.js";
 import type { CallFile, CallQuote } from "../../lib/call/types.js";
 import { Button, Callout } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
@@ -95,7 +101,10 @@ export function Locked({ allowed }: { allowed: Allowed }) {
   );
 }
 
-/** The funder's exact words, with the file and page they are on and a way to see that page. */
+/**
+ * The funder's exact words, with the file and page they are on and a way to
+ * see that page. A note brought over from Power BD is shown as our note.
+ */
 export function QuoteBlock({
   quote,
   files,
@@ -111,6 +120,19 @@ export function QuoteBlock({
 }) {
   if (!quote || quote.words.trim() === "") {
     return <p className="gm-note">{text.noQuote}</p>;
+  }
+  if (isPowerBdNote(quote)) {
+    // Our own team's words: shown as a note, never as the funder's quote.
+    return (
+      <div className="gm-stack-sm">
+        <span className="gm-badge gm-badge-dashed" data-tone="slate">
+          <NotebookPen size={14} aria-hidden />
+          {text.powerBdNoteSource}
+        </span>
+        <p>{quote.words}</p>
+        <p className="gm-note">{text.powerBdNoteHint}</p>
+      </div>
+    );
   }
   const file = files.find((each) => each.id === quote.fileId);
   const page = quote.page ?? null;

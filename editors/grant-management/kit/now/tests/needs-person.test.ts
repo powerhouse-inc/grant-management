@@ -83,6 +83,7 @@ describe("needsPerson", () => {
         }),
         application("asked", {
           stage: "PREPARING",
+          aiRule: "ALLOWED",
           reviewStopped: { why: "Limit reached", at: NOW },
           rows: [{ state: "ASKED", question: "Who leads the work?" }],
         }),
@@ -130,6 +131,7 @@ describe("needsPerson", () => {
           id: "source-1",
           active: true,
           reader: "WEB_PAGE",
+          gives: "CALLS",
           problem: "EMPTY",
           lastCheckAt: "2027-03-08T06:00:00.000Z",
         },
@@ -233,6 +235,26 @@ describe("needsPerson", () => {
       companyId: null,
       title: null,
     });
+  });
+
+  it("shows a reopened application's late decision, even with an old go, and keeps why it was suggested", () => {
+    const items = needsPerson({
+      ...empty,
+      applications: [
+        // Reopened before reopening emptied the decision.
+        application("reopened", {
+          decideBy: day("2027-03-01"),
+          decision: { go: true },
+          suggestion: { on: day("2027-02-01"), because: "Fits the work." },
+        }),
+      ],
+    });
+    expect(items).toEqual([
+      expect.objectContaining({
+        key: "DECISION_OVERDUE:reopened",
+        text: "Fits the work.",
+      }),
+    ]);
   });
 
   it("shows a cut-off within two weeks while we prepare, in both zones' terms", () => {
@@ -374,7 +396,18 @@ describe("needsPerson", () => {
   });
 
   it("gives one item per application for its questions, the nearest deadline first", () => {
-    const asked = (question: string | null) => ({ state: "ASKED", question });
+    const asked = (question: string | null, id?: string) => ({
+      id,
+      state: "ASKED",
+      question,
+    });
+    const request = (rowIds: string[], answeredAt: string | null = null) => ({
+      id: `request-${rowIds.join("-")}`,
+      dueAt: "2027-05-01T12:00:00.000Z",
+      text: "Send more.",
+      answeredAt,
+      rowIds,
+    });
     const items = needsPerson({
       ...empty,
       applications: [
@@ -385,18 +418,34 @@ describe("needsPerson", () => {
         application("dated", {
           stage: "ANSWERING",
           cutOff: cutOff("2027-06-01T15:00:00.000Z"),
+          requests: [
+            request(["row-1", "row-2", "row-3"]),
+            request(["row-4"], "2027-03-01T12:00:00.000Z"),
+          ],
           rows: [
-            { state: "OPEN" },
-            asked("Who leads the work?"),
-            asked("How many users?"),
-            asked(null),
+            { id: "row-0", state: "OPEN" },
+            asked("Who leads the work?", "row-1"),
+            asked("How many users?", "row-2"),
+            asked(null, "row-3"),
+            // Its request is answered, so the screen can't change it.
+            asked("Which partner?", "row-4"),
+            // No request names it.
+            asked("Which year?", "row-5"),
           ],
         }),
+        // Submitted: no row can change until the funder asks.
+        application("submitted", {
+          stage: "SUBMITTED",
+          rows: [asked("Too late", "row-1")],
+        }),
+        // Considering: drafting hasn't started, so the screen can't answer it.
+        application("considering", { rows: [asked("Early", "row-1")] }),
         application("closed", { stage: "WITHDRAWN", rows: [asked("Old")] }),
       ],
     });
 
-    expect(items.map((item) => [item.key, item.text, item.count])).toEqual([
+    const questions = items.filter((item) => item.kind === "QUESTION");
+    expect(questions.map((item) => [item.key, item.text, item.count])).toEqual([
       ["QUESTION:dated", "Who leads the work?", 2],
       ["QUESTION:undated", "Who signs?", 1],
     ]);
@@ -507,6 +556,7 @@ describe("needsPerson", () => {
       id: `source-${lastCheckAt}`,
       active: true,
       reader: "WEB_PAGE",
+      gives: "CALLS",
       lastCheckAt,
     });
 
@@ -530,6 +580,33 @@ describe("needsPerson", () => {
     ]);
     // A source a person fills by hand has no reader, so Watch owes it nothing.
     expect(kinds({ sources: [{ id: "by-hand", active: true }] })).toEqual([]);
+  });
+
+  it("doesn't let a winners' source hide that Watch hasn't run", () => {
+    const winners = {
+      id: "winners",
+      active: true,
+      reader: "CORDIS",
+      gives: "WINNERS",
+      // Results reads it every day.
+      lastCheckAt: "2027-03-10T06:00:00.000Z",
+    };
+    const calls = {
+      id: "calls",
+      active: true,
+      reader: "WEB_PAGE",
+      gives: "CALLS",
+      lastCheckAt: "2027-03-08T06:00:00.000Z",
+    };
+    expect(needsPerson({ ...empty, sources: [winners, calls] })).toEqual([
+      expect.objectContaining({
+        kind: "WATCH_NOT_RUN",
+        at: "2027-03-08T06:00:00.000Z",
+      }),
+    ]);
+    // With only a winners' source, Watch has nothing to check.
+    expect(kinds({ sources: [winners] })).toEqual([]);
+    expect(kinds({ sources: [{ ...winners, lastCheckAt: null }] })).toEqual([]);
   });
 
   it("says when this month's AI spending has reached the limit", () => {
@@ -703,6 +780,7 @@ it("drops a confirmed erasure and a dated contract need, then reports a retried 
   });
   const stopped = application("reviewed", {
     stage: "PREPARING",
+    aiRule: "DISCLOSE",
     reviewStopped: {
       why: "Monthly AI limit reached",
       at: "2027-03-10T08:15:00.000Z",
@@ -760,6 +838,18 @@ it("drops a confirmed erasure and a dated contract need, then reports a retried 
     settings: [{ ...settings, pendingErasures: [] }],
   };
   expect(needsPerson(handled)).toEqual([]);
+  // Once no review can be asked for, a stopped review leaves the list.
+  for (const aiRule of ["BANNED", "NOT_STATED"]) {
+    expect(
+      needsPerson({ ...empty, applications: [{ ...stopped, aiRule }] }),
+    ).toEqual([]);
+  }
+  expect(
+    needsPerson({
+      ...empty,
+      applications: [{ ...stopped, stage: "DECIDED" }],
+    }),
+  ).toEqual([]);
 
   const late = needsPerson({
     ...handled,

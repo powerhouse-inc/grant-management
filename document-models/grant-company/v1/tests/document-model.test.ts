@@ -10,6 +10,7 @@ describe("Grant Company v1", () => {
       awards: [],
       signers: [],
       factsAskedAt: null,
+      factsOutcome: null,
     });
   });
 });

@@ -51,6 +51,37 @@ export const SourceRefInput = ph.input("SourceRefInput", {
   fields: sourceRefFields,
 });
 
+export const FactMaker = ph.enum("FactMaker", {
+  values: [
+    { name: "MODEL", description: "A job's model found it." },
+    { name: "PERSON", description: "A person entered it." },
+  ],
+});
+
+export const FactsOutcomeKind = ph.enum("FactsOutcomeKind", {
+  values: [
+    { name: "FOUND", description: "Facts were set. The count says how many." },
+    { name: "NOTHING_FOUND", description: "The material held none of them." },
+    {
+      name: "NOTHING_TO_READ",
+      description: "No file or note it may read held text.",
+    },
+    { name: "NOTHING_MISSING", description: "Every fact had a value." },
+    { name: "STOPPED", description: "Stopped before it ended. See reason." },
+  ],
+});
+
+export const FactsOutcome = ph.object("FactsOutcome", {
+  fields: {
+    at: ph.DateTime({ required: true }),
+    outcome: ph.ref(FactsOutcomeKind, { required: true }),
+    count: ph.Int({ description: "How many facts were set." }),
+    reason: ph.String({
+      description: "Why it stopped, as a short code such as SPENDING_LIMIT.",
+    }),
+  },
+});
+
 export const Fact = ph.object("Fact", {
   fields: {
     id: ph.OID({ required: true }),
@@ -61,6 +92,14 @@ export const Fact = ph.object("Fact", {
     source: ph.ref(SourceRef, { required: true }),
     confirmedBy: ph.EthereumAddress({
       description: "Empty until a person agrees.",
+    }),
+    madeBy: ph.ref(FactMaker, {
+      description:
+        "Who found the value. Empty in older facts: then a source other than PERSON means a model.",
+    }),
+    edited: ph.Boolean({
+      description:
+        "True once a person changed a value a model found. It stays the model's.",
     }),
   },
 });
@@ -112,9 +151,19 @@ export const grantCompanyModel = defineDocumentModel({
           factsAskedAt: ph.DateTime({
             description: "Shows 'looking'. Emptied when done.",
           }),
+          factsOutcome: ph.ref(FactsOutcome, {
+            description:
+              "How the last search for facts ended. Emptied when a new one is asked for.",
+          }),
         },
       }),
-      initialValue: { facts: [], awards: [], signers: [], factsAskedAt: null },
+      initialValue: {
+        facts: [],
+        awards: [],
+        signers: [],
+        factsAskedAt: null,
+        factsOutcome: null,
+      },
     },
   },
 });

@@ -1,11 +1,14 @@
 /**
  * The two rules on AI the Call screen shows: the funder's, kept on the
- * call, and ours, kept on the application. The stricter one holds. A ban
- * the funder wrote down can't be opened from the application.
+ * call, and ours, kept on the application. The screen says what the
+ * Application screen and the jobs do (ADR 0015, ADR 0016, ADR 0018): our
+ * rule governs the application, and only a funder's ban overrides it. A
+ * funder that says nothing ("not stated") stops nothing a decider allowed.
+ * Without an application, the funder's rule is all there is to show.
  */
 import type { AiRuleKind, ApplicationState, CallState } from "./types.js";
 
-/** From the least strict to the strictest. */
+/** From the least strict to the strictest, as CONTEXT.md orders them. */
 const BY_STRICTNESS: readonly AiRuleKind[] = [
   "ALLOWED",
   "DISCLOSE",
@@ -35,7 +38,7 @@ export function callRuleSetBy(
 }
 
 export type RulingAiRule = {
-  /** The rule that holds: the stricter of the two. */
+  /** The rule that holds: the funder's ban, else our rule, else the funder's. */
   rule: AiRuleKind;
   call: AiRuleKind;
   application: AiRuleKind | null;
@@ -43,8 +46,12 @@ export type RulingAiRule = {
   funderBans: boolean;
   /** True when a reading of the call found the ban, and no person set it. */
   banFoundByReading: boolean;
-  /** True when the application allows more than the call does, so the call's rule is the one that holds. */
-  callHoldsBack: boolean;
+  /**
+   * True when our rule lets AI do more than the funder's stated rule, such
+   * as "allowed" where the funder asks for AI to be disclosed. It still
+   * holds, so the screen warns. A funder that says nothing never sets it.
+   */
+  oursLooser: boolean;
 };
 
 export function rulingAiRule(
@@ -54,21 +61,22 @@ export function rulingAiRule(
   const ofCall = callRule(call);
   const ofApplication = application?.aiRule ?? null;
   const funderBans = ofCall === "BANNED";
-  const rule =
-    ofApplication !== null && isStricter(ofApplication, ofCall)
-      ? ofApplication
-      : ofCall;
+  const rule = funderBans ? "BANNED" : (ofApplication ?? ofCall);
   return {
     rule,
     call: ofCall,
     application: ofApplication,
     funderBans,
     banFoundByReading: funderBans && callRuleSetBy(call) === "READING",
-    callHoldsBack: ofApplication !== null && isStricter(ofCall, ofApplication),
+    oursLooser:
+      !funderBans &&
+      ofApplication !== null &&
+      ofCall !== "NOT_STATED" &&
+      isStricter(ofCall, ofApplication),
   };
 }
 
-/** Drafting and review need "allowed" or "must be disclosed" on both sides. */
+/** Drafting and review need the rule that holds to allow AI or ask for it to be disclosed. */
 export function aiMayWrite(ruling: RulingAiRule): boolean {
   return ruling.rule === "ALLOWED" || ruling.rule === "DISCLOSE";
 }

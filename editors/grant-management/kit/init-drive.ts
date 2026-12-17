@@ -53,3 +53,19 @@ export function setUpDrive(
   running.set(driveId, run);
   return run;
 }
+
+/** Where the drive's set-up stands in this session. */
+export type SetUpState = "idle" | "done" | "failed";
+
+/**
+ * The set-up state once the drive is seen again. A finished set-up goes back
+ * to idle once nothing is missing, so if the drive later loses a folder or
+ * its settings document, set-up runs again. One that finished while something
+ * is still missing stays done, so it doesn't run over and over.
+ */
+export function setUpStateNow(
+  state: SetUpState,
+  needsSetUp: boolean,
+): SetUpState {
+  return state === "done" && !needsSetUp ? "idle" : state;
+}

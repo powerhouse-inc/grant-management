@@ -133,7 +133,7 @@ export const grantApplicationSetup = grantApplicationModel.module("setup", {
 
     setDecideBy: global({
       description:
-        "Choose when the go or no-go is due, and optionally which deadline of the call to aim for. A missed application reopens when it is given a deadline later than the one it missed.",
+        "Choose when the go or no-go is due, and optionally which deadline of the call to aim for. A missed application reopens when it is given a deadline later than the one it missed: it is considered again, so its go or no-go and the reason it was missed are emptied.",
       input: ph.input({
         fields: {
           cutOff: ph.ref(CutOffInput),
@@ -169,8 +169,13 @@ export const grantApplicationSetup = grantApplicationModel.module("setup", {
         state.decideBy = input.decideBy;
         state.decideByChosen = true;
         if (missed) {
+          // A reopened application is considered again, so a go made before
+          // the missed deadline no longer stands, and a later miss asks why
+          // again. Both stay in the document's history of operations.
           state.stage = "CONSIDERING";
           state.closedOn = null;
+          state.decision = null;
+          state.missedWhy = null;
         }
       },
     }),

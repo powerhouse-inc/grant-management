@@ -37,6 +37,7 @@ const labels: PackageLabels = {
   notConfirmed: "not confirmed",
   answer: "{file} ({characters} characters, {words} words)",
   limit: "Limit: {limit} {unit}.",
+  units: { CHARACTERS: "characters", WORDS: "words", PAGES: "pages" },
   personal: "Personal files listed, not included: {count}",
   missing: "Evidence without a file: {count}",
   budget: "total {total}, requested {requested}",
@@ -49,6 +50,11 @@ const labels: PackageLabels = {
   disclosureRow: "{item}: {written} of {total} by AI, {edited} edited",
   disclosureUses: "Uses:",
   disclosureUse: "{at} · {purpose} · {model}",
+  aiPurposes: {
+    JUDGE: "Judging the conditions",
+    DRAFT: "Drafting answers",
+    REVIEW: "Reviewing the package",
+  },
 };
 
 const BUILT_AT = "2026-10-20T10:30:00.000Z";
@@ -454,7 +460,10 @@ describe("planPackage", () => {
     );
     const disclosure = entry !== undefined && "text" in entry ? entry.text : "";
     expect(disclosure).toContain("Item 2.1: 1 of 2 by AI, 1 edited");
-    expect(disclosure).toContain("2026-10-02T08:00:00.000Z · DRAFT · model-x");
+    expect(disclosure).toContain(
+      "2026-10-02 08:00 UTC · Drafting answers · model-x",
+    );
+    expect(disclosure).not.toMatch(/DRAFT|T08:00/);
     expect(disclosure).not.toContain("Item 3");
     expect(
       plan(settled()).entries.some((each) => each.path === "ai-disclosure.txt"),

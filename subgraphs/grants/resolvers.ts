@@ -215,6 +215,7 @@ export async function grantsNow(
         title: row.title,
         active: row.active,
         reader: row.reader,
+        gives: row.gives,
         lastCheckAt: row.last_check_at,
         lastGoodAt: row.last_good_at,
         problem: row.problem,
@@ -270,7 +271,8 @@ export async function grantsCalls(
     })),
     {
       now: host.now(),
-      show: args.show === "RULED_OUT" ? "RULED_OUT" : "OPEN",
+      show:
+        args.show === "RULED_OUT" || args.show === "CLOSED" ? args.show : "OPEN",
       text: args.text,
       limit: args.limit,
       ruledOutFor,

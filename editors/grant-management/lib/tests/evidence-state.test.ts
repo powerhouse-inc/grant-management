@@ -8,6 +8,7 @@ import {
   readingState,
   sameFileTitles,
   uploadTrouble,
+  usedByNames,
   usedByOpenApplication,
   usesOf,
 } from "../evidence.js";
@@ -179,6 +180,46 @@ describe("when a personal file is due for deletion", () => {
         keepFilesUntil: "2031-06-01T00:00:00.000Z",
       },
     ]);
+  });
+
+  it("counts every way an application points at a file, as the Clean up job does", () => {
+    const quoted = application({
+      id: "quoted",
+      rows: [{ statements: [{ sources: [{ documentId: "cv" }] }] }],
+    });
+    const judged = application({
+      id: "judged",
+      rows: [],
+      judgements: [{ sources: [{ documentId: "cv" }, {}] }],
+    });
+    const packed = application({
+      id: "packed",
+      rows: [],
+      packages: [{ personalFileIds: ["cv"] }],
+    });
+    const letter = application({
+      id: "letter",
+      rows: [],
+      result: { funded: false, letterId: "cv" },
+    });
+    const none = application({ id: "none", rows: [] });
+    expect(
+      usesOf("cv", [quoted, judged, packed, letter, none]).map(
+        (use) => use.applicationId,
+      ),
+    ).toEqual(["quoted", "judged", "packed", "letter"]);
+    expect(usedByNames("cv", [quoted, none])).toEqual([quoted.name]);
+  });
+
+  it("counts an application as open while its stage says so, whatever its closing day", () => {
+    const [use] = usesOf("cv", [
+      application({ stage: "SUBMITTED", closedOn: "2026-06-01T00:00:00.000Z" }),
+    ]);
+    expect(use.closedOn).toBeNull();
+    const [closed] = usesOf("cv", [
+      application({ stage: "DECIDED", closedOn: "2026-06-01T00:00:00.000Z" }),
+    ]);
+    expect(closed.closedOn).toBe("2026-06-01T00:00:00.000Z");
   });
 
   it("says nothing for a file that is not personal", () => {

@@ -11,6 +11,7 @@ import {
   itemCorrection,
   itemFormOf,
   newItem,
+  numberTaken,
 } from "../corrections.js";
 import { readCallState } from "../read-call.js";
 import type { CallState } from "../types.js";
@@ -197,6 +198,35 @@ describe("details", () => {
       expect.arrayContaining(["funder", "amountMax"]),
     );
     expect(before.setByPerson).toEqual([]);
+  });
+
+  it.each([
+    ["50000", 50000],
+    ["50 000", 50000],
+    ["50,000", 50000],
+    ["50.000", 50000],
+    ["12.500,50", 12500.5],
+    ["12,500.50", 12500.5],
+  ])("reads the largest grant %j as %j, never as fifty", (typed, amount) => {
+    const correction = value(
+      detailsCorrection(call, {
+        ...detailsFormOf(call),
+        amountMin: "",
+        amountMax: typed,
+      }),
+    );
+    expect(correction?.amountMax).toBe(amount);
+  });
+
+  it("reads a funding rate with a decimal comma, and refuses one that reads two ways", () => {
+    const form = detailsFormOf(call);
+    expect(
+      value(detailsCorrection(call, { ...form, fundingRate: "70,5" }))
+        ?.fundingRate,
+    ).toBe(70.5);
+    const unclear = detailsCorrection(call, { ...form, threshold: "12.500" });
+    expect(unclear.ok).toBe(false);
+    expect(!unclear.ok && unclear.message).toContain('"12.500"');
   });
 
   it.each([
@@ -430,6 +460,38 @@ describe("items", () => {
     expect(newItem({ ...blank("CRITERION"), maxPoints: "top" }, "id").ok).toBe(
       false,
     );
+  });
+
+  it("reads grouped limits and points, and refuses points that read two ways", () => {
+    const required = value(
+      newItem({ ...blank("REQUIREMENT"), limit: "1,000" }, "id"),
+    );
+    expect(required.requirement).toMatchObject({ limit: 1000 });
+    const scored = value(
+      newItem({ ...blank("CRITERION"), maxPoints: "12,5" }, "id"),
+    );
+    expect(scored.criterion).toMatchObject({ maxPoints: 12.5 });
+    const unclear = newItem({ ...blank("CRITERION"), threshold: "1.000" }, "id");
+    expect(unclear.ok).toBe(false);
+    expect(!unclear.ok && unclear.message).toContain("two ways");
+  });
+
+  it("says a number is taken before the reducer refuses it, gone items too", () => {
+    const lists = aCall({
+      conditions: [condition("1"), condition("2", { gone: true })],
+      requirements: [requirement("1")],
+    });
+    const form = (number: string) => ({ itemKind: "CONDITION" as const, number });
+    expect(numberTaken(form("1"), lists, null)).toContain("already has");
+    expect(numberTaken(form(" 2 "), lists, null)).toContain("no longer has");
+    expect(numberTaken(form("1"), lists, "condition-1")).toBeNull();
+    expect(numberTaken(form("3"), lists, null)).toBeNull();
+    expect(
+      numberTaken({ itemKind: "REQUIREMENT", number: "1" }, lists, null),
+    ).not.toBeNull();
+    expect(
+      numberTaken({ itemKind: "CRITERION", number: "1" }, lists, null),
+    ).toBeNull();
   });
 
   it("leaves out a limit's unit when there is no limit", () => {

@@ -12,7 +12,12 @@ const text = strings.settings;
  * chooses the leads to import; each becomes a call in Calls and keeps a link
  * to the Power BD record it came from.
  */
-export function PowerBdPanel() {
+export function PowerBdPanel({
+  onOpenCall,
+}: {
+  /** Opens the call an imported lead became. */
+  onOpenCall?: (callId: string) => void;
+} = {}) {
   const data = usePowerBdLeadsData();
   return (
     <Panel className="gm-stack">
@@ -20,7 +25,7 @@ export function PowerBdPanel() {
         <h2>{text.powerBdHeading}</h2>
         <p className="gm-note">{text.powerBdNote}</p>
       </div>
-      <PowerBdLeadsChooser data={data} />
+      <PowerBdLeadsChooser data={data} onOpenCall={onOpenCall} />
     </Panel>
   );
 }

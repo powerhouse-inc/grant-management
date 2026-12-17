@@ -1,10 +1,17 @@
 /**
  * The company's facts. A person or a job sets a fact with its source. Only a
  * person confirms one, and a confirmed value can't be replaced by a different
- * one: a person removes it first.
+ * one: a person removes it first, or names it in `replaces`. A value a model
+ * found stays marked as the model's after a person changes it.
  */
 import { ph } from "document-model";
-import { FactKey, grantCompanyModel, SourceRefInput } from "../definition.js";
+import {
+  FactKey,
+  FactMaker,
+  FactsOutcomeKind,
+  grantCompanyModel,
+  SourceRefInput,
+} from "../definition.js";
 import {
   ConfirmedFactDiffers,
   FactNotFound,
@@ -59,6 +66,16 @@ const SHAPES: Partial<
 
 type Subject = { key: string; label?: string | null; year?: number | null };
 
+type Maker = "MODEL" | "PERSON";
+
+/** Who found a fact. Older facts don't say: a source other than a person then means a model. */
+function makerOf(fact: {
+  madeBy?: Maker | null;
+  source: { kind: string };
+}): Maker {
+  return fact.madeBy ?? (fact.source.kind === "PERSON" ? "PERSON" : "MODEL");
+}
+
 /** Two facts are about the same thing when key and year match, and the label too for OTHER. */
 function sameSubject(a: Subject, b: Subject): boolean {
   if (a.key !== b.key || (a.year ?? null) !== (b.year ?? null)) return false;
@@ -70,7 +87,7 @@ export const grantCompanyFacts = grantCompanyModel.module("facts", {
   operations: ({ global }) => ({
     setFact: global({
       description:
-        "Add a fact, or change the unconfirmed one with this id. A confirmed fact doesn't change: the same value does nothing, and a different one is refused.",
+        "Add a fact, or change the unconfirmed one with this id. A confirmed fact doesn't change: the same value does nothing, and a different one is refused, unless the new fact names it in replaces.",
       input: ph.input({
         fields: {
           id: ph.OID({ required: true }),
@@ -79,9 +96,17 @@ export const grantCompanyFacts = grantCompanyModel.module("facts", {
           year: ph.Int(),
           value: ph.String({ required: true }),
           source: ph.ref(SourceRefInput, { required: true }),
+          madeBy: ph.ref(FactMaker, {
+            description:
+              "PERSON when a person enters it. Left out, a source other than PERSON means a model.",
+          }),
+          replaces: ph.OID({
+            description:
+              "A fact this one corrects, confirmed or not. It is removed, and a model's mark carries over.",
+          }),
         },
       }),
-      errors: [WrongValueType, ConfirmedFactDiffers],
+      errors: [WrongValueType, ConfirmedFactDiffers, FactNotFound],
       reduce(state, input, { errors }) {
         const value = input.value.trim();
         const shape = SHAPES[input.key];
@@ -92,9 +117,18 @@ export const grantCompanyFacts = grantCompanyModel.module("facts", {
               : `${input.key} must be ${shape.hint}.`,
           );
         }
+        const replaces = input.replaces ?? null;
+        const replaced =
+          replaces === null
+            ? undefined
+            : state.facts.find((fact) => fact.id === replaces);
+        if (replaces !== null && replaced === undefined) {
+          throw new errors.FactNotFound(`No fact has id ${replaces}.`);
+        }
         const confirmed = state.facts.find(
           (fact) =>
             fact.confirmedBy != null &&
+            fact.id !== replaces &&
             (fact.id === input.id || sameSubject(fact, input)),
         );
         if (
@@ -105,9 +139,18 @@ export const grantCompanyFacts = grantCompanyModel.module("facts", {
             `A person confirmed "${confirmed.value}" for ${confirmed.key}. Remove that fact before setting another value.`,
           );
         }
+        if (replaced !== undefined) {
+          state.facts = state.facts.filter((fact) => fact.id !== replaces);
+        }
         const index = state.facts.findIndex((fact) => fact.id === input.id);
         // A confirmed fact stays exactly as the person confirmed it, source included.
         if (index !== -1 && state.facts[index].confirmedBy != null) return;
+        const earlier = replaced ?? state.facts[index] ?? undefined;
+        const asked: Maker =
+          input.madeBy ??
+          (input.source.kind === "PERSON" ? "PERSON" : "MODEL");
+        const byModelBefore =
+          earlier !== undefined && makerOf(earlier) === "MODEL";
         const fact = {
           id: input.id,
           key: input.key,
@@ -124,6 +167,10 @@ export const grantCompanyFacts = grantCompanyModel.module("facts", {
             seenAt: input.source.seenAt,
           },
           confirmedBy: null,
+          // What a model found stays the model's, marked as changed by a person.
+          madeBy: byModelBefore ? ("MODEL" as const) : asked,
+          edited:
+            byModelBefore && (asked === "PERSON" || earlier.edited === true),
         };
         if (index === -1) state.facts.push(fact);
         else state.facts[index] = fact;
@@ -162,18 +209,39 @@ export const grantCompanyFacts = grantCompanyModel.module("facts", {
     }),
 
     requestFacts: global({
-      description: "Ask for missing facts to be looked for.",
+      description:
+        "Ask for missing facts to be looked for. Forgets how the last search ended.",
       input: ph.input({ fields: { at: ph.DateTime({ required: true }) } }),
       reduce(state, input) {
         state.factsAskedAt = input.at;
+        state.factsOutcome = null;
       },
     }),
 
     finishFacts: global({
-      description: "The search for facts has ended.",
-      input: ph.input({ fields: {} }),
-      reduce(state) {
+      description:
+        "The search for facts has ended, and how. Without an outcome and its time, how it ended stays unknown.",
+      input: ph.input({
+        fields: {
+          at: ph.DateTime(),
+          outcome: ph.ref(FactsOutcomeKind),
+          count: ph.Int({ description: "How many facts were set." }),
+          reason: ph.String({
+            description: "Why it stopped, as a short code.",
+          }),
+        },
+      }),
+      reduce(state, input) {
         state.factsAskedAt = null;
+        state.factsOutcome =
+          input.outcome != null && input.at != null
+            ? {
+                at: input.at,
+                outcome: input.outcome,
+                count: input.count ?? null,
+                reason: input.reason ?? null,
+              }
+            : null;
       },
     }),
   }),

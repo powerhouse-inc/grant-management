@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ServerProblem, ServerResult } from "../../server.js";
 import {
   addCall,
+  NO_PROGRESS,
   isCallLink,
   nameOfNewCall,
   type AddCallInput,
@@ -192,7 +193,7 @@ describe("addCall", () => {
   it("stops when the call can't be created, with nothing made", async () => {
     const { ports, log } = standIn({ step: "CREATE_CALL" });
     const result = await addCall(input(), ports);
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ok: false,
       step: "CREATE_CALL",
       problem: offline,
@@ -255,7 +256,7 @@ describe("addCall", () => {
   it("stops when the application can't be created, and gives the reason", async () => {
     const { ports } = standIn({ step: "CREATE_APPLICATION" });
     const result = await addCall(input(), ports);
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ok: false,
       step: "CREATE_APPLICATION",
       problem: { kind: "OTHER", message: "The drive is full." },
@@ -267,7 +268,7 @@ describe("addCall", () => {
   it("says both documents exist when tying them together is refused", async () => {
     const { ports } = standIn({ step: "SET_CALL" });
     const result = await addCall(input(), ports);
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ok: false,
       step: "SET_CALL",
       problem: {
@@ -277,6 +278,64 @@ describe("addCall", () => {
       callId: "call-1",
       applicationId: "app-1",
     });
+  });
+
+  it.each([
+    [
+      "UPLOAD",
+      [
+        "upload",
+        "ADD_CALL_FILE",
+        "ADD_CALL_FILE",
+        "REQUEST_READING",
+        "createApplication",
+      ],
+    ],
+    [
+      "ADD_FILE",
+      ["ADD_CALL_FILE", "ADD_CALL_FILE", "REQUEST_READING", "createApplication"],
+    ],
+    ["ASK_READING", ["REQUEST_READING", "createApplication"]],
+    ["CREATE_APPLICATION", ["createApplication"]],
+    ["SET_CALL", []],
+  ] as const)(
+    "goes on after a failed %s with the call already made, never a second call",
+    async (step, again) => {
+      const first = standIn({ step, nth: step === "ADD_FILE" ? 2 : undefined });
+      const failed = await addCall(input({ file: guide() }), first.ports);
+      if (failed.ok) throw new Error("It should have failed.");
+      expect(failed.callId).toBe("call-1");
+
+      const retry = standIn();
+      const result = await addCall(
+        input({ file: guide() }),
+        retry.ports,
+        failed.progress,
+      );
+      expect(result).toEqual({
+        ok: true,
+        callId: "call-1",
+        applicationId: failed.applicationId ?? "app-1",
+      });
+      const sent = retry.log
+        .filter((line) => !line.startsWith("writeApplication"))
+        .map((line) =>
+          line.startsWith("writeCall")
+            ? (line.split(":").at(-1) ?? "")
+            : (line.split(":")[0] ?? ""),
+        );
+      expect(sent).toEqual(again);
+      expect(retry.log.some((line) => line.startsWith("createCall"))).toBe(
+        false,
+      );
+      expect(retry.log.at(-1)).toBe("writeApplication:app-1:SET_CALL");
+    },
+  );
+
+  it("starts from nothing when no progress is given", async () => {
+    const { ports, log } = standIn();
+    await addCall(input(), ports, NO_PROGRESS);
+    expect(log[0]).toBe("createCall:funder.example · green-pilots-2027");
   });
 
   it("works without anyone listening to the steps", async () => {

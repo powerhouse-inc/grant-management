@@ -74,6 +74,41 @@ export function rosterRows(
     );
 }
 
+/** A person on the settings list who has an address. */
+export interface ListedPerson {
+  name: string;
+  address?: string | null;
+}
+
+/**
+ * The people on the settings list whose address can't change this drive:
+ * no grant, or only View. Working on grants needs Edit (spec: people get
+ * write access). Someone without an address can't sign, so is left out.
+ */
+export function peopleWithoutEdit<P extends ListedPerson>(
+  people: readonly P[],
+  grants: readonly Grant[],
+): (P & { address: string; level: Level | null })[] {
+  const out: (P & { address: string; level: Level | null })[] = [];
+  const seen = new Set<string>();
+  for (const person of people) {
+    const address = person.address?.trim().toLowerCase();
+    if (!address || seen.has(address)) continue;
+    seen.add(address);
+    const best = grants
+      .filter((g) => g.userAddress.toLowerCase() === address)
+      .reduce<Level | null>(
+        (top, g) =>
+          top === null || RANK[g.permission] > RANK[top] ? g.permission : top,
+        null,
+      );
+    if (best === null || RANK[best] < RANK.WRITE) {
+      out.push({ ...person, address, level: best });
+    }
+  }
+  return out;
+}
+
 /** What a call to the server's permission service came back with. */
 export interface Answer<T = unknown> {
   data?: T;

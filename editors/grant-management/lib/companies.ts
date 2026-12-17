@@ -6,6 +6,9 @@ import type { DocumentOf, GlobalStateOf } from "document-model";
 import type { GrantCompany } from "document-models/grant-company";
 import type { GrantEvidence } from "document-models/grant-evidence";
 import { strings } from "../ui/strings.js";
+import { companySizes, isCompanySize } from "../ui/vocabulary.js";
+import { fill } from "./call/text.js";
+import { formatDay, formatDayTime } from "./dates.js";
 
 export type CompanyDocument = DocumentOf<typeof GrantCompany>;
 export type CompanyState = GlobalStateOf<typeof GrantCompany>;
@@ -138,6 +141,40 @@ export function groupDriveCompanies(
   );
 }
 
+/**
+ * Evidence that belongs to no company: at the drive's top level, or in a
+ * folder without a company document. It is shown on its own so that no file
+ * is ever out of sight.
+ */
+export function evidenceOutsideCompanies(
+  entries: readonly Pick<DriveCompanyEntry, "evidence">[],
+  evidenceDocs: readonly EvidenceDocument[],
+): EvidenceDocument[] {
+  const held = new Set(
+    entries.flatMap((entry) => entry.evidence.map((doc) => doc.header.id)),
+  );
+  return evidenceDocs
+    .filter((doc) => !held.has(doc.header.id))
+    .toSorted((a, b) =>
+      (b.state.global.addedAt ?? b.header.createdAtUtcIso).localeCompare(
+        a.state.global.addedAt ?? a.header.createdAtUtcIso,
+      ),
+    );
+}
+
+/** True when another company already goes by this name, whatever its case and spacing. */
+export function companyNameTaken(
+  name: string,
+  companies: readonly Pick<DriveCompanyEntry, "displayName">[],
+): boolean {
+  const wanted = name.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+  return companies.some(
+    (each) =>
+      each.displayName.trim().replace(/\s+/g, " ").toLocaleLowerCase() ===
+      wanted,
+  );
+}
+
 const NUMBER_PATTERN = /^\d+(\.\d+)?$/;
 const DAY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
@@ -227,6 +264,56 @@ export function missingFactKeys(
   return SEARCHED_FACT_KEYS.filter((key) => !held.has(key));
 }
 
+type Maker = "MODEL" | "PERSON";
+
+/** Who found a fact. Older facts don't say: a source other than a person then means a model. */
+export function factMaker(
+  fact: Pick<CompanyFact, "source"> & { madeBy?: Maker | null },
+): Maker {
+  return fact.madeBy ?? (fact.source.kind === "PERSON" ? "PERSON" : "MODEL");
+}
+
+const NUMBER_FORMAT = new Intl.NumberFormat("en-IE", {
+  maximumFractionDigits: 2,
+});
+
+const AMOUNT_KEYS: readonly CompanyFact["key"][] = [
+  "TURNOVER",
+  "BALANCE_SHEET_TOTAL",
+  "SHARE_CAPITAL",
+];
+const COUNT_KEYS: readonly CompanyFact["key"][] = [
+  "EMPLOYEES",
+  "RESEARCH_STAFF",
+];
+
+/**
+ * A fact's value as a person reads it: a size by its name, a day as a day,
+ * a number with its thousands marked, and an amount in euros. Anything else,
+ * and a value that doesn't fit its key, shows as it is.
+ */
+export function formatFactValue(
+  fact: Pick<CompanyFact, "key" | "value">,
+): string {
+  const value = fact.value.trim();
+  if (fact.key === "SIZE" && isCompanySize(value)) {
+    return companySizes[value][0];
+  }
+  if (fact.key === "REGISTERED_ON") return formatDay(value) || value;
+  if (!NUMBER_PATTERN.test(value)) return value;
+  if (AMOUNT_KEYS.includes(fact.key)) {
+    return new Intl.NumberFormat("en-IE", {
+      style: "currency",
+      currency: "EUR",
+      maximumFractionDigits: 2,
+    }).format(Number(value));
+  }
+  if (COUNT_KEYS.includes(fact.key)) {
+    return NUMBER_FORMAT.format(Number(value));
+  }
+  return value;
+}
+
 export type FactSourceView = {
   kind: CompanyFact["source"]["kind"];
   /** The evidence file's title, when the source is one of this company's files. */
@@ -239,8 +326,10 @@ export type FactSourceView = {
   seenAt: string;
   /** The evidence document whose page can be shown, when the source names one and a page. */
   pageOf: string | null;
-  /** True when a job's model found the value. It stays marked so after a person confirms it. */
+  /** True when a job's model found the value. It stays marked so after a person confirms or changes it. */
   foundByModel: boolean;
+  /** True when a person changed a value a model found. */
+  editedByPerson: boolean;
 };
 
 /** The name an evidence file goes by on the Company screen. */
@@ -251,10 +340,14 @@ export function evidenceTitle(doc: EvidenceDocument): string {
 
 /**
  * What to show of a fact's source: the document by its title, the page, the
- * exact words, and whether the page itself can be shown.
+ * exact words, and whether the page itself can be shown. `evidence` is every
+ * evidence file in the drive, so a file of another company is named too.
  */
 export function factSourceView(
-  fact: Pick<CompanyFact, "source">,
+  fact: Pick<CompanyFact, "source"> & {
+    madeBy?: Maker | null;
+    edited?: boolean | null;
+  },
   evidence: readonly EvidenceDocument[],
 ): FactSourceView {
   const { source } = fact;
@@ -275,6 +368,229 @@ export function factSourceView(
       source.kind === "EVIDENCE" && source.documentId && source.page != null
         ? source.documentId
         : null,
-    foundByModel: source.kind !== "PERSON",
+    foundByModel: factMaker(fact) === "MODEL",
+    editedByPerson: factMaker(fact) === "MODEL" && fact.edited === true,
   };
+}
+
+/** A source a person can give: a note, a web page, or a page of an evidence file. */
+export type SourceDraft = {
+  /** AS_IS keeps a vault note or a call as the source, which a person can't pick. */
+  kind: "PERSON" | "WEB" | "EVIDENCE" | "AS_IS";
+  url: string;
+  documentId: string;
+  /** The page, as typed. Empty when none. */
+  page: string;
+  /** The exact words, or a person's note. */
+  quote: string;
+};
+
+export type CompanySource = CompanyFact["source"];
+export type SourceInput = {
+  kind: CompanySource["kind"];
+  documentId?: string | null;
+  fileId?: string | null;
+  url?: string | null;
+  page?: number | null;
+  quote?: string | null;
+  seenAt: string;
+};
+
+/** The draft a source dialog starts from: the source as it is, or a person's note for a new value. */
+export function sourceDraftOf(source: CompanySource | undefined): SourceDraft {
+  const blank: SourceDraft = {
+    kind: "PERSON",
+    url: "",
+    documentId: "",
+    page: "",
+    quote: "",
+  };
+  if (source === undefined) return blank;
+  const kind =
+    source.kind === "VAULT" || source.kind === "CALL" ? "AS_IS" : source.kind;
+  return {
+    kind,
+    url: source.url ?? "",
+    documentId: source.documentId ?? "",
+    page: source.page == null ? "" : String(source.page),
+    quote: source.quote ?? "",
+  };
+}
+
+const sameDraft = (a: SourceDraft, b: SourceDraft) =>
+  a.kind === b.kind &&
+  a.url.trim() === b.url.trim() &&
+  a.documentId === b.documentId &&
+  a.page.trim() === b.page.trim() &&
+  a.quote.trim() === b.quote.trim();
+
+/** Why a source draft can't be saved, or null. A web page needs its link, a file needs to be chosen, a page is a whole number from 1. */
+export function sourceDraftProblem(draft: SourceDraft): string | null {
+  if (draft.kind === "WEB") {
+    let url: URL | null = null;
+    try {
+      url = new URL(draft.url.trim());
+    } catch {
+      url = null;
+    }
+    if (url === null || (url.protocol !== "https:" && url.protocol !== "http:"))
+      return strings.company.sourceUrlRequired;
+  }
+  if (draft.kind === "EVIDENCE") {
+    if (draft.documentId === "") return strings.company.sourceFileRequired;
+    const page = draft.page.trim();
+    if (page !== "" && !/^[1-9]\d{0,4}$/.test(page))
+      return strings.company.sourcePageInvalid;
+  }
+  return null;
+}
+
+/**
+ * The source to save. Null when the person left the source as it was, so the
+ * old one stays exactly, with its kind and the day it was seen.
+ */
+export function sourceFromDraft(
+  draft: SourceDraft,
+  existing: CompanySource | undefined,
+  now: string,
+): SourceInput | null {
+  if (existing !== undefined && sameDraft(draft, sourceDraftOf(existing)))
+    return null;
+  const quote = draft.quote.trim() || null;
+  switch (draft.kind) {
+    case "WEB":
+      return { kind: "WEB", url: draft.url.trim(), quote, seenAt: now };
+    case "EVIDENCE":
+      return {
+        kind: "EVIDENCE",
+        documentId: draft.documentId,
+        page: draft.page.trim() === "" ? null : Number(draft.page.trim()),
+        quote,
+        seenAt: now,
+      };
+    case "AS_IS":
+      // Only an unchanged vault note or call is kept as it is; a changed note is a person's.
+      return existing !== undefined &&
+        (existing.kind === "VAULT" || existing.kind === "CALL")
+        ? { ...existing, quote }
+        : { kind: "PERSON", quote, seenAt: now };
+    default:
+      return { kind: "PERSON", quote, seenAt: now };
+  }
+}
+
+/** The values a person saves for a fact. A null source keeps the one it has. */
+export type FactSave = {
+  key: CompanyFact["key"];
+  label?: string;
+  year?: number;
+  value: string;
+  source: SourceInput | null;
+};
+
+export type SetFactInput = {
+  id: string;
+  key: CompanyFact["key"];
+  label?: string | null;
+  year?: number | null;
+  value: string;
+  source: SourceInput;
+  madeBy: "PERSON";
+  replaces?: string;
+};
+
+/**
+ * What saving a fact does. Nothing when nothing changed, so a confirmed fact
+ * keeps its confirmation. An unconfirmed fact changes in place. A confirmed
+ * one is replaced by a new, unconfirmed fact in one step (ADR 0013). A value
+ * a model found keeps its source unless the person gives another, and the
+ * reducer keeps the model's mark.
+ */
+export function planFactSave(
+  existing: CompanyFact | undefined,
+  values: FactSave,
+  next: { id: string; now: string },
+): { kind: "NOTHING" } | { kind: "SET"; input: SetFactInput } {
+  const label = values.key === "OTHER" ? values.label?.trim() || null : null;
+  const fields = {
+    key: values.key,
+    label,
+    year: values.year ?? null,
+    value: values.value.trim(),
+    madeBy: "PERSON" as const,
+  };
+  if (existing === undefined) {
+    return {
+      kind: "SET",
+      input: {
+        id: next.id,
+        ...fields,
+        source: values.source ?? { kind: "PERSON", seenAt: next.now },
+      },
+    };
+  }
+  const unchanged =
+    values.source === null &&
+    existing.key === fields.key &&
+    (existing.year ?? null) === fields.year &&
+    existing.value.trim() === fields.value &&
+    (fields.key !== "OTHER" || (existing.label?.trim() || null) === label);
+  if (unchanged) return { kind: "NOTHING" };
+  const source: SourceInput = values.source ?? { ...existing.source };
+  return existing.confirmedBy == null
+    ? { kind: "SET", input: { id: existing.id, ...fields, source } }
+    : {
+        kind: "SET",
+        input: { id: next.id, ...fields, source, replaces: existing.id },
+      };
+}
+
+export type FactsOutcome = NonNullable<CompanyState["factsOutcome"]>;
+
+/** How the last search for facts ended, in words, or null when it isn't known. */
+export function factsOutcomeSentence(
+  outcome: FactsOutcome | null | undefined,
+): { tone: "green" | "amber" | "blue"; text: string } | null {
+  if (outcome == null) return null;
+  const when = formatDayTime(outcome.at);
+  const words = strings.company;
+  switch (outcome.outcome) {
+    case "FOUND":
+      return {
+        tone: "green",
+        text:
+          outcome.count === 1
+            ? fill(words.factsOutcomeFoundOne, { when })
+            : fill(words.factsOutcomeFoundMany, {
+                when,
+                n: outcome.count ?? 0,
+              }),
+      };
+    case "NOTHING_FOUND":
+      return {
+        tone: "blue",
+        text: fill(words.factsOutcomeNothingFound, { when }),
+      };
+    case "NOTHING_TO_READ":
+      return {
+        tone: "amber",
+        text: fill(words.factsOutcomeNothingToRead, { when }),
+      };
+    case "NOTHING_MISSING":
+      return {
+        tone: "blue",
+        text: fill(words.factsOutcomeNothingMissing, { when }),
+      };
+    default: {
+      const reasons: Record<string, string> = words.factsStopReasons;
+      const why =
+        outcome.reason != null && Object.hasOwn(reasons, outcome.reason)
+          ? reasons[outcome.reason]
+          : words.factsStopUnknown;
+      return {
+        tone: "amber",
+        text: fill(words.factsOutcomeStopped, { when, why }),
+      };
+    }
+  }
 }

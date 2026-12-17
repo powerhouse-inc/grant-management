@@ -78,12 +78,29 @@ describe("Find facts", () => {
         seenAt: NOW,
       },
       confirmedBy: null,
+      madeBy: "MODEL",
+      edited: false,
     });
     expect(w.wrote("company")).toEqual([
       "SET_FACT",
       "SET_FACT",
       "FINISH_FACTS",
     ]);
+    expect(w.company("company").factsOutcome).toMatchObject({
+      outcome: "FOUND",
+      count: 2,
+      reason: null,
+    });
+  });
+
+  it("says when it found none of the missing facts", async () => {
+    const w = asked().reply({ facts: [] });
+    expect(await findFacts(w.ports, "company")).toMatchObject({ set: 0 });
+    expect(w.company("company").factsOutcome).toMatchObject({
+      at: expect.any(String) as string,
+      outcome: "NOTHING_FOUND",
+      count: null,
+    });
   });
 
   it("tells the model which company and which facts, outside the data", async () => {
@@ -195,6 +212,7 @@ describe("Find facts", () => {
       skipped: "NOTHING_TO_READ",
     });
     expect(w.company("company").factsAskedAt).toBeNull();
+    expect(w.company("company").factsOutcome?.outcome).toBe("NOTHING_TO_READ");
     expect(w.sent).toEqual([]);
   });
 
@@ -237,6 +255,7 @@ describe("Find facts", () => {
     expect(await findFacts(w.ports, "company")).toMatchObject({
       skipped: "NOTHING_MISSING",
     });
+    expect(w.company("company").factsOutcome?.outcome).toBe("NOTHING_MISSING");
     expect(w.sent).toEqual([]);
     expect(w.company("company").factsAskedAt).toBeNull();
   });
@@ -251,6 +270,10 @@ describe("Find facts", () => {
       set: 0,
     });
     expect(w.company("company").factsAskedAt).toBeNull();
+    expect(w.company("company").factsOutcome).toMatchObject({
+      outcome: "STOPPED",
+      reason: "SPENDING_LIMIT",
+    });
     expect(w.sent).toEqual([]);
   });
 

@@ -1,5 +1,4 @@
 import { FileSearch } from "lucide-react";
-import { fill } from "../../lib/call/text.js";
 import type { FactSourceView } from "../../lib/companies.js";
 import { formatDayHere } from "../../lib/dates.js";
 import { Button } from "../../ui/components.js";
@@ -21,8 +20,9 @@ type FactSourceProps = {
 export function FactSource({ view, onSeePage }: FactSourceProps) {
   const parts: string[] = [sourceKinds[view.kind]];
   if (view.documentTitle) parts.push(view.documentTitle);
-  else if (view.documentId) {
-    parts.push(fill(text.sourceDocumentUnknown, { id: view.documentId }));
+  // A file deleted since is said to be gone. A vault note or a call is named by its kind and words.
+  else if (view.documentId && view.kind === "EVIDENCE") {
+    parts.push(text.sourceDocumentGone);
   }
   if (view.page !== null) {
     parts.push(`${strings.common.pageLabel} ${view.page}`);

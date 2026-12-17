@@ -78,7 +78,8 @@ function BuildOption({
               !ready ||
               !packages.canStore ||
               packages.working !== null ||
-              ctx.busy
+              ctx.busy ||
+              ctx.allowed.person !== null
             }
             onClick={() => void packages.build(purpose)}
           >
@@ -88,6 +89,7 @@ function BuildOption({
         </LaptopOnly>
       </div>
       <p className="gm-note">{t.packageAbout[purpose]}</p>
+      <WhyOff text={offText(ctx.allowed.person, "row", ctx.state.people)} />
       {preconditions.length > 0 && (
         <ul className="gm-app-pre">
           {preconditions.map((each) => (
@@ -124,10 +126,8 @@ export function PackagePanel({
   const [problem, setProblem] = useState<string | null>(null);
 
   const partner = state.role === "PARTNER";
-  const purposes: PackagePurpose[] = [];
-  if (state.stage === "PREPARING" || state.stage === "ANSWERING") {
-    purposes.push("REVIEW");
-  }
+  // A review package can be built at any time, as the reducer allows.
+  const purposes: PackagePurpose[] = ["REVIEW"];
   if (state.stage === "PREPARING" || state.stage === "MISSED") {
     purposes.push("SUBMIT");
   }
@@ -368,7 +368,8 @@ function PackageLine({
         {fill(t.packageBuiltAt, {
           at: formatDayTime(stored.builtAt),
           file: stored.file.name,
-        })}
+        })}{" "}
+        {fill(t.packageCallVersion, { version: stored.callVersion })}
         {stored.personalFileIds.length > 0
           ? ` ${fill(t.packagePersonalListed, {
               count: stored.personalFileIds.length,

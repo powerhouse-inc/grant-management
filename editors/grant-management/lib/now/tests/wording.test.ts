@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   daysText,
   describeNow,
-  sectionTitle,
   watchText,
   whoText,
   type NowWordsContext,
@@ -50,16 +49,27 @@ describe("describeNow", () => {
       expect(words.label, kind).not.toBe("");
       expect(words.title, kind).not.toBe("");
       expect(words.action, kind).not.toBe("");
-      expect(sectionTitle(kind), kind).not.toBe("");
     }
   });
 
-  it("marks only a suggestion as a model's own words", () => {
+  it("marks only a suggestion and a drafting question as a model's own words", () => {
     for (const kind of ALL_KINDS) {
       expect(describeNow(item(kind), context).byModel, kind).toBe(
-        kind === "SUGGESTION",
+        kind === "SUGGESTION" || kind === "QUESTION",
       );
     }
+  });
+
+  it("keeps why a call was suggested once its decision is overdue", () => {
+    expect(
+      describeNow(item("DECISION_OVERDUE", { text: "Fits the work." }), context)
+        .text,
+    ).toBe(
+      "A decider must record Go or No-go and give a reason. Suggested because: Fits the work.",
+    );
+    expect(
+      describeNow(item("DECISION_OVERDUE", { text: null }), context).text,
+    ).toBe("A decider must record Go or No-go and give a reason.");
   });
 
   it("uses the item's title when it has one", () => {

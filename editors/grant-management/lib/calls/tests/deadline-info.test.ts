@@ -112,18 +112,22 @@ describe("amountText", () => {
     expect(amounts(50000, 200000)).toBe("€50,000 to €200,000");
     expect(amounts(null, 200000)).toBe("Up to €200,000");
     expect(amounts(200000, 200000)).toBe("€200,000");
-    expect(amounts(50000, null)).toBe("€50,000");
+    // A smallest grant alone is no exact amount.
+    expect(amounts(50000, null)).toBe("From €50,000");
   });
 
   it("gives nothing when the call names no amount", () => {
     expect(amounts(null, null)).toBeNull();
   });
 
-  it("takes euros when the call names no currency", () => {
-    expect(amounts(null, 1000, null)).toBe("Up to €1,000");
+  it("says so when the call names no currency, never taking euros", () => {
+    expect(amounts(null, 1000, null)).toBe(
+      "Up to 1,000 (currency not given)",
+    );
+    expect(amounts(5000, 5000, " ")).toBe("5,000 (currency not given)");
   });
 
   it("still shows the number for a currency it doesn't know", () => {
-    expect(amounts(null, 1000, "not a code")).toBe("Up to 1000 not a code");
+    expect(amounts(null, 1000, "not a code")).toBe("Up to 1,000 NOT A CODE");
   });
 });

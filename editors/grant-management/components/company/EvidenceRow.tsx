@@ -19,7 +19,9 @@ import {
   LockOpen,
   Pencil,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
+import { problemCode } from "../../kit/files/problems.js";
 import { fill } from "../../lib/call/text.js";
 import { evidenceTitle } from "../../lib/companies.js";
 import type { EvidenceDocument } from "../../lib/companies.js";
@@ -75,6 +77,12 @@ function expiryText(phrase: ExpiryPhrase): string {
     default:
       return fill(strings.common.expiresInDays, { n: phrase.days });
   }
+}
+
+/** Why a file couldn't be read, from the strings file when the job stored one of its own sentences. */
+function problemText(problem: string): string {
+  const code = problemCode(problem);
+  return code === null ? problem : text.fileProblems[code];
 }
 
 function ReadingBadge({ reading }: { reading: ReadingState }) {
@@ -162,6 +170,8 @@ type EvidenceRowProps = {
   canDownload: boolean;
   onEdit: () => void;
   onDownload: () => void;
+  /** Asks to delete the file. The caller confirms first. */
+  onDelete: () => void;
   /** Shows a refused change at the top of the screen, and as a toast. */
   onError: (message: string) => void;
   onSaved: (message: string) => void;
@@ -181,6 +191,7 @@ export function EvidenceRow({
   canDownload,
   onEdit,
   onDownload,
+  onDelete,
   onError,
   onSaved,
 }: EvidenceRowProps) {
@@ -354,7 +365,7 @@ export function EvidenceRow({
         <div className="gm-row gm-wrap-row gm-evidence-line">
           <ReadingBadge reading={reading} />
           {reading.kind === "PROBLEM" && (
-            <span className="gm-note">{reading.problem}</span>
+            <span className="gm-note">{problemText(reading.problem)}</span>
           )}
           {(reading.kind === "READING" ||
             reading.kind === "DID_NOT_FINISH") && (
@@ -430,6 +441,10 @@ export function EvidenceRow({
             {text.downloadFile}
           </Button>
         )}
+        <Button kind="danger" onClick={onDelete}>
+          <Trash2 size={15} aria-hidden />
+          {text.deleteEvidenceAction}
+        </Button>
         {proposed.length > 0 && (
           <Button kind="primary" onClick={confirmDetails}>
             <CircleCheck size={15} aria-hidden />

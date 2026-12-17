@@ -5,6 +5,7 @@ import {
   earlierDecisions,
   groupsOf,
   lessonsOf,
+  isOver,
   listCalls,
   matchesText,
   pickCutOff,
@@ -402,6 +403,57 @@ describe("listCalls", () => {
         }),
       ),
     ).toEqual(["all", "half"]);
+  });
+
+  it("lists the calls that are over on their own, the most recently closed first", () => {
+    const calls = [
+      call("open", { cutOffs: at("2027-06-01T15:00:00.000Z") }),
+      call("passed-feb", { cutOffs: at("2027-02-01T15:00:00.000Z") }),
+      call("passed-jan", { cutOffs: at("2027-01-01T15:00:00.000Z") }),
+      call("closed", { status: "CLOSED" }),
+      call("cancelled", {
+        status: "CANCELLED",
+        cutOffs: at("2027-06-01T15:00:00.000Z"),
+      }),
+      call("rolling", {
+        rolling: true,
+        cutOffs: at("2027-01-01T00:00:00.000Z"),
+      }),
+    ];
+    const listed = listCalls(calls, { ...none, show: "CLOSED" });
+    expect(ids(listed)).toEqual([
+      "cancelled",
+      "passed-feb",
+      "passed-jan",
+      "closed",
+    ]);
+    expect(listed[1]).toMatchObject({
+      cutOff: { at: "2027-02-01T15:00:00.000Z" },
+    });
+    expect(listed[1]?.daysLeft).toBeLessThan(0);
+    expect(isOver({ status: "OPEN", rolling: true }, true)).toBe(false);
+    expect(isOver({ status: "CLOSED", rolling: true }, false)).toBe(true);
+  });
+
+  it("keeps a ruled-out call findable with its reason after it is over", () => {
+    const calls = [
+      call("passed", { cutOffs: at("2027-02-01T15:00:00.000Z") }),
+      call("closed", { status: "CLOSED" }),
+      call("coming", { cutOffs: at("2027-06-01T15:00:00.000Z") }),
+    ];
+    const ruledOutFor = new Map(
+      ["passed", "closed", "coming"].map((id) => [id, new Set(["company-1"])]),
+    );
+    expect(
+      ids(
+        listCalls(calls, {
+          now: NOW,
+          show: "RULED_OUT",
+          ruledOutFor,
+          companies: 1,
+        }),
+      ),
+    ).toEqual(["coming", "passed", "closed"]);
   });
 
   it("finds by every word, in the title, funder, programme or summary", () => {

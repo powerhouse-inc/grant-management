@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { usePHToast, useRenownAuth } from "@powerhousedao/reactor-browser";
 import { GrantSource } from "document-models/grant-source";
 import {
   CircleCheck,
@@ -9,7 +10,9 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  SearchX,
   ShieldAlert,
+  Trash2,
   TriangleAlert,
 } from "lucide-react";
 import { fill } from "../../lib/call/text.js";
@@ -45,11 +48,12 @@ import { useGrantsQuery } from "../../lib/use-grants.js";
 import {
   Button,
   Callout,
+  Dialog,
   Panel,
   SourceProblemBadge,
 } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
-import { useDriveCreate } from "../data/driveData.js";
+import { useDriveCreate, useDriveWrite } from "../data/driveData.js";
 import { SourceDialog } from "./SourceDialog.js";
 
 const text = strings.settings;
@@ -95,6 +99,10 @@ function statusNote(status: SourceStatus): string {
       return text.sourceReaderNoneNote;
     case "NOT_CHECKED":
       return text.sourceNotCheckedNote;
+    case "FOUND_NOTHING":
+      return fill(text.sourceFoundNothingNote, {
+        when: formatDayTime(status.lastCheckAt),
+      });
     case "FAILED": {
       if (status.lastGoodAt === null) {
         return status.neverWorked
@@ -149,6 +157,13 @@ function StatusBadge({ status }: { status: SourceStatus }) {
           {text.sourceNotChecked}
         </span>
       );
+    case "FOUND_NOTHING":
+      return (
+        <span className="gm-badge" data-tone="amber">
+          <SearchX size={14} aria-hidden />
+          {text.sourceFoundNothing}
+        </span>
+      );
     case "LATE":
       return (
         <span className="gm-badge" data-tone="amber">
@@ -167,7 +182,7 @@ function StatusBadge({ status }: { status: SourceStatus }) {
 }
 
 type SourcesPanelProps = {
-  /** The company drive. It only tells the server who is asking. */
+  /** The Grant Management drive the sources live in. */
   driveId: string;
 };
 
@@ -177,6 +192,16 @@ type SourcesPanelProps = {
  */
 export function SourcesPanel({ driveId }: SourcesPanelProps) {
   const { createDocument } = useDriveCreate();
+  const write = useDriveWrite();
+  const toast = usePHToast();
+  // Every change is signed on the server: signed out, nothing is offered.
+  const signedOut = !useRenownAuth().address;
+  // A source created whose details did not save yet, by what added it, so a
+  // second try fills that one in instead of leaving an empty one behind.
+  const created = useRef(new Map<string, string>());
+  const [deleting, setDeleting] = useState<SourceRow | null>(null);
+  const [deleteError, setDeleteError] = useState<string>();
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [edits, setEdits] = useState<SourceEdit[]>([]);
   const sources = useGrantsQuery<GrantsSourcesData>(
     GRANTS_SOURCES_QUERY,
@@ -199,7 +224,9 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
     if (listed) setEdits(editsNotShown(listed, edits));
   }
 
-  const rows = sortSources(withEdits(listed ?? [], edits), nowMs);
+  const rows = sortSources(withEdits(listed ?? [], edits), nowMs).filter(
+    (row) => !gone.has(row.id),
+  );
   const offered = presetsNotAdded(SOURCE_PRESETS, rows);
   const problem: ServerProblem | undefined = sources.problem;
 
@@ -228,13 +255,16 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
     fail: (message: string) => void,
   ): Promise<boolean> {
     setBusy(key);
-    let id: string;
-    try {
-      id = await createDocument(draft.title, SOURCE_TYPE);
-    } catch (error) {
-      setBusy(null);
-      fail(error instanceof Error ? error.message : String(error));
-      return false;
+    let id = created.current.get(key);
+    if (id === undefined) {
+      try {
+        id = await createDocument(draft.title, SOURCE_TYPE);
+      } catch (error) {
+        setBusy(null);
+        fail(error instanceof Error ? error.message : String(error));
+        return false;
+      }
+      created.current.set(key, id);
     }
     const written = await writeOnServer(id, [
       GrantSource.actions.setSource({
@@ -249,6 +279,7 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
       fail(written.problem.message);
       return false;
     }
+    created.current.delete(key);
     remember({
       id,
       title: draft.title,
@@ -305,6 +336,29 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
     setDialog(null);
   }
 
+  async function remove() {
+    if (!deleting) return;
+    setDeleteError(undefined);
+    setBusy(deleting.id);
+    try {
+      await write.remove(deleting.id);
+    } catch (error) {
+      setBusy(null);
+      setDeleteError(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    setBusy(null);
+    const id = deleting.id;
+    setGone((before) => new Set([...before, id]));
+    setEdits((before) => before.filter((edit) => edit.id !== id));
+    for (const [key, made] of created.current) {
+      if (made === id) created.current.delete(key);
+    }
+    setDeleting(null);
+    toast?.(text.sourceDeleted, { type: "success" });
+    sources.reload();
+  }
+
   return (
     <Panel className="gm-stack">
       <div className="gm-between">
@@ -314,6 +368,8 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
         </div>
         <Button
           kind="primary"
+          disabled={signedOut}
+          title={signedOut ? text.sourcesSignIn : undefined}
           onClick={() => {
             setDialogError(undefined);
             setDialog({ mode: "add" });
@@ -323,6 +379,8 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
           {text.addSource}
         </Button>
       </div>
+
+      {signedOut && <p className="gm-note">{text.sourcesSignIn}</p>}
 
       {error && (
         <Callout
@@ -383,13 +441,13 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
                       <input
                         type="checkbox"
                         checked={row.active}
-                        disabled={busy !== null}
+                        disabled={busy !== null || signedOut}
                         onChange={(e) => void toggle(row, e.target.checked)}
                       />
                       {text.sourceWatchLabel}
                     </label>
                     <Button
-                      disabled={busy !== null}
+                      disabled={busy !== null || signedOut}
                       onClick={() => {
                         setDialogError(undefined);
                         setDialog({ mode: "edit", row });
@@ -397,6 +455,17 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
                     >
                       <Pencil size={15} aria-hidden />
                       {strings.common.edit}
+                    </Button>
+                    <Button
+                      kind="danger"
+                      disabled={busy !== null || signedOut}
+                      onClick={() => {
+                        setDeleteError(undefined);
+                        setDeleting(row);
+                      }}
+                    >
+                      <Trash2 size={15} aria-hidden />
+                      {text.sourceDelete}
                     </Button>
                   </div>
                 </div>
@@ -444,7 +513,7 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
                 </p>
               </div>
               <Button
-                disabled={busy !== null}
+                disabled={busy !== null || signedOut}
                 aria-label={`${text.sourcePresetAdd}: ${preset.title}`}
                 onClick={() => void addPreset(preset)}
               >
@@ -481,6 +550,48 @@ export function SourcesPanel({ driveId }: SourcesPanelProps) {
           onSave={(draft) => void save(draft)}
           onClose={() => setDialog(null)}
         />
+      )}
+
+      {deleting && (
+        <Dialog
+          title={text.sourceDeleteTitle}
+          close={() => {
+            if (busy === null) setDeleting(null);
+          }}
+        >
+          <div className="gm-stack">
+            {deleteError && (
+              <Callout
+                tone="red"
+                role="alert"
+                icon={<ShieldAlert size={18} aria-hidden />}
+              >
+                {deleteError}
+              </Callout>
+            )}
+            <p>
+              {fill(text.sourceDeleteBody, {
+                name: deleting.title ?? deleting.url ?? deleting.id,
+              })}
+            </p>
+            <div className="gm-actions">
+              <Button
+                disabled={busy !== null}
+                onClick={() => setDeleting(null)}
+              >
+                {strings.common.cancel}
+              </Button>
+              <Button
+                kind="danger"
+                disabled={busy !== null}
+                onClick={() => void remove()}
+              >
+                <Trash2 size={15} aria-hidden />
+                {busy === deleting.id ? strings.common.saving : text.sourceDelete}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
       )}
     </Panel>
   );

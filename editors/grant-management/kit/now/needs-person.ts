@@ -83,7 +83,10 @@ export type NowApplication = {
   decideBy?: string | null;
   decision?: unknown;
   missedWhy?: string | null;
+  /** The application's rule on AI. A review can be asked for only under ALLOWED or DISCLOSE. */
+  aiRule?: string | null;
   rows?: {
+    id?: string;
     state: string;
     question?: string | null;
     evidenceIds?: string[];
@@ -95,6 +98,7 @@ export type NowApplication = {
     timeZone?: string | null;
     text: string;
     answeredAt?: string | null;
+    rowIds?: string[];
   }[];
   proposedResult?: {
     company: string;
@@ -131,6 +135,8 @@ export type NowSource = {
   title?: string | null;
   active: boolean;
   reader?: string | null;
+  /** What the source gives: CALLS, which Watch checks, or WINNERS, which Results reads. */
+  gives?: string | null;
   lastCheckAt?: string | null;
   lastGoodAt?: string | null;
   problem?: string | null;
@@ -168,6 +174,25 @@ export type NowInput = {
   companies?: NowCompany[];
   undos?: NowUndo[];
 };
+
+/** The rules on AI under which a review can be asked for. */
+const REVIEW_RULES: readonly string[] = ["ALLOWED", "DISCLOSE"];
+
+/**
+ * The rows whose question a person can answer on the Application screen now:
+ * every row while preparing, and the rows of an open request while answering.
+ */
+function answerableRows(application: NowApplication) {
+  const rows = application.rows ?? [];
+  if (application.stage === "PREPARING") return rows;
+  if (application.stage !== "ANSWERING") return [];
+  const open = new Set(
+    (application.requests ?? [])
+      .filter((request) => request.answeredAt == null)
+      .flatMap((request) => request.rowIds ?? []),
+  );
+  return rows.filter((row) => row.id !== undefined && open.has(row.id));
+}
 
 /** The stages in which an application is still worked on. */
 const OPEN_STAGES: readonly RuleStage[] = [
@@ -284,8 +309,8 @@ export function needsPerson(input: NowInput): NowItem[] {
       );
     }
 
-    const undecided =
-      application.stage === "CONSIDERING" && application.decision == null;
+    // A considering application has no standing decision: reopening a missed one empties it.
+    const undecided = application.stage === "CONSIDERING";
     const decideBy = application.decideBy ?? null;
     const decideIn = decideBy === null ? null : daysBetween(today, decideBy);
     const overdue = undecided && decideIn !== null && decideIn < 0;
@@ -293,6 +318,8 @@ export function needsPerson(input: NowInput): NowItem[] {
     if (overdue) {
       add("DECISION_OVERDUE", application.id, [decideBy as string], {
         ...about,
+        // Why it was suggested stays with it once the decision is late.
+        text: application.suggestion?.because ?? null,
         dueAt: decideBy,
         timeKnown: false,
         daysLeft: decideIn,
@@ -370,7 +397,8 @@ export function needsPerson(input: NowInput): NowItem[] {
       for (const row of rows) {
         for (const id of row.evidenceIds ?? []) usedByOpen.add(id);
       }
-      const asked = rows.filter(
+      // Only questions the screen lets a person answer now.
+      const asked = answerableRows(application).filter(
         (row) => row.state === "ASKED" && row.question != null,
       );
       if (asked.length > 0) {
@@ -386,7 +414,12 @@ export function needsPerson(input: NowInput): NowItem[] {
     if (application.result?.funded && !application.keepFilesUntil) {
       add("CONTRACT_DATE_NEEDED", application.id, [], about);
     }
-    if (open && application.reviewStopped) {
+    // A stopped review matters only while a new one could still be asked for.
+    if (
+      open &&
+      application.reviewStopped &&
+      REVIEW_RULES.includes(application.aiRule ?? "")
+    ) {
       add("REVIEW_STOPPED", application.id, [], {
         ...about,
         text: application.reviewStopped.why,
@@ -445,8 +478,10 @@ export function needsPerson(input: NowInput): NowItem[] {
     });
   }
 
+  // Watch checks only the sources that give calls. Results reads the winners' sources.
   const watched = input.sources.filter(
-    (source) => source.active && source.reader != null,
+    (source) =>
+      source.active && source.reader != null && source.gives === "CALLS",
   );
   for (const source of input.sources) {
     if (!source.active || source.problem == null) continue;

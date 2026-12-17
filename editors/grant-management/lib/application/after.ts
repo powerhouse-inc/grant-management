@@ -20,11 +20,7 @@ export type RequestForm = {
 };
 
 export type RequestProblem =
-  | "TEXT"
-  | "ROWS"
-  | "DAYS"
-  | "ZONE"
-  | "DUE_BEFORE_RECEIVED";
+  "TEXT" | "ROWS" | "DAYS" | "ZONE" | "DUE_BEFORE_RECEIVED";
 
 type RequestTimes = { receivedAt: string; dueAt: string };
 
@@ -97,12 +93,7 @@ export type ResultForm = {
 };
 
 export type ResultProblem =
-  | "OUTCOME"
-  | "DAY"
-  | "REASON"
-  | "AMOUNT"
-  | "TOTAL"
-  | "POINTS";
+  "OUTCOME" | "DAY" | "REASON" | "AMOUNT" | "TOTAL" | "POINTS";
 
 type ResultInput = {
   funded: boolean;
@@ -124,8 +115,9 @@ const optionalNumber = (typed: string): number | null | "BAD" => {
 };
 
 /**
- * The input of `recordResult`. A rejection needs its reason. A criterion
- * with neither points nor a comment is left out.
+ * The input of `recordResult`. A rejection needs its reason, and carries no
+ * amount, even one left in the form from a proposal or an earlier choice. A
+ * criterion with neither points nor a comment is left out.
  */
 export function resultInput(
   form: ResultForm,
@@ -136,7 +128,7 @@ export function resultInput(
   if (!form.funded && form.reason === "") {
     return { ok: false, problem: "REASON" };
   }
-  const amount = optionalNumber(form.amount);
+  const amount = form.funded ? optionalNumber(form.amount) : null;
   if (amount === "BAD") return { ok: false, problem: "AMOUNT" };
   const total = optionalNumber(form.total);
   if (total === "BAD") return { ok: false, problem: "TOTAL" };

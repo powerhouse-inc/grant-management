@@ -179,3 +179,89 @@ describe("redactToolResult: any other tool's result", () => {
     expect(redactToolResult({}, image)).toEqual(image);
   });
 });
+
+describe("redactToolResult: a call's fit score never reaches the chat", () => {
+  const callView = {
+    document: {
+      id: "call-1",
+      documentType: "grant-management/call",
+      state: {
+        global: {
+          title: "Green Pilots 2027",
+          fits: [
+            {
+              companyId: "co-1",
+              fits: true,
+              score: 87,
+              because: "Small company in the region",
+              callVersion: 2,
+            },
+          ],
+        },
+      },
+    },
+  };
+
+  it("drops the score from a call read whole, in the text and the structured result", () => {
+    const out = redactToolResult({ documentId: "call-1" }, envelope(callView));
+    expect(JSON.stringify(out)).not.toContain("87");
+    expect(JSON.stringify(out)).not.toContain("score");
+    expect(out).toMatchObject({
+      structuredContent: {
+        document: {
+          state: {
+            global: {
+              fits: [{ fits: true, because: "Small company in the region" }],
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it("drops the score from SET_FIT operations and history rows", () => {
+    const operations = {
+      operations: [
+        {
+          action: {
+            type: "SET_FIT",
+            input: { companyId: "co-1", fits: true, score: 91, because: "Fits" },
+          },
+        },
+      ],
+    };
+    const rows = [{ change: "SET_FIT", details: { fitScore: 91, chance: 0.4 } }];
+    expect(JSON.stringify(redactToolResult({}, envelope(operations)))).not.toContain("91");
+    const plain = JSON.stringify(redactToolResult({}, rows));
+    expect(plain).not.toContain("91");
+    expect(plain).not.toContain("0.4");
+  });
+
+  it.each([
+    "$.global.fits[0].score",
+    "$.global.fits[*].score",
+    "$.global.fits..score",
+    "$.global.fits[?(@.fits==true)]",
+    "$..score",
+    "$.global['fits']['sc\\u006fre']",
+  ])("refuses the filter %s", (filter) => {
+    const out = redactToolResult(
+      { documentId: "call-1", filter },
+      envelope({ value: 87 }),
+    );
+    expect(out).toMatchObject({ isError: true });
+    expect(JSON.stringify(out)).not.toContain("87");
+  });
+
+  it.each(["$.global.fits", "$.global.fits[0]", "$.global.fits[*]", "$.global.title"])(
+    "lets the filter %s through without the score",
+    (filter) => {
+      const out = redactToolResult(
+        { documentId: "call-1", filter },
+        envelope({ value: [{ companyId: "co-1", fits: true, score: 87, because: "Fits" }] }),
+      );
+      expect(out).not.toMatchObject({ isError: true });
+      expect(JSON.stringify(out)).not.toContain("87");
+    },
+  );
+});

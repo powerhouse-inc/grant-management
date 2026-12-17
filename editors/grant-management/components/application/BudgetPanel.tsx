@@ -4,7 +4,11 @@ import { generateId } from "document-model";
 import { GrantApplication } from "document-models/grant-application";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import type { CodeFinding } from "../../kit/rules/index.js";
-import { lineInput, liveBudget } from "../../lib/application/budget.js";
+import {
+  followStored,
+  lineInput,
+  liveBudget,
+} from "../../lib/application/budget.js";
 import { fill, formatAmount, parseAmount } from "../../lib/application/text.js";
 import type { BudgetLine } from "../../lib/application/types.js";
 import {
@@ -35,9 +39,14 @@ function BudgetFinding({ finding }: { finding: CodeFinding }) {
 export function BudgetPanel({ ctx }: { ctx: ScreenContext }) {
   const { state, allowed, run } = ctx;
   const currency = ctx.call?.currency;
-  const [requested, setRequested] = useState(
-    state.requested == null ? "" : String(state.requested),
-  );
+  const stored = state.requested == null ? "" : String(state.requested);
+  const [requested, setRequested] = useState(stored);
+  // The amount changed elsewhere: the field follows, unless the person is typing another one.
+  const [storedBefore, setStoredBefore] = useState(stored);
+  if (stored !== storedBefore) {
+    setStoredBefore(stored);
+    setRequested(followStored(requested, storedBefore, stored));
+  }
   const [line, setLine] = useState<BudgetLine | "NEW" | null>(null);
   const [removing, setRemoving] = useState<BudgetLine | null>(null);
   const [problem, setProblem] = useState<string | null>(null);

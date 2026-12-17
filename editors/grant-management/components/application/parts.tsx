@@ -67,6 +67,10 @@ export function offText(
       return fill(t.why.deciderOnly, {
         names: deciderNames(people).join(", ") || t.why.nobody,
       });
+    case "SIGN_IN":
+      return t.why.signIn;
+    case "NOT_LISTED":
+      return t.why.notListed;
   }
 }
 

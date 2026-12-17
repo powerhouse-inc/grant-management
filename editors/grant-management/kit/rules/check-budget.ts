@@ -4,6 +4,8 @@
  * rounding. A funding rate is a percentage: 70 means the funder pays 70% of
  * the eligible costs.
  */
+import { FINDING_WORDS, sayFinding } from "./finding-text.js";
+import type { FindingCheck, FindingParams } from "./finding-text.js";
 import type { RuleAward } from "./types.js";
 
 export type CodeFinding = {
@@ -12,8 +14,27 @@ export type CodeFinding = {
   /** True when the fault would get the application rejected. It stops the final package. */
   blocks: boolean;
   rowId: string | null;
+  /** The sentence in English, as a job stores it. The id rests on it. */
   text: string;
+  /** The values of the sentence, so a screen can say it in its own words. */
+  params?: FindingParams;
 };
+
+/** A finding with its sentence made from its values. */
+export function codeFinding(
+  check: FindingCheck,
+  blocks: boolean,
+  rowId: string | null,
+  params: FindingParams,
+): CodeFinding {
+  return {
+    check,
+    blocks,
+    rowId,
+    text: sayFinding(check, params, FINDING_WORDS),
+    params,
+  };
+}
 
 export type BudgetLine = {
   id: string;
@@ -35,7 +56,6 @@ export type BudgetResult = {
 
 const cents = (amount: number) => Math.round(amount * 100);
 const euros = (amount: number) => amount / 100;
-const money = (amount: number) => euros(amount).toFixed(2);
 const same = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -59,15 +79,11 @@ export function checkBudget(input: {
   const maxRequest =
     rate === null ? null : Math.floor((eligible * rate) / 100 + 1e-6);
   const findings: CodeFinding[] = [];
-  const blocker = (check: string, text: string) =>
-    findings.push({ check, blocks: true, rowId: null, text });
+  const blocker = (check: FindingCheck, params: FindingParams = {}) =>
+    findings.push(codeFinding(check, true, null, params));
 
   if (input.requested == null) {
-    if (input.lines.length > 0)
-      blocker(
-        "budget.no-request",
-        "The budget has lines but no amount requested.",
-      );
+    if (input.lines.length > 0) blocker("budget.no-request");
     return {
       total: euros(total),
       eligible: euros(eligible),
@@ -79,37 +95,38 @@ export function checkBudget(input: {
 
   const requested = cents(input.requested);
   if (requested > eligible) {
-    blocker(
-      "budget.over-eligible",
-      `The request of ${money(requested)} is more than the eligible costs of ${money(eligible)}.`,
-    );
+    blocker("budget.over-eligible", {
+      requested: euros(requested),
+      eligible: euros(eligible),
+    });
   } else if (maxRequest !== null && requested > maxRequest) {
-    blocker(
-      "budget.over-rate",
-      `The request of ${money(requested)} is over ${rate}% of the eligible costs, which is ${money(maxRequest)}.`,
-    );
+    blocker("budget.over-rate", {
+      requested: euros(requested),
+      rate: rate as number,
+      max: euros(maxRequest),
+    });
   }
   if (input.call.amountMax != null && requested > cents(input.call.amountMax)) {
-    blocker(
-      "budget.over-max",
-      `The request of ${money(requested)} is over the call's maximum of ${money(cents(input.call.amountMax))}.`,
-    );
+    blocker("budget.over-max", {
+      requested: euros(requested),
+      max: euros(cents(input.call.amountMax)),
+    });
   }
   if (input.call.amountMin != null && requested < cents(input.call.amountMin)) {
-    blocker(
-      "budget.below-min",
-      `The request of ${money(requested)} is under the call's minimum of ${money(cents(input.call.amountMin))}.`,
-    );
+    blocker("budget.below-min", {
+      requested: euros(requested),
+      min: euros(cents(input.call.amountMin)),
+    });
   }
   const project = input.projectName ?? "";
   for (const award of input.awards ?? []) {
     if (project.trim() !== "" && same(award.project, project)) {
-      findings.push({
-        check: "budget.similar-award",
-        blocks: false,
-        rowId: null,
-        text: `${award.programme} already funded "${award.project}". Check that this budget asks for different work.`,
-      });
+      findings.push(
+        codeFinding("budget.similar-award", false, null, {
+          programme: award.programme,
+          project: award.project,
+        }),
+      );
     }
   }
   return {

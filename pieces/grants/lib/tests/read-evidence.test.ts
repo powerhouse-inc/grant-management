@@ -88,6 +88,7 @@ describe("Read evidence", () => {
       key: "REGISTERED_ON",
       value: "2025-05-04",
       confirmedBy: null,
+      madeBy: "MODEL",
       source: { kind: "EVIDENCE", documentId: "extract", page: 2 },
     });
     expect(w.written.map((each) => `${each.type} ${each.action.type}`)).toEqual(

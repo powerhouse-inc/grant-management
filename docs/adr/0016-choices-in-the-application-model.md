@@ -33,6 +33,7 @@ The specification gives the Application model's state, its operations, how an ap
 **Changed calls and deadlines**
 
 - A changed call is matched while considering and preparing, and after a no-go, so a no-go turned into a go is decided on the call as it is now. A missed application keeps the deadline it missed until a person gives a later one.
+- **Reopening a missed application empties its go or no-go and the reason it was missed.** It is considered again, so a go made before the missed deadline no longer stands: a decider decides again, and a second miss asks why again. Why not keep them in the state: the model has no list of earlier decisions, and the document's history of operations already keeps the earlier `decide` and `explainMissed` with who signed them and when. Keeping the old go let the screens show "Decided go" while the application was being considered and hid the overdue decision on Now.
 - A condition that is gone loses its judgement, like a changed one.
 - A decide-by date after the deadline is refused.
 

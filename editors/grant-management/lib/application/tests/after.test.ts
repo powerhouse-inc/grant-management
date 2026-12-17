@@ -171,6 +171,18 @@ describe("resultInput", () => {
     expect(won.ok && "reason" in won.value).toBe(false);
   });
 
+  it("never sends an amount for a result that isn't funded", () => {
+    // The amount a proposal filled in, or one typed before choosing "not funded".
+    for (const amount of ["48000", "a lot"]) {
+      const lost = resultInput(
+        result({ funded: false, reason: "OUT_OF_MONEY", amount }),
+        newId,
+      );
+      expect(lost.ok).toBe(true);
+      expect(lost.ok && "amount" in lost.value).toBe(false);
+    }
+  });
+
   it("says what is missing or can't be read", () => {
     const problem = (changes: Partial<ResultForm>) => {
       const answer = resultInput(result(changes), newId);

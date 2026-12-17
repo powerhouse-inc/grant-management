@@ -5,6 +5,10 @@
 import { EVIDENCE_WITHIN_DAYS } from "../kit/now/needs-person.js";
 import { deleteOn } from "../kit/rules/delete-on.js";
 import type { FileUse } from "../kit/rules/delete-on.js";
+import { fileUseOf, filesUsedBy } from "../kit/rules/files-used-by.js";
+import type { FileHolder } from "../kit/rules/files-used-by.js";
+import { strings } from "../ui/strings.js";
+import { fill } from "./call/text.js";
 import { diffDaysUtc, requestState } from "./dates.js";
 
 export const ALWAYS_PRIVATE_EVIDENCE_KINDS = ["CV", "EMPLOYMENT_FORM"] as const;
@@ -43,28 +47,42 @@ export function daysUntilExpiry(
   return diffDaysUtc(todayDay, validUntil);
 }
 
-const PERSONAL_FILE_NAME = /^personal file (\d+)$/i;
+/** The English neutral name older personal files were given. */
+const ENGLISH_NAME = /^personal file \d+$/i;
 
-/** True when a drive entry already has the neutral name of a personal file. */
-export function isNeutralPersonalFileName(name: string): boolean {
-  return PERSONAL_FILE_NAME.test(name.trim());
+/** A pattern for names made from `template`, whose `{n}` is the number. */
+function namePattern(template: string): RegExp {
+  const [before, after = ""] = template
+    .split("{n}")
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^${before}\\d+${after}$`, "i");
+}
+
+/** True when a drive entry already has the neutral name of a personal file, in this language or in English. */
+export function isNeutralPersonalFileName(
+  name: string,
+  template: string = strings.company.personalFileName,
+): boolean {
+  const trimmed = name.trim();
+  return namePattern(template).test(trimmed) || ENGLISH_NAME.test(trimmed);
 }
 
 /**
- * Returns the next neutral document name for a personal file, such as
- * `"Personal file 3"`, strictly higher than any existing numbered personal file.
+ * The next neutral name for a personal file, such as "Personal file 3": one
+ * more than the highest number ending the names of the personal files there
+ * are. The number is read whatever language the names are in.
  */
-export function nextPersonalFileName(existingNames: readonly string[]): string {
+export function nextPersonalFileName(
+  personalFileNames: readonly string[],
+  template: string = strings.company.personalFileName,
+): string {
   let highest = 0;
-  for (const name of existingNames) {
-    const match = PERSONAL_FILE_NAME.exec(name.trim());
-    if (!match) continue;
-    const n = Number(match[1]);
-    if (Number.isFinite(n) && n > highest) {
-      highest = n;
-    }
+  for (const name of personalFileNames) {
+    const match = /(\d+)\s*$/.exec(name);
+    const n = match ? Number(match[1]) : 0;
+    if (Number.isSafeInteger(n) && n > highest) highest = n;
   }
-  return `Personal file ${highest + 1}`;
+  return fill(template, { n: highest + 1 });
 }
 
 export type PrivacyLabels = {
@@ -189,30 +207,36 @@ export function proposedDetails(
 }
 
 /** What the deletion rule needs to know of one application in the drive. */
-export type ApplicationUse = {
+export type ApplicationUse = FileHolder & {
   id: string;
   name: string;
+  stage?: string | null;
   closedOn?: string | null;
   keepFilesUntil?: string | null;
-  result?: { funded: boolean } | null;
-  rows: readonly { evidenceIds?: readonly string[] | null }[];
+  result?: { funded?: boolean | null; letterId?: string | null } | null;
 };
 
-/** The applications that used an evidence file in one of their rows. */
+/**
+ * The applications that use an evidence file anywhere, as the Clean up job
+ * counts them: rows, sources, packages and the result's letter.
+ */
 export function usesOf(
   evidenceId: string,
   applications: readonly ApplicationUse[],
 ): FileUse[] {
   return applications
-    .filter((application) =>
-      application.rows.some((row) => row.evidenceIds?.includes(evidenceId)),
-    )
-    .map((application) => ({
-      applicationId: application.id,
-      closedOn: application.closedOn ?? null,
-      funded: application.result?.funded === true,
-      keepFilesUntil: application.keepFilesUntil ?? null,
-    }));
+    .filter((application) => filesUsedBy(application).has(evidenceId))
+    .map(fileUseOf);
+}
+
+/** The applications that use an evidence file, by name, so a person sees what a deletion would break. */
+export function usedByNames(
+  evidenceId: string,
+  applications: readonly ApplicationUse[],
+): string[] {
+  return applications
+    .filter((application) => filesUsedBy(application).has(evidenceId))
+    .map((application) => application.name);
 }
 
 export type DeletionNote =

@@ -64,6 +64,27 @@ describe("stepDay", () => {
 });
 
 describe("stageSteps", () => {
+  it("doesn't count an old go as preparing once a missed application is considered again", () => {
+    const steps = stageSteps(
+      anApplication({
+        stage: "CONSIDERING",
+        decideBy: "2026-10-10T00:00:00.000Z",
+        decision: {
+          go: true,
+          reason: "Before the missed deadline.",
+          by: DECIDER,
+          at: "2026-09-25T10:00:00.000Z",
+        },
+      }),
+      "2026-09-20T08:00:00.000Z",
+    );
+    expect(steps[1]).toEqual({
+      stage: "PREPARING",
+      at: null,
+      due: "2026-10-10T00:00:00.000Z",
+    });
+  });
+
   it("shows the decide-by day and the deadline as due while considering", () => {
     const steps = stageSteps(
       anApplication({
@@ -323,8 +344,59 @@ describe("allowed", () => {
     expect(allowed(withOne, "DECIDER").markSubmitted).toBeNull();
     expect(allowed(withOne, "PERSON").markSubmitted).toBe("DECIDER_ONLY");
     expect(allowed(withOne, "NOT_LISTED").markSubmitted).toBe("DECIDER_ONLY");
-    // Sign-in is the reducer's answer, so the control stays on for a signed-out visitor.
-    expect(allowed(withOne, "SIGNED_OUT").markSubmitted).toBeNull();
+    expect(allowed(withOne, "SIGNED_OUT").markSubmitted).toBe("SIGN_IN");
+  });
+
+  it("turns a person's work off, with the reason, for a visitor who isn't signed in or listed", () => {
+    const preparing = anApplication({ stage: "PREPARING" });
+    for (const [actor, reason] of [
+      ["SIGNED_OUT", "SIGN_IN"],
+      ["NOT_LISTED", "NOT_LISTED"],
+      ["PERSON", null],
+      ["DECIDER", null],
+    ] as const) {
+      const may = allowed(preparing, actor);
+      expect(may.person, actor).toBe(reason);
+      expect(may.editBrief, actor).toBe(reason);
+      expect(may.editBudget, actor).toBe(reason);
+    }
+    // The stage is said first: signing in wouldn't help.
+    expect(
+      allowed(anApplication({ stage: "DECIDED" }), "SIGNED_OUT").editBudget,
+    ).toBe("STAGE");
+  });
+
+  it("lets a listed person explain or reopen only a missed application", () => {
+    const missed = anApplication({ stage: "MISSED" });
+    expect(allowed(missed, "PERSON").explainMissed).toBeNull();
+    expect(allowed(missed, "PERSON").reopenMissed).toBeNull();
+    expect(allowed(missed, "NOT_LISTED").explainMissed).toBe("NOT_LISTED");
+    expect(allowed(anApplication(), "PERSON").explainMissed).toBe("STAGE");
+  });
+
+  it("offers deleting only to a decider, and only before the work starts", () => {
+    for (const stage of ["CONSIDERING", "NO_GO"] as const) {
+      const application = anApplication({ stage });
+      expect(allowed(application, "DECIDER").deleteApplication).toBeNull();
+      expect(allowed(application, "PERSON").deleteApplication).toBe(
+        "DECIDER_ONLY",
+      );
+      expect(allowed(application, "SIGNED_OUT").deleteApplication).toBe(
+        "SIGN_IN",
+      );
+    }
+    for (const stage of [
+      "PREPARING",
+      "MISSED",
+      "SUBMITTED",
+      "ANSWERING",
+      "DECIDED",
+      "WITHDRAWN",
+    ] as const) {
+      expect(
+        allowed(anApplication({ stage }), "DECIDER").deleteApplication,
+      ).toBe("STAGE");
+    }
   });
 
   it("still lets a decider record a late submission after a missed deadline", () => {

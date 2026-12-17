@@ -1,8 +1,8 @@
 import { Bot, ShieldOff, UserCheck } from "lucide-react";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { callRuleSetBy } from "../../lib/call/ai-rule.js";
-import type { RulingAiRule } from "../../lib/call/ai-rule.js";
+import { callRuleInput, callRuleSetBy } from "../../lib/call/ai-rule.js";
+import type { CallRuleInput, RulingAiRule } from "../../lib/call/ai-rule.js";
 import type { PageRef } from "../../lib/call/judgements.js";
 import type { Allowed } from "../../lib/call/stage-actions.js";
 import { fill } from "../../lib/call/text.js";
@@ -27,10 +27,7 @@ import type { Run } from "./shared.js";
 const text = strings.call;
 const RULES = Object.keys(aiRules) as AiRuleKind[];
 
-export type CallRuleInput = {
-  rule: AiRuleKind;
-  source?: { fileId: string; page?: number; words: string };
-};
+export type { CallRuleInput };
 
 /** Sets the funder's rule on the call, with the words it rests on when there are any. */
 function CallRuleDialog({
@@ -59,21 +56,19 @@ function CallRuleDialog({
   async function submit(event: FormEvent) {
     event.preventDefault();
     setProblem(undefined);
-    const quoted = words.trim();
-    const pageText = page.trim();
-    if (pageText !== "" && (!/^\d+$/.test(pageText) || Number(pageText) < 1)) {
-      setProblem(text.formPageNeeded);
+    const built = callRuleInput(call, { rule, fileId, page, words });
+    if (!built.ok) {
+      setProblem(
+        built.problem === "PAGE" ? text.formPageNeeded : text.aiQuoteNeedsFile,
+      );
       return;
     }
-    const source =
-      quoted !== "" && fileId !== ""
-        ? {
-            fileId,
-            words: quoted,
-            ...(pageText === "" ? {} : { page: Number(pageText) }),
-          }
-        : undefined;
-    if (await onSave({ rule, ...(source ? { source } : {}) })) onClose();
+    // Saving the rule as it stands would mark it a person's for nothing.
+    if (built.value === null) {
+      onClose();
+      return;
+    }
+    if (await onSave(built.value)) onClose();
   }
 
   return (
@@ -96,6 +91,9 @@ function CallRuleDialog({
         </label>
         <fieldset className="gm-call-fieldset">
           <legend>{text.fieldQuoteOptional}</legend>
+          {call.files.length === 0 && (
+            <p className="gm-note">{text.aiQuoteNeedsFile}</p>
+          )}
           <div className="gm-call-grid">
             <label>
               {text.fieldQuoteFile}
@@ -146,8 +144,9 @@ function CallRuleDialog({
 }
 
 /**
- * The funder's rule on AI and ours, side by side. The stricter one holds.
- * A ban the funder wrote down wins over anything set on the application.
+ * The funder's rule on AI and ours, side by side. Our rule holds for the
+ * application, as the jobs and the Application screen read it. Only a ban
+ * the funder wrote down wins over it.
  */
 export function AiRulePanel({
   call,
@@ -204,17 +203,23 @@ export function AiRulePanel({
             : text.aiFunderBanByPerson}
         </Callout>
       )}
-      {!ruling.funderBans && ruling.callHoldsBack && (
-        <Callout tone="amber" title={text.aiCallHoldsBackTitle}>
-          {fill(text.aiCallHoldsBack, { rule: aiRules[ruling.call][0] })}
+      {ruling.oursLooser && ruling.application !== null && (
+        <Callout tone="amber" title={text.aiOursLooserTitle}>
+          {fill(text.aiOursLooser, {
+            call: aiRules[ruling.call][0],
+            ours: aiRules[ruling.application][0],
+          })}
         </Callout>
       )}
 
-      {ruling.application !== null && ruling.rule !== ruling.call && (
-        <Callout tone="amber" title={text.aiOursStricterTitle}>
-          {fill(text.aiOursStricter, { rule: aiRules[ruling.rule][0] })}
-        </Callout>
-      )}
+      {!ruling.funderBans &&
+        !ruling.oursLooser &&
+        ruling.application !== null &&
+        ruling.rule !== ruling.call && (
+          <Callout tone="slate" title={text.aiOursHoldsTitle}>
+            {fill(text.aiOursHolds, { rule: aiRules[ruling.rule][0] })}
+          </Callout>
+        )}
 
       <Panel className="gm-stack">
         <div className="gm-call-two">

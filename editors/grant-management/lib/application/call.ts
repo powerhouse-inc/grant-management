@@ -8,6 +8,7 @@ import type {
   AiRuleKind,
   ApplicationState,
   CallCriterion,
+  CallCutOff,
   CallFile,
   CallQuote,
   CallRequirement,
@@ -101,6 +102,27 @@ function file(value: Json): CallFile | null {
 
 const present = <T>(value: T | null): value is T => value !== null;
 
+/** A deadline of the call that is still given, or null for any other date. */
+function cutOff(value: Json): CallCutOff | null {
+  const dateId = text(value.id);
+  const at = text(value.at);
+  if (
+    value.kind !== "CUT_OFF" ||
+    value.gone === true ||
+    dateId === null ||
+    at === null ||
+    Number.isNaN(Date.parse(at))
+  ) {
+    return null;
+  }
+  return {
+    dateId,
+    at,
+    timeKnown: value.timeKnown === true,
+    timeZone: text(value.timeZone) ?? "UTC",
+  };
+}
+
 /** The call as the screen reads it, or null when the answer isn't a call. */
 export function readCall(id: string, state: unknown): CallView | null {
   if (!isObject(state)) return null;
@@ -120,6 +142,10 @@ export function readCall(id: string, state: unknown): CallView | null {
     fundingRate: number(state.fundingRate),
     currency: text(state.currency),
     files: list(state.files).map(file).filter(present),
+    cutOffs: list(state.dates)
+      .map(cutOff)
+      .filter(present)
+      .sort((a, b) => a.at.localeCompare(b.at)),
     requirements: list(state.requirements).map(requirement).filter(present),
     criteria: list(state.criteria).map(criterion).filter(present),
   };

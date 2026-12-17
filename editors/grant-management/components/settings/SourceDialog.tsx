@@ -41,12 +41,15 @@ const PROBLEM_TEXT: Record<SourceDraftProblem, string> = {
   URL_INVALID: text.sourceUrlInvalid,
   URL_MISSING: text.sourceUrlRequired,
   READER_GIVES_OTHER: text.sourceReaderGivesOther,
+  WINNERS_NEED_READER: text.sourceWinnersNeedReader,
 };
 
-/** What each reader gives. Only a source added by hand lets a person choose. */
-function givesOf(reader: SourceReader | null, chosen: SourceGives) {
-  if (reader === "CORDIS") return "WINNERS";
-  return reader === null ? chosen : "CALLS";
+/**
+ * What each reader gives. A list of winners is read only by the CORDIS
+ * reader, so a source added by hand gives calls.
+ */
+function givesOf(reader: SourceReader | null): SourceGives {
+  return reader === "CORDIS" ? "WINNERS" : "CALLS";
 }
 
 type SourceDialogProps = {
@@ -70,7 +73,6 @@ export function SourceDialog({
   const [reader, setReader] = useState<SourceReader | null>(
     existing ? existing.reader : "WEB_PAGE",
   );
-  const [gives, setGives] = useState<SourceGives>(existing?.gives ?? "CALLS");
   const [formError, setFormError] = useState<string>();
 
   const error = formError ?? externalError;
@@ -83,7 +85,7 @@ export function SourceDialog({
       title: title.trim(),
       url: url.trim(),
       reader,
-      gives: givesOf(reader, gives),
+      gives: givesOf(reader),
     };
     const problem = sourceDraftProblem(draft);
     if (problem) {
@@ -154,20 +156,6 @@ export function SourceDialog({
           </select>
           {readerNote && <span className="gm-note">{readerNote.note}</span>}
         </label>
-
-        {reader === null && (
-          <label>
-            {text.sourceGivesLabel}
-            <select
-              value={gives}
-              disabled={busy}
-              onChange={(e) => setGives(e.target.value as SourceGives)}
-            >
-              <option value="CALLS">{text.sourceGivesCalls}</option>
-              <option value="WINNERS">{text.sourceGivesWinners}</option>
-            </select>
-          </label>
-        )}
 
         <p className="gm-note">{text.sourcesOnServerNote}</p>
 

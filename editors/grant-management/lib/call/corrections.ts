@@ -9,6 +9,9 @@ import { inZone } from "../../kit/rules/zones.js";
 import { strings } from "../../ui/strings.js";
 import type { GrantCall } from "document-models/grant-call";
 import { isDayString } from "../dates.js";
+import { readNumber } from "./numbers.js";
+import type { NumberKind } from "./numbers.js";
+import { fill } from "./text.js";
 import type {
   CallDate,
   CallState,
@@ -140,15 +143,26 @@ export function dateCorrection(
   return built(Object.keys(correction).length === 1 ? null : correction);
 }
 
-const NUMBER = /^\d+(\.\d+)?$/;
-const WHOLE = /^\d+$/;
-
-/** A number from a form field: null when empty, undefined when it is no number. */
-function numberOf(value: string, pattern = NUMBER): number | null | undefined {
-  const trimmed = value.trim().replace(",", ".");
-  if (trimmed === "") return null;
-  return pattern.test(trimmed) ? Number(trimmed) : undefined;
+/**
+ * A number from a form field: null when empty, undefined when it is no
+ * number. Input that reads two ways gives its own refusal, so it is never
+ * saved as the wrong one.
+ */
+function numberOf(
+  value: string,
+  kind: NumberKind,
+): number | null | undefined | Ambiguous {
+  const read = readNumber(value, kind);
+  if (read.ok) return read.value;
+  return read.problem === "AMBIGUOUS"
+    ? { ambiguous: fill(text.formNumberAmbiguous, { typed: value.trim() }) }
+    : undefined;
 }
+
+type Ambiguous = { ambiguous: string };
+
+const isAmbiguous = (value: unknown): value is Ambiguous =>
+  typeof value === "object" && value !== null && "ambiguous" in value;
 
 const textOrNull = (value: string) =>
   value.trim() === "" ? null : value.trim();
@@ -245,18 +259,21 @@ export function detailsCorrection(
   }
   if (currency !== (held.currency ?? null)) correction.currency = currency;
 
-  const amountMin = numberOf(form.amountMin);
-  const amountMax = numberOf(form.amountMax);
+  const amountMin = numberOf(form.amountMin, "AMOUNT");
+  const amountMax = numberOf(form.amountMax, "AMOUNT");
   if (amountMin === undefined || amountMax === undefined) {
     return refuse(text.formAmountNeeded);
   }
+  if (isAmbiguous(amountMin)) return refuse(amountMin.ambiguous);
+  if (isAmbiguous(amountMax)) return refuse(amountMax.ambiguous);
   if (amountMin !== null && amountMax !== null && amountMin > amountMax) {
     return refuse(text.formRangeWrong);
   }
   if (amountMin !== (held.amountMin ?? null)) correction.amountMin = amountMin;
   if (amountMax !== (held.amountMax ?? null)) correction.amountMax = amountMax;
 
-  const fundingRate = numberOf(form.fundingRate);
+  const fundingRate = numberOf(form.fundingRate, "DECIMAL");
+  if (isAmbiguous(fundingRate)) return refuse(fundingRate.ambiguous);
   if (
     fundingRate === undefined ||
     (fundingRate !== null && fundingRate > 100)
@@ -267,8 +284,9 @@ export function detailsCorrection(
     correction.fundingRate = fundingRate;
   }
 
-  const threshold = numberOf(form.threshold);
+  const threshold = numberOf(form.threshold, "DECIMAL");
   if (threshold === undefined) return refuse(text.formNumberNeeded);
+  if (isAmbiguous(threshold)) return refuse(threshold.ambiguous);
   if (threshold !== (held.threshold ?? null)) correction.threshold = threshold;
 
   const languages = listOf(form.languages);
@@ -384,24 +402,37 @@ function parse(form: ItemForm): Built<Parsed> {
   if (words === "" || form.quoteFileId === "") {
     return refuse(text.formQuoteNeeded);
   }
-  const page = numberOf(form.quotePage, WHOLE);
-  if (page === undefined || page === 0) return refuse(text.formPageNeeded);
-
-  const whole = {
-    limit: numberOf(form.limit, WHOLE),
-    copies: numberOf(form.copies, WHOLE),
-    maxAgeDays: numberOf(form.maxAgeDays, WHOLE),
-    testYear: numberOf(form.testYear, WHOLE),
-  };
-  const maxPoints = numberOf(form.maxPoints);
-  const threshold = numberOf(form.threshold);
-  if (
-    Object.values(whole).includes(undefined) ||
-    maxPoints === undefined ||
-    threshold === undefined
-  ) {
-    return refuse(text.formNumberNeeded);
+  const page = numberOf(form.quotePage, "WHOLE");
+  if (page === undefined || page === 0 || isAmbiguous(page)) {
+    return refuse(text.formPageNeeded);
   }
+
+  const read = {
+    limit: numberOf(form.limit, "WHOLE"),
+    copies: numberOf(form.copies, "WHOLE"),
+    maxAgeDays: numberOf(form.maxAgeDays, "WHOLE"),
+    testYear: numberOf(form.testYear, "WHOLE"),
+    maxPoints: numberOf(form.maxPoints, "DECIMAL"),
+    threshold: numberOf(form.threshold, "DECIMAL"),
+  };
+  const unclear = Object.values(read).find(isAmbiguous);
+  if (unclear) return refuse(unclear.ambiguous);
+  const numbers: Record<keyof typeof read, number | null> = {
+    limit: null,
+    copies: null,
+    maxAgeDays: null,
+    testYear: null,
+    maxPoints: null,
+    threshold: null,
+  };
+  for (const [field, each] of Object.entries(read)) {
+    if (each === undefined || isAmbiguous(each)) {
+      return refuse(text.formNumberNeeded);
+    }
+    numbers[field as keyof typeof read] = each;
+  }
+  const whole = numbers;
+  const { maxPoints, threshold } = numbers;
 
   let test: TestGiven | null = null;
   if (form.itemKind === "CONDITION" && form.testFact !== "") {
@@ -470,6 +501,39 @@ function criterionOf(parsed: Parsed) {
     threshold: parsed.threshold,
     source: parsed.source,
   };
+}
+
+const ITEM_NAMES: Record<ItemKind, string> = {
+  CONDITION: text.itemCondition,
+  REQUIREMENT: text.itemRequirement,
+  CRITERION: text.itemCriterion,
+};
+
+/**
+ * The refusal for a number another item of the same list carries, gone
+ * items too, as the reducer counts them. Null when the number is free.
+ * Said before sending, so the person never meets the reducer's own words.
+ */
+export function numberTaken(
+  form: Pick<ItemForm, "itemKind" | "number">,
+  lists: Pick<CallState, "conditions" | "requirements" | "criteria">,
+  heldId: string | null,
+): string | null {
+  const list =
+    form.itemKind === "CONDITION"
+      ? lists.conditions
+      : form.itemKind === "REQUIREMENT"
+        ? lists.requirements
+        : lists.criteria;
+  const number = form.number.trim();
+  const other = list.find(
+    (item) => item.id !== heldId && item.number === number,
+  );
+  if (other === undefined) return null;
+  return fill(other.gone ? text.formNumberTakenGone : text.formNumberTaken, {
+    name: ITEM_NAMES[form.itemKind],
+    number,
+  });
 }
 
 /** The input of `addItem` for an item a person adds. */

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { aiOffered, banNotCopied, hasAiText, shownAiRule } from "../ai.js";
-import { lineInput, liveBudget } from "../budget.js";
+import {
+  aiOffered,
+  banNotCopied,
+  banRemoves,
+  hasAiText,
+  rowsHoldAiText,
+  shownAiRule,
+} from "../ai.js";
+import { followStored, lineInput, liveBudget } from "../budget.js";
 import { deadlineInfo, deadlinePassed } from "../deadline.js";
 import { NOW, aCall, anApplication, row, statement } from "./fixtures.js";
 
@@ -93,6 +100,17 @@ describe("lineInput", () => {
   });
 });
 
+describe("followStored", () => {
+  it("follows a change made elsewhere while the field still shows the old amount", () => {
+    expect(followStored("12000", "12000", "15000")).toBe("15000");
+    expect(followStored(" 12000 ", "12000", "")).toBe("");
+  });
+
+  it("keeps what the person is typing", () => {
+    expect(followStored("13500", "12000", "15000")).toBe("13500");
+  });
+});
+
 describe("the AI rule on the screen", () => {
   const banned = aCall({ aiRule: { rule: "BANNED", source: null } });
 
@@ -158,6 +176,75 @@ describe("the AI rule on the screen", () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  it("counts a model's questions and review findings as AI text", () => {
+    const asked = anApplication({
+      rows: [row("a", { state: "ASKED", question: "Who leads the work?" })],
+    });
+    expect(hasAiText(asked)).toBe(true);
+    const reviewed = anApplication({
+      findings: [
+        {
+          id: "f1",
+          from: "MODEL",
+          text: "The aims are vague.",
+          rowId: null,
+          blocks: false,
+          state: "OPEN",
+          because: null,
+        } as never,
+      ],
+    });
+    expect(hasAiText(reviewed)).toBe(true);
+    expect(banRemoves(reviewed)).toEqual({
+      statements: 0,
+      questions: 0,
+      judgements: 0,
+      findings: 1,
+    });
+  });
+
+  it("counts what a ban removes as the reducer does after submission", () => {
+    const written = (id: string) =>
+      row(id, {
+        statements: [statement(`s-${id}`, "Text", { madeBy: "MODEL" })],
+        question: "Which year?",
+      });
+    const submission = {
+      at: "2026-10-01T10:00:00.000Z",
+      by: "0x1",
+      packageId: "p1",
+      reference: null,
+    } as never;
+    // Submitted: what was sent stays.
+    expect(
+      hasAiText(
+        anApplication({ stage: "SUBMITTED", submission, rows: [written("a")] }),
+      ),
+    ).toBe(false);
+    // Answering: only the rows of an open request.
+    const answering = anApplication({
+      stage: "ANSWERING",
+      submission,
+      rows: [written("a"), written("b")],
+      requests: [
+        { id: "r1", rowIds: ["a"], answeredAt: null } as never,
+        {
+          id: "r2",
+          rowIds: ["b"],
+          answeredAt: "2026-10-05T10:00:00.000Z",
+        } as never,
+      ],
+    });
+    expect(banRemoves(answering)).toEqual({
+      statements: 1,
+      questions: 1,
+      judgements: 0,
+      findings: 0,
+    });
+    expect(rowsHoldAiText(answering.rows)).toBe(true);
+    expect(rowsHoldAiText([row("c")])).toBe(false);
   });
 });
 

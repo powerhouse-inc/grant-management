@@ -21,7 +21,14 @@ import { isOnPage, markQuote } from "../page.js";
 import { readCallState } from "../read-call.js";
 import { anyRunning, openRequests, requestState } from "../requests.js";
 import { syncCallInput } from "../sync.js";
-import { fill, money, ourDay, ourMoment, storedDay } from "../text.js";
+import {
+  fill,
+  money,
+  ourDay,
+  ourMoment,
+  plainNumber,
+  storedDay,
+} from "../text.js";
 import type { ApplicationDocument, Stage } from "../types.js";
 import { aCall, condition, date, NOW, quote, requirement } from "./fixtures.js";
 
@@ -58,12 +65,12 @@ describe("the rule on AI", () => {
       application: "ALLOWED",
       funderBans: true,
       banFoundByReading: true,
-      callHoldsBack: true,
+      oursLooser: false,
     });
     expect(aiMayWrite(ruling)).toBe(false);
   });
 
-  it("holds to our own rule when it is the stricter one", () => {
+  it("holds to our own rule when it is stricter than the funder's", () => {
     const ruling = rulingAiRule(
       aCall({ aiRule: { rule: "ALLOWED", source: null } }),
       { aiRule: "BANNED" },
@@ -71,25 +78,33 @@ describe("the rule on AI", () => {
     expect(ruling).toMatchObject({
       rule: "BANNED",
       funderBans: false,
-      callHoldsBack: false,
+      oursLooser: false,
     });
   });
 
-  it("allows writing only when both sides allow it", () => {
+  it("lets a decider allow AI when the funder says nothing, as the jobs do", () => {
+    const ruling = rulingAiRule(aCall(), { aiRule: "ALLOWED" });
+    expect(ruling).toMatchObject({
+      rule: "ALLOWED",
+      call: "NOT_STATED",
+      oursLooser: false,
+    });
+    expect(aiMayWrite(ruling)).toBe(true);
+  });
+
+  it("follows our rule, and warns when it allows more than the funder's stated rule", () => {
+    const disclose = aCall({ aiRule: { rule: "DISCLOSE", source: null } });
+    const ruling = rulingAiRule(disclose, { aiRule: "ALLOWED" });
+    expect(ruling).toMatchObject({ rule: "ALLOWED", oursLooser: true });
+    expect(aiMayWrite(ruling)).toBe(true);
     const allowed = aCall({ aiRule: { rule: "ALLOWED", source: null } });
-    expect(aiMayWrite(rulingAiRule(allowed, { aiRule: "DISCLOSE" }))).toBe(
-      true,
-    );
     expect(aiMayWrite(rulingAiRule(allowed, { aiRule: "NOT_STATED" }))).toBe(
-      false,
-    );
-    expect(aiMayWrite(rulingAiRule(aCall(), { aiRule: "ALLOWED" }))).toBe(
       false,
     );
     expect(rulingAiRule(allowed, null)).toMatchObject({
       rule: "ALLOWED",
       application: null,
-      callHoldsBack: false,
+      oursLooser: false,
     });
   });
 });
@@ -607,7 +622,10 @@ describe("words", () => {
 
   it("writes an amount with its currency, euros by default", () => {
     expect(money(70000, "EUR")).toBe("€70,000");
-    expect(money(70000.5, null)).toBe("€70,000.50");
+    expect(money(70000.5, "EUR")).toBe("€70,000.50");
+    // A call without a currency is never shown in euros.
+    expect(money(70000.5, null)).toBe("70,000.50 (currency not given)");
+    expect(plainNumber(1500)).toBe("1,500");
     expect(money(1200, "chf")).toContain("CHF");
     expect(money(1200, "not a code")).toBe("1,200 NOT A CODE");
   });

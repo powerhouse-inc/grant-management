@@ -1,10 +1,21 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { ShieldAlert } from "lucide-react";
-import type { CompanyAward } from "../lib/companies.js";
+import type {
+  CompanyAward,
+  SourceDraft,
+  SourceInput,
+} from "../lib/companies.js";
+import {
+  sourceDraftOf,
+  sourceDraftProblem,
+  sourceFromDraft,
+} from "../lib/companies.js";
 import { dayPart, isDayString, toMidnightUtc } from "../lib/dates.js";
 import { Button, Callout, Dialog } from "../ui/components.js";
 import { strings } from "../ui/strings.js";
+import { SourceFields } from "./company/SourceFields.js";
+import type { CitableFile } from "./company/SourceFields.js";
 
 export type AwardFormValues = {
   programme: string;
@@ -12,19 +23,23 @@ export type AwardFormValues = {
   awardedOn: string;
   amount?: number;
   currency?: string;
-  quote?: string;
+  /** Null keeps the source the award has. */
+  source: SourceInput | null;
 };
 
 type AwardDialogProps = {
   existing?: CompanyAward;
+  /** The evidence files a source can cite. */
+  files: readonly CitableFile[];
   externalError?: string;
   onSave: (values: AwardFormValues) => void;
   onClose: () => void;
 };
 
-/** Add or edit a past grant award for a company. */
+/** Add or edit a past grant award for a company, with where it comes from. */
 export function AwardDialog({
   existing,
+  files,
   externalError,
   onSave,
   onClose,
@@ -38,10 +53,16 @@ export function AwardDialog({
     existing?.amount != null ? String(existing.amount) : "",
   );
   const [currency, setCurrency] = useState(existing?.currency ?? "EUR");
-  const [quote, setQuote] = useState(existing?.source.quote ?? "");
+  const [source, setSource] = useState<SourceDraft>(() =>
+    sourceDraftOf(existing?.source),
+  );
   const [formError, setFormError] = useState<string>();
 
   const error = formError ?? externalError;
+  const asIsKind =
+    existing?.source.kind === "VAULT" || existing?.source.kind === "CALL"
+      ? existing.source.kind
+      : undefined;
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -64,13 +85,23 @@ export function AwardDialog({
       parsedAmount = n;
     }
 
+    const sourceError = sourceDraftProblem(source);
+    if (sourceError) {
+      setFormError(sourceError);
+      return;
+    }
+
     onSave({
       programme: trimmedProgramme,
       project: trimmedProject,
       awardedOn: toMidnightUtc(awardedDay),
       amount: parsedAmount,
       currency: currency.trim() || undefined,
-      quote: quote.trim() || undefined,
+      source: sourceFromDraft(
+        source,
+        existing?.source,
+        new Date().toISOString(),
+      ),
     });
   }
 
@@ -150,15 +181,12 @@ export function AwardDialog({
           </label>
         </div>
 
-        <label>
-          {strings.company.factQuoteLabel}
-          <textarea
-            rows={2}
-            value={quote}
-            placeholder={strings.company.factQuotePlaceholder}
-            onChange={(e) => setQuote(e.target.value)}
-          />
-        </label>
+        <SourceFields
+          draft={source}
+          onChange={setSource}
+          files={files}
+          asIsKind={asIsKind}
+        />
 
         <div className="gm-actions">
           <Button onClick={onClose}>{strings.common.cancel}</Button>

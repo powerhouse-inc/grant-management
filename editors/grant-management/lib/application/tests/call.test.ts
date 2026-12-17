@@ -22,9 +22,53 @@ describe("readCall", () => {
       fundingRate: null,
       currency: null,
       files: [],
+      cutOffs: [],
       requirements: [],
       criteria: [],
     });
+  });
+
+  it("reads the deadlines the call still gives, the earliest first", () => {
+    const call = readCall("call-1", {
+      dates: [
+        {
+          id: "d2",
+          kind: "CUT_OFF",
+          at: "2027-06-01T15:00:00.000Z",
+          timeKnown: true,
+          timeZone: "Europe/Brussels",
+        },
+        { id: "d0", kind: "OPENS", at: "2027-01-01T00:00:00.000Z" },
+        {
+          id: "d1",
+          kind: "CUT_OFF",
+          at: "2027-03-01T00:00:00.000Z",
+          timeKnown: false,
+          timeZone: "Europe/Brussels",
+        },
+        {
+          id: "d3",
+          kind: "CUT_OFF",
+          at: "2027-09-01T00:00:00.000Z",
+          gone: true,
+        },
+        { id: "d4", kind: "CUT_OFF", at: "not a time" },
+      ],
+    });
+    expect(call?.cutOffs).toEqual([
+      {
+        dateId: "d1",
+        at: "2027-03-01T00:00:00.000Z",
+        timeKnown: false,
+        timeZone: "Europe/Brussels",
+      },
+      {
+        dateId: "d2",
+        at: "2027-06-01T15:00:00.000Z",
+        timeKnown: true,
+        timeZone: "Europe/Brussels",
+      },
+    ]);
   });
 
   it("reads the fields the screen uses", () => {

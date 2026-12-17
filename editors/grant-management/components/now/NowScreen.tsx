@@ -40,6 +40,7 @@ import { leadsTo, type LeadsContext } from "../../lib/now/leads-to.js";
 import {
   daysText,
   describeNow,
+  suggestedBecause,
   watchText,
   type NowWordsContext,
 } from "../../lib/now/wording.js";
@@ -166,12 +167,13 @@ export function NowScreen({
     [applications, companies],
   );
 
-  /** Whether the signed-in person may decide on an application, and who may. */
+  /** Whether the signed-in person is on an application's list or may decide on it, and who may decide. */
   function decidersOf(applicationId: string | null) {
     const list =
       applications.find((each) => each.header.id === applicationId)?.state
         .global.people ?? [];
     return {
+      listed: list.some((person) => sameAddress(person.address, address)),
       mine: list.some(
         (person) => person.mayDecide && sameAddress(person.address, address),
       ),
@@ -181,8 +183,11 @@ export function NowScreen({
 
   function lockOf(ask: Asking): string | undefined {
     if (!actor.signedIn) return strings.server.signIn;
-    if (ask.kind !== "TURN_DOWN") return undefined;
-    const { mine, names } = decidersOf(ask.item.applicationId);
+    const { listed, mine, names } = decidersOf(ask.item.applicationId);
+    // Explaining a missed deadline is open to anyone on the application's list.
+    if (ask.kind === "EXPLAIN") {
+      return listed ? undefined : strings.application.notListed;
+    }
     if (mine) return undefined;
     return names.length > 0
       ? `${strings.errors.deciderOnly} (${names.join(", ")})`
@@ -200,7 +205,12 @@ export function NowScreen({
             at: new Date().toISOString(),
           })
         : GrantApplication.actions.explainMissed({ why: reason });
-    const refusal = await dispatchTo(write, applicationId, [action], actor.signedIn);
+    const refusal = await dispatchTo(
+      write,
+      applicationId,
+      [action],
+      actor.signedIn,
+    );
     if (refusal === null) {
       toast?.(
         ask.kind === "TURN_DOWN"
@@ -357,11 +367,14 @@ export function NowScreen({
         ? item.at
           ? fill(t.words.askedAt, { at: formatDayTime(item.at) })
           : null
-        : (item.kind === "EVIDENCE_EXPIRING" && item.what !== "EXPIRED") ||
-            item.kind === "DECISION_OVERDUE" ||
-            item.what === "DECIDE_BY"
-          ? null
-          : words.text;
+        : item.kind === "DECISION_OVERDUE"
+          ? item.text
+            ? suggestedBecause(item.text)
+            : null
+          : (item.kind === "EVIDENCE_EXPIRING" && item.what !== "EXPIRED") ||
+              item.what === "DECIDE_BY"
+            ? null
+            : words.text;
 
     return (
       <article key={item.key} className="gm-queue-row">
@@ -473,9 +486,7 @@ export function NowScreen({
         </div>
       </div>
 
-      {setup && (
-        <SetupProgress current="company" hasCompany={false} />
-      )}
+      {setup && <SetupProgress current="company" hasCompany={false} />}
       {query.problem && (
         <ServerNotice problem={query.problem} onRetry={query.reload} />
       )}

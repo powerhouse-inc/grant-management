@@ -38,6 +38,10 @@ type VaultTopicsPanelProps = {
   /** Approves a topic. `done` runs once the settings took it. */
   onApprove: (topic: string, done?: () => void) => void;
   onWithdraw: (topic: string) => void;
+  /** Why approving is closed to the person signed in now; undefined when they may. */
+  approveBlocked?: string;
+  /** Why withdrawing is closed to the person signed in now; undefined when they may. */
+  withdrawBlocked?: string;
 };
 
 function wouldOpenText(topic: UnapprovedTopic): string {
@@ -57,6 +61,8 @@ export function VaultTopicsPanel({
   keptFromModels,
   onApprove,
   onWithdraw,
+  approveBlocked,
+  withdrawBlocked,
 }: VaultTopicsPanelProps) {
   const driveId = vaultDriveId?.trim() ?? "";
   const vault = useVaultQuery<VaultTopicsData>(driveId, VAULT_TOPICS_QUERY, {
@@ -206,7 +212,11 @@ export function VaultTopicsPanel({
                       </p>
                     ))}
                 </div>
-                <Button onClick={() => onWithdraw(topic)}>
+                <Button
+                  disabled={withdrawBlocked !== undefined}
+                  title={withdrawBlocked}
+                  onClick={() => onWithdraw(topic)}
+                >
                   {text.withdrawTopic}
                 </Button>
               </div>
@@ -257,6 +267,8 @@ export function VaultTopicsPanel({
                     </div>
                     <Button
                       aria-label={`${text.approveTopic}: ${topic.topic}`}
+                      disabled={approveBlocked !== undefined}
+                      title={approveBlocked}
                       onClick={() => onApprove(topic.topic)}
                     >
                       <Plus size={15} aria-hidden />
@@ -321,11 +333,19 @@ export function VaultTopicsPanel({
             <option key={name} value={name} />
           ))}
         </datalist>
-        <Button type="submit" kind="primary" disabled={!topicInput.trim()}>
+        <Button
+          type="submit"
+          kind="primary"
+          disabled={!topicInput.trim() || approveBlocked !== undefined}
+          title={approveBlocked}
+        >
           <Plus size={16} aria-hidden />
           {text.approveTopic}
         </Button>
       </form>
+      {approveBlocked !== undefined && (
+        <p className="gm-note">{approveBlocked}</p>
+      )}
     </Panel>
   );
 }

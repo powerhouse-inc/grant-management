@@ -4,14 +4,18 @@ import {
   itemCorrection,
   itemFormOf,
   newItem,
+  numberTaken,
 } from "../../lib/call/corrections.js";
 import type {
   ItemCorrection,
   ItemForm,
   NewItem,
 } from "../../lib/call/corrections.js";
+import { marksGone } from "../../lib/call/gone.js";
+import { fill } from "../../lib/call/text.js";
 import type {
   CallFile,
+  CallState,
   Condition,
   Criterion,
   ItemKind,
@@ -87,6 +91,7 @@ export function ItemDialog({
   held,
   startKind,
   files,
+  lists,
   busy,
   refusal,
   newId,
@@ -99,6 +104,8 @@ export function ItemDialog({
   /** The kind a new item starts as. */
   startKind: ItemKind;
   files: readonly CallFile[];
+  /** The call's items, to say a number is taken before sending. */
+  lists: Pick<CallState, "conditions" | "requirements" | "criteria">;
   busy: boolean;
   refusal: string | undefined;
   newId: () => string;
@@ -111,6 +118,8 @@ export function ItemDialog({
     itemFormOf(held?.kind ?? startKind, held?.item ?? null, firstFileId),
   );
   const [problem, setProblem] = useState<string>();
+  // A correction that takes the item out of the call waits for a "yes".
+  const [goneAsked, setGoneAsked] = useState<ItemCorrection | null>(null);
 
   function set<Field extends keyof ItemForm>(
     field: Field,
@@ -122,6 +131,11 @@ export function ItemDialog({
   async function submit(event: FormEvent) {
     event.preventDefault();
     setProblem(undefined);
+    const taken = numberTaken(form, lists, held?.item.id ?? null);
+    if (taken !== null) {
+      setProblem(taken);
+      return;
+    }
     if (held === null) {
       const item = newItem(form, newId());
       if (!item.ok) {
@@ -140,7 +154,18 @@ export function ItemDialog({
       onClose();
       return;
     }
+    if (marksGone(held.item, correction.value)) {
+      setGoneAsked(correction.value);
+      return;
+    }
     if (await onCorrect(correction.value)) onClose();
+  }
+
+  async function confirmGone() {
+    if (goneAsked === null) return;
+    const applied = await onCorrect(goneAsked);
+    setGoneAsked(null);
+    if (applied) onClose();
   }
 
   const kind = form.itemKind;
@@ -177,7 +202,7 @@ export function ItemDialog({
               type="text"
               required
               value={form.number}
-              placeholder="4.2.5"
+              placeholder={text.fieldItemNumberHint}
               onChange={(e) => set("number", e.target.value)}
             />
           </label>
@@ -422,7 +447,7 @@ export function ItemDialog({
                 <input
                   type="text"
                   value={form.formats}
-                  placeholder="PDF, DOCX"
+                  placeholder={text.fieldFormatsHint}
                   onChange={(e) => set("formats", e.target.value)}
                 />
               </label>
@@ -481,6 +506,30 @@ export function ItemDialog({
           </Button>
         </div>
       </form>
+      {goneAsked !== null && held !== null && (
+        <Dialog title={text.goneConfirmTitle} close={() => setGoneAsked(null)}>
+          <div className="gm-stack">
+            <p>
+              {fill(text.goneConfirmBody, {
+                name: ITEM_KINDS.find(([value]) => value === held.kind)?.[1] ?? "",
+                number: held.item.number,
+              })}
+            </p>
+            <div className="gm-actions">
+              <Button disabled={busy} onClick={() => setGoneAsked(null)}>
+                {text.goneKeep}
+              </Button>
+              <Button
+                kind="danger"
+                disabled={busy}
+                onClick={() => void confirmGone()}
+              >
+                {busy ? strings.common.saving : text.goneConfirm}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </Dialog>
   );
 }

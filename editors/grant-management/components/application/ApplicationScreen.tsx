@@ -12,6 +12,8 @@ import {
   Mail,
   RefreshCw,
   ShieldOff,
+  Sparkles,
+  Trash2,
   TriangleAlert,
 } from "lucide-react";
 import { checkApplication } from "../../kit/rules/index.js";
@@ -19,6 +21,7 @@ import { openRequests } from "../../lib/application/after.js";
 import {
   aiOffered,
   banNotCopied,
+  banRemoves,
   hasAiText,
   shownAiRule,
 } from "../../lib/application/ai.js";
@@ -64,14 +67,21 @@ import {
   Button,
   Callout,
   DeadlineDisplay,
+  Dialog,
   Panel,
   RoleBadge,
   StageBadge,
   StageTracker,
 } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
-import { useDriveDocuments, useDriveNodes, useEditorRecord } from "../data/driveData.js";
+import {
+  useDriveDocuments,
+  useDriveNodes,
+  useDriveWrite,
+  useEditorRecord,
+} from "../data/driveData.js";
 import { AfterPanel } from "./AfterPanel.js";
+import { AiUses } from "./AiUses.js";
 import { BriefPanel } from "./BriefPanel.js";
 import type { EarlierBrief } from "./BriefPanel.js";
 import { BudgetPanel } from "./BudgetPanel.js";
@@ -79,7 +89,8 @@ import { ChecksPanel } from "./ChecksPanel.js";
 import type { ScreenContext } from "./context.js";
 import { signerName } from "./labels.js";
 import { PackagePanel } from "./PackagePanel.js";
-import { CallWords, Problem, jumpTo } from "./parts.js";
+import { MissedPanel } from "./MissedPanel.js";
+import { CallWords, Problem, WhyOff, jumpTo, offText } from "./parts.js";
 import { RowsSection } from "./RowsSection.js";
 import { usePackages } from "./use-packages.js";
 import { useRun } from "./use-run.js";
@@ -144,7 +155,9 @@ function ApplicationView({
   onBack,
   document,
 }: Props & { document: ApplicationDocument }) {
-  const [live] = useEditorRecord<ApplicationDocument, ApplicationAction>(document);
+  const [live] = useEditorRecord<ApplicationDocument, ApplicationAction>(
+    document,
+  );
   const state = live.state.global;
   const documents = useDriveDocuments();
   const nodes = useDriveNodes();
@@ -294,7 +307,14 @@ function ApplicationView({
     stage === "ANSWERING" ||
     stage === "DECIDED" ||
     state.requests.length > 0 ||
-    state.lessons.length > 0;
+    (stage === "WITHDRAWN" && state.submission != null);
+  // A lesson can be kept in every stage: one that closed early shows its lessons alone.
+  const showLessonsOnly =
+    !showAfter &&
+    (stage === "NO_GO" ||
+      stage === "MISSED" ||
+      stage === "WITHDRAWN" ||
+      state.lessons.length > 0);
 
   return (
     <div className="gm-stack gm-application">
@@ -376,6 +396,7 @@ function ApplicationView({
           })}
         </p>
         {banNotCopied(state, call) && <ApplyBan ctx={ctx} />}
+        <AiUses ctx={ctx} />
       </section>
 
       <Waiting ctx={ctx} />
@@ -405,11 +426,18 @@ function ApplicationView({
           })}
         </Callout>
       )}
-      {stage === "MISSED" && (
-        <Callout tone="red" title={t.missedTitle}>
-          {state.missedWhy ?? t.missedNoReason}
+      {stage === "CONSIDERING" && state.suggestion != null && (
+        <Callout
+          tone="purple"
+          icon={<Sparkles size={18} aria-hidden />}
+          title={strings.applications.suggested}
+        >
+          {fill(strings.applications.suggestedBecause, {
+            because: state.suggestion.because,
+          })}
         </Callout>
       )}
+      {stage === "MISSED" && <MissedPanel ctx={ctx} />}
       {stage === "WITHDRAWN" && (
         <Callout tone="slate" title={t.withdrawnTitle}>
           {fill(t.withdrawnOn, { day: formatDayHere(state.closedOn) })}
@@ -453,10 +481,93 @@ function ApplicationView({
       {showRows && <RowsSection ctx={ctx} />}
       {showRows && <BudgetPanel ctx={ctx} />}
       {showChecks && <ChecksPanel ctx={ctx} packages={packages} />}
-      {(started || state.packages.length > 0) && (
+      {(started || state.packages.length > 0 || state.rows.length > 0) && (
         <PackagePanel ctx={ctx} packages={packages} />
       )}
       {showAfter && <AfterPanel ctx={ctx} />}
+      {showLessonsOnly && <AfterPanel ctx={ctx} lessonsOnly />}
+      {(stage === "CONSIDERING" || stage === "NO_GO") && (
+        <DeleteApplication ctx={ctx} title={title} onDeleted={onBack} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Deleting an application started by mistake. Only before the work starts,
+ * and only by a decider: the screen checks, because deleting is the drive's
+ * and no reducer sees it.
+ */
+function DeleteApplication({
+  ctx,
+  title,
+  onDeleted,
+}: {
+  ctx: ScreenContext;
+  title: string;
+  onDeleted: () => void;
+}) {
+  const write = useDriveWrite();
+  const [asking, setAsking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const off = offText(ctx.allowed.deleteApplication, "row", ctx.state.people);
+  const why =
+    ctx.allowed.deleteApplication === "STAGE" ? t.deleteWhyStage : off;
+
+  async function remove() {
+    setProblem(null);
+    setDeleting(true);
+    try {
+      await write.remove(ctx.applicationId);
+      setAsking(false);
+      onDeleted();
+    } catch (error) {
+      setProblem(
+        fill(t.deleteFailed, {
+          why: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div className="gm-stack-sm">
+      <div className="gm-actions">
+        <Button
+          kind="danger"
+          disabled={why !== "" || ctx.busy}
+          onClick={() => setAsking(true)}
+        >
+          <Trash2 size={15} aria-hidden />
+          {t.deleteApplication}
+        </Button>
+      </div>
+      <WhyOff text={why} />
+      {asking && (
+        <Dialog title={t.deleteTitle} close={() => setAsking(false)}>
+          <div className="gm-stack">
+            <p>{fill(t.deleteBody, { title })}</p>
+            <p className="gm-note">{t.deleteNote}</p>
+            <Problem message={problem} />
+            <div className="gm-actions">
+              <Button onClick={() => setAsking(false)}>
+                {strings.common.cancel}
+              </Button>
+              <Button
+                kind="danger"
+                disabled={deleting}
+                onClick={() => void remove()}
+              >
+                <Trash2 size={15} aria-hidden />
+                {deleting ? t.deleting : t.deleteApplication}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -515,12 +626,21 @@ function CallNotice({
 /** The funder bans AI in the call and the application has not taken the ban over yet. */
 function ApplyBan({ ctx }: { ctx: ScreenContext }) {
   const [problem, setProblem] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const removes = banRemoves(ctx.state);
+  const lines = [
+    [t.banRemovesStatements, removes.statements],
+    [t.banRemovesQuestions, removes.questions],
+    [t.banRemovesJudgements, removes.judgements],
+    [t.banRemovesFindings, removes.findings],
+  ] as const;
   async function apply() {
     setProblem(null);
     const sent = await ctx.run(
       GrantApplication.actions.setAiRule({ rule: "BANNED" }),
     );
-    if (!sent.ok) setProblem(sent.message);
+    if (sent.ok) setAsking(false);
+    else setProblem(sent.message);
   }
   return (
     <>
@@ -533,7 +653,10 @@ function ApplyBan({ ctx }: { ctx: ScreenContext }) {
           <Button
             kind="danger"
             disabled={ctx.busy}
-            onClick={() => void apply()}
+            onClick={() =>
+              // Nothing to remove: the ban only closes what isn't used.
+              hasAiText(ctx.state) ? setAsking(true) : void apply()
+            }
           >
             {t.banApply}
           </Button>
@@ -541,7 +664,35 @@ function ApplyBan({ ctx }: { ctx: ScreenContext }) {
       >
         {hasAiText(ctx.state) ? t.banNotCopiedRemoves : t.banNotCopiedBody}
       </Callout>
-      <Problem message={problem} />
+      {!asking && <Problem message={problem} />}
+      {asking && (
+        <Dialog title={t.banConfirmTitle} close={() => setAsking(false)}>
+          <div className="gm-stack">
+            <p>{t.banConfirmBody}</p>
+            <ul className="gm-app-list">
+              {lines
+                .filter(([, count]) => count > 0)
+                .map(([text, count]) => (
+                  <li key={text}>{fill(text, { count })}</li>
+                ))}
+            </ul>
+            <p className="gm-note">{t.banConfirmAfter}</p>
+            <Problem message={problem} />
+            <div className="gm-actions">
+              <Button onClick={() => setAsking(false)}>
+                {strings.common.cancel}
+              </Button>
+              <Button
+                kind="danger"
+                disabled={ctx.busy}
+                onClick={() => void apply()}
+              >
+                {t.banApply}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </>
   );
 }
@@ -557,6 +708,9 @@ function Waiting({ ctx }: { ctx: ScreenContext }) {
     state.stage === "SUBMITTED" ||
     state.stage === "ANSWERING";
   const changed = call !== null && call.version > state.callVersion;
+  // Matching the call again works only while the application follows its call.
+  const follows = state.stage === "CONSIDERING" || state.stage === "PREPARING";
+  const sent = state.stage === "SUBMITTED" || state.stage === "ANSWERING";
 
   async function refresh() {
     setProblem(null);
@@ -595,7 +749,7 @@ function Waiting({ ctx }: { ctx: ScreenContext }) {
           {t.refreshDidNotFinish}
         </Callout>
       )}
-      {refreshing === "NONE" && changed && open && (
+      {refreshing === "NONE" && changed && follows && (
         <Callout
           tone="amber"
           icon={<TriangleAlert size={18} aria-hidden />}
@@ -603,6 +757,18 @@ function Waiting({ ctx }: { ctx: ScreenContext }) {
           action={again(t.callMatchAgain)}
         >
           {fill(t.callChanged, {
+            ours: state.callVersion,
+            theirs: call.version,
+          })}
+        </Callout>
+      )}
+      {refreshing === "NONE" && changed && sent && (
+        <Callout
+          tone="slate"
+          icon={<TriangleAlert size={18} aria-hidden />}
+          title={t.callChangedTitle}
+        >
+          {fill(t.callChangedAfterSubmit, {
             ours: state.callVersion,
             theirs: call.version,
           })}
@@ -627,6 +793,7 @@ const NEXT_TEXT: Record<NextThing["kind"], string> = {
   CONFIRM_PROPOSED_RESULT: t.next.proposedResult,
   WAIT_FOR_RESULT: t.next.waitForResult,
   SET_KEEP_FILES: t.next.keepFiles,
+  EXPLAIN_MISSED: t.next.explainMissed,
   NOTHING: "",
 };
 
@@ -649,6 +816,8 @@ function placeOf(next: NextThing): string | null {
     case "CONFIRM_PROPOSED_RESULT":
     case "SET_KEEP_FILES":
       return "gm-app-after";
+    case "EXPLAIN_MISSED":
+      return "gm-app-missed";
     case "DECIDE":
     case "WAIT_FOR_RESULT":
     case "NOTHING":

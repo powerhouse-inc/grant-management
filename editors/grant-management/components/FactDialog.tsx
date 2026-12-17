@@ -1,34 +1,43 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { ShieldAlert, TriangleAlert } from "lucide-react";
-import type { CompanyFact } from "../lib/companies.js";
-import { factValueHint, validateFactValue } from "../lib/companies.js";
+import type { CompanyFact, FactSave, SourceDraft } from "../lib/companies.js";
+import {
+  factValueHint,
+  sourceDraftOf,
+  sourceDraftProblem,
+  sourceFromDraft,
+  validateFactValue,
+} from "../lib/companies.js";
 import { Button, Callout, Dialog } from "../ui/components.js";
 import { strings } from "../ui/strings.js";
 import { companySizes, factKeys } from "../ui/vocabulary.js";
 import type { CompanySize, FactKey } from "../ui/vocabulary.js";
+import { SourceFields } from "./company/SourceFields.js";
+import type { CitableFile } from "./company/SourceFields.js";
 
 const FACT_KEY_OPTIONS = Object.keys(factKeys) as FactKey[];
 const SIZE_OPTIONS = Object.keys(companySizes) as CompanySize[];
 
-export type FactFormValues = {
-  key: FactKey;
-  label?: string;
-  year?: number;
-  value: string;
-  quote?: string;
-};
+export type FactFormValues = FactSave;
 
 type FactDialogProps = {
   existing?: CompanyFact;
+  /** The evidence files a source can cite. */
+  files: readonly CitableFile[];
   externalError?: string;
   onSave: (values: FactFormValues) => void;
   onClose: () => void;
 };
 
-/** Add or correct a company fact (source kind PERSON). */
+/**
+ * Add or correct a company fact, with where it comes from: a person's word,
+ * a web page, or a page of an evidence file. A source left as it was stays
+ * exactly as it was found.
+ */
 export function FactDialog({
   existing,
+  files,
   externalError,
   onSave,
   onClose,
@@ -39,17 +48,27 @@ export function FactDialog({
     existing?.year != null ? String(existing.year) : "",
   );
   const [value, setValue] = useState(existing?.value ?? "");
-  const [quote, setQuote] = useState(existing?.source.quote ?? "");
+  const [source, setSource] = useState<SourceDraft>(() =>
+    sourceDraftOf(existing?.source),
+  );
   const [formError, setFormError] = useState<string>();
 
   const hint = factValueHint(key);
   const error = formError ?? externalError;
   const isConfirmedEdit = Boolean(existing?.confirmedBy);
+  const asIsKind =
+    existing?.source.kind === "VAULT" || existing?.source.kind === "CALL"
+      ? existing.source.kind
+      : undefined;
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setFormError(undefined);
 
+    if (key === "OTHER" && !label.trim()) {
+      setFormError(strings.company.factLabelRequired);
+      return;
+    }
     const validationError = validateFactValue(key, value);
     if (validationError) {
       setFormError(validationError);
@@ -67,12 +86,22 @@ export function FactDialog({
       parsedYear = n;
     }
 
+    const sourceError = sourceDraftProblem(source);
+    if (sourceError) {
+      setFormError(sourceError);
+      return;
+    }
+
     onSave({
       key,
-      label: key === "OTHER" ? label.trim() || undefined : undefined,
+      label: key === "OTHER" ? label.trim() : undefined,
       year: parsedYear,
       value: value.trim(),
-      quote: quote.trim() || undefined,
+      source: sourceFromDraft(
+        source,
+        existing?.source,
+        new Date().toISOString(),
+      ),
     });
   }
 
@@ -130,6 +159,7 @@ export function FactDialog({
             {strings.company.factCustomLabel}
             <input
               type="text"
+              required
               value={label}
               placeholder={strings.company.factCustomLabelPlaceholder}
               onChange={(e) => setLabel(e.target.value)}
@@ -148,7 +178,7 @@ export function FactDialog({
             >
               {SIZE_OPTIONS.map((size) => (
                 <option key={size} value={size}>
-                  {companySizes[size][0]} ({size})
+                  {companySizes[size][0]}
                 </option>
               ))}
             </select>
@@ -167,7 +197,7 @@ export function FactDialog({
               onChange={(e) => setValue(e.target.value)}
             />
           )}
-          {hint && <span className="gm-note">{hint}</span>}
+          {hint && key !== "SIZE" && <span className="gm-note">{hint}</span>}
         </label>
 
         <label>
@@ -181,15 +211,12 @@ export function FactDialog({
           />
         </label>
 
-        <label>
-          {strings.company.factQuoteLabel}
-          <textarea
-            rows={2}
-            value={quote}
-            placeholder={strings.company.factQuotePlaceholder}
-            onChange={(e) => setQuote(e.target.value)}
-          />
-        </label>
+        <SourceFields
+          draft={source}
+          onChange={setSource}
+          files={files}
+          asIsKind={asIsKind}
+        />
 
         <div className="gm-actions">
           <Button onClick={onClose}>{strings.common.cancel}</Button>

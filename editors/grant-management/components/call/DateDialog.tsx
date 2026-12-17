@@ -131,7 +131,7 @@ export function DateDialog({
               required
               list="gm-call-zones"
               value={form.timeZone}
-              placeholder="Europe/Vienna"
+              placeholder={text.fieldTimeZoneHint}
               onChange={(e) => set("timeZone", e.target.value)}
             />
             <datalist id="gm-call-zones">

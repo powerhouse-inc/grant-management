@@ -1,6 +1,10 @@
 /**
  * Pure rules and helpers for the Settings screen.
  */
+import { z } from "zod";
+import { strings } from "../ui/strings.js";
+import { fill } from "./call/text.js";
+import { formatDay } from "./dates.js";
 
 export type SettingsPerson = {
   id: string;
@@ -16,16 +20,17 @@ export type MonthSpendingEntry = {
 };
 
 const ETH_ADDRESS = /^0x[a-fA-F0-9]{40}$/;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// The model's EmailAddress scalar checks with zod's email, so this does too.
+const EMAIL = z.email();
 
 /** True when `value` is a valid 40-hex-character Ethereum address with `0x` prefix. */
 export function isValidEthereumAddress(value: string): boolean {
   return ETH_ADDRESS.test(value.trim());
 }
 
-/** True when `value` looks like an email address. */
+/** True when the Grant Settings model takes `value` as an email address. */
 export function isValidEmail(value: string): boolean {
-  return EMAIL.test(value.trim());
+  return EMAIL.safeParse(value.trim()).success;
 }
 
 /** True when at least one person may decide and has an address. */
@@ -240,4 +245,121 @@ export function nextMonthStart(month: string): string {
   if (!match) return "";
   const first = new Date(Date.UTC(Number(match[1]), Number(match[2]), 1));
   return first.toISOString().slice(0, 10);
+}
+
+/** What a Settings change needs of whoever makes it, as the Grant Settings reducers check. */
+export type SettingsNeeds = "PERSON" | "DECIDER";
+
+/** Why a change can't be made by the person signed in now. */
+export type SettingsWhyNot = "SIGN_IN" | "NOT_LISTED" | "DECIDER";
+
+export type SettingsRight =
+  | { ok: true }
+  | { ok: false; why: SettingsWhyNot; deciders: string[] };
+
+/** The names of the people who may decide and can sign, with an address. */
+export function deciderNames(people: readonly SettingsPerson[]): string[] {
+  return people
+    .filter((person) => person.mayDecide && Boolean(person.address?.trim()))
+    .map((person) => person.name);
+}
+
+/**
+ * Whether the person signed in as `address` may make a Settings change that
+ * needs `needs`. A change is always signed, so signing out refuses it. The
+ * people list's own changes need a decider, except while nobody may decide:
+ * then anyone signed in adds the first decider (`peopleChange`).
+ */
+export function settingsRight(
+  people: readonly SettingsPerson[],
+  address: string | null | undefined,
+  needs: SettingsNeeds,
+  { peopleChange = false }: { peopleChange?: boolean } = {},
+): SettingsRight {
+  const deciders = deciderNames(people);
+  if (!address) return { ok: false, why: "SIGN_IN", deciders };
+  if (peopleChange && !hasDeciderWithAddress(people)) return { ok: true };
+  const wanted = address.toLowerCase();
+  const person = people.find(
+    (each) => each.address?.trim().toLowerCase() === wanted,
+  );
+  if (person === undefined) {
+    return {
+      ok: false,
+      why: needs === "PERSON" ? "NOT_LISTED" : "DECIDER",
+      deciders,
+    };
+  }
+  if (needs === "DECIDER" && !person.mayDecide) {
+    return { ok: false, why: "DECIDER", deciders };
+  }
+  return { ok: true };
+}
+
+/** True when another person already has this address. Addresses compare without case. */
+export function addressTaken(
+  people: readonly SettingsPerson[],
+  address: string | null | undefined,
+  exceptId?: string,
+): boolean {
+  const wanted = address?.trim().toLowerCase();
+  if (!wanted) return false;
+  return people.some(
+    (person) =>
+      person.id !== exceptId &&
+      person.address?.trim().toLowerCase() === wanted,
+  );
+}
+
+/**
+ * Takes a right away from someone who has it now: removing them, or no longer
+ * letting them decide. Such a change is confirmed first.
+ */
+export function takesRightsAway(
+  people: readonly SettingsPerson[],
+  change: PeopleChange,
+): boolean {
+  if (change.kind === "REMOVE") return true;
+  const before = people.find((person) => person.id === change.person.id);
+  return before !== undefined && before.mayDecide && !change.person.mayDecide;
+}
+
+/** The sentence that says why a Settings change is closed, or undefined when it is open. */
+export function rightSentence(right: SettingsRight): string | undefined {
+  if (right.ok) return undefined;
+  const text = strings.settings;
+  if (right.why === "SIGN_IN") return text.rightSignIn;
+  if (right.why === "NOT_LISTED") return text.rightNotListed;
+  return right.deciders.length > 0
+    ? fill(text.rightDecider, { names: right.deciders.join(", ") })
+    : text.rightDeciderNobody;
+}
+
+/** A `YYYY-MM` month as people read it, e.g. `Dec 2026`. */
+export function monthLabel(month: string): string {
+  if (!MONTH_PATTERN.test(month)) return month;
+  return formatDay(`${month}-01`).replace(/^1 /, "");
+}
+
+/** The months before `month` that have spending, the latest first. */
+export function earlierSpending(
+  spending: readonly MonthSpendingEntry[],
+  month: string,
+): MonthSpendingEntry[] {
+  return spending
+    .filter((entry) => entry.month < month)
+    .toSorted((a, b) => b.month.localeCompare(a.month));
+}
+
+/**
+ * Why an erasure is still waiting, in the app's words. The clean-up job
+ * records one of two English reasons and the model keeps no code for them,
+ * so those two are recognised; any other is shown as the job wrote it.
+ */
+export function erasureReason(why: string): string {
+  const text = strings.settings;
+  if (why.startsWith("No erasure connection")) return text.erasureWhyNoConnection;
+  if (why.startsWith("The server did not confirm the erasure"))
+    return text.erasureWhyNotConfirmed;
+  return why;
 }

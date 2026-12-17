@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import {
   LEVELS,
+  peopleWithoutEdit,
   readAddress,
   rosterRows,
   type Answer,
@@ -92,6 +93,23 @@ export function AccessPanel({
   }, [applyAnswer, auth.address, backend, base, driveId]);
 
   const rows = rosterRows(grants, auth.address);
+  // Everyone on the people list needs Edit here to work on grants.
+  const withoutEdit = state === "ready" ? peopleWithoutEdit(people, grants) : [];
+
+  async function giveEdit(address: string) {
+    if (!base || busy) return;
+    setProblem(undefined);
+    setBusy(true);
+    const answer = await grantAccess(base, driveId, address, "WRITE");
+    setBusy(false);
+    if (answer.error !== undefined) {
+      setProblem(answer.error);
+      toast?.(answer.error, { type: "error" });
+      return;
+    }
+    toast?.(text.accessSaved, { type: "success" });
+    await reload();
+  }
 
   async function handleAdd(e: FormEvent) {
     e.preventDefault();
@@ -185,7 +203,41 @@ export function AccessPanel({
         </p>
       )}
       {state === "forbidden" && (
-        <p className="gm-note">{text.accessAdminOnly}</p>
+        <>
+          <p className="gm-note">{text.accessAdminOnly}</p>
+          <p className="gm-note">{text.accessPeopleNeedEdit}</p>
+        </>
+      )}
+      {withoutEdit.length > 0 && (
+        <Callout
+          tone="amber"
+          role="status"
+          icon={<ShieldAlert size={18} aria-hidden />}
+          title={text.accessPeopleWithoutEditTitle}
+        >
+          <ul className="gm-plain-list">
+            {withoutEdit.map((person) => (
+              <li key={person.address} className="gm-between">
+                <span>
+                  <strong>{person.name}</strong>{" "}
+                  <span className="gm-note">
+                    {person.level === null
+                      ? text.accessNoGrant
+                      : fill(text.accessOnlyLevel, {
+                          level: strings.access.levels[person.level],
+                        })}
+                  </span>
+                </span>
+                <Button
+                  disabled={busy}
+                  onClick={() => void giveEdit(person.address)}
+                >
+                  {fill(text.accessGiveEdit, { who: person.name })}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Callout>
       )}
       {state === "error" && problem === undefined && (
         <Callout

@@ -198,12 +198,18 @@ export type NextThing =
   | { kind: "CONFIRM_PROPOSED_RESULT" }
   | { kind: "WAIT_FOR_RESULT" }
   | { kind: "SET_KEEP_FILES" }
+  | { kind: "EXPLAIN_MISSED" }
   | { kind: "NOTHING" };
 
 type NextState = NeedState &
   Pick<
     ApplicationState,
-    "brief" | "rows" | "findings" | "proposedResult" | "keepFilesUntil"
+    | "brief"
+    | "rows"
+    | "findings"
+    | "proposedResult"
+    | "keepFilesUntil"
+    | "missedWhy"
   >;
 
 /**
@@ -217,6 +223,11 @@ export function nextThing(
   context: { aiOffered: boolean },
 ): NextThing {
   if (state.stage === "CONSIDERING") return { kind: "DECIDE" };
+  if (state.stage === "MISSED") {
+    return state.missedWhy == null
+      ? { kind: "EXPLAIN_MISSED" }
+      : { kind: "NOTHING" };
+  }
   if (state.stage === "DECIDED") {
     return state.result?.funded && state.keepFilesUntil == null
       ? { kind: "SET_KEEP_FILES" }

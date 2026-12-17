@@ -4,18 +4,22 @@ import { GrantApplication } from "document-models/grant-application";
 import {
   CircleCheck,
   CircleMinus,
+  ExternalLink,
   FilePenLine,
   FileText,
   GraduationCap,
   LockKeyhole,
   Paperclip,
   Plus,
+  Quote,
   RotateCcw,
   Trash2,
 } from "lucide-react";
 import { lessonsForKind } from "../../lib/application/after.js";
 import type { AskedItem } from "../../lib/application/call.js";
+import { fileName } from "../../lib/application/call.js";
 import { answerLength, rowNeed } from "../../lib/application/rows.js";
+import { citationOf } from "../../lib/application/sources.js";
 import type { StatementDraft } from "../../lib/application/rows.js";
 import { sameAnswer, toWriteInput } from "../../lib/application/rows.js";
 import { rowCanChange } from "../../lib/application/stages.js";
@@ -70,26 +74,68 @@ function limitsLine(item: AskedItem): string {
 }
 
 /** The funder's form an item belongs in, when the call names one. */
-function formLine(
-  item: AskedItem,
-  call: ScreenContext["call"],
-): string | null {
+function formLine(item: AskedItem, call: ScreenContext["call"]): string | null {
   if (item.formFileId === null) return null;
   const file = call?.files.find((each) => each.id === item.formFileId);
   return fill(t.rowForm, { form: file?.name ?? t.rowFormUnknown });
 }
 
-function sourcesLine(statement: Statement): string {
-  return statement.sources
-    .map((source) => {
-      const parts: string[] = [sourceKinds[source.kind]];
-      if (source.page != null) {
-        parts.push(`${strings.common.pageLabel} ${source.page}`);
-      }
-      if (source.quote) parts.push(`“${source.quote}”`);
-      return parts.join(", ");
-    })
-    .join(" · ");
+/** Where a statement comes from: each source with its file, page, words, link and the day it was seen. */
+function StatementSources({
+  ctx,
+  statement,
+}: {
+  ctx: ScreenContext;
+  statement: Statement;
+}) {
+  const citations = statement.sources.map((source) =>
+    citationOf(source, {
+      evidenceName: (id) => {
+        const entry = ctx.evidence.find((each) => each.id === id);
+        return entry === undefined ? null : evidenceTitle(entry);
+      },
+      callFileName: (id) => fileName(ctx.call, id),
+    }),
+  );
+  return (
+    <details className="gm-app-details">
+      <summary>
+        {t.statementSource}{" "}
+        {citations
+          .map((each) => each.name ?? sourceKinds[each.kind])
+          .join(" · ")}
+      </summary>
+      <div className="gm-stack-sm">
+        {citations.map((each, index) => (
+          <figure key={index} className="gm-citation">
+            <figcaption className="gm-between gm-citation-head">
+              <span className="gm-row gm-wrap-row">
+                <Quote size={14} aria-hidden />
+                <strong>{sourceKinds[each.kind]}</strong>
+                {each.name !== null && <span>{each.name}</span>}
+                {each.page !== null && (
+                  <span className="gm-note">
+                    {strings.common.pageLabel} {each.page}
+                  </span>
+                )}
+              </span>
+              <span className="gm-row gm-wrap-row gm-citation-meta">
+                <span className="gm-note">
+                  {strings.common.seenOn} {formatDayHere(each.seenAt)}
+                </span>
+                {each.url !== null && (
+                  <a href={each.url} target="_blank" rel="noreferrer noopener">
+                    <ExternalLink size={14} aria-hidden /> {t.statementOpenLink}
+                  </a>
+                )}
+              </span>
+            </figcaption>
+            {each.quote !== null && <blockquote>“{each.quote}”</blockquote>}
+          </figure>
+        ))}
+      </div>
+    </details>
+  );
 }
 
 export function RowCard({
@@ -113,7 +159,8 @@ export function RowCard({
   const [answer, setAnswer] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
 
-  const off = rowCanChange(state, row);
+  // The row's stage first, then whether this visitor may change anything here.
+  const off = rowCanChange(state, row) ?? ctx.allowed.person;
   const need = rowNeed(state, row, { aiOffered: ctx.aiOffered });
   const hasContent = row.statements.length > 0 || row.evidenceIds.length > 0;
   const confirmed = row.state === "CONFIRMED";
@@ -127,12 +174,22 @@ export function RowCard({
   const owner = ctx.people.find((each) => each.id === row.ownerId);
   const limits = limitsLine(item);
   const form = formLine(item, ctx.call);
-  const whyLocked =
-    off === "ROW_NOT_IN_REQUEST"
+  // A funder's item that no open request names yet waits for the request to be corrected.
+  const funderItemWaits =
+    off === "ROW_NOT_IN_REQUEST" &&
+    item.asker === "FUNDER" &&
+    !state.requests.some((request) => request.rowIds.includes(row.id));
+  const whyLocked = funderItemWaits
+    ? t.why.funderItemWaits
+    : off === "ROW_NOT_IN_REQUEST"
       ? t.why.rowNotInRequest
       : off === "STAGE"
         ? t.whyStage.row
-        : "";
+        : off === "SIGN_IN"
+          ? t.why.signIn
+          : off === "NOT_LISTED"
+            ? t.why.notListed
+            : "";
 
   async function send(
     action: Parameters<typeof run>[0],
@@ -232,7 +289,7 @@ export function RowCard({
             <div className="gm-actions">
               <Button
                 kind="primary"
-                disabled={answer.trim() === "" || ctx.busy}
+                disabled={answer.trim() === "" || ctx.busy || off !== null}
                 onClick={saveAnswer}
               >
                 {t.saveAnswer}
@@ -243,7 +300,10 @@ export function RowCard({
           <p className="gm-note">{t.questionWaits}</p>
         ) : (
           <div className="gm-question-box">
-            <strong>{t.questionHeading}</strong>
+            <div className="gm-between">
+              <strong>{t.questionHeading}</strong>
+              <MakerBadge value="MODEL" />
+            </div>
             <p className="gm-question-prompt">{row.question}</p>
           </div>
         )
@@ -251,7 +311,10 @@ export function RowCard({
         row.question != null &&
         row.answer != null && (
           <dl className="gm-app-qa">
-            <dt>{t.questionAsked}</dt>
+            <dt className="gm-row gm-wrap-row">
+              {t.questionAsked}
+              <MakerBadge value="MODEL" />
+            </dt>
             <dd>{row.question}</dd>
             <dt>{t.questionAnswered}</dt>
             <dd>{row.answer}</dd>
@@ -278,9 +341,7 @@ export function RowCard({
                       </>
                     )}
                     {statement.sources.length > 0 && (
-                      <span className="gm-note">
-                        {t.statementSource} {sourcesLine(statement)}
-                      </span>
+                      <StatementSources ctx={ctx} statement={statement} />
                     )}
                   </div>
                 </li>
@@ -413,7 +474,7 @@ export function RowCard({
         <span className="gm-note">{t.rowOwner}</span>
         <select
           value={owner?.id ?? ""}
-          disabled={ctx.busy}
+          disabled={ctx.busy || ctx.allowed.person !== null}
           onChange={(event) => {
             if (event.target.value === "") return;
             void send(

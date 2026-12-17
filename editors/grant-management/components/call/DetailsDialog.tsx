@@ -160,7 +160,7 @@ export function DetailsDialog({
             <input
               type="text"
               value={form.currency}
-              placeholder="EUR"
+              placeholder={text.fieldCurrencyHint}
               maxLength={3}
               onChange={(e) => set("currency", e.target.value)}
             />

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { APP_ICON_URL } from "./app-icon.js";
-import { setUpDrive, type SetupDeps } from "./init-drive.js";
+import { setUpDrive, setUpStateNow, type SetupDeps } from "./init-drive.js";
 
 function deps(overrides: Partial<SetupDeps> = {}) {
   const calls: string[] = [];
@@ -129,5 +129,14 @@ describe("setUpDrive", () => {
       },
     });
     await expect(setUpDrive(fresh("d"), value)).rejects.toThrow("no server");
+  });
+});
+
+describe("setUpStateNow", () => {
+  it("runs set-up again when the drive later lacks something", () => {
+    expect(setUpStateNow("done", false)).toBe("idle");
+    expect(setUpStateNow("done", true)).toBe("done");
+    expect(setUpStateNow("idle", true)).toBe("idle");
+    expect(setUpStateNow("failed", false)).toBe("failed");
   });
 });

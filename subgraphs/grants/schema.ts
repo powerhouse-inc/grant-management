@@ -81,7 +81,9 @@ export const GrantsNow = ph.object("GrantsNow", {
 });
 
 export const GrantsCallsShow = ph.enum("GrantsCallsShow", {
-  values: ["OPEN", "RULED_OUT"],
+  description:
+    "OPEN: calls a company can still apply to. RULED_OUT: calls ruled out for a company, over or not. CLOSED: calls closed, cancelled or past their last deadline.",
+  values: ["OPEN", "RULED_OUT", "CLOSED"],
 });
 
 export const GrantsRuledOutKind = ph.enum("GrantsRuledOutKind", {

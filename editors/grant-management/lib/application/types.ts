@@ -26,6 +26,8 @@ export type Lesson = ApplicationState["lessons"][number];
 export type AllowedPerson = ApplicationState["people"][number];
 export type RequirementKind = ExtraItem["kind"];
 export type LimitUnit = NonNullable<ExtraItem["limitUnit"]>;
+export type AiUse = ApplicationState["aiUses"][number];
+export type AiPurpose = AiUse["purpose"];
 
 export type EvidenceDocument = DocumentOf<typeof GrantEvidence>;
 export type EvidenceState = GlobalStateOf<typeof GrantEvidence>;
@@ -60,6 +62,9 @@ export type CallCriterion = {
 
 export type CallFile = { id: string; name: string };
 
+/** A deadline the call gives, in the shape an application stores the one it aims for. */
+export type CallCutOff = NonNullable<ApplicationState["cutOff"]>;
+
 /** The part of a call that the Application screen reads. */
 export type CallView = {
   id: string;
@@ -73,6 +78,8 @@ export type CallView = {
   fundingRate: number | null;
   currency: string | null;
   files: CallFile[];
+  /** The deadlines the call gives now, the earliest first. */
+  cutOffs: CallCutOff[];
   requirements: CallRequirement[];
   criteria: CallCriterion[];
 };

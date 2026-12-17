@@ -89,13 +89,22 @@ describe("source presets", () => {
     expect(sourceDraftProblem({ ...good, reader: "CORDIS" })).toBe(
       "READER_GIVES_OTHER",
     );
-    // A source added by hand needs no address and gives either.
+    // A source added by hand needs no address, and gives calls only: winners
+    // are read by the CORDIS reader, so nothing would read them.
     expect(
       sourceDraftProblem({
         title: "Mozilla",
         url: "",
         reader: null,
         gives: "WINNERS",
+      }),
+    ).toBe("WINNERS_NEED_READER");
+    expect(
+      sourceDraftProblem({
+        title: "Mozilla",
+        url: "",
+        reader: null,
+        gives: "CALLS",
       }),
     ).toBeNull();
   });
@@ -165,14 +174,12 @@ describe("source status", () => {
       problem: "EMPTY",
       neverWorked: true,
     });
-    // A check recorded as good that found nothing is not good news either.
+    // A clean check that found nothing is not a failure, and not good news:
+    // it says it found nothing.
     const unrecorded = sourceStatus(row({ lastGoodCount: 0 }), NOW);
     expect(unrecorded).toEqual({
-      kind: "FAILED",
-      problem: "EMPTY",
-      lastGoodAt: null,
-      lastGoodCount: null,
-      neverWorked: false,
+      kind: "FOUND_NOTHING",
+      lastCheckAt: row({}).lastCheckAt,
     });
   });
 

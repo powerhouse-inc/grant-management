@@ -560,6 +560,21 @@ describe("grantsCalls", () => {
     expect(JSON.stringify(all)).not.toContain("score");
   });
 
+  it("lists the calls that are over when asked, and keeps them out of the open list", async () => {
+    const world = await createWorld();
+    await seed(world);
+    world.put("call-3", CALL, callState({ title: "Closed Round", status: "CLOSED" }), null);
+    await world.indexed();
+
+    const open = await grantsCalls(world.host, { driveId: DRIVE });
+    expect(open.map((call) => call.id)).not.toContain("call-3");
+    const closed = await grantsCalls(world.host, {
+      driveId: DRIVE,
+      show: "CLOSED",
+    });
+    expect(closed.map((call) => call.id)).toEqual(["call-3"]);
+  });
+
   it("gives no calls to a caller who may not read them", async () => {
     const world = await createWorld();
     await seed(world);

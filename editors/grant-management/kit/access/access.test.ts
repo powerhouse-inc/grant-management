@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  peopleWithoutEdit,
   gateVerdict,
   mayChange,
   probeVerdict,
@@ -174,5 +175,35 @@ describe("mayChange and words", () => {
 
   it("says why a view-only member cannot change", () => {
     expect(VIEW_ONLY).toContain("view");
+  });
+});
+
+describe("peopleWithoutEdit", () => {
+  const A = "0x" + "a".repeat(40);
+  const B = "0x" + "b".repeat(40);
+  const C = "0x" + "c".repeat(40);
+  const grant = (userAddress: string, permission: "READ" | "WRITE" | "ADMIN") => ({
+    documentId: "drive-1",
+    userAddress,
+    permission,
+    grantedBy: A,
+    createdAt: "2026-11-01T00:00:00.000Z",
+  });
+
+  it("lists the people whose address can't change the drive", () => {
+    const people = [
+      { name: "Ana", address: A.toUpperCase().replace("0X", "0x") },
+      { name: "Ben", address: B },
+      { name: "Cy", address: C },
+      { name: "Cy again", address: C },
+      { name: "No address", address: null },
+    ];
+    const grants = [grant(A, "ADMIN"), grant(B, "READ"), grant(B, "WRITE"), grant(C, "READ")];
+    expect(peopleWithoutEdit(people, grants)).toEqual([
+      { name: "Cy", address: C, level: "READ" },
+    ]);
+    expect(peopleWithoutEdit([{ name: "Ben", address: B }], [])).toEqual([
+      { name: "Ben", address: B, level: null },
+    ]);
   });
 });

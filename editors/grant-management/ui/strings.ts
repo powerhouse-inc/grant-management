@@ -62,6 +62,9 @@ export const strings = {
     loading: "Loading this drive…",
     noServer: "This drive is not on a server.",
     setUpFailed: "Some of the drive's setup could not be finished. Reload to try again.",
+    notIndexedTitle: "The server does not work for this drive",
+    notIndexedBody:
+      "Now, Calls and the daily jobs come from the server, which works only for the drive whose address is grant-management. Here you can keep companies, evidence and applications, but no call is watched, read or suggested. Open the grant-management drive, or ask an admin.",
   },
   access: {
     addressRequired: "Type a wallet address.",
@@ -150,6 +153,97 @@ export const strings = {
       "The file changed while it was being sent. Choose it again, then upload it once more.",
     uploadCancelled: "The upload was stopped. Nothing was saved.",
     uploadFailedPrefix: "The file was not uploaded: ",
+    // One sentence for every error the six models declare, by the error's name.
+    refusals: {
+      NotAllowed: "Only a person who may decide can do this.",
+      NobodyMayDecide:
+        "At least one person must have an address and be allowed to decide.",
+      NoSigner: "Sign in to do this.",
+      CallAlreadySet: "This application already belongs to a call.",
+      WrongStage:
+        "This can't be done at the application's current stage. Reload to see where it stands.",
+      DeadlinePassed:
+        "That date doesn't fit the deadline. A decision can't be due after the deadline, and a missed application reopens only with a later deadline.",
+      AiNotAllowed:
+        "AI can't be used here. The application's AI rule must be allowed or disclose, and the funder must not ban AI.",
+      HeldByPerson:
+        "A person confirmed, wrote or judged this, so a job can't change it.",
+      NoSource:
+        "A source is needed: every statement a model wrote, and every judgement of met or not met, must say where it comes from.",
+      ReasonRequired: "Give the reason first.",
+      ReadingNotChecked:
+        "Before a go, a person must confirm our reading of the call's current version.",
+      NoBrief: "Write the brief before confirming it.",
+      BriefNotConfirmed:
+        "A person must confirm the brief before anything is drafted.",
+      NotPartner: "Only a partner's application holds items asked by the lead.",
+      ItemNotFound: "That item is no longer there. Reload to see the latest.",
+      RowNotFound: "That row is no longer there. Reload to see the latest.",
+      NoQuestion: "This row holds no question to answer.",
+      EmptyRow: "Add a statement or evidence to the row before confirming it.",
+      NotAskedFor:
+        "This row isn't asked for: it is marked not needed, or the role we apply in doesn't ask for it.",
+      RowIsMandatory: "A mandatory row can't be skipped.",
+      InvalidAmount: "That amount isn't valid. An amount can't be negative.",
+      InvalidRange:
+        "Check the amounts. None can be negative, and the lowest can't be above the highest.",
+      LineNotFound:
+        "That budget line is no longer there. Reload to see the latest.",
+      DuplicateId:
+        "Something with the same id is already there. Reload, then try again.",
+      PackageNotFound:
+        "That package is no longer there. Reload to see the latest.",
+      WrongPackagePurpose:
+        "That package was built for another step. Use a package built for this one.",
+      PackageOutdated:
+        "The application changed after this package was built. Build a new one.",
+      FindingNotFound:
+        "That finding is no longer there. Reload to see the latest.",
+      BlockerStaysOpen:
+        "A blocking finding closes only when the checks run again and no longer report it.",
+      NotChecked: "Run the checks again before building the package to submit.",
+      BlockersOpen: "A blocking finding is open. Fix it and run the checks again.",
+      RowsNotConfirmed:
+        "Confirm every mandatory row, and every row the funder's open requests name, first.",
+      AlreadyAnswered:
+        "A request from the funder is recorded, so the submission stands. If the request was recorded by mistake, remove it first.",
+      NothingAsked: "Name at least one row that answers the request.",
+      DueBeforeReceived: "A request can't be due before it was received.",
+      RequestNotFound:
+        "That request is no longer there. Reload to see the latest.",
+      RequestAnswered: "The request is already answered, so it stays as it is.",
+      AlreadyRejected:
+        "A person rejected the proposed result. Only a decider records the result now.",
+      NothingProposed: "No result is proposed.",
+      NotFunded: "Files are kept longer only after a funded result.",
+      LessonNotFound: "That lesson is no longer there. Reload to see the latest.",
+      DateNotFound:
+        "That date is no longer on the call. Reload to see the latest.",
+      NoFile: "There is no file for this yet. Add the file first.",
+      FileNotFound:
+        "That file is no longer on the call. Reload to see the latest.",
+      NoFileToRead: "Add a file of the call before asking for a reading.",
+      DuplicateNumber:
+        "Two items would share a number. Give each item its own number.",
+      MissingWords: "Every item must quote the call's exact words.",
+      TooMany: "The call holds too many past awards. Keep the most relevant ones.",
+      WrongValueType:
+        "That value doesn't have the form this fact needs. Check it and try again.",
+      ConfirmedFactDiffers:
+        "A person confirmed another value for this fact. Remove that fact before setting another value.",
+      FactNotFound: "That fact is no longer there. Reload to see the latest.",
+      AwardNotFound: "That award is no longer there. Reload to see the latest.",
+      SignerNotFound:
+        "That signer is no longer there. Reload to see the latest.",
+      AlwaysPrivate:
+        "A CV or an employment form is always confidential and personal, and keeps its kind. Upload it again under the right kind.",
+      ExpiresBeforeIssue: "Expiry date cannot be earlier than the issue date.",
+      PersonNotFound:
+        "That person is no longer on the list. Reload to see the latest.",
+      NothingToKeep: "Give a document or a text to keep.",
+      KeptItemNotFound:
+        "That item is no longer kept from models. Reload to see the latest.",
+    },
   },
   firstRun: {
     title: "Set up your grants workspace",
@@ -182,6 +276,8 @@ export const strings = {
     nameRequired: "Enter a name.",
     invalidAddress: "Enter a valid 42-character 0x Ethereum address.",
     invalidEmail: "Enter a valid email address, or leave it blank.",
+    personInvalid:
+      "Check the name, address and email: the settings can't take them as they are.",
   },
   aiBanner: {
     bannedTitle: "AI banned by funder",
@@ -320,24 +416,6 @@ export const strings = {
       REQUEST_NOT_FINISHED: "Didn't finish",
       UNDO: "Undone elsewhere",
     },
-    sections: {
-      FUNDER_REQUEST: "Funder requests",
-      DECISION_OVERDUE: "Overdue decisions",
-      DEADLINE: "Upcoming deadlines",
-      PROPOSED_RESULT: "Proposed results to confirm",
-      MISSED_TO_EXPLAIN: "Missed grants to explain",
-      EVIDENCE_EXPIRING: "Expiring evidence",
-      ERASURE_NEEDED: "Admin erasure needed",
-      CONTRACT_DATE_NEEDED: "Contract date needed",
-      REVIEW_STOPPED: "Review stopped",
-      QUESTION: "Questions for you",
-      SUGGESTION: "Suggested calls",
-      SOURCE_FAILED: "Failed sources",
-      WATCH_NOT_RUN: "Watch",
-      AI_LIMIT_REACHED: "AI spending",
-      REQUEST_NOT_FINISHED: "Didn't finish, try again",
-      UNDO: "Changes undone outside Grant Management",
-    },
     words: {
       someone: "Someone",
       someCompany: "a company",
@@ -347,6 +425,7 @@ export const strings = {
       untitledSource: "A source",
       watchTitle: "Watch",
       decisionOverdue: "A decider must record Go or No-go and give a reason.",
+      suggestedBecause: "Suggested because: {because}",
       decideBy: "The go or no-go is due on {day}.",
       cutOff: "The call closes soon and the application has not been sent.",
       proposedResult:
@@ -403,7 +482,11 @@ export const strings = {
         "Add a company first. An application always belongs to a company.",
       linkInvalid: "Enter a full web link that starts with https://.",
       needOne: "Give a link or choose a file.",
-      fileNote: "A PDF, a DOCX, an XLSX or a saved web page.",
+      linkHint: "https://",
+      fileNote: "A PDF, a DOCX, an XLSX, a saved web page or a ZIP of them.",
+      retry: "Try again from this step",
+      retryNote:
+        "Trying again goes on with the call already made, so no second call is created.",
       working: "Adding the call…",
       steps: {
         CREATE_CALL: "Creating the call…",
@@ -438,6 +521,12 @@ export const strings = {
     showLabel: "Which calls",
     showOpen: "Open",
     showRuledOut: "Ruled out",
+    showClosed: "Closed",
+    closedIntro:
+      "Calls that are closed, cancelled or past their last deadline, the most recent first.",
+    emptyClosed: "No call of this drive is over yet.",
+    emptyClosedSearch: "No closed call matches these words.",
+    summaryByAi: "Summary written by AI",
     suggestionsOff:
       "Suggestions are off, so no call is put forward. The list is in order of deadline.",
     orderNote: "In order of deadline. Suggested calls appear on Now.",
@@ -459,6 +548,8 @@ export const strings = {
     readingFailed: "Reading failed",
     upTo: "Up to {max}",
     fromTo: "{min} to {max}",
+    from: "From {min}",
+    noCurrency: "{amount} (currency not given)",
     limitNote: "Showing the first {count} calls. Search to narrow the list.",
     reasons: {
       failedCondition: "{company} does not meet condition {number}.",
@@ -489,6 +580,12 @@ export const strings = {
     decisionDue: "Decision due {day}",
     noGoReason: "Reason: {reason}",
     missedWhy: "Why: {why}",
+    suggestedBecause: "Suggested because: {because}",
+    stageLabels: {
+      handedToLead: "Handed to the lead",
+      decidedFunded: "Decided · Funded",
+      decidedNotFunded: "Decided · Not funded",
+    },
     needs: {
       CHECK_READING: "Check our reading of the call, then decide",
       DECIDE: "Decide go or no-go",
@@ -500,8 +597,8 @@ export const strings = {
       },
       CONFIRM_ROWS: { one: "Confirm 1 item", many: "Confirm {count} items" },
       FIX_FINDINGS: {
-        one: "Fix or dismiss 1 blocking finding",
-        many: "Fix or dismiss {count} blocking findings",
+        one: "Fix 1 blocking finding, then run the checks again",
+        many: "Fix {count} blocking findings, then run the checks again",
       },
       BUILD_PACKAGE: "Build the package to submit",
       SUBMIT: "Submit, then record the submission",
@@ -511,6 +608,7 @@ export const strings = {
       },
       CHECK_RESULT: "Check the proposed result",
       WAIT_FOR_FUNDER: "Wait for the funder",
+      SET_KEEP_FILES: "Set how long the contract says files must be kept",
       NOTHING: "Nothing to do",
     },
   },
@@ -585,6 +683,7 @@ export const strings = {
       "For the largest grant: the funder pays {rate}% of the cost and we pay the other {own}%.",
     ownShareCapped: "The grant is held at the call's largest grant.",
     grantRange: "A grant is between {min} and {max}.",
+    noCurrency: "{amount} (currency not given)",
     noLowerLimit: "no lower limit",
     noUpperLimit: "no upper limit",
     fitByJob: "A job's note",
@@ -618,6 +717,7 @@ export const strings = {
     fieldStatus: "Status",
     fieldLanguages: "Languages",
     fieldLanguagesHint: "en, sl",
+    fieldCurrencyHint: "EUR",
     fieldRolling: "Rolling call: the funder set no closing date",
     fieldAmountMin: "Smallest grant",
     fieldAmountMax: "Largest grant",
@@ -630,6 +730,8 @@ export const strings = {
     formRangeWrong: "The smallest grant can't be more than the largest.",
     formRateNeeded: "Enter the funding rate as a number from 0 to 100.",
     formNumberNeeded: "Enter a number that is zero or more.",
+    formNumberAmbiguous:
+      '"{typed}" could be read two ways. Write it without a thousands separator, such as 12500 or 12.5.',
 
     // Dates
     datesHeading: "Dates",
@@ -649,6 +751,7 @@ export const strings = {
     fieldDateKind: "What the date is",
     fieldDay: "Day",
     fieldTimeZone: "Funder's time zone",
+    fieldTimeZoneHint: "Europe/Vienna",
     fieldTimeKnown: "The call gives a time of day",
     fieldTime: "Time",
     fieldDateGone: "The call no longer gives this date",
@@ -674,6 +777,30 @@ export const strings = {
     readingRunning: "Reading…",
     readingAsked: "A reading was asked for.",
     fetchAsked: "The files were asked for.",
+    addFile: "Add a file",
+    addFileTitle: "Add a file of the call",
+    addFileNote:
+      "Give the link to the funder's text, upload it, or both. Once it is in, it can be fetched and the call read from it.",
+    addFileLink: "Link to the file",
+    addFileUpload: "Or upload it",
+    addFileAskReading: "Read the call once the file is in",
+    addFileNeedOne: "Give a link or choose a file.",
+    addFileSteps: {
+      UPLOAD: "Sending the file…",
+      ADD_FILE: "Adding the file to the call…",
+      ASK_READING: "Asking for a reading…",
+    },
+    addFileFailed: {
+      UPLOAD: "The file was not sent.",
+      ADD_FILE: "The file was not added to the call.",
+      ASK_READING: "The file is in, but the reading was not asked for.",
+    },
+    fileAdded: "The file was added to the call.",
+    downloadCopy: "Download",
+    downloadCopyOf: "Download our copy of {name}",
+    downloadFailed: "Our copy could not be downloaded: {reason}",
+    noFileToRead:
+      "Add the funder's file first: a call can't be fetched or read without one.",
 
     // Requests
     requestReadingRunning: "The call is being read",
@@ -708,6 +835,9 @@ export const strings = {
     pageOf: "Page {page}",
     pageOfPages: "Page {page} of {pages}",
     noQuote: "No words of the funder are stored for this.",
+    powerBdNoteSource: "Our note from Power BD",
+    powerBdNoteHint:
+      "Written by our team in Power BD, not quoted from the funder. Check it against the call's own text.",
 
     // The AI rule
     aiHeading: "The rule on AI",
@@ -715,7 +845,7 @@ export const strings = {
     aiOurRule: "Our rule for this application",
     aiOurRuleLabel: "Our rule",
     aiOurRuleNote:
-      "The stricter of the two rules holds. Nothing is drafted or reviewed with AI while either says banned or not stated.",
+      "Our rule decides what AI may do for this application. Only a funder's ban overrides it. Drafting and review need our rule to allow AI or ask for it to be disclosed.",
     aiNoApplication: "Choose who we apply as to set our own rule.",
     aiSetByPerson: "Set by a person",
     aiSetByReading: "Found by a reading of the call. A model read it.",
@@ -731,11 +861,13 @@ export const strings = {
       "A reading of the call found the ban. No rule set on the application opens it. If the reading is wrong, change the funder's rule and give the funder's words.",
     aiFunderBanByPerson:
       "A person set the ban on the call. No rule set on the application opens it.",
-    aiCallHoldsBackTitle: "The funder's rule holds",
-    aiCallHoldsBack:
-      "Our rule allows more than the funder's. The funder's rule counts: {rule}.",
-    aiOursStricterTitle: "Our rule is stricter",
-    aiOursStricter: "Our rule for this application counts: {rule}.",
+    aiOursLooserTitle: "Our rule allows more than the funder's",
+    aiOursLooser:
+      'The funder\'s rule is "{call}" and ours is "{ours}". Ours is what drafting and review follow, so make sure the application keeps to the funder\'s words, or set ours to match.',
+    aiOursHoldsTitle: "Our rule holds",
+    aiOursHolds: "Our rule for this application counts: {rule}.",
+    aiQuoteNeedsFile:
+      "The call has no file yet, so the funder's words can't be kept with the rule. Add the call's file first to keep them.",
     aiSaveOurRule: "Save our rule",
     aiWhoMayChange:
       "Anyone can ban AI for this application. Only a person who may decide can allow it or ask for it to be disclosed.",
@@ -840,7 +972,18 @@ export const strings = {
     thresholdLine: "An application needs {points} points in all.",
     pointsLine: "Up to {points} points",
     itemThresholdLine: "At least {points} points needed",
-    itemGoneBadge: "Dropped by the call",
+    itemGoneBadge: "No longer in the call",
+    goneItemsHeading: "No longer in the call ({count})",
+    goneItemsNote:
+      "A later version of the call dropped these, or a person marked them so. The checks and counts leave them out. Restore one if the call still has it.",
+    restoreItem: "Restore",
+    restoreItemOf: "Restore {name} {number}",
+    itemRestored: "The item is back in the call.",
+    goneConfirmTitle: "Take this item out of the call?",
+    goneConfirmBody:
+      "{name} {number} moves to the items the call no longer has. The checks and counts stop using it. You can restore it from that list.",
+    goneConfirm: "Take it out",
+    goneKeep: "Keep it",
     unitCharacters: "characters",
     unitWords: "words",
     unitPages: "pages",
@@ -855,6 +998,7 @@ export const strings = {
       "The call has no file to quote from yet. An item needs the funder's words from one of the call's files.",
     fieldItemKind: "What it is",
     fieldItemNumber: "Number, as printed",
+    fieldItemNumberHint: "4.2.5",
     fieldItemText: "What it asks",
     fieldItemName: "Name of the criterion",
     fieldQuote: "The funder's words",
@@ -886,6 +1030,7 @@ export const strings = {
     fieldCopies: "How many are needed",
     fieldMaxAge: "Oldest allowed, in days",
     fieldFormats: "File formats",
+    fieldFormatsHint: "PDF, DOCX",
     fieldMandatory: "It must be handed in",
     fieldMaxPoints: "Most points",
     fieldItemThreshold: "Points needed",
@@ -907,6 +1052,10 @@ export const strings = {
     opAtMost: "at most",
     opBetween: "between",
     formItemNumberNeeded: "Enter the item's number as the call prints it.",
+    formNumberTaken:
+      "Another {name} already has the number {number}. Give this one its own number.",
+    formNumberTakenGone:
+      "A {name} the call no longer has still carries the number {number}. Restore that one instead, or give this one its own number.",
     formItemTextNeeded: "Enter what the item asks.",
     formQuoteNeeded: "Choose the file and enter the funder's exact words.",
     formPageNeeded: "Enter the page as a whole number, 1 or more.",
@@ -1053,7 +1202,7 @@ export const strings = {
     packageHeading: "Package and submission",
     buildPackage: "Build package",
     packageBlockedNote:
-      "Fix or dismiss every blocking finding and confirm all required items before building the package.",
+      "Fix every blocking finding and run the checks again, and confirm all required items, before building the package.",
     packageReadyNote:
       "All blocking findings are cleared. Package can be built now.",
     recordSubmission: "Record submission",
@@ -1122,6 +1271,37 @@ export const strings = {
     banNotCopiedRemoves:
       "The call bans AI, but this application doesn't hold the ban yet. Applying it removes everything a model wrote here and reopens those items.",
     banApply: "Apply the ban here",
+    banConfirmTitle: "Apply the funder's ban here?",
+    banConfirmBody:
+      "Applying the ban removes what a model wrote here, and it can't be brought back:",
+    banRemovesStatements: "Statements a model wrote, edited ones too: {count}",
+    banRemovesQuestions: "Questions a model asked: {count}",
+    banRemovesJudgements: "Judgements of conditions a model made: {count}",
+    banRemovesFindings: "Findings of the review by a second model: {count}",
+    banConfirmAfter:
+      "The items that held them open again. What people wrote stays.",
+    callChangedAfterSubmit:
+      "We sent the application for version {ours} of the call, and the call is now at version {theirs}. What was sent stays as it was: a submitted application isn't matched to its call again. Open the call to read what changed.",
+    deleteApplication: "Delete this application",
+    deleteTitle: "Delete this application?",
+    deleteBody:
+      "“{title}” is deleted for everyone, with its brief, items and judgements. It can't be brought back.",
+    deleteNote:
+      "Only an application that is still being considered, or was turned down, can be deleted: anything later has a history that matters. The drive deletes it, so the application keeps no record of it.",
+    deleteWhyStage:
+      "Only an application that is still being considered, or was turned down, can be deleted.",
+    deleteFailed: "The application was not deleted: {why}",
+    deleting: "Deleting…",
+    aiUsesHeading: "Uses of AI on this application",
+    aiUsesCount: "Uses of AI on this application: {count}",
+    aiUsesNone: "No AI model has been used on this application.",
+    aiUsesNote:
+      "Every use of a model is logged here. A package for a funder who asks for disclosure lists them.",
+    aiUseWhen: "When",
+    aiUseWhat: "What for",
+    aiUseModel: "Model",
+    aiUseItem: "Item",
+    aiUseWholeApplication: "The whole application",
     next: {
       heading: "Next",
       decide: "Decide whether to apply. The go or no-go is on the Call screen.",
@@ -1141,10 +1321,14 @@ export const strings = {
       waitForResult:
         "Nothing to do until the funder writes. Record a request or the result when it comes.",
       keepFiles: "Set how long the grant contract says files must be kept.",
+      explainMissed:
+        "Say why the deadline was missed. If the call has a later deadline, the application can be reopened with it.",
     },
     why: {
       rowNotInRequest:
         "The funder's open request doesn't name this item, so it can't change now.",
+      funderItemWaits:
+        "The funder asked for this item, but no request names it yet. Under After the submission, correct the open request and choose this item, or record a new request, then it can be written.",
       notPartner: "Only a partner adds items the lead asked for.",
       noBrief: "Write the brief first.",
       briefNotConfirmed: "Confirm the brief first. Drafting starts from it.",
@@ -1155,6 +1339,9 @@ export const strings = {
       notFunded: "Files are kept longer only after a funded result.",
       deciderOnly: "Only a person who may decide can do this: {names}.",
       nobody: "nobody is listed",
+      signIn: "Sign in to do this.",
+      notListed:
+        "Only a person on this application's people list can do this. A person who may decide adds people in Settings.",
     },
     whyStage: {
       editBrief: "The brief can change only while considering or preparing.",
@@ -1190,6 +1377,8 @@ export const strings = {
     briefUnconfirmed: "Brief not confirmed",
     briefEditUnconfirms: "A changed brief must be confirmed again.",
     briefCopied: "Started from the brief of an earlier application.",
+    briefCopiedFrom:
+      "Started from the brief “{name}” of an earlier application.",
     briefCopyFrom: "Start from an earlier brief",
     briefCopyNone: "Don't copy",
     briefIncomplete: "Fill in the name, the problem, the work and the result.",
@@ -1243,6 +1432,7 @@ export const strings = {
     statementRemove: "Remove statement",
     statementEdited: "edited by a person",
     statementSource: "Source:",
+    statementOpenLink: "Open link",
     statementStaysMarked:
       "AI wrote this. It stays marked as AI's after you change it.",
     evidenceAttach: "Evidence for this item",
@@ -1382,6 +1572,7 @@ export const strings = {
     packagesBuilt: "Packages built",
     packagesNone: "No package yet.",
     packageBuiltAt: "Built {at} · {file}",
+    packageCallVersion: "· call version {version}.",
     packagePersonalListed: "Personal files listed: {count}.",
     packageSent: "Submitted",
     packageAnswered: "Sent as an answer",
@@ -1410,6 +1601,11 @@ export const strings = {
         "{item}: {written} of {total} statements written by AI, {edited} of them edited by a person.",
       disclosureUses: "Each use of an AI model:",
       disclosureUse: "{at} · {purpose} · {model}",
+    },
+    aiPurposes: {
+      JUDGE: "Judging the conditions",
+      DRAFT: "Drafting answers",
+      REVIEW: "Reviewing the package",
     },
     submissionHeading: "Submission",
     submissionNote:
@@ -1446,6 +1642,7 @@ export const strings = {
     requestOpen: "Open",
     requestReceived: "Received {day}",
     requestAnsweredOn: "Answered {at}",
+    requestAnsweredWith: "Answered with the package {file}, built {at}.",
     requestLetter: "Letter: {file}",
     requestCorrect: "Correct request",
     requestRemove: "Remove request",
@@ -1482,6 +1679,9 @@ export const strings = {
     proposedNote:
       "Nothing is recorded until a person who may decide records the result.",
     proposedReject: "Not ours",
+    proposedRejectTitle: "Mark this result as not ours?",
+    proposedRejectBody:
+      "This can't be taken back. No result will be proposed again for this application, so a person who may decide records the result when the funder sends it.",
     proposedAccept: "It is ours: record the result",
     proposedRejected:
       "A result found on a winners list was marked as not ours.",
@@ -1574,7 +1774,7 @@ export const strings = {
     factQuoteLabel: "Note or exact words (optional)",
     factQuotePlaceholder: "Where this value came from",
     confirmedFactEditNote:
-      "This fact is confirmed. Saving a different value removes the confirmed fact and adds the new one as unconfirmed until a person confirms it.",
+      "This fact is confirmed. Saving a different value or source replaces it with a new fact that waits for a person to confirm it. Saving it unchanged changes nothing.",
     noFacts: "No facts recorded yet.",
     yearLabel: "Year",
     sourceLabel: "Source",
@@ -1718,7 +1918,7 @@ export const strings = {
     detailSignedBy: "signed by",
     usedByOpenApplication: "An open application uses this file.",
     deletionByJobNote:
-      "Nothing is deleted from this screen. The Clean up job deletes personal files that are due, once a day.",
+      "The Clean up job deletes personal files that are due, once a day. A file deleted here goes at once.",
     deleteDueOn: "Due for deletion on {day}.",
     deleteDueNow:
       "Due for deletion since {day}. The Clean up job deletes it on its next run.",
@@ -1739,6 +1939,148 @@ export const strings = {
     sameFileBody:
       "The same file is already kept as evidence here: {titles}. Uploading it again makes a second evidence document for the same file.",
     sameFileUploadAnyway: "Upload it again anyway",
+    personalFileName: "Personal file {n}",
+    nothingChanged: "Nothing changed, so nothing was saved.",
+    aPerson: "a person",
+    factLabelRequired: "Say what this fact is in the label.",
+    dayInvalid: "Enter a whole day, such as 2027-03-31.",
+    sourceKindLabel: "Where it comes from",
+    sourceKindPerson: "A person's word",
+    sourceKindWeb: "A web page",
+    sourceKindEvidence: "A page of an evidence file",
+    sourceAsIs: "As found: {kind}",
+    sourceAsIsNote:
+      "The source stays as it was found. Choose another kind to give a new one.",
+    sourceUrlLabel: "Link to the page",
+    sourceUrlPlaceholder: "https://",
+    sourceFileLabel: "Evidence file",
+    sourceChooseFile: "Choose a file",
+    sourceOtherCompanyFile: "{title} (another company)",
+    sourcePageLabel: "Page (optional)",
+    sourceWordsLabel: "Exact words (optional)",
+    sourceWordsPlaceholder: "Copy the words that state it",
+    sourceUrlRequired: "Enter the full link to the page, starting with https://.",
+    sourceFileRequired: "Choose the evidence file it comes from.",
+    sourcePageInvalid: "A page is a whole number from 1.",
+    sourceNoFiles:
+      "No evidence file is kept yet. Upload the file first, then cite its page.",
+    sourceDocumentGone: "a file no longer in this drive",
+    factsOutcomeFoundOne:
+      "The search on {when} found 1 fact. It waits below for a person to confirm it.",
+    factsOutcomeFoundMany:
+      "The search on {when} found {n} facts. They wait below for a person to confirm them.",
+    factsOutcomeNothingFound:
+      "The search on {when} found none of the missing facts in what it may read.",
+    factsOutcomeNothingToRead:
+      "The search on {when} had nothing it may read. Every file starts confidential, and a file is read only once it has text. Mark a file not confidential, or approve vault topics in Settings, to let it be read.",
+    factsOutcomeNothingMissing:
+      "The search on {when} found every usual fact already recorded.",
+    factsOutcomeStopped: "The search on {when} stopped: {why}",
+    factsStopReasons: {
+      AI_RULE: "the AI rule doesn't allow it.",
+      NOT_READABLE: "something it needed may not be read by AI.",
+      KEPT_TEXT: "the material holds a text kept from models.",
+      SPENDING_LIMIT: "this month's AI spending limit is reached.",
+      SAME_MODEL: "no other AI model was free to do it.",
+      BAD_ANSWER: "the AI model's answer couldn't be used.",
+    },
+    factsStopUnknown: "it ended early.",
+    looseEvidenceHeading: "Files not tied to a company",
+    looseEvidenceNote:
+      "These evidence files are in no company's folder, so no company counts them. Delete a file that isn't needed, or move it into a company's folder in the drive.",
+    noFolderUpload:
+      "This company's document is not in a folder of its own, so a file uploaded for it would belong to no company. Move the company document into its own folder in the drive, then upload.",
+    deleteEvidenceAction: "Delete file",
+    deleteEvidenceTitle: "Delete this file?",
+    deleteEvidenceBody:
+      "{title} is deleted for everyone in this drive. It can't be brought back.",
+    deleteEvidenceUsed:
+      "These applications use it, and would point at a file that is gone: {applications}.",
+    deletePersonalNote:
+      "The server keeps a personal file's stored bytes until an admin has them erased. Deleting lists it in Settings for an admin to erase.",
+    deletePersonalNotListed:
+      "The file was deleted, but it could not be listed for erasure. Tell an admin to erase it: {name}.",
+    erasureWhyPerson: "A person deleted it on the Company screen.",
+    deleteForGood: "Delete for good",
+    deletedToast: "Deleted.",
+    deleteCompanyAction: "Delete company",
+    deleteCompanyTitle: "Delete this company?",
+    deleteCompanyBody:
+      "{name} is deleted for everyone in this drive, with its facts, signers and past awards. It can't be brought back. Its folder stays in the drive, empty.",
+    deleteCompanyUsed:
+      "Applications apply as this company, so it can't be deleted: {applications}.",
+    deleteCompanyHasFiles:
+      "Delete its evidence files first. {n} still belong to it.",
+    companyNameTaken:
+      "Another company already goes by this name. Give this one a name people can tell apart.",
+    unmarkPersonalTitle: "Stop treating this as a personal file?",
+    unmarkPersonalBody:
+      "A personal file is deleted when its keeping period ends. Un-ticking Personal cancels that: the file stays until someone deletes it. It stays confidential until you mark it otherwise.",
+    unmarkPersonalAccept: "Yes, it is not personal",
+    unmarkPersonalKeep: "Keep it personal",
+    fileProblems: {
+      empty: "The file is empty.",
+      oldDoc: "An old .doc file. Upload a DOCX or PDF copy as well.",
+      oldXls: "An old .xls file. Upload an XLSX or PDF copy as well.",
+      oldOffice: "An old Office file. Upload a DOCX, XLSX or PDF copy as well.",
+      unknownKind:
+        "This kind of file isn't read. Upload a PDF, DOCX or XLSX copy as well.",
+      pdfDamaged: "This PDF is damaged and couldn't be opened.",
+      pdfLocked:
+        "This PDF is locked with a password. Upload a copy without the password.",
+      pdfScan:
+        "This PDF is a scan without text. A person must enter its items by hand.",
+      zipDamaged: "This file is damaged and couldn't be opened.",
+      zipTooBig: "This file is too big to read.",
+      notOffice: "This zip file is neither a Word file nor an Excel file.",
+      docxNoText:
+        "This Word file has no text. If it holds scans, a person must enter its items by hand.",
+      xlsxNoValues: "This Excel file has no values in its sheets.",
+      htmlNoText:
+        "This web page has no text to read. It may only show its text in a browser.",
+      textNoText: "The file has no text.",
+      failed: "The file couldn't be read.",
+    },
+  },
+  checks: {
+    sentences: {
+      "ai.banned-text":
+        "{item} holds text written by AI, and this funder bans AI.",
+      "row.missing": "{item} is required and isn't confirmed.",
+      "evidence.missing": "{item} points at a file that is gone.",
+      "evidence.expired":
+        "{file} expires on {expires}, before the deadline on {deadline}.",
+      "evidence.no-issue-date":
+        "{file} has no issue date, so its age can't be checked against the {days} days allowed.",
+      "evidence.too-old":
+        "{file} was issued on {issued}, more than {days} days before the deadline.",
+      "evidence.unsigned": "{file} isn't signed.",
+      "evidence.wrong-signer":
+        "{file} is signed by {signer}, who isn't listed as a signer of the company.",
+      "evidence.wrong-format": "{file} must be one of: {formats}.",
+      "row.over-limit": "{item} is {used} {unit} long. The limit is {limit}.",
+      "row.too-few-copies": "{item} needs {copies} files and has {count}.",
+      "row.same-supplier":
+        "{item} needs {copies} files from {copies} different issuers.",
+      "ai.banned-judgement":
+        "A condition was judged by AI, and this funder bans AI.",
+      "budget.no-request": "The budget has lines but no amount requested.",
+      "budget.over-eligible":
+        "The request of {requested} is more than the eligible costs of {eligible}.",
+      "budget.over-rate":
+        "The request of {requested} is over {rate}% of the eligible costs, which is {max}.",
+      "budget.over-max":
+        "The request of {requested} is over the call's maximum of {max}.",
+      "budget.below-min":
+        "The request of {requested} is under the call's minimum of {min}.",
+      "budget.similar-award":
+        '{programme} already funded "{project}". Check that this budget asks for different work.',
+    },
+    item: "Item {number}",
+    thisItem: "This item",
+    aFile: "A file",
+    aPersonalFile: "A personal file",
+    units: { CHARACTERS: "characters", WORDS: "words", PAGES: "pages" },
   },
   settings: {
     title: "Settings",
@@ -1785,10 +2127,15 @@ export const strings = {
     powerBdImportedToastMany: "Imported {count} leads into Calls.",
     powerBdImportErrorTitle: "The lead was not imported",
     powerBdNoFunder: "Funder and programme not set in Power BD",
+    powerBdUntitled: "Untitled funding opportunity",
+    powerBdOpenCall: "Open the call",
+    powerBdOpenCallOf: "Open the call made from {title}",
+    powerBdRetryNote:
+      "Importing again goes on with the call already made for it, so no second call is created.",
     powerBdDialogTitle: "Leads in Power BD",
     peopleHeading: "People and who may decide",
     peopleNote:
-      "Only a decider can change the people list, approve topics, allow kept items again, turn suggestions on or change the monthly AI limit.",
+      "Only a decider can change the people list, choose the vault, approve topics, allow kept items again, confirm an erasure, turn suggestions on or change the monthly AI limit.",
     mayDecide: "May decide",
     preparesOnly: "Prepares only",
     addPerson: "Add person",
@@ -1819,7 +2166,7 @@ export const strings = {
     vaultDriveNoVaultHelp:
       "No knowledge vault is running on this switchboard yet. Start one on the switchboard, then choose it here.",
     vaultReassure:
-      "Choosing a vault changes nothing in it. Everything else works without one, and you can change it here at any time.",
+      "Choosing a vault changes nothing in it. Everything else works without one, and a decider can change it here at any time.",
     clearVaultDrive: "Clear",
     vaultHeading: "Approved knowledge-vault topics",
     vaultNote:
@@ -1920,9 +2267,15 @@ export const strings = {
     peopleSending: "Sending the new list to the applications…",
     peopleRefusedTitle: "Some applications did not take the new list",
     peopleRefusedBefore:
-      "Nothing was changed in the settings. These applications refused the new list:",
+      "The settings were not changed, because some applications refused the new list. The applications that took it already have the new list, so for now they and the settings disagree.",
     peopleRefusedAfter:
-      "The settings were changed. These applications still have the old list:",
+      "The settings were changed. The applications that refused still have the old list.",
+    peopleTookList: "Already have the new list:",
+    peopleRefusedList: "Refused the new list:",
+    peopleRefusedBeforeNext:
+      "Try again once a person who may decide on each refused application is signed in: the settings change only when every application has the new list. To call the change off instead, change the person back here.",
+    peopleRefusedAfterNext:
+      "Try again once a person who may decide on each refused application is signed in.",
     peopleRefusedWhy:
       "Only a person who may decide on an application can change its list.",
     addSource: "Add source",
@@ -1995,6 +2348,63 @@ export const strings = {
     sourceTrapHorizonWinners:
       "It lists winners, not calls, as a zip of semicolon-separated files.",
     savedToast: "Saved.",
+    rightSignIn: "Sign in to change this.",
+    rightNotListed:
+      "Only a person on the people list can change this. Ask a decider to add you.",
+    rightDecider:
+      "Only a person who may decide can change this. Who may decide: {names}.",
+    rightDeciderNobody: "Only a person who may decide can change this.",
+    addressTaken: "Another person on the list already has this address.",
+    deciderNoAddress:
+      "May decide, but has no address, so can't sign anything. Add an address.",
+    deciderNeedsAddress:
+      "A person who may decide needs an address to sign their decisions.",
+    demoteTitle: "Stop this person deciding?",
+    demoteBody:
+      "{name} will no longer decide here or on any application. Every application takes the new list first.",
+    demoteConfirm: "Stop deciding",
+    aiOffTitle: "The limit is zero, so AI is off until a decider raises it.",
+    aiOffBody: "Until then:",
+    spentInMonth: "Spent in {month}",
+    spendingEarlierHeading: "Earlier months",
+    spendingMonth: "Month",
+    spendingSpent: "Spent",
+    erasureConfirmTitle: "Confirm erasure",
+    erasureConfirmBody:
+      "Confirm only after an admin has verified that this document is erased for good. It then leaves this list, and that can't be undone.",
+    erasureWhyNoConnection: "No erasure connection is configured.",
+    erasureWhyNotConfirmed: "The server did not confirm the erasure request.",
+    vaultChangeTitle: "Change the vault?",
+    vaultClearTitle: "Clear the vault?",
+    vaultChangeBody:
+      "These topics were approved for the vault chosen now. Keep them for the next vault, or withdraw them so AI reads no note there until a decider approves topics again.",
+    vaultKeepTopics: "Keep the topics",
+    vaultWithdrawTopics: "Withdraw them",
+    keptDocumentLabel: "Document (optional)",
+    keptDocumentNone: "No document",
+    keptDocumentGone: "A document no longer in this drive",
+    keptKindCompany: "Company",
+    keptKindEvidence: "Evidence",
+    keptKindApplication: "Application",
+    keptKindCall: "Call",
+    accessPeopleNeedEdit:
+      "Everyone on the people list needs Edit access to this drive to work on grants. An admin can check it here.",
+    accessPeopleWithoutEditTitle:
+      "These people are on the people list but can't change this drive",
+    accessNoGrant: "No access",
+    accessOnlyLevel: "Only {level}",
+    accessGiveEdit: "Give {who} Edit access",
+    sourceFoundNothing: "Found nothing",
+    sourceFoundNothingNote:
+      "The last check, {when}, found nothing. An empty list usually means the page changed: open it to check.",
+    sourceWinnersNeedReader:
+      "A list of winners is read only by the CORDIS reader. Choose that reader, or make this a source of calls.",
+    sourceDelete: "Delete",
+    sourceDeleteTitle: "Delete this source?",
+    sourceDeleteBody:
+      "{name} is deleted for everyone, with what its checks recorded. This can't be brought back. To stop checking it for now, turn Watch off instead.",
+    sourceDeleted: "Source deleted.",
+    sourcesSignIn: "Sign in to add, change or delete a source.",
   },
   chat: {
     entry: "Ask the agent",

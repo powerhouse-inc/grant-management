@@ -1,7 +1,8 @@
 /**
- * Why a file couldn't be read. These sentences are stored with the file and
- * shown to people, so each one says what to do next where there is something
- * to do.
+ * Why a file couldn't be read. These sentences are stored with the file, so
+ * each one says what to do next where there is something to do. They stay
+ * English and never change: a screen finds a stored sentence's code with
+ * `problemCode` and says it from its own strings file.
  */
 export const PROBLEMS = {
   empty: "The file is empty.",
@@ -26,3 +27,14 @@ export const PROBLEMS = {
   textNoText: "The file has no text.",
   failed: "The file couldn't be read.",
 } as const;
+
+export type ProblemCode = keyof typeof PROBLEMS;
+
+/** The code of a stored problem sentence, or null for one written elsewhere. */
+export function problemCode(text: string): ProblemCode | null {
+  const trimmed = text.trim();
+  const found = (Object.keys(PROBLEMS) as ProblemCode[]).find(
+    (code) => PROBLEMS[code] === trimmed,
+  );
+  return found ?? null;
+}

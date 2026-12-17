@@ -1,16 +1,20 @@
 /**
- * Adding a call by hand, as one sequence: create the call in the Grant calls
- * drive, add its file, ask for a reading, then create the application in the
- * company drive and tie it to the call.
+ * Adding a call by hand, as one sequence: create the call in the drive, add
+ * its file, ask for a reading, then create the application in the company's
+ * folder of the same drive and tie it to the call (ADR 0004: every grant
+ * document lives in the one Grant Management drive).
  *
  * Every step outside the process is a port, so a test can run the sequence
  * and stop it anywhere. It stops at the first step that fails and says which
  * one, with the ids made so far, so the person is never left guessing what
- * exists.
+ * exists. The progress it gives back lets a retry go on from the failed
+ * step with the call already made, so a retry never makes a second call.
  */
 import type { Action } from "document-model";
 import { GrantApplication } from "document-models/grant-application";
 import { GrantCall } from "document-models/grant-call";
+import { addFiles, NO_FILE_PROGRESS } from "../call/add-file.js";
+import type { FileProgress } from "../call/add-file.js";
 import type { ServerProblem, ServerResult } from "../server.js";
 
 export const CALL_TYPE = "grant-management/call";
@@ -46,7 +50,7 @@ export type AddCallInput = {
 };
 
 export type AddCallPorts = {
-  /** Creates a document in the Grant Management drive on the server. */
+  /** Creates the call in the Grant Management drive on the server. */
   createCall(name: string): Promise<ServerResult<{ id: string }>>;
   upload(
     file: File,
@@ -54,7 +58,7 @@ export type AddCallPorts = {
   ): Promise<ServerResult<{ ref: string; mimeType: string }>>;
   /** Applies actions to the call on the server, signed by the person. */
   writeCall(callId: string, actions: Action[]): Promise<ServerResult<void>>;
-  /** Creates the application document in the company drive and gives its id. */
+  /** Creates the application in the company's folder and gives its id. */
   createApplication(name: string, folderId: string | null): Promise<string>;
   /** Applies actions to the application. Gives the refusal in plain words, or null. */
   writeApplication(
@@ -66,6 +70,22 @@ export type AddCallPorts = {
   onStep?(step: AddCallStep): void;
 };
 
+/** What is done already, so a retry goes on from where it stopped. */
+export type AddCallProgress = {
+  callId: string | null;
+  /** The link is stored as the call's own page. */
+  pageSet: boolean;
+  files: FileProgress;
+  applicationId: string | null;
+};
+
+export const NO_PROGRESS: AddCallProgress = {
+  callId: null,
+  pageSet: false,
+  files: NO_FILE_PROGRESS,
+  applicationId: null,
+};
+
 export type AddCallResult =
   | { ok: true; callId: string; applicationId: string }
   | {
@@ -75,6 +95,8 @@ export type AddCallResult =
       /** What exists already, so the screen can lead there. */
       callId: string | null;
       applicationId: string | null;
+      /** Give it back to `addCall` to go on from the failed step. */
+      progress: AddCallProgress;
     };
 
 /** A name for the new documents until the reading gives the call its title. */
@@ -108,76 +130,67 @@ export function isCallLink(value: string): boolean {
 export async function addCall(
   input: AddCallInput,
   ports: AddCallPorts,
+  from: AddCallProgress = NO_PROGRESS,
 ): Promise<AddCallResult> {
-  let callId: string | null = null;
-  let applicationId: string | null = null;
+  const progress: AddCallProgress = { ...from, files: { ...from.files } };
   const stop = (step: AddCallStep, problem: ServerProblem): AddCallResult => ({
     ok: false,
     step,
     problem,
-    callId,
-    applicationId,
+    callId: progress.callId,
+    applicationId: progress.applicationId,
+    progress: { ...progress, files: { ...progress.files } },
   });
   const name = nameOfNewCall(input);
-  const start = (step: AddCallStep) => ports.onStep?.(step);
+  let last: AddCallStep | null = null;
+  // Each step is said once, even when two parts of it run one after the other.
+  const start = (step: AddCallStep) => {
+    if (step !== last) ports.onStep?.(step);
+    last = step;
+  };
 
-  start("CREATE_CALL");
-  const created = await ports.createCall(name);
-  if (!created.ok) return stop("CREATE_CALL", created.problem);
-  callId = created.value.id;
-
-  let copy: string | null = null;
-  if (input.file) {
-    start("UPLOAD");
-    const uploaded = await ports.upload(input.file, callId);
-    if (!uploaded.ok) return stop("UPLOAD", uploaded.problem);
-    copy = uploaded.value.ref;
+  if (progress.callId === null) {
+    start("CREATE_CALL");
+    const created = await ports.createCall(name);
+    if (!created.ok) return stop("CREATE_CALL", created.problem);
+    progress.callId = created.value.id;
   }
+  const callId = progress.callId;
 
-  // One write for each step that depends on the one before: the server
-  // orders the actions of one write by time and id, not by their place.
-  start("ADD_FILE");
-  if (input.link) {
+  if (input.link && !progress.pageSet) {
+    start("ADD_FILE");
     // The link is the call's own page, and a file of the call to fetch.
     const linked = await ports.writeCall(callId, [
       GrantCall.actions.correctDetails({ url: input.link }),
     ]);
     if (!linked.ok) return stop("ADD_FILE", linked.problem);
-    const added = await ports.writeCall(callId, [
-      GrantCall.actions.addCallFile({
-        id: ports.newId(),
-        name: input.link,
-        url: input.link,
-      }),
-    ]);
-    if (!added.ok) return stop("ADD_FILE", added.problem);
-  }
-  if (input.file && copy !== null) {
-    const added = await ports.writeCall(callId, [
-      GrantCall.actions.addCallFile({
-        id: ports.newId(),
-        name: input.file.name,
-        copy: copy as `attachment://v${number}:${string}`,
-      }),
-    ]);
-    if (!added.ok) return stop("ADD_FILE", added.problem);
+    progress.pageSet = true;
   }
 
-  start("ASK_READING");
-  const asked = await ports.writeCall(callId, [
-    GrantCall.actions.requestReading({ at: input.now }),
-  ]);
-  if (!asked.ok) return stop("ASK_READING", asked.problem);
+  const files = await addFiles(
+    callId,
+    { link: input.link, file: input.file, askReading: true, now: input.now },
+    { ...ports, onStep: start },
+    progress.files,
+  );
+  progress.files = files.progress;
+  if (!files.ok) return stop(files.step, files.problem);
 
-  start("CREATE_APPLICATION");
-  try {
-    applicationId = await ports.createApplication(name, input.folderId);
-  } catch (error) {
-    return stop("CREATE_APPLICATION", {
-      kind: "OTHER",
-      message: error instanceof Error ? error.message : String(error),
-    });
+  if (progress.applicationId === null) {
+    start("CREATE_APPLICATION");
+    try {
+      progress.applicationId = await ports.createApplication(
+        name,
+        input.folderId,
+      );
+    } catch (error) {
+      return stop("CREATE_APPLICATION", {
+        kind: "OTHER",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
+  const applicationId = progress.applicationId;
 
   start("SET_CALL");
   const refused = await ports.writeApplication(applicationId, [

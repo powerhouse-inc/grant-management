@@ -11,7 +11,8 @@ export {
 } from "./kind-of-file.js";
 export { decodeText } from "./decode-text.js";
 export { normalizeText } from "./normalize-text.js";
-export { PROBLEMS } from "./problems.js";
+export { PROBLEMS, problemCode } from "./problems.js";
+export type { ProblemCode } from "./problems.js";
 export {
   decodeHtml,
   pagesWithoutText,

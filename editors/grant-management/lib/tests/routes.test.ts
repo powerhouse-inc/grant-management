@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  canGoBack,
+  startTrail,
+  trailMoved,
+  trailOpened,
   HOME,
   ROUTE_KEYS,
   navOf,
@@ -141,5 +145,40 @@ describe("routeOfApplication", () => {
     expect(
       routeOfApplication(application("CONSIDERING", { callId: null })),
     ).toEqual(onApplication);
+  });
+});
+
+describe("the in-app trail for Back", () => {
+  it("keeps the search for calls in the address", () => {
+    const route = { screen: "calls" as const, show: "open" as const, search: "solar" };
+    const params = paramsOfRoute(route);
+    expect(params.gmSearch).toBe("solar");
+    expect(routeFromParams(params as Record<string, string>)).toEqual(route);
+    expect(paramsOfRoute({ screen: "calls", show: "open", search: "  " }).gmSearch).toBeUndefined();
+    expect(routeFromParams({ gm: "calls" })).toEqual({ screen: "calls", show: "open" });
+  });
+
+  it("follows the browser's Back, so in-app Back never leaves the app", () => {
+    // A shared Call link, then its Application, then the browser's Back.
+    let trail = startTrail("call");
+    expect(canGoBack(trail)).toBe(false);
+    trail = trailOpened(trail, "application");
+    expect(canGoBack(trail)).toBe(true);
+    trail = trailMoved(trail, "call");
+    expect(trail).toEqual({ back: ["call"], forward: ["application"] });
+    expect(canGoBack(trail)).toBe(false);
+    // Forward again, then a step of the app's own Back.
+    trail = trailMoved(trail, "application");
+    expect(trail).toEqual({ back: ["call", "application"], forward: [] });
+    expect(trailMoved(trail, "application")).toBe(trail);
+  });
+
+  it("starts again on a jump, and replaces the top in place", () => {
+    const trail = trailOpened(trailOpened(startTrail("now"), "calls"), "call");
+    expect(trailMoved(trail, "settings")).toEqual(startTrail("settings"));
+    expect(trailOpened(trail, "call-2", true)).toEqual({
+      back: ["now", "calls", "call-2"],
+      forward: [],
+    });
   });
 });

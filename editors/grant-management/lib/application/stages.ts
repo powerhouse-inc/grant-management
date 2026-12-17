@@ -48,7 +48,9 @@ export function stageSteps(
   state: StepState,
   createdAt: string | null,
 ): StageStep[] {
-  const went = state.decision?.go === true;
+  // A considering application has no standing go: reopening a missed one empties it,
+  // and one reopened before that rule still holds the old go, which no longer counts.
+  const went = state.decision?.go === true && state.stage !== "CONSIDERING";
   const considering: StageStep = {
     stage: "CONSIDERING",
     at: state.suggestion?.on ?? createdAt,
@@ -154,6 +156,8 @@ export type Off =
   | "REQUEST_RECORDED"
   | "NOT_FUNDED"
   | "DECIDER_ONLY"
+  | "SIGN_IN"
+  | "NOT_LISTED"
   | null;
 
 export type RuleState = Pick<
@@ -171,9 +175,21 @@ export type RuleState = Pick<
 const inStage = (state: RuleState, stages: readonly Stage[]): Off =>
   stages.includes(state.stage) ? null : "STAGE";
 
-/** A decider-only action is off for a listed person who may not decide. Sign-in is left to the reducer's answer. */
+/** An action for anyone on the application's list is off for a visitor who isn't signed in or isn't listed. */
+export const forPerson = (actor: Actor): Off =>
+  actor === "SIGNED_OUT"
+    ? "SIGN_IN"
+    : actor === "NOT_LISTED"
+      ? "NOT_LISTED"
+      : null;
+
+/** A decider-only action is off for a visitor who isn't signed in, and for anyone who may not decide. */
 const forDecider = (actor: Actor): Off =>
-  actor === "PERSON" || actor === "NOT_LISTED" ? "DECIDER_ONLY" : null;
+  actor === "SIGNED_OUT"
+    ? "SIGN_IN"
+    : actor === "PERSON" || actor === "NOT_LISTED"
+      ? "DECIDER_ONLY"
+      : null;
 
 /** True when a row can change now: any row while preparing, a row of an open request while answering. */
 export function rowCanChange(state: RuleState, row: Pick<Row, "id">): Off {
@@ -188,22 +204,32 @@ export function allowed(state: RuleState, actor: Actor) {
   const submitPackage = state.packages.some(
     (each) => each.purpose === "SUBMIT",
   );
+  const person = forPerson(actor);
   return {
-    editBrief: inStage(state, ["CONSIDERING", "PREPARING"]),
-    confirmBrief: state.brief == null ? ("NO_BRIEF" as const) : null,
-    editBudget: inStage(state, ["PREPARING"]),
+    /** Anything only a person on the application's list may do: writing a row, a finding, a lesson. */
+    person,
+    editBrief: inStage(state, ["CONSIDERING", "PREPARING"]) ?? person,
+    confirmBrief:
+      (state.brief == null ? ("NO_BRIEF" as const) : null) ?? person,
+    editBudget: inStage(state, ["PREPARING"]) ?? person,
     addLeadItem:
-      state.role !== "PARTNER"
+      (state.role !== "PARTNER"
         ? ("NOT_PARTNER" as const)
-        : inStage(state, ["PREPARING"]),
-    addFunderItem: inStage(state, ["SUBMITTED", "ANSWERING"]),
+        : inStage(state, ["PREPARING"])) ?? person,
+    addFunderItem: inStage(state, ["SUBMITTED", "ANSWERING"]) ?? person,
     requestDraft:
       inStage(state, ["PREPARING", "ANSWERING"]) ??
       (aiOn ? null : ("AI_RULE" as const)) ??
       (state.brief?.confirmedBy == null
         ? ("BRIEF_NOT_CONFIRMED" as const)
-        : null),
-    requestReview: aiOn ? null : ("AI_RULE" as const),
+        : null) ??
+      person,
+    requestReview: (aiOn ? null : ("AI_RULE" as const)) ?? person,
+    explainMissed: inStage(state, ["MISSED"]) ?? person,
+    reopenMissed: inStage(state, ["MISSED"]) ?? person,
+    /** Deleting is the platform's, not a reducer's: the screen offers it only before anything that matters happened. */
+    deleteApplication:
+      inStage(state, ["CONSIDERING", "NO_GO"]) ?? forDecider(actor),
     markSubmitted:
       inStage(state, ["PREPARING", "MISSED"]) ??
       forDecider(actor) ??
@@ -215,11 +241,12 @@ export function allowed(state: RuleState, actor: Actor) {
     withdraw:
       inStage(state, ["PREPARING", "SUBMITTED", "ANSWERING"]) ??
       forDecider(actor),
-    recordRequest: inStage(state, ["SUBMITTED", "ANSWERING"]),
+    recordRequest: inStage(state, ["SUBMITTED", "ANSWERING"]) ?? person,
     recordResult:
       inStage(state, ["SUBMITTED", "ANSWERING"]) ?? forDecider(actor),
     undoResult: inStage(state, ["DECIDED"]) ?? forDecider(actor),
-    keepFilesUntil: state.result?.funded ? null : ("NOT_FUNDED" as const),
+    keepFilesUntil:
+      (state.result?.funded ? null : ("NOT_FUNDED" as const)) ?? person,
   } satisfies Record<string, Off>;
 }
 

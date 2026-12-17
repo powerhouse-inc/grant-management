@@ -63,7 +63,7 @@ export function ApplicationsScreen({
   const nowIso = now.toISOString();
   const today = todayHere(now);
 
-  // Only for the calls' titles. The list itself is in the company drive, so it shows without the server.
+  // Only for the calls' titles. The applications come from the open drive, so the list shows when the subgraph can't answer.
   const calls = useGrantsQuery<GrantsCallsData>(GRANTS_CALLS_QUERY, {
     driveId,
     limit: 200,
@@ -140,8 +140,12 @@ export function ApplicationsScreen({
             const decideIn = decideBy
               ? daysBetween(today, decideBy.slice(0, 10))
               : null;
-            const suggested =
-              application.suggestion != null && application.decision == null;
+            // Reopening a missed application empties its decision, so considering means undecided.
+            const suggestion =
+              application.stage === "CONSIDERING"
+                ? (application.suggestion ?? null)
+                : null;
+            const suggested = suggestion !== null;
             return (
               <article
                 key={application.id}
@@ -176,6 +180,14 @@ export function ApplicationsScreen({
                   </div>
                 </div>
                 <p className="gm-note">{company}</p>
+                {suggestion !== null && (
+                  <p className="gm-note">
+                    {text.suggestedBecause.replace(
+                      "{because}",
+                      suggestion.because,
+                    )}
+                  </p>
+                )}
                 {need.code !== "NOTHING" && (
                   <p className="gm-row">
                     <ListChecks size={16} aria-hidden />

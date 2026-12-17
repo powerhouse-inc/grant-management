@@ -52,6 +52,7 @@ const PACKAGE_LABELS: PackageLabels = {
   notConfirmed: t.packageFile.notConfirmed,
   answer: t.packageFile.answer,
   limit: t.packageFile.limit,
+  units: t.units,
   personal: t.packageFile.personal,
   missing: t.packageFile.missing,
   budget: t.packageFile.budget,
@@ -69,6 +70,7 @@ const PACKAGE_LABELS: PackageLabels = {
   disclosureRow: t.packageFile.disclosureRow,
   disclosureUses: t.packageFile.disclosureUses,
   disclosureUse: t.packageFile.disclosureUse,
+  aiPurposes: t.aiPurposes,
 };
 
 export type Working = "CHECKS" | "BUILD" | "DOWNLOAD" | null;

@@ -15,7 +15,7 @@ import { aiRules } from "../../ui/vocabulary.js";
 import type { ScreenContext } from "./context.js";
 import { FindingLine } from "./FindingLine.js";
 import { evidenceTitle } from "./labels.js";
-import { Problem } from "./parts.js";
+import { Problem, WhyOff, offText } from "./parts.js";
 import type { Packages } from "./use-packages.js";
 
 const t = strings.application;
@@ -65,13 +65,19 @@ export function ChecksPanel({
           {t.findingsHeading}
         </h2>
         <Button
-          disabled={ctx.call === null || packages.working !== null || ctx.busy}
+          disabled={
+            ctx.call === null ||
+            packages.working !== null ||
+            ctx.busy ||
+            ctx.allowed.person !== null
+          }
           onClick={() => void packages.runChecks()}
         >
           <Cpu size={15} aria-hidden />
           {packages.working === "CHECKS" ? t.checksRunning : t.runCheck}
         </Button>
       </div>
+      <WhyOff text={offText(ctx.allowed.person, "row", state.people)} />
 
       <p className="gm-note">
         {stale
@@ -160,7 +166,11 @@ export function ChecksPanel({
             )}
             <div className="gm-actions">
               <Button
-                disabled={reviewable === undefined || ctx.busy}
+                disabled={
+                  reviewable === undefined ||
+                  ctx.busy ||
+                  ctx.allowed.requestReview !== null
+                }
                 onClick={() => void askForReview()}
               >
                 <Sparkles size={15} aria-hidden />

@@ -8,6 +8,8 @@ import {
   kindOfFile,
   mediaTypeOf,
   normalizeText,
+  PROBLEMS,
+  problemCode,
 } from "../index.js";
 import { childrenNamed, firstNamed, parseXml, textOf } from "../xml.js";
 import { utf8 } from "./fixtures.js";
@@ -212,5 +214,12 @@ describe("parseXml", () => {
       attributes: {},
       children: [],
     });
+  });
+});
+
+describe("the code of a stored problem", () => {
+  it("finds the code of a sentence it stored, and none for another", () => {
+    expect(problemCode(` ${PROBLEMS.pdfScan} `)).toBe("pdfScan");
+    expect(problemCode("Something else went wrong.")).toBeNull();
   });
 });

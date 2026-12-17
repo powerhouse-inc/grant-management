@@ -79,6 +79,21 @@ export function FirstRunScreen({
       return;
     }
 
+    // The action is built, and so checked by the model, before anything is created.
+    let action: ReturnType<typeof GrantSettings.actions.setPerson>;
+    try {
+      action = GrantSettings.actions.setPerson({
+        id: generateId(),
+        name: trimmedName,
+        address: trimmedAddress,
+        email: trimmedEmail || undefined,
+        mayDecide: true,
+      });
+    } catch {
+      setError(strings.firstRun.personInvalid);
+      return;
+    }
+
     setSaving(true);
     try {
       let settingsId = existingSettings?.header.id;
@@ -89,15 +104,9 @@ export function FirstRunScreen({
         );
       }
 
-      const action = GrantSettings.actions.setPerson({
-        id: generateId(),
-        name: trimmedName,
-        address: trimmedAddress,
-        email: trimmedEmail || undefined,
-        mayDecide: true,
-      });
-
-      await write.dispatchTo(
+      // Nobody may decide yet, so the model lets anyone add the first
+      // decider: this one write may go unsigned (ADR 0005).
+      await write.dispatchUnsigned(
         action,
         settingsId,
         (errors) => {

@@ -14,7 +14,7 @@ import { GrantApplication } from "document-models/grant-application";
 import { GrantCompany } from "document-models/grant-company";
 import { GrantEvidence } from "document-models/grant-evidence";
 import { GrantSettings } from "document-models/grant-settings";
-import { Plus } from "lucide-react";
+import { Plus, TriangleAlert } from "lucide-react";
 import { driveIconToSet } from "../kit/app-icon.js";
 import {
   addressNamesRoute,
@@ -23,21 +23,30 @@ import {
   type ChatOpen,
 } from "../kit/chat/last-spot.js";
 import { planDriveSetup } from "../kit/drive-plan.js";
-import { setUpDrive } from "../kit/init-drive.js";
+import {
+  setUpDrive,
+  setUpStateNow,
+  type SetUpState,
+} from "../kit/init-drive.js";
 import { countOpen } from "../lib/calls/applications.js";
 import { groupDriveCompanies } from "../lib/companies.js";
 import { GRANTS_NOW_QUERY, type GrantsNowData } from "../lib/grants-types.js";
 import {
   ROUTE_KEYS,
+  canGoBack,
   navOf,
   paramsOfRoute,
   routeFromParams,
   routeOfNav,
+  startTrail,
+  trailMoved,
+  trailOpened,
   type Route,
 } from "../lib/routes.js";
+import { isIndexedDrive } from "../lib/indexed-drive.js";
 import { hasDeciderWithAddress } from "../lib/settings.js";
 import { useGrantsQuery } from "../lib/use-grants.js";
-import { Button, Panel } from "../ui/components.js";
+import { Button, Callout, Panel } from "../ui/components.js";
 import { strings } from "../ui/strings.js";
 import { readServerDrive } from "./access/accessApi.js";
 import { ApplicationScreen } from "./application/ApplicationScreen.js";
@@ -62,6 +71,7 @@ import {
   useDriveIcon,
   useDriveNodes,
   useDriveProblem,
+  useDriveSlug,
   useDriveWritable,
   useRefreshDrive,
 } from "./data/driveData.js";
@@ -91,7 +101,7 @@ type GrantManagementAppProps = {
 };
 
 /**
- * The Grant Management workspace of one company drive. It reads the drive's
+ * The Grant Management workspace of one drive. It reads the drive's
  * own documents from the Switchboard server that holds it, the Now list from
  * the server, and the screen to show from the address bar.
  */
@@ -103,6 +113,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
   const backend = useDriveBackend();
   const writable = useDriveWritable();
   const icon = useDriveIcon();
+  const slug = useDriveSlug();
   const auth = useRenownAuth();
   const params = useSearchParams();
   const setParams = useSetSearchParams();
@@ -127,17 +138,20 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
   const [atAgent, setAtAgent] = useState(opening.chat === "full");
   // The company last chosen, kept while other screens show.
   const [chosenCompanyId, setChosenCompanyId] = useState<string | null>(null);
-  // How many screens were opened from inside the app, so Back knows it has somewhere to go.
-  const opened = useRef(0);
+  // The screens opened inside the app, moved by the browser's Back and
+  // Forward too, so in-app Back knows whether it has somewhere to go.
+  const trail = useRef(startTrail(routeKeyOf(opening.route)));
 
   const plan = rawNodes === undefined ? undefined : planDriveSetup(rawNodes);
   const needsSetUp =
     plan !== undefined &&
     (plan.folders.length + plan.singletons.length > 0 ||
       driveIconToSet(icon) !== null);
-  const [setUpState, setSetUpState] = useState<
-    "idle" | "done" | "failed"
-  >("idle");
+  const [setUpState, setSetUpState] = useState<SetUpState>("idle");
+  // Once nothing is missing, a later loss (such as the settings document)
+  // sets the drive up again.
+  const setUpNow = setUpStateNow(setUpState, needsSetUp);
+  if (setUpNow !== setUpState) setSetUpState(setUpNow);
 
   useEffect(() => {
     if (!needsSetUp || !backend || !writable || setUpState !== "idle") return;
@@ -172,6 +186,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
     const wanted = routeKeyOf(opening.route);
     if (addressKeyOf(params) === wanted) return;
     syncedAddress.current = wanted;
+    trail.current = trailOpened(trail.current, wanted, true);
     setParams(paramsOfRoute(opening.route), { replace: true });
   }, [opening.route, params, setParams]);
 
@@ -179,6 +194,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
   useEffect(() => {
     if (syncedAddress.current === addressKey) return;
     syncedAddress.current = addressKey;
+    trail.current = trailMoved(trail.current, addressKey);
     const next = routeFromParams(params);
     setRoute((prev) => (routeKeyOf(prev) === routeKeyOf(next) ? prev : next));
   }, [addressKey, params]);
@@ -194,8 +210,11 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
 
   const go = useCallback(
     (next: Route, options?: { replace?: boolean }) => {
-      if (!options?.replace) opened.current += 1;
-      showRoute(next, options);
+      const key = routeKeyOf(next);
+      // Opening the screen already shown adds no entry to go back through.
+      const replace = options?.replace === true || key === syncedAddress.current;
+      trail.current = trailOpened(trail.current, key, replace);
+      showRoute(next, { replace });
     },
     [showRoute],
   );
@@ -203,10 +222,11 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
   /** Back to where the person came from, or to `fallback` after a reload or a shared link. */
   const back = useCallback(
     (fallback: Route) => {
-      if (opened.current > 0) {
-        opened.current -= 1;
+      if (canGoBack(trail.current)) {
+        // The address change that follows moves the trail back a step.
         window.history.back();
       } else {
+        trail.current = trailOpened(trail.current, routeKeyOf(fallback), true);
         showRoute(fallback, { replace: true });
       }
     },
@@ -506,6 +526,16 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
           </>
         }
       >
+        {!atAgent && !isIndexedDrive(slug) && (
+          <Callout
+            tone="amber"
+            role="status"
+            icon={<TriangleAlert size={18} aria-hidden />}
+            title={strings.drive.notIndexedTitle}
+          >
+            {strings.drive.notIndexedBody}
+          </Callout>
+        )}
         {atAgent ? null : renderScreen()}
         {!atAgent && addCallOpen && (
           <AddCallDialog

@@ -31,13 +31,78 @@ export function banNotCopied(
   return call?.aiRule?.rule === "BANNED" && state.aiRule !== "BANNED";
 }
 
-/** True when any text or judgement of a model is left in the application. */
-export function hasAiText(
-  state: Pick<ApplicationState, "rows" | "judgements">,
-): boolean {
+/** What a ban would remove now, counted. */
+export type BanRemoves = {
+  /** Statements a model wrote, edited ones too. */
+  statements: number;
+  /** Questions a model asked while drafting. */
+  questions: number;
+  /** Judgements of conditions a model made. */
+  judgements: number;
+  /** Findings of the review by a second model. */
+  findings: number;
+};
+
+type BanState = Pick<
+  ApplicationState,
+  "rows" | "judgements" | "findings" | "submission" | "stage" | "requests"
+>;
+
+/**
+ * What a ban removes, as the reducer's ban does: before submission,
+ * everything a model wrote; while answering a request, the model's text in
+ * the rows of open requests; after that, nothing, because it was sent.
+ */
+export function banRemoves(state: BanState): BanRemoves {
+  const beforeSubmission = state.submission == null;
+  const open = new Set(
+    state.requests
+      .filter((request) => request.answeredAt == null)
+      .flatMap((request) => request.rowIds),
+  );
+  const rows = beforeSubmission
+    ? state.rows
+    : state.stage === "ANSWERING"
+      ? state.rows.filter((row) => open.has(row.id))
+      : [];
+  return {
+    statements: rows.reduce(
+      (sum, row) =>
+        sum + row.statements.filter((each) => each.madeBy === "MODEL").length,
+      0,
+    ),
+    questions: rows.filter((row) => row.question != null).length,
+    judgements: beforeSubmission
+      ? state.judgements.filter((each) => each.madeBy === "MODEL").length
+      : 0,
+    findings: beforeSubmission
+      ? state.findings.filter((each) => each.from === "MODEL").length
+      : 0,
+  };
+}
+
+/** True when a ban would remove anything a model wrote: a statement, a question, a judgement or a finding. */
+export function hasAiText(state: BanState): boolean {
+  const removes = banRemoves(state);
   return (
-    state.rows.some((row) =>
+    removes.statements +
+      removes.questions +
+      removes.judgements +
+      removes.findings >
+    0
+  );
+}
+
+/** True when any row holds a model's statement or question. Recording a request under a ban removes them from the rows it names. */
+export function rowsHoldAiText(
+  rows: readonly Pick<
+    ApplicationState["rows"][number],
+    "statements" | "question"
+  >[],
+): boolean {
+  return rows.some(
+    (row) =>
+      row.question != null ||
       row.statements.some((each) => each.madeBy === "MODEL"),
-    ) || state.judgements.some((each) => each.madeBy === "MODEL")
   );
 }

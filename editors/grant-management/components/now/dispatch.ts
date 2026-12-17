@@ -3,7 +3,7 @@ import { formatDispatchErrors } from "../../lib/errors.js";
 import type { DriveWrite } from "../data/driveData.js";
 
 /**
- * Sends actions to a document of the company drive and waits for the
+ * Sends actions to a document of the Grant Management drive and waits for the
  * outcome. The answer is null when every action applied, else the refusal
  * in plain words. A refused action is never passed over in silence.
  */

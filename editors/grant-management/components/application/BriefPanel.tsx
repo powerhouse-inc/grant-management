@@ -40,6 +40,17 @@ function nameOf(ctx: ScreenContext, address: string | null | undefined) {
   );
 }
 
+/** The name of the brief this one was copied from, while that application is still in the drive. */
+function copiedName(
+  earlierBriefs: readonly EarlierBrief[],
+  applicationId: string,
+): string | null {
+  return (
+    earlierBriefs.find((each) => each.applicationId === applicationId)?.brief
+      .name ?? null
+  );
+}
+
 export function BriefPanel({
   ctx,
   earlierBriefs,
@@ -114,7 +125,13 @@ export function BriefPanel({
             </div>
           </dl>
           {brief.copiedFrom != null && (
-            <p className="gm-note">{t.briefCopied}</p>
+            <p className="gm-note">
+              {copiedName(earlierBriefs, brief.copiedFrom) === null
+                ? t.briefCopied
+                : fill(t.briefCopiedFrom, {
+                    name: copiedName(earlierBriefs, brief.copiedFrom) ?? "",
+                  })}
+            </p>
           )}
         </>
       )}
@@ -134,7 +151,7 @@ export function BriefPanel({
         {brief !== null && !confirmed && (
           <Button
             kind="primary"
-            disabled={ctx.busy}
+            disabled={ctx.busy || allowed.confirmBrief !== null}
             onClick={() => void confirm()}
           >
             <CircleCheck size={15} aria-hidden />
@@ -234,6 +251,11 @@ function BriefDialog({
   const [error, setError] = useState<string | null>(null);
 
   function copy(applicationId: string) {
+    // "Don't copy" keeps what is written and forgets where it came from.
+    if (applicationId === "") {
+      setCopiedFrom(null);
+      return;
+    }
     const found = earlierBriefs.find(
       (each) => each.applicationId === applicationId,
     );

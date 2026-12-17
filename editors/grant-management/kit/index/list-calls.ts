@@ -1,11 +1,27 @@
 /**
- * The order and the choice of calls in a list: open calls by deadline, or
- * the ones ruled out. Pure, so the subgraph and a test give the same list.
+ * The order and the choice of calls in a list: open calls by deadline, the
+ * ones ruled out, or the ones that are over. Pure, so the subgraph and a
+ * test give the same list.
+ *
+ * - OPEN: calls a company of the drive can still apply to.
+ * - RULED_OUT: every call ruled out for a company, over or not, so the
+ *   reason stays findable after the deadline.
+ * - CLOSED: calls closed, cancelled or past their last deadline, the most
+ *   recent first.
  */
 import { pickCutOff } from "./call-row.js";
 import type { IndexCutOff } from "./call-row.js";
 
-export type CallsShow = "OPEN" | "RULED_OUT";
+export type CallsShow = "OPEN" | "RULED_OUT" | "CLOSED";
+
+/** A call that is closed, cancelled, or past its last deadline without being open all year. */
+export function isOver(
+  call: Pick<ListableCall, "status" | "rolling">,
+  lastPassed: boolean,
+): boolean {
+  if (call.status !== "OPEN" && call.status !== "UPCOMING") return true;
+  return lastPassed && !call.rolling;
+}
 
 export const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 200;
@@ -65,11 +81,12 @@ export function listCalls<Call extends ListableCall>(
   const listed: (ListedCall<Call> & { rank: number })[] = [];
 
   for (const call of calls) {
-    if (call.status !== "OPEN" && call.status !== "UPCOMING") continue;
     if (!matchesText(call, options.text)) continue;
     const picked = pickCutOff(call.cutOffs, options);
     // A call whose every deadline has passed is over, unless it is open all year.
-    if (picked?.passed === true && !call.rolling) continue;
+    const over = isOver(call, picked?.passed === true);
+    if (show === "OPEN" && over) continue;
+    if (show === "CLOSED" && !over) continue;
 
     const ruledOut = options.ruledOutFor.get(call.id)?.size ?? 0;
     if (show === "RULED_OUT" && ruledOut === 0) continue;
@@ -77,13 +94,16 @@ export function listCalls<Call extends ListableCall>(
     if (show === "OPEN" && ruledOut > 0 && ruledOut >= options.companies)
       continue;
 
-    const dated = picked !== null && !picked.passed;
+    const coming = picked !== null && !picked.passed;
+    // Outside the open list a passed deadline still shows when the call closed.
+    const passed = picked !== null && picked.passed && !call.rolling;
     listed.push({
       call,
-      cutOff: dated ? picked.cutOff : null,
-      daysLeft: dated ? picked.daysLeft : null,
-      // Dated calls first, then those open all year, then those without a date.
-      rank: dated ? 0 : call.rolling ? 1 : 2,
+      cutOff: coming || passed ? picked.cutOff : null,
+      daysLeft: coming || passed ? picked.daysLeft : null,
+      // Coming deadlines first, then calls open all year, then passed
+      // deadlines, then calls without a date.
+      rank: coming ? 0 : call.rolling ? 1 : passed ? 2 : 3,
     });
   }
 
@@ -91,7 +111,10 @@ export function listCalls<Call extends ListableCall>(
     .sort(
       (a, b) =>
         a.rank - b.rank ||
-        (a.cutOff?.at ?? "").localeCompare(b.cutOff?.at ?? "") ||
+        // A passed deadline: the most recent first.
+        (a.rank === 2
+          ? (b.cutOff?.at ?? "").localeCompare(a.cutOff?.at ?? "")
+          : (a.cutOff?.at ?? "").localeCompare(b.cutOff?.at ?? "")) ||
         (a.call.title ?? "").localeCompare(b.call.title ?? "") ||
         a.call.id.localeCompare(b.call.id),
     )

@@ -1,7 +1,7 @@
-import { Clock3, Search } from "lucide-react";
+import { Clock3, Info, Search } from "lucide-react";
 import { fill } from "../../lib/call/text.js";
-import { missingFactKeys } from "../../lib/companies.js";
-import type { CompanyFact } from "../../lib/companies.js";
+import { factsOutcomeSentence, missingFactKeys } from "../../lib/companies.js";
+import type { CompanyFact, FactsOutcome } from "../../lib/companies.js";
 import { formatDayTime, requestState } from "../../lib/dates.js";
 import { Button, Callout } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
@@ -12,6 +12,8 @@ const text = strings.company;
 type FindFactsProps = {
   facts: readonly CompanyFact[];
   factsAskedAt: string | null | undefined;
+  /** How the last search ended. Unknown for searches before it was kept. */
+  factsOutcome: FactsOutcome | null | undefined;
   nowMs: number;
   onAsk: () => void;
 };
@@ -24,11 +26,13 @@ type FindFactsProps = {
 export function FindFacts({
   facts,
   factsAskedAt,
+  factsOutcome,
   nowMs,
   onAsk,
 }: FindFactsProps) {
   const missing = missingFactKeys(facts);
   const asked = requestState(factsAskedAt, nowMs);
+  const ended = asked === "NONE" ? factsOutcomeSentence(factsOutcome) : null;
   const unconfirmed = facts.filter((fact) => fact.confirmedBy == null).length;
 
   return (
@@ -63,6 +67,15 @@ export function FindFacts({
           {fill(text.findFactsDidNotFinish, {
             when: formatDayTime(factsAskedAt),
           })}
+        </Callout>
+      )}
+      {ended && (
+        <Callout
+          tone={ended.tone}
+          role="status"
+          icon={<Info size={17} aria-hidden />}
+        >
+          {ended.text}
         </Callout>
       )}
       {asked === "NONE" && missing.length > 0 && (

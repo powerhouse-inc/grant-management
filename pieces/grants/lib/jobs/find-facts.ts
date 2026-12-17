@@ -2,7 +2,8 @@
  * Find facts: looks for a company's missing facts in the evidence and the
  * vault notes a model may read. It starts when a person asks, with
  * `REQUEST_FACTS`. Every fact it sets is unconfirmed and carries the page
- * and the exact words it rests on.
+ * and the exact words it rests on. It ends by saying how the search went, so
+ * the screen can tell a person why nothing was found.
  */
 import { z } from "zod";
 import { GrantCompany } from "../../../../document-models/grant-company/index.js";
@@ -48,6 +49,24 @@ export type FindFactsResult = {
 
 const NONE: Refreshed = { refreshed: [], failed: [] };
 
+type Outcome =
+  | { outcome: "FOUND"; count: number }
+  | { outcome: "NOTHING_FOUND" | "NOTHING_TO_READ" | "NOTHING_MISSING" }
+  | { outcome: "STOPPED"; reason: StopReason };
+
+/** How a search ended, as the company keeps it. */
+export function outcomeOf(
+  result: Pick<FindFactsResult, "skipped" | "stopped" | "set">,
+): Outcome {
+  if (result.stopped !== undefined)
+    return { outcome: "STOPPED", reason: result.stopped };
+  if (result.skipped === "NOTHING_TO_READ") return { outcome: "NOTHING_TO_READ" };
+  if (result.skipped === "NOTHING_MISSING") return { outcome: "NOTHING_MISSING" };
+  return result.set > 0
+    ? { outcome: "FOUND", count: result.set }
+    : { outcome: "NOTHING_FOUND" };
+}
+
 export async function findFacts(
   ports: Ports,
   companyId: string,
@@ -64,7 +83,12 @@ export async function findFacts(
     await write(ports, {
       do: "RUN",
       on: company,
-      actions: [GrantCompany.actions.finishFacts({})],
+      actions: [
+        GrantCompany.actions.finishFacts({
+          at: ports.clock.now(),
+          ...outcomeOf(result),
+        }),
+      ],
     });
     const refresh = await refreshWhere(
       ports,

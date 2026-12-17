@@ -284,6 +284,15 @@ describe("nextThing", () => {
     });
   });
 
+  it("asks why a missed application was missed, once", () => {
+    expect(next(anApplication({ stage: "MISSED" }))).toEqual({
+      kind: "EXPLAIN_MISSED",
+    });
+    expect(
+      next(anApplication({ stage: "MISSED", missedWhy: "Nobody had time." })),
+    ).toEqual({ kind: "NOTHING" });
+  });
+
   it("starts with the brief", () => {
     expect(next(anApplication({ rows: [row("a")] }))).toEqual({
       kind: "WRITE_BRIEF",

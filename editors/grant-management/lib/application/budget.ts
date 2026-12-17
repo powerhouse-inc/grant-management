@@ -64,3 +64,15 @@ export function lineInput(
     },
   };
 }
+
+/**
+ * What a typed field shows once the stored value changed elsewhere: the new
+ * stored value, unless the person had already typed something different.
+ */
+export function followStored(
+  field: string,
+  storedBefore: string,
+  storedNow: string,
+): string {
+  return field.trim() === storedBefore.trim() ? storedNow : field;
+}

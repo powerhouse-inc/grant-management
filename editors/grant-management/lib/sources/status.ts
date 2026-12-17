@@ -1,8 +1,9 @@
 /**
  * How a watched source stands, for the Settings screen. A failing source
- * and one that came back empty both show as failed, with the last time it
- * worked: an empty list usually means the page changed, not that the funder
- * has no calls.
+ * shows as failed, with the last time it worked. A clean check that found
+ * nothing is not a failure, but it is not good news either: it shows as
+ * "found nothing", because an empty list usually means the page changed,
+ * not that the funder has no calls.
  */
 import { WATCH_LATE_HOURS } from "../../kit/now/needs-person.js";
 import type { SourceGives, SourceReader } from "./presets.js";
@@ -45,6 +46,8 @@ export type SourceStatus =
       /** True when no check of it ever went well. */
       neverWorked: boolean;
     }
+  /** Its last check went well but found nothing. */
+  | { kind: "FOUND_NOTHING"; lastCheckAt: string }
   /** Its last check went well, but that was more than a day ago. */
   | { kind: "LATE"; lastCheckAt: string; count: number | null }
   | { kind: "WORKING"; lastCheckAt: string; count: number | null };
@@ -68,15 +71,9 @@ export function sourceStatus(row: SourceRow, nowMs: number): SourceStatus {
   }
   if (row.reader == null) return { kind: "BY_HAND" };
   if (row.lastCheckAt == null) return { kind: "NOT_CHECKED" };
-  // A good check that found nothing is not good news. No earlier time is known here.
+  // A clean check that found nothing is not good news, but it did not fail.
   if (row.lastGoodCount === 0) {
-    return {
-      kind: "FAILED",
-      problem: "EMPTY",
-      lastGoodAt: null,
-      lastGoodCount: null,
-      neverWorked: false,
-    };
+    return { kind: "FOUND_NOTHING", lastCheckAt: row.lastCheckAt };
   }
   const late =
     nowMs - Date.parse(row.lastCheckAt) > WATCH_LATE_HOURS * 3_600_000;
@@ -95,7 +92,7 @@ export function sortSources<Row extends SourceRow>(
   const rank = (row: Row) => {
     const kind = sourceStatus(row, nowMs).kind;
     if (kind === "FAILED") return 0;
-    if (kind === "LATE") return 1;
+    if (kind === "LATE" || kind === "FOUND_NOTHING") return 1;
     return kind === "OFF" ? 3 : 2;
   };
   return [...rows].sort(

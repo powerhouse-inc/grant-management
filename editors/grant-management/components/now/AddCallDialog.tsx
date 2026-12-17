@@ -3,12 +3,14 @@ import type { FormEvent } from "react";
 import { usePHToast } from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
 import { LogIn, ShieldAlert } from "lucide-react";
+import { CALL_FILE_TYPES } from "../../lib/call/add-file.js";
 import type { DriveCompanyEntry } from "../../lib/companies.js";
 import {
   APPLICATION_TYPE,
   CALL_TYPE,
   addCall,
   isCallLink,
+  NO_PROGRESS,
   type AddCallPerson,
   type AddCallResult,
   type AddCallStep,
@@ -33,7 +35,9 @@ type AddCallDialogProps = {
 
 /**
  * Adds a call by link or by file. The steps run in `addCall`; this shows
- * which one is running and, when one fails, what exists already.
+ * which one is running and, when one fails, what exists already. Trying
+ * again goes on with what exists, so no second call is made; the link and
+ * the file stay as they were once the call exists.
  */
 export function AddCallDialog({
   companies,
@@ -57,6 +61,8 @@ export function AddCallDialog({
   const [failed, setFailed] = useState<Extract<AddCallResult, { ok: false }>>();
 
   const working = step !== null;
+  // Once a call exists, a retry goes on with it, so what it was made from stays.
+  const callMade = failed !== undefined && failed.callId !== null;
   const company = companies.find(
     (entry) => entry.company.header.id === chosenCompany,
   );
@@ -64,6 +70,7 @@ export function AddCallDialog({
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(undefined);
+    const from = failed?.progress ?? NO_PROGRESS;
     setFailed(undefined);
     const trimmed = link.trim();
     if (!trimmed && !file) {
@@ -113,6 +120,7 @@ export function AddCallDialog({
         newId: generateId,
         onStep: setStep,
       },
+      from,
     );
     setStep(null);
     if (result.ok) {
@@ -166,7 +174,10 @@ export function AddCallDialog({
               ) : undefined
             }
           >
-            {failed.problem.message}
+            <p>{failed.problem.message}</p>
+            {failed.callId !== null && (
+              <p className="gm-note">{text.retryNote}</p>
+            )}
           </Callout>
         )}
 
@@ -175,7 +186,7 @@ export function AddCallDialog({
             {text.companyLabel}
             <select
               value={chosenCompany}
-              disabled={working}
+              disabled={working || failed?.applicationId != null}
               onChange={(e) => setChosenCompany(e.target.value)}
             >
               {companies.map((entry) => (
@@ -195,9 +206,9 @@ export function AddCallDialog({
           <input
             type="url"
             inputMode="url"
-            placeholder="https://"
+            placeholder={text.linkHint}
             value={link}
-            disabled={working}
+            disabled={working || callMade}
             onChange={(e) => setLink(e.target.value)}
           />
         </label>
@@ -207,8 +218,8 @@ export function AddCallDialog({
           <input
             type="file"
             className="gm-file-input"
-            accept=".pdf,.docx,.xlsx,.html,.htm,.txt"
-            disabled={working}
+            accept={CALL_FILE_TYPES}
+            disabled={working || callMade}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
           <span className="gm-note">{text.fileNote}</span>
@@ -227,7 +238,11 @@ export function AddCallDialog({
             kind="primary"
             disabled={working || !signedIn || companies.length === 0}
           >
-            {working ? text.working : strings.now.addCallSubmit}
+            {working
+              ? text.working
+              : callMade
+                ? text.retry
+                : strings.now.addCallSubmit}
           </Button>
         </div>
       </form>

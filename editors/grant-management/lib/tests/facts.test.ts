@@ -69,7 +69,32 @@ describe("a fact's source", () => {
       seenAt: "2026-12-01T10:00:00.000Z",
       pageOf: "ev-1",
       foundByModel: true,
+      editedByPerson: false,
     });
+  });
+
+  it("goes by who the fact says found it, and marks a model's value a person changed", () => {
+    const cited = source({ kind: "EVIDENCE", documentId: "ev-1", page: 1 });
+    expect(
+      factSourceView({ source: cited, madeBy: "PERSON" }, []).foundByModel,
+    ).toBe(false);
+    expect(
+      factSourceView({ source: cited, madeBy: "MODEL", edited: true }, []),
+    ).toMatchObject({ foundByModel: true, editedByPerson: true });
+    expect(
+      factSourceView({ source: source({}), madeBy: "PERSON", edited: true }, [])
+        .editedByPerson,
+    ).toBe(false);
+  });
+
+  it("names a file of another company, from every file in the drive", () => {
+    const other = evidence("ev-other", "Their extract");
+    const view = factSourceView(
+      { source: source({ kind: "EVIDENCE", documentId: "ev-other", page: 3 }) },
+      [evidence("ev-1", "Ours"), other],
+    );
+    expect(view.documentTitle).toBe("Their extract");
+    expect(view.pageOf).toBe("ev-other");
   });
 
   it("falls back to the document id for a file it can't find", () => {

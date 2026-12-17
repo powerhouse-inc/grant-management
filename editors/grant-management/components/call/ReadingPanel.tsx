@@ -1,4 +1,10 @@
 import {
+  extractDriveSlugFromPath,
+  extractNodeSlugFromPath,
+  isPlainClick,
+  openTarget,
+} from "@powerhousedao/reactor-browser";
+import {
   Bot,
   CircleCheck,
   ExternalLink,
@@ -142,8 +148,28 @@ export function ReadingPanel({
             <a
               className="gm-call-link"
               href={powerBdUrl}
-              target="_blank"
-              rel="noreferrer noopener"
+              onClick={(event) => {
+                if (!isPlainClick(event)) return;
+                let url: URL;
+                try {
+                  url = new URL(powerBdUrl, window.location.origin);
+                } catch {
+                  return;
+                }
+                if (url.origin !== window.location.origin) return;
+                const driveSlug = extractDriveSlugFromPath(url.pathname);
+                const nodeSlug = extractNodeSlugFromPath(url.pathname);
+                if (!driveSlug || !nodeSlug) return;
+                try {
+                  openTarget({
+                    driveSlug: decodeURIComponent(driveSlug),
+                    nodeSlug: decodeURIComponent(nodeSlug),
+                  });
+                  event.preventDefault();
+                } catch {
+                  // Leave the ordinary link navigation in place.
+                }
+              }}
             >
               <ExternalLink size={14} aria-hidden />{" "}
               {text.openPowerBdRecord}

@@ -8,6 +8,9 @@ import {
 import { generateId } from "document-model";
 import type { ActionOf, DocumentOf, GlobalStateOf } from "document-model";
 import { GrantApplication } from "document-models/grant-application";
+import { GrantCall } from "document-models/grant-call";
+import { GrantCompany } from "document-models/grant-company";
+import { GrantEvidence } from "document-models/grant-evidence";
 import { GrantSettings } from "document-models/grant-settings";
 import {
   CircleCheck,
@@ -27,15 +30,22 @@ import { fill } from "../lib/call/text.js";
 import { currentMonthUtc, formatDay, formatDayHere } from "../lib/dates.js";
 import { formatDispatchErrors } from "../lib/errors.js";
 import {
+  addressTaken,
   canRemovePerson,
   canSavePerson,
   displayActor,
+  earlierSpending,
+  erasureReason,
   isValidEmail,
   isValidEthereumAddress,
+  monthLabel,
   nextMonthStart,
   planPeopleChange,
+  rightSentence,
+  settingsRight,
   shortAddress,
   spendingState,
+  takesRightsAway,
 } from "../lib/settings.js";
 import type { PeopleChange, PeoplePlan } from "../lib/settings.js";
 import {
@@ -62,6 +72,15 @@ type KeptItem = SettingsState["keptFromModels"][number];
 /** An application that did not take the new people list, and why. */
 type PeopleRefusal = { id: string; name: string; message: string };
 
+/** What sending the new list to the applications came to. */
+type PeopleSent = {
+  refused: PeopleRefusal[];
+  took: { id: string; name: string }[];
+};
+
+/** A drive document that may be kept from models, by kind and name. */
+type KeepChoice = { id: string; label: string };
+
 type SettingsScreenProps = {
   driveId: string;
   settingsDoc: SettingsDocument;
@@ -75,6 +94,19 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
   const signedIn = Boolean(auth.address);
 
   const state = liveDoc.state.global;
+  // Who may change what: the reducers check the signer, so the screen asks
+  // the same of the person signed in, and says why a control is closed.
+  const decideBlocked = rightSentence(
+    settingsRight(state.people, auth.address, "DECIDER"),
+  );
+  const peopleBlocked = rightSentence(
+    settingsRight(state.people, auth.address, "DECIDER", {
+      peopleChange: true,
+    }),
+  );
+  const personBlocked = rightSentence(
+    settingsRight(state.people, auth.address, "PERSON"),
+  );
   const driveDocuments = useDriveDocuments();
   // Every application keeps its own copy of the people list.
   const applications = useMemo(
@@ -89,6 +121,32 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
     [driveDocuments],
   );
 
+  // The documents a person may keep from models, by kind and name.
+  const keepChoices = useMemo((): KeepChoice[] => {
+    const text = strings.settings;
+    const kindOf = (doc: NonNullable<typeof driveDocuments>[number]) =>
+      GrantCompany.utils.isDocumentOfType(doc)
+        ? text.keptKindCompany
+        : GrantEvidence.utils.isDocumentOfType(doc)
+          ? text.keptKindEvidence
+          : GrantApplication.utils.isDocumentOfType(doc)
+            ? text.keptKindApplication
+            : GrantCall.utils.isDocumentOfType(doc)
+              ? text.keptKindCall
+              : null;
+    return (driveDocuments ?? [])
+      .flatMap((doc) => {
+        const kind = kindOf(doc);
+        if (kind === null) return [];
+        const name = doc.header.name.trim() || doc.header.id;
+        return [{ id: doc.header.id, label: `${kind} · ${name}` }];
+      })
+      .toSorted((a, b) => a.label.localeCompare(b.label));
+  }, [driveDocuments]);
+  const keptName = (documentId: string) =>
+    keepChoices.find((choice) => choice.id === documentId)?.label ??
+    strings.settings.keptDocumentGone;
+
   // The jobs count spending by the UTC month, so this screen does too.
   const currentMonth = currentMonthUtc();
   const spending = spendingState(
@@ -97,6 +155,7 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
     currentMonth,
   );
   const spentThisMonth = spending.spent;
+  const earlier = earlierSpending(state.spending, currentMonth);
   const limitReached = spending.reached;
   const spendFillWidth =
     state.monthlyLimitEur <= 0
@@ -139,12 +198,20 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
   const [personFormError, setPersonFormError] = useState<string>();
 
   const [removingPerson, setRemovingPerson] = useState<Person | null>(null);
+  const [demotingPerson, setDemotingPerson] = useState<Person | null>(null);
   const [peopleBusy, setPeopleBusy] = useState(false);
-  const [peopleRefusal, setPeopleRefusal] = useState<{
-    change: PeopleChange;
-    refused: PeopleRefusal[];
-    settingsChanged: boolean;
-  } | null>(null);
+  const [peopleRefusal, setPeopleRefusal] = useState<
+    | (PeopleSent & {
+        change: PeopleChange;
+        settingsChanged: boolean;
+      })
+    | null
+  >(null);
+  // A vault change waiting for the choice of what happens to the approved topics.
+  const [vaultChange, setVaultChange] = useState<{ next: string | null } | null>(
+    null,
+  );
+  const [erasing, setErasing] = useState<string | null>(null);
 
   const [keepDialogOpen, setKeepDialogOpen] = useState(false);
   const [keepDocId, setKeepDocId] = useState("");
@@ -154,7 +221,7 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
   const [allowingItem, setAllowingItem] = useState<KeptItem | null>(null);
 
   function runAction(
-    action: SettingsAction,
+    action: SettingsAction | SettingsAction[],
     onApplied?: () => void,
     onRejected?: (message: string) => void,
   ) {
@@ -190,9 +257,10 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
     });
   }
 
-  /** Sends the new list to each application in turn, and gives back the ones that refused it. */
-  async function sendPeople(plan: PeoplePlan): Promise<PeopleRefusal[]> {
+  /** Sends the new list to each application in turn: the ones that took it and the ones that refused it. */
+  async function sendPeople(plan: PeoplePlan): Promise<PeopleSent> {
     const refused: PeopleRefusal[] = [];
+    const took: PeopleSent["took"] = [];
     for (const application of plan.applications) {
       const outcome: { message?: string } = {};
       try {
@@ -211,9 +279,11 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
       }
       if (outcome.message !== undefined) {
         refused.push({ ...application, message: outcome.message });
+      } else {
+        took.push(application);
       }
     }
-    return refused;
+    return { refused, took };
   }
 
   /**
@@ -228,10 +298,21 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
     onApplied?: () => void,
     onRejected?: (message: string) => void,
   ) {
-    // Every step below needs a decider's signature, so an unsigned try stops here with one message.
-    if (!signedIn) {
-      setError(strings.errors.signInRequired);
-      onRejected?.(strings.errors.signInRequired);
+    // Every step below needs a decider's signature: someone who can't sign
+    // as one stops here, before any application is written to.
+    if (peopleBlocked !== undefined) {
+      setError(peopleBlocked);
+      onRejected?.(peopleBlocked);
+      return;
+    }
+    // The model checks the settings action as it is built. Built first, a
+    // value it refuses stops everything before any application changes.
+    let settingsAction: SettingsAction;
+    try {
+      settingsAction = settingsActionFor(change);
+    } catch {
+      setError(strings.firstRun.personInvalid);
+      onRejected?.(strings.firstRun.personInvalid);
       return;
     }
     const plan = planPeopleChange(state.people, change, applications);
@@ -242,15 +323,15 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
     }
     if (!plan.takesAway) {
       runAction(
-        settingsActionFor(change),
+        settingsAction,
         () => {
           onApplied?.();
           if (plan.applications.length === 0) return;
           setPeopleBusy(true);
-          void sendPeople(plan).then((refused) => {
+          void sendPeople(plan).then((sent) => {
             setPeopleBusy(false);
-            if (refused.length > 0) {
-              setPeopleRefusal({ change, refused, settingsChanged: true });
+            if (sent.refused.length > 0) {
+              setPeopleRefusal({ change, ...sent, settingsChanged: true });
             }
           });
         },
@@ -260,14 +341,14 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
     }
     setError(undefined);
     setPeopleBusy(true);
-    const refused = await sendPeople(plan);
+    const sent = await sendPeople(plan);
     setPeopleBusy(false);
-    if (refused.length > 0) {
+    if (sent.refused.length > 0) {
       onApplied?.();
-      setPeopleRefusal({ change, refused, settingsChanged: false });
+      setPeopleRefusal({ change, ...sent, settingsChanged: false });
       return;
     }
-    runAction(settingsActionFor(change), onApplied, onRejected);
+    runAction(settingsAction, onApplied, onRejected);
   }
 
   function openAddPerson() {
@@ -309,6 +390,13 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
       setPersonFormError(strings.firstRun.invalidEmail);
       return;
     }
+    const editingId =
+      personDialog.mode === "edit" ? personDialog.person.id : undefined;
+    // Who signed is found by address, so two people can't share one.
+    if (addressTaken(state.people, trimmedAddress, editingId)) {
+      setPersonFormError(strings.settings.addressTaken);
+      return;
+    }
 
     const id =
       personDialog.mode === "edit" ? personDialog.person.id : generateId();
@@ -342,10 +430,47 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
       setError(strings.settings.lastDeciderNote);
       return;
     }
-    void applyPeopleChange({
+    const change: PeopleChange = {
       kind: "SAVE",
       person: { ...person, mayDecide: nextMayDecide },
-    });
+    };
+    // Taking the right to decide away reaches every application: asked first.
+    if (takesRightsAway(state.people, change)) {
+      setDemotingPerson(person);
+      return;
+    }
+    void applyPeopleChange(change);
+  }
+
+  function handleConfirmDemote() {
+    if (!demotingPerson) return;
+    void applyPeopleChange(
+      { kind: "SAVE", person: { ...demotingPerson, mayDecide: false } },
+      () => setDemotingPerson(null),
+      () => setDemotingPerson(null),
+    );
+  }
+
+  /** Changes the vault; with approved topics, asks first what happens to them. */
+  function chooseVault(next: string | null) {
+    if (state.approvedTopics.length > 0 && state.vaultDriveId) {
+      setVaultChange({ next });
+      return;
+    }
+    runAction(GrantSettings.actions.setVaultDrive({ vaultDriveId: next }));
+  }
+
+  function handleVaultChange(withdraw: boolean) {
+    if (!vaultChange) return;
+    const actions: SettingsAction[] = [
+      GrantSettings.actions.setVaultDrive({ vaultDriveId: vaultChange.next }),
+      ...(withdraw
+        ? state.approvedTopics.map((topic) =>
+            GrantSettings.actions.withdrawTopic({ topic }),
+          )
+        : []),
+    ];
+    runAction(actions, () => setVaultChange(null), () => setVaultChange(null));
   }
 
   function handleConfirmRemovePerson() {
@@ -431,11 +556,20 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
             <p className="gm-note">{strings.settings.peopleNote}</p>
             <p className="gm-note">{strings.settings.peopleSyncNote}</p>
           </div>
-          <Button kind="primary" disabled={peopleBusy} onClick={openAddPerson}>
+          <Button
+            kind="primary"
+            disabled={peopleBusy || peopleBlocked !== undefined}
+            title={peopleBlocked}
+            onClick={openAddPerson}
+          >
             <Plus size={16} aria-hidden />
             {strings.settings.addPerson}
           </Button>
         </div>
+
+        {peopleBlocked !== undefined && (
+          <p className="gm-note">{peopleBlocked}</p>
+        )}
 
         {peopleBusy && (
           <p className="gm-note" role="status">
@@ -487,7 +621,12 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                       <input
                         type="checkbox"
                         checked={person.mayDecide}
-                        disabled={isLastDecider || peopleBusy}
+                        disabled={
+                          isLastDecider ||
+                          peopleBusy ||
+                          peopleBlocked !== undefined
+                        }
+                        title={peopleBlocked}
                         onChange={(e) =>
                           handleToggleMayDecide(person, e.target.checked)
                         }
@@ -495,7 +634,8 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                       {strings.settings.personMayDecideLabel}
                     </label>
                     <Button
-                      disabled={peopleBusy}
+                      disabled={peopleBusy || peopleBlocked !== undefined}
+                      title={peopleBlocked}
                       onClick={() => openEditPerson(person)}
                     >
                       <Pencil size={15} aria-hidden />
@@ -503,7 +643,10 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                     </Button>
                     <Button
                       kind="danger"
-                      disabled={!removable || peopleBusy}
+                      disabled={
+                        !removable || peopleBusy || peopleBlocked !== undefined
+                      }
+                      title={peopleBlocked}
                       onClick={() => setRemovingPerson(person)}
                     >
                       <Trash2 size={15} aria-hidden />
@@ -513,6 +656,12 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                 </div>
                 {isLastDecider && (
                   <p className="gm-note">{strings.settings.lastDeciderNote}</p>
+                )}
+                {person.mayDecide && !person.address?.trim() && (
+                  <p className="gm-note gm-row">
+                    <TriangleAlert size={14} aria-hidden />
+                    <span>{strings.settings.deciderNoAddress}</span>
+                  </p>
                 )}
               </article>
             );
@@ -535,15 +684,14 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
           {strings.settings.vaultFieldLabel}
           <select
             value={vault.value}
-            disabled={vault.disabled || vaultLoading}
+            disabled={
+              vault.disabled || vaultLoading || decideBlocked !== undefined
+            }
+            title={decideBlocked}
             onChange={(e) => {
               const next = e.target.value.trim();
               if (next === vault.value) return;
-              runAction(
-                GrantSettings.actions.setVaultDrive({
-                  vaultDriveId: next || null,
-                }),
-              );
+              chooseVault(next || null);
             }}
           >
             {vault.placeholder !== null && (
@@ -569,15 +717,16 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
         {state.vaultDriveId && (
           <div className="gm-row gm-wrap-row">
             <Button
-              onClick={() =>
-                runAction(
-                  GrantSettings.actions.setVaultDrive({ vaultDriveId: null }),
-                )
-              }
+              disabled={decideBlocked !== undefined}
+              title={decideBlocked}
+              onClick={() => chooseVault(null)}
             >
               {strings.settings.clearVaultDrive}
             </Button>
           </div>
+        )}
+        {decideBlocked !== undefined && (
+          <p className="gm-note">{decideBlocked}</p>
         )}
 
         <p className="gm-note gm-row">
@@ -597,6 +746,8 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
         onWithdraw={(topic) =>
           runAction(GrantSettings.actions.withdrawTopic({ topic }))
         }
+        approveBlocked={decideBlocked}
+        withdrawBlocked={personBlocked}
       />
 
       {/* What is kept from AI models */}
@@ -608,6 +759,8 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
           </div>
           <Button
             kind="primary"
+            disabled={personBlocked !== undefined}
+            title={personBlocked}
             onClick={() => {
               setKeepDocId("");
               setKeepText("");
@@ -633,8 +786,9 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                       {strings.settings.keptFromAiHeading}
                     </span>
                     {item.documentId && (
-                      <span className="gm-mono">
-                        {strings.settings.keptDocumentPrefix}: {item.documentId}
+                      <span>
+                        {strings.settings.keptDocumentPrefix}:{" "}
+                        {keptName(item.documentId)}
                       </span>
                     )}
                   </div>
@@ -645,7 +799,11 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                     {formatDayHere(item.addedAt)}
                   </p>
                 </div>
-                <Button onClick={() => setAllowingItem(item)}>
+                <Button
+                  disabled={decideBlocked !== undefined}
+                  title={decideBlocked}
+                  onClick={() => setAllowingItem(item)}
+                >
                   {strings.settings.keptAllowAgain}
                 </Button>
               </article>
@@ -669,29 +827,21 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
               <code style={{ overflowWrap: "anywhere" }}>
                 {entry.documentId}
               </code>
-              <p>{entry.why}</p>
-              {signedIn &&
-                state.people.some(
-                  (person) =>
-                    person.mayDecide &&
-                    person.address?.toLowerCase() ===
-                      auth.address?.toLowerCase(),
-                ) && (
-                  <Button
-                    onClick={() => {
-                      if (window.confirm(strings.settings.erasureConfirm))
-                        runAction(
-                          GrantSettings.actions.confirmErasure({
-                            documentId: entry.documentId,
-                          }),
-                        );
-                    }}
-                  >
-                    {strings.settings.erasureDone}
-                  </Button>
-                )}
+              <p>{erasureReason(entry.why)}</p>
+              <div className="gm-row gm-wrap-row">
+                <Button
+                  disabled={decideBlocked !== undefined}
+                  title={decideBlocked}
+                  onClick={() => setErasing(entry.documentId)}
+                >
+                  {strings.settings.erasureDone}
+                </Button>
+              </div>
             </article>
           ))}
+          {decideBlocked !== undefined && (
+            <p className="gm-note">{decideBlocked}</p>
+          )}
         </Panel>
       )}
 
@@ -724,6 +874,8 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
           <input
             type="checkbox"
             checked={state.suggesting}
+            disabled={decideBlocked !== undefined}
+            title={decideBlocked}
             onChange={(e) =>
               runAction(
                 GrantSettings.actions.setSuggesting({ on: e.target.checked }),
@@ -732,6 +884,9 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
           />
           <span>{strings.settings.suggestionsToggleLabel}</span>
         </label>
+        {decideBlocked !== undefined && (
+          <p className="gm-note">{decideBlocked}</p>
+        )}
       </Panel>
 
       {/* Monthly AI spending limit and this month's spending */}
@@ -758,7 +913,9 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
 
         <div className="gm-between">
           <span>
-            {strings.settings.spentThisMonth} ({currentMonth})
+            {fill(strings.settings.spentInMonth, {
+              month: monthLabel(currentMonth),
+            })}
           </span>
           <strong className="gm-money">
             {euros(spentThisMonth)} {strings.common.of}{" "}
@@ -792,11 +949,19 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
             tone="amber"
             role="status"
             icon={<TriangleAlert size={18} aria-hidden />}
-            title={fill(strings.settings.aiLimitReachedTitle, {
-              day: formatDay(nextMonthStart(currentMonth)),
-            })}
+            title={
+              state.monthlyLimitEur <= 0
+                ? strings.settings.aiOffTitle
+                : fill(strings.settings.aiLimitReachedTitle, {
+                    day: formatDay(nextMonthStart(currentMonth)),
+                  })
+            }
           >
-            <p>{strings.settings.aiLimitReachedBody}</p>
+            <p>
+              {state.monthlyLimitEur <= 0
+                ? strings.settings.aiOffBody
+                : strings.settings.aiLimitReachedBody}
+            </p>
             <ul className="gm-plain-list">
               <li>{strings.settings.aiStopsSuggestions}</li>
               <li>{strings.settings.aiStopsDrafting}</li>
@@ -815,13 +980,46 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
               step="any"
               inputMode="decimal"
               value={limitInput}
+              disabled={decideBlocked !== undefined}
               onChange={(e) => setLimitDraft(e.target.value)}
             />
           </label>
-          <Button type="submit" kind="primary">
+          <Button
+            type="submit"
+            kind="primary"
+            disabled={decideBlocked !== undefined}
+            title={decideBlocked}
+          >
             {strings.settings.saveLimit}
           </Button>
         </form>
+        {decideBlocked !== undefined && (
+          <p className="gm-note">{decideBlocked}</p>
+        )}
+
+        {earlier.length > 0 && (
+          <div className="gm-stack-sm">
+            <h3>{strings.settings.spendingEarlierHeading}</h3>
+            <div className="gm-app-table-wrap">
+              <table className="gm-app-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{strings.settings.spendingMonth}</th>
+                    <th scope="col">{strings.settings.spendingSpent}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {earlier.map((entry) => (
+                    <tr key={entry.month}>
+                      <td>{monthLabel(entry.month)}</td>
+                      <td className="gm-money">{euros(entry.eur)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </Panel>
 
       {/* Dialog: Add or edit person */}
@@ -882,6 +1080,9 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
               />
               {strings.settings.personMayDecideLabel}
             </label>
+            {personMayDecide && !personAddress.trim() && (
+              <p className="gm-note">{strings.settings.deciderNeedsAddress}</p>
+            )}
             <div className="gm-actions">
               <Button onClick={() => setPersonDialog(null)}>
                 {strings.common.cancel}
@@ -941,6 +1142,7 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                 ? strings.settings.peopleRefusedAfter
                 : strings.settings.peopleRefusedBefore}
             </Callout>
+            <p>{strings.settings.peopleRefusedList}</p>
             <ul className="gm-plain-list">
               {peopleRefusal.refused.map((refusal) => (
                 <li key={refusal.id}>
@@ -948,7 +1150,24 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                 </li>
               ))}
             </ul>
+            {peopleRefusal.took.length > 0 && (
+              <>
+                <p>{strings.settings.peopleTookList}</p>
+                <ul className="gm-plain-list">
+                  {peopleRefusal.took.map((application) => (
+                    <li key={application.id}>
+                      <strong>{application.name}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             <p className="gm-note">{strings.settings.peopleRefusedWhy}</p>
+            <p className="gm-note">
+              {peopleRefusal.settingsChanged
+                ? strings.settings.peopleRefusedAfterNext
+                : strings.settings.peopleRefusedBeforeNext}
+            </p>
 
             <div className="gm-actions">
               <Button onClick={() => setPeopleRefusal(null)}>
@@ -968,10 +1187,10 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
                       applications,
                     );
                     setPeopleBusy(true);
-                    void sendPeople(plan).then((refused) => {
+                    void sendPeople(plan).then((sent) => {
                       setPeopleBusy(false);
-                      if (refused.length > 0) {
-                        setPeopleRefusal({ change, refused, settingsChanged });
+                      if (sent.refused.length > 0) {
+                        setPeopleRefusal({ change, ...sent, settingsChanged });
                       }
                     });
                     return;
@@ -1003,14 +1222,18 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
               </Callout>
             )}
             <label>
-              {strings.settings.keptDocumentIdLabel}
-              <input
-                type="text"
-                className="gm-mono"
+              {strings.settings.keptDocumentLabel}
+              <select
                 value={keepDocId}
-                placeholder={strings.settings.keptDocumentIdPlaceholder}
                 onChange={(e) => setKeepDocId(e.target.value)}
-              />
+              >
+                <option value="">{strings.settings.keptDocumentNone}</option>
+                {keepChoices.map((choice) => (
+                  <option key={choice.id} value={choice.id}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               {strings.settings.keptTextLabel}
@@ -1033,6 +1256,96 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
         </Dialog>
       )}
 
+      {/* Dialog: Stop a person deciding */}
+      {demotingPerson && (
+        <Dialog
+          title={strings.settings.demoteTitle}
+          close={() => setDemotingPerson(null)}
+        >
+          <div className="gm-stack">
+            <p>
+              {fill(strings.settings.demoteBody, { name: demotingPerson.name })}
+            </p>
+            <div className="gm-actions">
+              <Button
+                disabled={peopleBusy}
+                onClick={() => setDemotingPerson(null)}
+              >
+                {strings.common.cancel}
+              </Button>
+              <Button
+                kind="danger"
+                disabled={peopleBusy}
+                onClick={handleConfirmDemote}
+              >
+                {peopleBusy ? strings.common.saving : strings.settings.demoteConfirm}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      {/* Dialog: Change or clear the vault, and what happens to its approved topics */}
+      {vaultChange && (
+        <Dialog
+          title={
+            vaultChange.next === null
+              ? strings.settings.vaultClearTitle
+              : strings.settings.vaultChangeTitle
+          }
+          close={() => setVaultChange(null)}
+        >
+          <div className="gm-stack">
+            <p>{strings.settings.vaultChangeBody}</p>
+            <ul className="gm-plain-list">
+              {state.approvedTopics.map((topic) => (
+                <li key={topic}>{topic}</li>
+              ))}
+            </ul>
+            <div className="gm-actions">
+              <Button onClick={() => setVaultChange(null)}>
+                {strings.common.cancel}
+              </Button>
+              <Button onClick={() => handleVaultChange(true)}>
+                {strings.settings.vaultWithdrawTopics}
+              </Button>
+              <Button kind="primary" onClick={() => handleVaultChange(false)}>
+                {strings.settings.vaultKeepTopics}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      {/* Dialog: Confirm an erasure */}
+      {erasing !== null && (
+        <Dialog
+          title={strings.settings.erasureConfirmTitle}
+          close={() => setErasing(null)}
+        >
+          <div className="gm-stack">
+            <p>{strings.settings.erasureConfirmBody}</p>
+            <code style={{ overflowWrap: "anywhere" }}>{erasing}</code>
+            <div className="gm-actions">
+              <Button onClick={() => setErasing(null)}>
+                {strings.common.cancel}
+              </Button>
+              <Button
+                kind="primary"
+                onClick={() =>
+                  runAction(
+                    GrantSettings.actions.confirmErasure({ documentId: erasing }),
+                    () => setErasing(null),
+                  )
+                }
+              >
+                {strings.settings.erasureDone}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
       {/* Dialog: Allow kept item again */}
       {allowingItem && (
         <Dialog
@@ -1042,8 +1355,9 @@ export function SettingsScreen({ driveId, settingsDoc }: SettingsScreenProps) {
           <div className="gm-stack">
             <p className="gm-note">{strings.settings.keptAllowConfirmBody}</p>
             {allowingItem.documentId && (
-              <p className="gm-mono">
-                {strings.settings.keptDocumentPrefix}: {allowingItem.documentId}
+              <p>
+                {strings.settings.keptDocumentPrefix}:{" "}
+                {keptName(allowingItem.documentId)}
               </p>
             )}
             {allowingItem.text && <p>{allowingItem.text}</p>}

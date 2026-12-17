@@ -31,6 +31,8 @@ import {
   type ConvertedPowerBdLead,
 } from "./powerbd/convert.js";
 import { strings } from "../ui/strings.js";
+import { inOrder } from "../kit/live-drive/in-order.js";
+import { formatRefusals } from "./errors.js";
 
 export type ServerProblem = {
   kind:
@@ -167,7 +169,12 @@ export function problemOf(error: unknown, signedIn: boolean): ServerProblem {
 
   const rejected = errors.find((entry) => entry.code === "OPERATION_REJECTED");
   if (rejected) {
-    return { kind: "REJECTED", message: rejected.message || text.rejected };
+    return {
+      kind: "REJECTED",
+      message: rejected.message
+        ? formatRefusals([rejected.message], { signedIn })
+        : text.rejected,
+    };
   }
 
   const unreachable =
@@ -613,11 +620,14 @@ export async function writeOnServer(
   if (!ports.signedIn()) return fail("NOT_SIGNED_IN", strings.server.signIn);
   const written = await attempt(async () => {
     const client = ports.client(await ports.graphqlUrl());
-    return client.execute(documentId, "main", [...actions]);
+    // Keep the caller's order: the server sorts one write's actions by time.
+    return client.execute(documentId, "main", inOrder(actions));
   });
   if (!written.ok) return written;
   const reasons = refusalsOf(written.value, actions);
-  if (reasons.length > 0) return fail("REJECTED", reasons.join(" "));
+  if (reasons.length > 0) {
+    return fail("REJECTED", formatRefusals(reasons, { signedIn: true }));
+  }
   return ok(undefined);
 }
 

@@ -51,8 +51,177 @@ describe("Grant Company v1 facts", () => {
         value: "2025-03-03",
         source: { ...evidence, fileId: null, url: null },
         confirmedBy: null,
+        madeBy: "MODEL",
+        edited: false,
       },
     ]);
+  });
+
+  it("marks who found a fact: a person's source or word makes it a person's", () => {
+    let document = set(utils.createDocument(), {});
+    expect(document.state.global.facts[0]).toMatchObject({
+      madeBy: "PERSON",
+      edited: false,
+    });
+    document = set(document, {
+      id: "f-2",
+      key: "COUNTRY",
+      value: "SI",
+      source: evidence,
+      madeBy: "PERSON",
+    });
+    expect(document.state.global.facts[1].madeBy).toBe("PERSON");
+  });
+
+  it("keeps a model's mark when a person changes its value, and marks it edited", () => {
+    let document = set(utils.createDocument(), {
+      key: "EMPLOYEES",
+      value: "3",
+      source: evidence,
+    });
+    document = set(document, {
+      key: "EMPLOYEES",
+      value: "4",
+      source: evidence,
+      madeBy: "PERSON",
+    });
+    expect(document.state.global.facts[0]).toMatchObject({
+      value: "4",
+      madeBy: "MODEL",
+      edited: true,
+      source: { kind: "EVIDENCE", documentId: "evidence-1", page: 2 },
+    });
+    // A later change keeps both marks.
+    document = set(document, {
+      key: "EMPLOYEES",
+      value: "5",
+      source: person,
+      madeBy: "PERSON",
+    });
+    expect(document.state.global.facts[0]).toMatchObject({
+      madeBy: "MODEL",
+      edited: true,
+    });
+  });
+
+  it("reads an older fact without a maker by its source", () => {
+    let document = set(utils.createDocument(), {
+      key: "EMPLOYEES",
+      value: "3",
+      source: evidence,
+    });
+    document.state.global.facts[0].madeBy = null;
+    document.state.global.facts[0].edited = null;
+    document = set(document, {
+      key: "EMPLOYEES",
+      value: "4",
+      source: person,
+    });
+    expect(document.state.global.facts[0]).toMatchObject({
+      madeBy: "MODEL",
+      edited: true,
+    });
+  });
+
+  it("keeps the edited mark when a job sets an edited fact again, and reads an older person's fact as the person's", () => {
+    let document = set(utils.createDocument(), {
+      key: "EMPLOYEES",
+      value: "3",
+      source: evidence,
+    });
+    document = set(document, {
+      key: "EMPLOYEES",
+      value: "4",
+      madeBy: "PERSON",
+    });
+    document = set(document, {
+      key: "EMPLOYEES",
+      value: "5",
+      source: evidence,
+    });
+    expect(document.state.global.facts[0]).toMatchObject({
+      madeBy: "MODEL",
+      edited: true,
+    });
+
+    let older = set(utils.createDocument(), { key: "COUNTRY", value: "SI" });
+    older.state.global.facts[0].madeBy = null;
+    older = set(older, { key: "COUNTRY", value: "HR", source: evidence });
+    expect(older.state.global.facts[0]).toMatchObject({
+      madeBy: "MODEL",
+      edited: false,
+    });
+  });
+
+  it("replaces a confirmed fact in one step, keeping a model's mark", () => {
+    let document = set(utils.createDocument(), {
+      key: "SIZE",
+      value: "SMALL",
+      source: evidence,
+    });
+    document = reducer(
+      document,
+      signed(actions.confirmFact({ id: "f-1" }), ALICE),
+    );
+    document = set(document, {
+      id: "f-2",
+      key: "SIZE",
+      value: "MICRO",
+      source: evidence,
+      madeBy: "PERSON",
+      replaces: "f-1",
+    });
+    expect(last(document)?.error).toBeUndefined();
+    expect(document.state.global.facts).toHaveLength(1);
+    expect(document.state.global.facts[0]).toMatchObject({
+      id: "f-2",
+      value: "MICRO",
+      confirmedBy: null,
+      madeBy: "MODEL",
+      edited: true,
+    });
+  });
+
+  it("replaces a person's fact as the person's, and refuses a fact that isn't there", () => {
+    let document = set(utils.createDocument(), { key: "SIZE", value: "SMALL" });
+    document = set(document, {
+      id: "f-2",
+      key: "SIZE",
+      value: "MEDIUM",
+      madeBy: "PERSON",
+      replaces: "f-1",
+    });
+    expect(document.state.global.facts).toHaveLength(1);
+    expect(document.state.global.facts[0]).toMatchObject({
+      id: "f-2",
+      madeBy: "PERSON",
+      edited: false,
+    });
+    const missing = set(document, { id: "f-3", replaces: "f-9" });
+    expect(FactNotFound.is(last(missing))).toBe(true);
+    expect(missing.state.global.facts).toHaveLength(1);
+  });
+
+  it("still refuses a replacement that differs from another confirmed fact", () => {
+    let document = set(utils.createDocument(), { key: "SIZE", value: "SMALL" });
+    document = reducer(
+      document,
+      signed(actions.confirmFact({ id: "f-1" }), ALICE),
+    );
+    document = set(document, {
+      id: "f-2",
+      key: "OTHER",
+      label: "Patents",
+      value: "2",
+    });
+    const clash = set(document, {
+      id: "f-3",
+      key: "SIZE",
+      value: "MICRO",
+      replaces: "f-2",
+    });
+    expect(ConfirmedFactDiffers.is(last(clash))).toBe(true);
+    expect(clash.state.global.facts).toHaveLength(2);
   });
 
   it("accepts a fitting value for every checked key", () => {
@@ -244,8 +413,47 @@ describe("Grant Company v1 facts", () => {
       actions.requestFacts({ at: seenAt }),
     );
     expect(document.state.global.factsAskedAt).toBe(seenAt);
-    document = reducer(document, actions.finishFacts());
+    document = reducer(document, actions.finishFacts({}));
     expect(document.state.global.factsAskedAt).toBeNull();
+    expect(document.state.global.factsOutcome).toBeNull();
+  });
+
+  it("keeps how the search ended, and forgets it when asked again", () => {
+    let document = reducer(
+      utils.createDocument(),
+      actions.requestFacts({ at: seenAt }),
+    );
+    document = reducer(
+      document,
+      actions.finishFacts({
+        at: "2026-12-17T09:05:00.000Z",
+        outcome: "STOPPED",
+        reason: "SPENDING_LIMIT",
+      }),
+    );
+    expect(document.state.global.factsOutcome).toStrictEqual({
+      at: "2026-12-17T09:05:00.000Z",
+      outcome: "STOPPED",
+      count: null,
+      reason: "SPENDING_LIMIT",
+    });
+    document = reducer(
+      document,
+      actions.finishFacts({ at: seenAt, outcome: "FOUND", count: 2 }),
+    );
+    expect(document.state.global.factsOutcome).toMatchObject({
+      outcome: "FOUND",
+      count: 2,
+      reason: null,
+    });
+    document = reducer(document, actions.requestFacts({ at: seenAt }));
+    expect(document.state.global.factsOutcome).toBeNull();
+    // An outcome without its time stays unknown.
+    document = reducer(
+      document,
+      actions.finishFacts({ outcome: "NOTHING_FOUND" }),
+    );
+    expect(document.state.global.factsOutcome).toBeNull();
   });
 });
 

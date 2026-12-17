@@ -161,9 +161,9 @@ export function RowsSection({ ctx }: { ctx: ScreenContext }) {
             {t.extraAddLead}
           </Button>
         )}
-        {funderOff === null && (
+        {funderOff !== "STAGE" && (
           <Button
-            disabled={ctx.busy}
+            disabled={funderOff !== null || ctx.busy}
             onClick={() => setDialog({ from: "FUNDER", item: null })}
           >
             <Plus size={15} aria-hidden />
@@ -173,6 +173,9 @@ export function RowsSection({ ctx }: { ctx: ScreenContext }) {
       </div>
       {state.role === "PARTNER" && (
         <WhyOff text={offText(leadOff, "addLeadItem", state.people)} />
+      )}
+      {funderOff !== "STAGE" && (
+        <WhyOff text={offText(funderOff, "addFunderItem", state.people)} />
       )}
 
       {dialog !== null && (

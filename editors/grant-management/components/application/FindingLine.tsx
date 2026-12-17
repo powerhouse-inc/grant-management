@@ -99,10 +99,16 @@ export function FindingLine({
           </div>
         ) : (
           <div className="gm-actions">
-            <Button disabled={ctx.busy} onClick={() => setDismissing(true)}>
+            <Button
+              disabled={ctx.busy || ctx.allowed.person !== null}
+              onClick={() => setDismissing(true)}
+            >
               {t.dismissFinding}
             </Button>
-            <Button disabled={ctx.busy} onClick={() => void close(false)}>
+            <Button
+              disabled={ctx.busy || ctx.allowed.person !== null}
+              onClick={() => void close(false)}
+            >
               {t.markFixed}
             </Button>
           </div>

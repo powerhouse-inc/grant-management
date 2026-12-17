@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { GrantSettings } from "document-models/grant-settings";
 import {
+  addressTaken,
   canRemovePerson,
+  deciderNames,
+  earlierSpending,
+  erasureReason,
+  monthLabel,
+  rightSentence,
+  settingsRight,
+  takesRightsAway,
   canSavePerson,
   displayActor,
   hasDeciderWithAddress,
@@ -52,6 +61,21 @@ describe("settings helpers", () => {
     expect(isValidEthereumAddress("0x123")).toBe(false);
     expect(isValidEmail("name@example.org")).toBe(true);
     expect(isValidEmail("not-an-email")).toBe(false);
+    // The model's own check decides: what it refuses, the screen refuses too.
+    for (const email of ["a@b", "a..b@example.org", "name@example.org", "x@y.co"]) {
+      let modelTakes = true;
+      try {
+        GrantSettings.actions.setPerson({
+          id: "p1",
+          name: "A",
+          email,
+          mayDecide: false,
+        });
+      } catch {
+        modelTakes = false;
+      }
+      expect(isValidEmail(email), email).toBe(modelTakes);
+    }
   });
 
   it("reads monthly spending and resolves actor names", () => {
@@ -68,5 +92,114 @@ describe("settings helpers", () => {
       displayActor(people, "0xabcdef1234567890abcdef1234567890abcdef12"),
     ).toBe("0xabcd…ef12");
     expect(shortAddress("0x1234")).toBe("0x1234");
+  });
+
+  it("says who may change Settings, from the signer's address", () => {
+    expect(deciderNames(people)).toEqual(["Alice"]);
+    expect(settingsRight(people, undefined, "PERSON")).toEqual({
+      ok: false,
+      why: "SIGN_IN",
+      deciders: ["Alice"],
+    });
+    expect(settingsRight(people, ALICE.toUpperCase().replace("0X", "0x"), "DECIDER")).toEqual({ ok: true });
+    expect(settingsRight(people, BOB, "PERSON")).toEqual({ ok: true });
+    expect(settingsRight(people, BOB, "DECIDER")).toMatchObject({
+      ok: false,
+      why: "DECIDER",
+    });
+    const stranger = "0x3333333333333333333333333333333333333333";
+    expect(settingsRight(people, stranger, "PERSON")).toMatchObject({
+      ok: false,
+      why: "NOT_LISTED",
+    });
+    expect(settingsRight(people, stranger, "DECIDER")).toMatchObject({
+      why: "DECIDER",
+    });
+    // While nobody may decide, anyone signed in adds the first decider.
+    const nobody = [people[1]];
+    expect(
+      settingsRight(nobody, stranger, "DECIDER", { peopleChange: true }),
+    ).toEqual({ ok: true });
+    expect(settingsRight(nobody, stranger, "DECIDER")).toMatchObject({
+      ok: false,
+    });
+    expect(
+      settingsRight(nobody, undefined, "DECIDER", { peopleChange: true }),
+    ).toMatchObject({ why: "SIGN_IN" });
+  });
+
+  it("finds an address another person already has", () => {
+    expect(addressTaken(people, ALICE.toLowerCase())).toBe(true);
+    expect(addressTaken(people, ALICE, "p1")).toBe(false);
+    expect(addressTaken(people, "")).toBe(false);
+    expect(addressTaken(people, null)).toBe(false);
+  });
+
+  it("knows a change that takes a right away", () => {
+    expect(takesRightsAway(people, { kind: "REMOVE", personId: "p2" })).toBe(true);
+    expect(
+      takesRightsAway(people, {
+        kind: "SAVE",
+        person: { ...people[0], mayDecide: false },
+      }),
+    ).toBe(true);
+    expect(
+      takesRightsAway(people, {
+        kind: "SAVE",
+        person: { ...people[1], mayDecide: true },
+      }),
+    ).toBe(false);
+    expect(
+      takesRightsAway(people, {
+        kind: "SAVE",
+        person: { id: "new", name: "Dan", mayDecide: false },
+      }),
+    ).toBe(false);
+  });
+
+  it("says why a change is closed, naming who may decide", () => {
+    expect(rightSentence({ ok: true })).toBeUndefined();
+    expect(rightSentence({ ok: false, why: "SIGN_IN", deciders: [] })).toBe(
+      "Sign in to change this.",
+    );
+    expect(rightSentence({ ok: false, why: "NOT_LISTED", deciders: [] })).toMatch(
+      /people list/,
+    );
+    expect(
+      rightSentence({ ok: false, why: "DECIDER", deciders: ["Alice", "Dan"] }),
+    ).toBe(
+      "Only a person who may decide can change this. Who may decide: Alice, Dan.",
+    );
+    expect(rightSentence({ ok: false, why: "DECIDER", deciders: [] })).toBe(
+      "Only a person who may decide can change this.",
+    );
+  });
+
+  it("names months and lists the earlier ones, latest first", () => {
+    expect(monthLabel("2026-12")).toBe("Dec 2026");
+    expect(monthLabel("soon")).toBe("soon");
+    expect(
+      earlierSpending(
+        [
+          { month: "2026-10", eur: 3 },
+          { month: "2026-12", eur: 9 },
+          { month: "2026-11", eur: 5 },
+        ],
+        "2026-12",
+      ),
+    ).toEqual([
+      { month: "2026-11", eur: 5 },
+      { month: "2026-10", eur: 3 },
+    ]);
+  });
+
+  it("words the clean-up job's reasons for a waiting erasure", () => {
+    expect(erasureReason("No erasure connection is configured.")).toBe(
+      "No erasure connection is configured.",
+    );
+    expect(
+      erasureReason("The server did not confirm the erasure request."),
+    ).toBe("The server did not confirm the erasure request.");
+    expect(erasureReason("Something else.")).toBe("Something else.");
   });
 });

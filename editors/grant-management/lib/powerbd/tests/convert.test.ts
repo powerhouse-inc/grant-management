@@ -5,6 +5,8 @@ import {
   POWERBD_RELATIONSHIP,
   convertPowerBdOpportunity,
   globalStateOf,
+  isPowerBdNote,
+  POWERBD_NOTE_FILE,
   powerBdLeadActions,
 } from "../convert.js";
 
@@ -75,15 +77,14 @@ describe("Power BD conversion", () => {
     expect(converted).toEqual({
       sourceId: "opp-harbour-2027",
       title: "Harbour Open Tools 2027",
+      status: "OPEN",
       powerBdUrl: `${LINK_BASE}/opp-harbour-2027`,
-      recordFile: null,
       details: {
         externalId: "opp-harbour-2027",
         title: "Harbour Open Tools 2027",
         funder: "Harbour Fund",
-        programme: "Open Tools · Spring round",
+        programme: "Open Tools",
         url: "https://harbour.example/apply",
-        status: "OPEN",
         rolling: true,
         amountMin: 250000,
         amountMax: 250000,
@@ -109,7 +110,7 @@ describe("Power BD conversion", () => {
           id: "step-result",
           kind: "RESULT",
           at: "2027-06-01T00:00:00.000Z",
-          timeKnown: true,
+          timeKnown: false,
           timeZone: "UTC",
         },
       ],
@@ -127,7 +128,7 @@ describe("Power BD conversion", () => {
     expect(actions[1]?.input).toEqual(converted.dates[0]);
   });
 
-  it("maps Power BD conditions to corrected call conditions with a Power BD record file", () => {
+  it("maps Power BD conditions to conditions marked as our notes, with no file to fetch", () => {
     const converted = convertPowerBdOpportunity(
       opportunity("opp-cond", {
         name: "Harbour Call",
@@ -143,19 +144,13 @@ describe("Power BD conversion", () => {
       { id: "powerbd-opp-cond-condition-1", number: "BD-1", text: "Be registered in the EU." },
       { id: "powerbd-opp-cond-condition-2", number: "BD-2", text: "Partner from Slovenia." },
     ]);
-    expect(converted.recordFile).toEqual({
-      id: "powerbd-record-opp-cond",
-      name: "Power BD record",
-      url: `${LINK_BASE}/opp-cond`,
-    });
     const actions = powerBdLeadActions(converted);
     expect(actions.map((action) => action.type)).toEqual([
-      "ADD_CALL_FILE",
       "CORRECT_DETAILS",
       "ADD_ITEM",
       "ADD_ITEM",
     ]);
-    expect(actions[2]?.input).toEqual({
+    expect(actions[1]?.input).toEqual({
       condition: {
         id: "powerbd-opp-cond-condition-1",
         number: "BD-1",
@@ -163,11 +158,15 @@ describe("Power BD conversion", () => {
         appliesTo: "EVERYONE",
         checkedBy: "DOCUMENT",
         source: {
-          fileId: "powerbd-record-opp-cond",
+          fileId: POWERBD_NOTE_FILE,
           words: "Be registered in the EU.",
         },
       },
     });
+    expect(isPowerBdNote({ fileId: POWERBD_NOTE_FILE })).toBe(true);
+    // Calls imported before kept the record's id as the quote's file.
+    expect(isPowerBdNote({ fileId: "powerbd-record-opp-cond" })).toBe(true);
+    expect(isPowerBdNote({ fileId: "file-guide" })).toBe(false);
   });
 
   it("leaves out missing facts and keeps an expected opening as a day", () => {
@@ -194,15 +193,14 @@ describe("Power BD conversion", () => {
       { funders, linkBase: `${LINK_BASE}/` },
     );
 
+    // The placeholder names the lead, but is never stored as a person's title.
     expect(converted.title).toBe("Untitled funding opportunity");
+    expect(converted.status).toBe("UPCOMING");
     expect(converted.details).toEqual({
       externalId: "opp-watch",
-      title: "Untitled funding opportunity",
-      status: "UPCOMING",
       rolling: false,
       url: "https://portal.example/apply",
     });
-    expect(converted.recordFile).toBeNull();
     expect(converted.conditions).toEqual([]);
     expect(converted.dates).toEqual([
       {
@@ -227,17 +225,24 @@ describe("Power BD conversion", () => {
       opportunity("opp-no-go", { name: "District Heat", status: "NO_GO" }),
       { linkBase: LINK_BASE },
     );
-    expect(noGo.details.status).toBe("OPEN");
+    // Our own stage isn't the funder's word, so the reading sets the status.
+    expect(noGo.status).toBe("OPEN");
+    expect(noGo.details.status).toBeUndefined();
     const withdrawn = convertPowerBdOpportunity(
       opportunity("opp-withdrawn", { name: "Old Call", status: "WITHDRAWN" }),
       { linkBase: LINK_BASE },
     );
-    expect(withdrawn.details.status).toBe("OPEN");
+    expect(withdrawn.status).toBe("OPEN");
     const deciding = convertPowerBdOpportunity(
       opportunity("opp-deciding", { name: "Deciding Call", status: "DECIDING" }),
       { linkBase: LINK_BASE },
     );
-    expect(deciding.details.status).toBe("OPEN");
+    expect(deciding.status).toBe("OPEN");
+    const awarded = convertPowerBdOpportunity(
+      opportunity("opp-awarded", { name: "Won Call", status: "AWARDED" }),
+      { linkBase: LINK_BASE },
+    );
+    expect(awarded.details.status).toBe("CLOSED");
 
     const converted = convertPowerBdOpportunity(
       opportunity("opp-odd", {
@@ -254,13 +259,64 @@ describe("Power BD conversion", () => {
       { funders: { "contact-harbour": "Harbour Fund" }, linkBase: LINK_BASE },
     );
     expect(converted.title).toBe("Grid");
+    expect(converted.status).toBe("UPCOMING");
     expect(converted.details).toMatchObject({
-      status: "UPCOMING",
       currency: "CHF",
       funder: "Harbour Fund",
+      programme: "Grid",
     });
+    expect(converted.details.title).toBeUndefined();
     expect(converted.dates.map((date) => date.id)).toEqual(["same", "same-1"]);
     expect(converted.dates.map((date) => date.timeZone)).toEqual(["UTC", "UTC"]);
+    // Midnight UTC with no zone named is a day, not a known time.
+    expect(converted.dates.map((date) => date.timeKnown)).toEqual([false, false]);
+  });
+
+  it("imports a step given as a day as a day in its own zone", () => {
+    const converted = convertPowerBdOpportunity(
+      opportunity("opp-day", {
+        name: "Day Call",
+        roundOpenedAt: "2027-01-10",
+        steps: [
+          {
+            id: "s1",
+            kind: "CUT_OFF",
+            at: "2027-03-01",
+            timeZone: "Europe/Vienna",
+          },
+          {
+            id: "s2",
+            kind: "CUT_OFF",
+            at: "2027-04-01T00:00:00.000Z",
+            timeZone: "Europe/Vienna",
+          },
+        ],
+      }),
+      { linkBase: LINK_BASE },
+    );
+    expect(converted.dates).toEqual([
+      {
+        id: "powerbd-opens-opp-day",
+        kind: "OPENS",
+        at: "2027-01-10T00:00:00.000Z",
+        timeKnown: false,
+        timeZone: "UTC",
+      },
+      {
+        id: "s1",
+        kind: "CUT_OFF",
+        at: "2027-03-01T00:00:00.000Z",
+        timeKnown: false,
+        timeZone: "Europe/Vienna",
+      },
+      {
+        id: "s2",
+        kind: "CUT_OFF",
+        at: "2027-04-01T00:00:00.000Z",
+        timeKnown: true,
+        timeZone: "Europe/Vienna",
+      },
+    ]);
   });
 
   it("refuses an opportunity without an id or a link base", () => {

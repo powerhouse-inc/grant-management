@@ -25,7 +25,7 @@ import type {
   ResultProblem,
 } from "../../lib/application/after.js";
 import { deadlineInfo } from "../../lib/application/deadline.js";
-import { hasAiText } from "../../lib/application/ai.js";
+import { rowsHoldAiText } from "../../lib/application/ai.js";
 import {
   fill,
   formatAmount,
@@ -75,12 +75,23 @@ type Open =
   | { kind: "REMOVE_REQUEST"; request: FunderRequest }
   | { kind: "ANSWERED"; request: FunderRequest }
   | { kind: "RESULT"; fromProposal: boolean }
+  | { kind: "REJECT_PROPOSED" }
   | { kind: "TAKE_BACK_RESULT" }
   | { kind: "LESSON"; lesson: Lesson | null }
   | { kind: "REMOVE_LESSON"; lesson: Lesson };
 
-/** What happens after the submission: the funder's requests, the result, and what we learned. */
-export function AfterPanel({ ctx }: { ctx: ScreenContext }) {
+/**
+ * What happens after the submission: the funder's requests, the result, and
+ * what we learned. An application that closed before it was sent shows only
+ * its lessons, which can be kept in every stage.
+ */
+export function AfterPanel({
+  ctx,
+  lessonsOnly = false,
+}: {
+  ctx: ScreenContext;
+  lessonsOnly?: boolean;
+}) {
   const { state, allowed, run } = ctx;
   const [open, setOpen] = useState<Open | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -112,142 +123,150 @@ export function AfterPanel({ ctx }: { ctx: ScreenContext }) {
   return (
     <Panel className="gm-stack gm-app-section">
       <h2 id="gm-app-after" tabIndex={-1}>
-        {t.afterHeading}
+        {lessonsOnly ? t.lessonsHeading : t.afterHeading}
       </h2>
+      <WhyOff text={offText(allowed.person, "row", state.people)} />
 
-      <section className="gm-stack-sm">
-        <div className="gm-between">
-          <h3>{t.requestsHeading}</h3>
-          {allowed.recordRequest === null && (
-            <Button
-              disabled={ctx.busy}
-              onClick={() => setOpen({ kind: "REQUEST", request: null })}
-            >
-              <Mail size={15} aria-hidden />
-              {t.recordFunderRequest}
-            </Button>
-          )}
-        </div>
-        {requests.length === 0 && <p className="gm-note">{t.requestsNone}</p>}
-        {requests.length === 0 && state.stage !== "SUBMITTED" && (
-          <WhyOff text={requestOff} />
-        )}
-        {requests.map((request) => (
-          <RequestCard
-            key={request.id}
-            ctx={ctx}
-            request={request}
-            onCorrect={() => setOpen({ kind: "REQUEST", request })}
-            onRemove={() => setOpen({ kind: "REMOVE_REQUEST", request })}
-            onAnswered={() => setOpen({ kind: "ANSWERED", request })}
-          />
-        ))}
-      </section>
-
-      <section className="gm-stack-sm">
-        <h3>{t.resultHeading}</h3>
-        {proposed !== null && result === null && !proposed.rejected && (
-          <Callout
-            tone="amber"
-            icon={<Search size={18} aria-hidden />}
-            title={t.proposedTitle}
-          >
-            <div className="gm-stack-sm">
-              <div className="gm-row gm-wrap-row">
-                <MakerBadge value="CODE" />
-                <span className="gm-badge gm-badge-dashed" data-tone="amber">
-                  {t.proposedUnconfirmed}
-                </span>
-              </div>
-              <p>
-                {fill(t.proposedBody, {
-                  company: proposed.company,
-                  amount:
-                    proposed.amount == null
-                      ? t.notSet
-                      : formatAmount(proposed.amount, ctx.call?.currency),
-                  at: formatDayTime(proposed.foundAt),
-                })}
-              </p>
-              <p className="gm-note gm-app-break">
-                {isWebLink(proposed.url) ? (
-                  <a href={proposed.url} target="_blank" rel="noreferrer">
-                    {proposed.url}
-                  </a>
-                ) : (
-                  proposed.url
-                )}
-                {proposed.page != null
-                  ? ` · ${strings.common.pageLabel} ${proposed.page}`
-                  : ""}
-              </p>
-              <p className="gm-note">{t.proposedNote}</p>
-              <div className="gm-actions">
+      {!lessonsOnly && (
+        <>
+          <section className="gm-stack-sm">
+            <div className="gm-between">
+              <h3>{t.requestsHeading}</h3>
+              {allowed.recordRequest !== "STAGE" && (
                 <Button
-                  disabled={ctx.busy}
-                  onClick={() =>
-                    void send(GrantApplication.actions.rejectProposedResult({}))
-                  }
+                  disabled={allowed.recordRequest !== null || ctx.busy}
+                  onClick={() => setOpen({ kind: "REQUEST", request: null })}
                 >
-                  {t.proposedReject}
+                  <Mail size={15} aria-hidden />
+                  {t.recordFunderRequest}
                 </Button>
-                <Button
-                  kind="primary"
-                  disabled={resultOff !== "" || ctx.busy}
-                  onClick={() =>
-                    setOpen({ kind: "RESULT", fromProposal: true })
-                  }
-                >
-                  {t.proposedAccept}
-                </Button>
-              </div>
-              <WhyOff text={resultOff} />
+              )}
             </div>
-          </Callout>
-        )}
-        {proposed?.rejected === true && result === null && (
-          <p className="gm-note">{t.proposedRejected}</p>
-        )}
+            {requests.length === 0 && (
+              <p className="gm-note">{t.requestsNone}</p>
+            )}
+            {requests.length === 0 && state.stage !== "SUBMITTED" && (
+              <WhyOff text={requestOff} />
+            )}
+            {requests.map((request) => (
+              <RequestCard
+                key={request.id}
+                ctx={ctx}
+                request={request}
+                onCorrect={() => setOpen({ kind: "REQUEST", request })}
+                onRemove={() => setOpen({ kind: "REMOVE_REQUEST", request })}
+                onAnswered={() => setOpen({ kind: "ANSWERED", request })}
+              />
+            ))}
+          </section>
 
-        {result === null ? (
-          <>
-            <p className="gm-note">{t.resultNone}</p>
-            {allowed.recordResult !== "STAGE" && (
-              <>
-                <div className="gm-actions">
-                  <Button
-                    kind="primary"
-                    disabled={resultOff !== "" || ctx.busy}
-                    onClick={() =>
-                      setOpen({ kind: "RESULT", fromProposal: false })
-                    }
-                  >
-                    <Trophy size={16} aria-hidden />
-                    {t.recordResult}
-                  </Button>
-                </div>
-                {(proposed === null || proposed.rejected) && (
+          <section className="gm-stack-sm">
+            <h3>{t.resultHeading}</h3>
+            {proposed !== null && result === null && !proposed.rejected && (
+              <Callout
+                tone="amber"
+                icon={<Search size={18} aria-hidden />}
+                title={t.proposedTitle}
+              >
+                <div className="gm-stack-sm">
+                  <div className="gm-row gm-wrap-row">
+                    <MakerBadge value="CODE" />
+                    <span
+                      className="gm-badge gm-badge-dashed"
+                      data-tone="amber"
+                    >
+                      {t.proposedUnconfirmed}
+                    </span>
+                  </div>
+                  <p>
+                    {fill(t.proposedBody, {
+                      company: proposed.company,
+                      amount:
+                        proposed.amount == null
+                          ? t.notSet
+                          : formatAmount(proposed.amount, ctx.call?.currency),
+                      at: formatDayTime(proposed.foundAt),
+                    })}
+                  </p>
+                  <p className="gm-note gm-app-break">
+                    {isWebLink(proposed.url) ? (
+                      <a href={proposed.url} target="_blank" rel="noreferrer">
+                        {proposed.url}
+                      </a>
+                    ) : (
+                      proposed.url
+                    )}
+                    {proposed.page != null
+                      ? ` · ${strings.common.pageLabel} ${proposed.page}`
+                      : ""}
+                  </p>
+                  <p className="gm-note">{t.proposedNote}</p>
+                  <div className="gm-actions">
+                    <Button
+                      disabled={ctx.busy || ctx.allowed.person !== null}
+                      onClick={() => setOpen({ kind: "REJECT_PROPOSED" })}
+                    >
+                      {t.proposedReject}
+                    </Button>
+                    <Button
+                      kind="primary"
+                      disabled={resultOff !== "" || ctx.busy}
+                      onClick={() =>
+                        setOpen({ kind: "RESULT", fromProposal: true })
+                      }
+                    >
+                      {t.proposedAccept}
+                    </Button>
+                  </div>
                   <WhyOff text={resultOff} />
+                </div>
+              </Callout>
+            )}
+            {proposed?.rejected === true && result === null && (
+              <p className="gm-note">{t.proposedRejected}</p>
+            )}
+
+            {result === null ? (
+              <>
+                <p className="gm-note">{t.resultNone}</p>
+                {allowed.recordResult !== "STAGE" && (
+                  <>
+                    <div className="gm-actions">
+                      <Button
+                        kind="primary"
+                        disabled={resultOff !== "" || ctx.busy}
+                        onClick={() =>
+                          setOpen({ kind: "RESULT", fromProposal: false })
+                        }
+                      >
+                        <Trophy size={16} aria-hidden />
+                        {t.recordResult}
+                      </Button>
+                    </div>
+                    {(proposed === null || proposed.rejected) && (
+                      <WhyOff text={resultOff} />
+                    )}
+                  </>
                 )}
               </>
+            ) : (
+              <ResultView
+                ctx={ctx}
+                takeBackOff={takeBackOff}
+                onTakeBack={() => setOpen({ kind: "TAKE_BACK_RESULT" })}
+              />
             )}
-          </>
-        ) : (
-          <ResultView
-            ctx={ctx}
-            takeBackOff={takeBackOff}
-            onTakeBack={() => setOpen({ kind: "TAKE_BACK_RESULT" })}
-          />
-        )}
-      </section>
+          </section>
 
-      {result?.funded === true && <KeepFiles ctx={ctx} />}
+          {result?.funded === true && <KeepFiles ctx={ctx} />}
+        </>
+      )}
 
       <section className="gm-stack-sm">
         <div className="gm-between">
-          <h3>{t.lessonsHeading}</h3>
+          {lessonsOnly ? <span /> : <h3>{t.lessonsHeading}</h3>}
           <Button
-            disabled={ctx.busy}
+            disabled={ctx.busy || ctx.allowed.person !== null}
             onClick={() => setOpen({ kind: "LESSON", lesson: null })}
           >
             <Plus size={15} aria-hidden />
@@ -273,7 +292,7 @@ export function AfterPanel({ ctx }: { ctx: ScreenContext }) {
                     iconOnly
                     kind="quiet"
                     aria-label={t.lessonEdit}
-                    disabled={ctx.busy}
+                    disabled={ctx.busy || ctx.allowed.person !== null}
                     onClick={() => setOpen({ kind: "LESSON", lesson })}
                   >
                     <Pencil size={15} aria-hidden />
@@ -282,7 +301,7 @@ export function AfterPanel({ ctx }: { ctx: ScreenContext }) {
                     iconOnly
                     kind="quiet"
                     aria-label={t.lessonRemove}
-                    disabled={ctx.busy}
+                    disabled={ctx.busy || ctx.allowed.person !== null}
                     onClick={() => setOpen({ kind: "REMOVE_LESSON", lesson })}
                   >
                     <Trash2 size={15} aria-hidden />
@@ -324,6 +343,19 @@ export function AfterPanel({ ctx }: { ctx: ScreenContext }) {
             void send(
               GrantApplication.actions.removeRequest({ id: open.request.id }),
             )
+          }
+        />
+      )}
+      {open?.kind === "REJECT_PROPOSED" && (
+        <ConfirmDialog
+          title={t.proposedRejectTitle}
+          body={t.proposedRejectBody}
+          action={t.proposedReject}
+          problem={problem}
+          busy={ctx.busy}
+          close={close}
+          confirm={() =>
+            void send(GrantApplication.actions.rejectProposedResult({}))
           }
         />
       )}
@@ -433,6 +465,10 @@ function RequestCard({
   const hasAnswerPackage = ctx.state.packages.some(
     (each) => each.purpose === "ANSWER",
   );
+  const answeredWith =
+    request.packageId == null
+      ? undefined
+      : ctx.state.packages.find((each) => each.id === request.packageId);
   return (
     <article className="gm-list-item gm-stack-sm" data-answered={answered}>
       <div className="gm-between">
@@ -464,6 +500,14 @@ function RequestCard({
         />
       )}
       <p className="gm-app-pre-wrap">{request.text}</p>
+      {answeredWith !== undefined && (
+        <p className="gm-note">
+          {fill(t.requestAnsweredWith, {
+            file: answeredWith.file.name,
+            at: formatDayTime(answeredWith.builtAt),
+          })}
+        </p>
+      )}
       <ul className="gm-app-list">
         {named.map((each) => (
           <li key={each.row.id}>
@@ -489,15 +533,24 @@ function RequestCard({
       {!answered && (
         <>
           <div className="gm-actions">
-            <Button kind="quiet" disabled={ctx.busy} onClick={onRemove}>
+            <Button
+              kind="quiet"
+              disabled={ctx.busy || ctx.allowed.person !== null}
+              onClick={onRemove}
+            >
               {t.requestRemove}
             </Button>
-            <Button disabled={ctx.busy} onClick={onCorrect}>
+            <Button
+              disabled={ctx.busy || ctx.allowed.person !== null}
+              onClick={onCorrect}
+            >
               {t.requestCorrect}
             </Button>
             <Button
               kind="primary"
-              disabled={!hasAnswerPackage || ctx.busy}
+              disabled={
+                !hasAnswerPackage || ctx.busy || ctx.allowed.person !== null
+              }
               onClick={onAnswered}
             >
               {t.requestMarkAnswered}
@@ -540,9 +593,7 @@ function RequestDialog({
     request === null ? null : inZone(request.dueAt, request.timeZone);
   const [text, setText] = useState(request?.text ?? "");
   const [receivedDay, setReceivedDay] = useState(
-    request === null
-      ? inZone(ctx.now, zoneAtStart).day
-      : dayReceived(request),
+    request === null ? inZone(ctx.now, zoneAtStart).day : dayReceived(request),
   );
   const [dueDay, setDueDay] = useState(dueAtStart?.day ?? "");
   const [dueTime, setDueTime] = useState(dueAtStart?.time ?? "");
@@ -603,7 +654,7 @@ function RequestDialog({
       close={close}
     >
       <form className="gm-stack" onSubmit={(event) => void save(event)}>
-        {ctx.state.aiRule === "BANNED" && hasAiText(ctx.state) && (
+        {ctx.state.aiRule === "BANNED" && rowsHoldAiText(ctx.state.rows) && (
           <Callout tone="red" role="alert">
             {t.requestBanWarning}
           </Callout>
@@ -848,7 +899,7 @@ function ResultView({
             <dd>{t.resultReasons[result.reason]}</dd>
           </div>
         )}
-        {result.amount != null && (
+        {result.funded && result.amount != null && (
           <div>
             <dt>{t.resultAmount}</dt>
             <dd className="gm-money">
@@ -1149,7 +1200,12 @@ function KeepFiles({ ctx }: { ctx: ScreenContext }) {
         <Button
           type="submit"
           kind="primary"
-          disabled={ctx.busy || day === "" || day === stored}
+          disabled={
+            ctx.busy ||
+            ctx.allowed.person !== null ||
+            day === "" ||
+            day === stored
+          }
         >
           {strings.common.save}
         </Button>

@@ -5,10 +5,16 @@
  * guard Power BD uses; Grant Management's own models carry no such key yet,
  * but a vault read or another package's record never slips through either.
  *
+ * A call's fit score leaves the server for no one (ADR 0017): it only orders
+ * suggestions and would read as a chance of winning. So every `score` key,
+ * and anything else named like a chance, is dropped wherever it turns up: a
+ * call's `fits`, a SET_FIT operation's input, a history row's details.
+ *
  * A filtered read returns the filter's match without the key around it, so a
  * filter on a record must start at one named field other than those items
  * (`$.global.facts…`). Anything that could reach them, a wildcard, a descent
- * or a quoted name with escapes, is refused before the model sees it.
+ * or a quoted name with escapes, is refused before the model sees it. A
+ * filter that names a score, or reaches into a fit, is refused the same way.
  */
 
 /** What stands where confidential items were withheld. */
@@ -17,6 +23,22 @@ export const WITHHELD_NOTE =
 
 const FILTER_REFUSED =
   "Refused: this filter could reach a record's confidential items, which stay out of the chat. Start the filter at one named field, such as $.global.facts, or read the record without a filter.";
+
+const SCORE_REFUSED =
+  "Refused: a call's fit score stays out of the chat. Read the call's fits whole, or without a filter: each fit says whether the call fits and why.";
+
+/** Keys whose value would read as a chance of winning. */
+const CHANCE_KEY = /^(score|fitScore|chance|probability|likelihood|odds)$/i;
+
+/** A filter that names a chance, or picks more out of a fit than one whole fit. */
+function filterMayReachScore(filter: unknown): boolean {
+  if (typeof filter !== "string" || filter.trim() === "") return false;
+  const text = filter.trim();
+  if (/score|chance|probab|likel|odds|\\/i.test(text)) return true;
+  const start = FIELD_START.exec(text);
+  if (!start || (start[2] || start[4]) !== "fits") return false;
+  return !/^(\[\s*(\d+|\*)\s*\])?$/.test(text.slice(start[0].length));
+}
 
 /** `$.global.<field>` or `$['global']['<field>']`, and the field's name. */
 const FIELD_START =
@@ -35,6 +57,12 @@ export function redactToolResult(args: Record<string, unknown>, raw: unknown): u
     return {
       isError: true,
       content: [{ type: "text", text: `Error: ${FILTER_REFUSED}` }],
+    };
+  }
+  if (filterMayReachScore(args.filter)) {
+    return {
+      isError: true,
+      content: [{ type: "text", text: `Error: ${SCORE_REFUSED}` }],
     };
   }
   return {
@@ -104,9 +132,11 @@ function withhold(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withhold);
   if (!isObject(value)) return value;
   return Object.fromEntries(
-    Object.entries(value).map(([key, child]) =>
-      key === "confidentialItems" ? [key, withheld(child)] : [key, withhold(child)],
-    ),
+    Object.entries(value)
+      .filter(([key]) => !CHANCE_KEY.test(key))
+      .map(([key, child]) =>
+        key === "confidentialItems" ? [key, withheld(child)] : [key, withhold(child)],
+      ),
   );
 }
 

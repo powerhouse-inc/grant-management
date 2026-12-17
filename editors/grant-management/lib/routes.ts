@@ -10,14 +10,26 @@ export type NavId = "Now" | "Calls" | "Applications" | "Company" | "Settings";
 
 export type Route =
   | { screen: "now" }
-  | { screen: "calls"; show: "open" | "ruled-out" }
+  | {
+      screen: "calls";
+      show: "open" | "ruled-out";
+      /** The text the calls are searched for, when there is one. */
+      search?: string;
+    }
   | { screen: "applications" }
   | { screen: "company"; companyId: string | null }
   | { screen: "settings" }
   | { screen: "call"; callId: string; applicationId: string | null }
   | { screen: "application"; applicationId: string };
 
-export const ROUTE_KEYS = ["gm", "gmCall", "gmApp", "gmCompany", "gmShow"];
+export const ROUTE_KEYS = [
+  "gm",
+  "gmCall",
+  "gmApp",
+  "gmCompany",
+  "gmShow",
+  "gmSearch",
+];
 
 export const HOME: Route = { screen: "now" };
 
@@ -29,11 +41,14 @@ export function routeFromParams(params: Record<string, string>): Route {
   const callId = filled(params.gmCall);
   const applicationId = filled(params.gmApp);
   switch (params.gm) {
-    case "calls":
+    case "calls": {
+      const search = filled(params.gmSearch);
       return {
         screen: "calls",
         show: params.gmShow === "ruled-out" ? "ruled-out" : "open",
+        ...(search === null ? {} : { search }),
       };
+    }
     case "applications":
       return { screen: "applications" };
     case "company":
@@ -72,6 +87,7 @@ export function paramsOfRoute(
         ...none,
         gm: "calls",
         gmShow: route.show === "ruled-out" ? "ruled-out" : undefined,
+        gmSearch: route.search?.trim() ? route.search : undefined,
       };
     case "applications":
       return { ...none, gm: "applications" };
@@ -159,4 +175,46 @@ export function routeOfApplication(application: ApplicationLike): Route {
     return onCall ?? onApplication;
   }
   return onApplication;
+}
+
+/**
+ * The screens opened inside the app, as address keys, so in-app Back knows
+ * whether there is an entry of ours to go back to. The browser's own Back
+ * and Forward move along it too: a step to the entry below the top is a
+ * Back, a step to the one last left is a Forward, and any other change of
+ * address starts the trail again from there.
+ */
+export type Trail = { back: readonly string[]; forward: readonly string[] };
+
+/** A trail that starts at the screen the app opened on. */
+export function startTrail(key: string): Trail {
+  return { back: [key], forward: [] };
+}
+
+/** The trail after the app opened `key`: pushed as a new entry, or in place of the top one. */
+export function trailOpened(
+  trail: Trail,
+  key: string,
+  replace = false,
+): Trail {
+  const below = replace ? trail.back.slice(0, -1) : trail.back;
+  return { back: [...below, key], forward: [] };
+}
+
+/** The trail after the address changed to `key` without the app asking: Back, Forward or a jump. */
+export function trailMoved(trail: Trail, key: string): Trail {
+  const { back, forward } = trail;
+  if (back.at(-1) === key) return trail;
+  if (back.length >= 2 && back.at(-2) === key) {
+    return { back: back.slice(0, -1), forward: [back.at(-1)!, ...forward] };
+  }
+  if (forward[0] === key) {
+    return { back: [...back, key], forward: forward.slice(1) };
+  }
+  return startTrail(key);
+}
+
+/** True when in-app Back has an entry of ours to go back to. */
+export function canGoBack(trail: Trail): boolean {
+  return trail.back.length >= 2;
 }

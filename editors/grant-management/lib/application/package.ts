@@ -13,8 +13,10 @@ import type { EvidenceEntry } from "./checks.js";
 import { openRequestRowIds } from "./stages.js";
 import { fill, safeFileName, slug } from "./text.js";
 import type {
+  AiPurpose,
   ApplicationState,
   CallView,
+  LimitUnit,
   PackagePurpose,
   Row,
 } from "./types.js";
@@ -107,6 +109,8 @@ export type PackageLabels = {
   answer: string;
   /** `{limit}`, `{unit}` */
   limit: string;
+  /** The words for a limit's unit, such as "characters". */
+  units: Record<LimitUnit, string>;
   /** `{count}` */
   personal: string;
   /** `{count}` */
@@ -124,7 +128,19 @@ export type PackageLabels = {
   disclosureUses: string;
   /** `{at}`, `{purpose}`, `{model}` */
   disclosureUse: string;
+  /** What a model was used for, in words. */
+  aiPurposes: Record<AiPurpose, string>;
 };
+
+/**
+ * A moment as the funder reads it in the disclosure: "2026-10-02 08:00 UTC".
+ * UTC, so the same package is built the same way wherever it is built.
+ */
+export function disclosureMoment(at: string): string {
+  const ms = Date.parse(at);
+  if (Number.isNaN(ms)) return at;
+  return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
 
 export type ManifestItem = {
   rowId: string;
@@ -156,8 +172,7 @@ export type PackageManifest = {
 };
 
 export type PlanEntry =
-  | { path: string; text: string }
-  | { path: string; evidenceId: string };
+  { path: string; text: string } | { path: string; evidenceId: string };
 
 export type PackagePlan = {
   fileName: string;
@@ -258,8 +273,8 @@ function disclosure(
     .filter((line): line is string => line !== null);
   const uses = state.aiUses.map((use) =>
     fill(labels.disclosureUse, {
-      at: use.at,
-      purpose: use.purpose,
+      at: disclosureMoment(use.at),
+      purpose: labels.aiPurposes[use.purpose],
       model: use.model,
     }),
   );
@@ -326,7 +341,7 @@ export function planPackage(input: PackageInput): PackagePlan {
         item.limit !== null && item.limitUnit !== null
           ? ` ${fill(labels.limit, {
               limit: item.limit,
-              unit: item.limitUnit.toLowerCase(),
+              unit: labels.units[item.limitUnit],
             })}`
           : "";
       lines.push(

@@ -40,6 +40,7 @@ export type ListedApplication = {
   requests?: { dueAt: string; answeredAt?: string | null }[];
   proposedResult?: { rejected: boolean } | null;
   result?: { funded: boolean } | null;
+  keepFilesUntil?: string | null;
 };
 
 /** The stages that still need work come first, the closed ones last. */
@@ -75,6 +76,7 @@ export type NeedCode =
   | "ANSWER_REQUEST"
   | "CHECK_RESULT"
   | "WAIT_FOR_FUNDER"
+  | "SET_KEEP_FILES"
   | "NOTHING";
 
 /** The next thing an application needs, and how many of them when it counts. */
@@ -130,6 +132,13 @@ export function nextNeed(application: ListedApplication): Need {
           : "WAIT_FOR_FUNDER",
       );
     }
+    case "DECIDED":
+      // After a win the grant contract says how long files are kept, as the Application screen and Now ask.
+      return need(
+        application.result?.funded === true && !application.keepFilesUntil
+          ? "SET_KEEP_FILES"
+          : "NOTHING",
+      );
     default:
       return need("NOTHING");
   }

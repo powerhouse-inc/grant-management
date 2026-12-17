@@ -1,21 +1,31 @@
 import { usePHToast, useRenownAuth } from "@powerhousedao/reactor-browser";
 import { GrantCall } from "document-models/grant-call";
-import { CircleCheck, Download, ShieldAlert } from "lucide-react";
+import { ChevronRight, CircleCheck, Download, ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
+import { readCallState } from "../../lib/call/read-call.js";
 import { fill } from "../../lib/call/text.js";
+import { GRANTS_CALL_QUERY } from "../../lib/grants-types.js";
+import type { GrantsCallData } from "../../lib/grants-types.js";
 import { CALL_TYPE } from "../../lib/powerbd/convert.js";
 import { importPowerBdLead } from "../../lib/powerbd/import.js";
+import type {
+  HeldCall,
+  PowerBdImportProgress,
+} from "../../lib/powerbd/import.js";
 import { usePowerBdLeads } from "../../lib/powerbd/use-leads.js";
 import {
+  grantsQuery,
   problemOf,
   relateToPowerBdOnServer,
   writeOnServer,
   type ServerPowerBdLead,
+  type ServerResult,
 } from "../../lib/server.js";
 import type { ServerProblem } from "../../lib/server.js";
 import { Button, Callout, CallStatusBadge } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import {
+  useDriveBackend,
   useDriveCreate,
   useDriveDocuments,
   useDriveWritable,
@@ -63,31 +73,74 @@ export function usePowerBdLeadsData() {
   const markImported = (sourceId: string, callId: string) =>
     setImported((before) => new Map(before).set(sourceId, callId));
 
-  return { ...source, existing, ordered, unimported, markImported };
+  // Leads whose import stopped after their call was made, by Power BD id.
+  // Kept here, so closing the chooser doesn't forget the call to go on with.
+  const [unfinished, setUnfinished] = useState<
+    ReadonlyMap<string, PowerBdImportProgress>
+  >(() => new Map());
+
+  return {
+    ...source,
+    existing,
+    ordered,
+    unimported,
+    markImported,
+    unfinished,
+    setUnfinished,
+  };
 }
 
 export type PowerBdLeadsData = ReturnType<typeof usePowerBdLeadsData>;
 
+/** The ids a call on the server holds, for a retry to skip what landed. */
+async function heldBy(
+  driveId: string,
+  callId: string,
+): Promise<ServerResult<HeldCall>> {
+  const read = await grantsQuery<GrantsCallData<unknown>>(GRANTS_CALL_QUERY, {
+    driveId,
+    callId,
+  });
+  if (!read.ok) return read;
+  const call = read.value.grantsCall
+    ? readCallState(read.value.grantsCall.state)
+    : null;
+  return {
+    ok: true,
+    value: {
+      dateIds: call?.dates.map((date) => date.id) ?? [],
+      conditionIds: call?.conditions.map((condition) => condition.id) ?? [],
+    },
+  };
+}
+
 /**
  * Choose Power BD leads and import them into this drive. Shared by Settings
  * and the card on Now, so both show the same selection and imported state.
+ * A lead whose import stopped half way is imported again into the call it
+ * already has, never into a second one.
  */
 export function PowerBdLeadsChooser({
   data,
   onImported,
+  onOpenCall,
 }: {
   data: PowerBdLeadsData;
   /** Called after the chosen leads imported without a refusal. */
   onImported?: () => void;
+  /** Opens the call an imported lead became. Without it, no link is shown. */
+  onOpenCall?: (callId: string) => void;
 }) {
   const toast = usePHToast();
   const auth = useRenownAuth();
   const writable = useDriveWritable();
+  const backend = useDriveBackend();
   const refreshDrive = useRefreshDrive();
   const { createDocument } = useDriveCreate();
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<ServerProblem | undefined>();
+  const { unfinished, setUnfinished } = data;
 
   const leads = data.ordered;
   const selectable = data.unimported;
@@ -108,32 +161,47 @@ export function PowerBdLeadsChooser({
     setBusy(true);
     const done: ServerPowerBdLead[] = [];
     let failed = false;
+    const stopped = new Map(unfinished);
     for (const lead of chosen) {
-      const result = await importPowerBdLead(lead, {
-        createCall: async (name) => {
-          try {
-            const id = await createDocument(name, CALL_TYPE);
-            return { ok: true, value: { id } };
-          } catch (error) {
-            return {
-              ok: false,
-              problem: problemOf(error, Boolean(auth.address)),
-            };
-          }
+      const result = await importPowerBdLead(
+        lead,
+        {
+          createCall: async (name) => {
+            try {
+              const id = await createDocument(name, CALL_TYPE);
+              return { ok: true, value: { id } };
+            } catch (error) {
+              return {
+                ok: false,
+                problem: problemOf(error, Boolean(auth.address)),
+              };
+            }
+          },
+          writeCall: (callId, actions) => writeOnServer(callId, actions),
+          readCall: (callId) =>
+            backend
+              ? heldBy(backend.driveId, callId)
+              : Promise.resolve({
+                  ok: false,
+                  problem: { kind: "OTHER", message: strings.drive.noServer },
+                }),
+          relate: (callId, sourceId, url) =>
+            relateToPowerBdOnServer(callId, sourceId, url),
         },
-        writeCall: (callId, actions) => writeOnServer(callId, actions),
-        relate: (callId, sourceId, url) =>
-          relateToPowerBdOnServer(callId, sourceId, url),
-      });
+        unfinished.get(lead.sourceId),
+      );
       if (!result.ok) {
         failed = true;
+        if (result.callId !== null) stopped.set(lead.sourceId, result.progress);
         setProblem(result.problem);
         toast?.(result.problem.message, { type: "error" });
         break;
       }
+      stopped.delete(lead.sourceId);
       data.markImported(lead.sourceId, result.callId);
       done.push(lead);
     }
+    setUnfinished(stopped);
     setBusy(false);
     if (done.length === 0) return;
     refreshDrive();
@@ -181,7 +249,10 @@ export function PowerBdLeadsChooser({
           icon={<ShieldAlert size={18} aria-hidden />}
           title={text.powerBdImportErrorTitle}
         >
-          {problem.message}
+          <p>{problem.message}</p>
+          {unfinished.size > 0 && (
+            <p className="gm-note">{text.powerBdRetryNote}</p>
+          )}
         </Callout>
       )}
 
@@ -225,6 +296,14 @@ export function PowerBdLeadsChooser({
                 key={lead.sourceId}
                 lead={lead}
                 imported={already}
+                onOpen={
+                  already && onOpenCall
+                    ? () => {
+                        const callId = data.existing.get(lead.sourceId);
+                        if (callId) onOpenCall(callId);
+                      }
+                    : undefined
+                }
                 checked={selected.has(lead.sourceId)}
                 busy={busy}
                 disabled={writable === false}
@@ -264,6 +343,7 @@ function LeadRow({
   busy,
   disabled,
   onCheck,
+  onOpen,
 }: {
   lead: ServerPowerBdLead;
   imported: boolean;
@@ -271,6 +351,8 @@ function LeadRow({
   busy: boolean;
   disabled: boolean;
   onCheck: (checked: boolean) => void;
+  /** Opens the call the lead became, when it is imported. */
+  onOpen: (() => void) | undefined;
 }) {
   const meta = [lead.details.funder, lead.details.programme, lead.driveName]
     .filter(Boolean)
@@ -279,7 +361,7 @@ function LeadRow({
     <div className="gm-stack-sm" style={{ gap: "2px" }}>
       <div className="gm-row gm-wrap-row">
         <strong>{lead.title}</strong>
-        <CallStatusBadge value={lead.details.status} />
+        <CallStatusBadge value={lead.status} />
       </div>
       <p className="gm-note">{meta || text.powerBdNoFunder}</p>
     </div>
@@ -304,9 +386,21 @@ function LeadRow({
         </label>
       )}
       {imported && (
-        <span className="gm-badge" data-tone="green">
-          <CircleCheck size={14} aria-hidden />
-          {text.powerBdImportedBadge}
+        <span className="gm-row gm-wrap-row">
+          <span className="gm-badge" data-tone="green">
+            <CircleCheck size={14} aria-hidden />
+            {text.powerBdImportedBadge}
+          </span>
+          {onOpen && (
+            <Button
+              kind="quiet"
+              aria-label={fill(text.powerBdOpenCallOf, { title: lead.title })}
+              onClick={onOpen}
+            >
+              {text.powerBdOpenCall}
+              <ChevronRight size={16} aria-hidden />
+            </Button>
+          )}
         </span>
       )}
     </article>

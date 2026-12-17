@@ -17,6 +17,10 @@ import {
   deleteOn,
   type FileUse,
 } from "../../../../editors/grant-management/kit/rules/delete-on.js";
+import {
+  fileUseOf as useOf,
+  filesUsedBy,
+} from "../../../../editors/grant-management/kit/rules/files-used-by.js";
 import { inZone } from "../../../../editors/grant-management/kit/rules/zones.js";
 import {
   TYPES,
@@ -44,31 +48,14 @@ export type CleanUpResult = {
   kept: number;
 };
 
-/** Every place an application can point at a file from. */
-function filesUsedBy(state: ApplicationState): Set<string> {
-  const sources = [
-    ...state.rows.flatMap((row) => row.statements),
-    ...state.judgements,
-  ].flatMap((each) => each.sources);
-  return new Set(
-    [
-      ...state.rows.flatMap((row) => row.evidenceIds),
-      ...state.packages.flatMap((each) => each.personalFileIds),
-      ...sources.map((source) => source.documentId),
-      state.result?.letterId,
-    ].filter((id): id is string => typeof id === "string"),
-  );
-}
-
-/** How one application uses a file, for `deleteOn`. An application counts as open when anything says so. */
+/**
+ * How one application uses a file, for `deleteOn`. An application counts as
+ * open when anything says so. The rule is the one the Company screen shows.
+ */
 export function fileUseOf(application: Doc<ApplicationState>): FileUse {
   const { state } = application;
-  return {
-    applicationId: application.id,
-    closedOn: isOpen(state) ? null : (state.closedOn ?? null),
-    funded: state.result?.funded === true,
-    keepFilesUntil: state.keepFilesUntil ?? null,
-  };
+  const use = useOf({ ...state, id: application.id });
+  return isOpen(state) ? { ...use, closedOn: null } : use;
 }
 
 export async function cleanUp(ports: CleanUpPorts): Promise<CleanUpResult> {

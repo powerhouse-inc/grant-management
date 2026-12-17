@@ -89,7 +89,8 @@ export type SourceDraftProblem =
   | "TITLE_MISSING"
   | "URL_INVALID"
   | "URL_MISSING"
-  | "READER_GIVES_OTHER";
+  | "READER_GIVES_OTHER"
+  | "WINNERS_NEED_READER";
 
 /** An address a job could fetch: http or https, with a host. */
 export function isWebAddress(value: string): boolean {
@@ -124,6 +125,11 @@ export function sourceDraftProblem(
     draft.gives !== "CALLS"
   ) {
     return "READER_GIVES_OTHER";
+  }
+  // The Results job reads every active winners source with the CORDIS
+  // reader; one added by hand would be recorded unreadable every day.
+  if (draft.reader === null && draft.gives === "WINNERS") {
+    return "WINNERS_NEED_READER";
   }
   return null;
 }

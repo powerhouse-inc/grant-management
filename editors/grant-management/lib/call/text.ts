@@ -4,6 +4,7 @@
  */
 import { OUR_ZONE } from "../../kit/rules/deadline.js";
 import { inZone } from "../../kit/rules/zones.js";
+import { strings } from "../../ui/strings.js";
 import { formatDay } from "../dates.js";
 
 /**
@@ -43,20 +44,36 @@ export function storedDay(day: string | null | undefined): string {
   return formatDay(day);
 }
 
-/** An amount with its currency. Euros when the call names none. */
+/**
+ * An amount with its currency. When the call names none, the number is
+ * shown with "currency not given", never taken for euros.
+ */
 export function money(
   amount: number,
   currency: string | null | undefined,
 ): string {
-  const code = (currency ?? "EUR").trim().toUpperCase() || "EUR";
+  const digits = { maximumFractionDigits: Number.isInteger(amount) ? 0 : 2 };
+  const code = (currency ?? "").trim().toUpperCase();
+  const plain = new Intl.NumberFormat("en-IE", {
+    ...digits,
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+  }).format(amount);
+  if (code === "") return fill(strings.call.noCurrency, { amount: plain });
   try {
     return new Intl.NumberFormat("en-IE", {
       style: "currency",
       currency: code,
-      maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+      ...digits,
     }).format(amount);
   } catch {
     // A currency code the runtime doesn't know is shown as the call wrote it.
-    return `${new Intl.NumberFormat("en-IE", { maximumFractionDigits: 2 }).format(amount)} ${code}`;
+    return `${new Intl.NumberFormat("en-IE", digits).format(amount)} ${code}`;
   }
+}
+
+/** A number as a person reads it, grouped, with no currency: for amounts whose currency nobody gave. */
+export function plainNumber(amount: number): string {
+  return new Intl.NumberFormat("en-IE", {
+    maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+  }).format(amount);
 }

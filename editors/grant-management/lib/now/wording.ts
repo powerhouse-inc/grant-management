@@ -5,7 +5,7 @@
  */
 import { strings } from "../../ui/strings.js";
 import { formatDay, formatDayHere, formatDayTime } from "../dates.js";
-import type { GrantsNowItem, GrantsNowKind } from "../grants-types.js";
+import type { GrantsNowItem } from "../grants-types.js";
 
 export type NowWordsContext = {
   /** The name of the person with this address, from the people list. */
@@ -52,9 +52,9 @@ export function whoText(
   );
 }
 
-/** The heading of a section of the list. */
-export function sectionTitle(kind: GrantsNowKind): string {
-  return strings.now.sections[kind];
+/** Why a job suggested the call, as a sentence. */
+export function suggestedBecause(because: string): string {
+  return fill(strings.now.words.suggestedBecause, { because });
 }
 
 /** What Watch says when it has not checked any source for 26 hours. */
@@ -129,9 +129,12 @@ export function describeNow(
     case "FUNDER_REQUEST":
       return plain(now.kinds.FUNDER_REQUEST, item.text, actions.answerRequest);
     case "DECISION_OVERDUE":
+      // The text is why it was suggested, in code's words, when a job suggested it.
       return plain(
         now.kinds.DECISION_OVERDUE,
-        words.decisionOverdue,
+        item.text
+          ? `${words.decisionOverdue} ${suggestedBecause(item.text)}`
+          : words.decisionOverdue,
         actions.decide,
       );
     case "DEADLINE":
@@ -185,7 +188,14 @@ export function describeNow(
         more > 0
           ? `${item.text ?? ""} ${fill(more === 1 ? words.oneMoreQuestion : words.moreQuestions, { count: String(more) })}`
           : item.text;
-      return plain(now.kinds.QUESTION, text, actions.answerQuestion);
+      // A model wrote the question while drafting, so it is marked as AI's.
+      return {
+        label: now.kinds.QUESTION,
+        title,
+        text,
+        action: actions.answerQuestion,
+        byModel: true,
+      };
     }
     case "SUGGESTION":
       return {

@@ -1,4 +1,8 @@
-import { useRenownAuth, useSwitchboards } from "@powerhousedao/reactor-browser";
+import {
+  ambientRenownSigner,
+  useRenownAuth,
+  useSwitchboards,
+} from "@powerhousedao/reactor-browser";
 import type { Action, DocumentDispatch, PHDocument } from "document-model";
 import {
   createContext,
@@ -13,6 +17,10 @@ import {
 } from "react";
 import { VIEW_ONLY } from "../../kit/access/access.js";
 import { createLiveDrive, type LiveDrive } from "../../kit/live-drive/live-drive.js";
+import {
+  makeDriveWrite,
+  type DriveWrite,
+} from "../../kit/live-drive/drive-write.js";
 import { strings } from "../../ui/strings.js";
 import { askMayChange } from "../access/accessApi.js";
 import { placeDrive, type DriveHome } from "../access/useDriveSwitchboard.js";
@@ -244,6 +252,12 @@ export function useRecordSafe(id: string | undefined): PHDocument | undefined {
   return id ? snapshot?.byId.get(id) : undefined;
 }
 
+/** The drive's slug, as its server keeps it; undefined until read. */
+export function useDriveSlug(): string | undefined {
+  const snapshot = useLiveSnapshot(useDriveBackend());
+  return snapshot?.drive?.header.slug;
+}
+
 /** The drive's icon as kept. */
 export function useDriveIcon(): string | null | undefined {
   const snapshot = useLiveSnapshot(useDriveBackend());
@@ -254,78 +268,25 @@ export function useDriveIcon(): string | null | undefined {
   )?.global?.icon;
 }
 
-type OnErrors = (errors: Error[]) => void;
-type OnSuccess = Parameters<DocumentDispatch>[2];
+export type { DriveWrite } from "../../kit/live-drive/drive-write.js";
 
-export interface DriveWrite {
-  /** Sends actions to a document on the drive's server. */
-  dispatchTo: (
-    actions: Action | Action[],
-    documentId: string,
-    onErrors?: OnErrors,
-    onSuccess?: OnSuccess,
-  ) => Promise<void>;
-  /** A document's dispatch, as Connect hands one to an editor; the same function each time. */
-  dispatcher: <A extends Action>(documentId: string) => DocumentDispatch<A>;
-  /** Renames a record and its entry in the drive. */
-  rename: (documentId: string, name: string) => Promise<void>;
-  /** Deletes a record for everyone in the space; throws with the reason when it is refused. */
-  remove: (documentId: string) => Promise<void>;
-}
-
-function writesFor(backend: DriveBackend | undefined, writable: boolean): DriveWrite {
-  const dispatchTo: DriveWrite["dispatchTo"] = !writable
-    ? async (_actions, _documentId, onErrors) => {
-        // A view-only member is told why at once; nothing is sent to be refused.
-        await Promise.resolve();
-        onErrors?.([new Error(VIEW_ONLY)]);
-      }
-    : backend
-      ? async (actions, documentId, onErrors, onSuccess) => {
-          try {
-            const { document, rejected } = await backend.live.write(
-              documentId,
-              Array.isArray(actions) ? actions : [actions],
-            );
-            if (rejected.length > 0) onErrors?.(rejected);
-            onSuccess?.(document, { rejected });
-          } catch (e) {
-            onErrors?.([e instanceof Error ? e : new Error(String(e))]);
-          }
-        }
-      : (_actions, _documentId, onErrors) => {
-          onErrors?.([new Error(strings.drive.noServer)]);
-          return Promise.resolve();
-        };
-  const dispatchers = new Map<string, DocumentDispatch<Action>>();
-  return {
-    dispatchTo,
-    dispatcher: <A extends Action>(
-      documentId: string,
-    ): DocumentDispatch<A> => {
-      let d = dispatchers.get(documentId);
-      if (!d) {
-        d = (actions, onErrors, onSuccess) => {
-          if (actions !== undefined)
-            void dispatchTo(actions, documentId, onErrors, onSuccess);
-        };
-        dispatchers.set(documentId, d);
-      }
-      return d;
+function writesFor(
+  backend: DriveBackend | undefined,
+  writable: boolean,
+): DriveWrite {
+  return makeDriveWrite({
+    live: backend?.live,
+    writable,
+    canSign: () => ambientRenownSigner() !== undefined,
+    renameOnServer: (documentId, name) =>
+      renameOnServer(backend?.base ?? "", backend?.driveId ?? "", documentId, name),
+    deleteOnServer: (documentId) => deleteOnServer(backend?.base ?? "", documentId),
+    say: {
+      viewOnly: VIEW_ONLY,
+      noServer: strings.drive.noServer,
+      signIn: strings.errors.signInRequired,
     },
-    rename: async (documentId, name) => {
-      if (!writable) return;
-      if (!backend) throw new Error(strings.drive.noServer);
-      await renameOnServer(backend.base, backend.driveId, documentId, name);
-      await backend.live.syncTree();
-    },
-    remove: async (documentId) => {
-      if (!writable) throw new Error(VIEW_ONLY);
-      if (!backend) throw new Error(strings.drive.noServer);
-      await deleteOnServer(backend.base, documentId);
-      await backend.live.syncTree();
-    },
-  };
+  });
 }
 
 /** How the open drive is written to: always its server. */
@@ -373,25 +334,6 @@ export function useDriveCreate() {
   );
 
   return { createDocument, createFolder };
-}
-
-/** The dispatch of a record not known yet: it says so instead of sending anything. */
-const notLoaded: DocumentDispatch = (_actions, onErrors) =>
-  onErrors?.([new Error(strings.errors.notSaved)]);
-
-/** A record and its dispatch, as the generated `use…DocumentById` hooks give them; suspends while records first load. */
-export function useRecordById<D extends PHDocument, A extends Action>(
-  id: string | null | undefined,
-  is: (document: PHDocument) => document is D,
-): [D | undefined, DocumentDispatch<A>] {
-  const documents = useDriveDocuments();
-  const write = useDriveWrite();
-  const found = id ? documents?.find((d) => d.header.id === id) : undefined;
-  const dispatch = useMemo(
-    () => (id ? write.dispatcher<A>(id) : (notLoaded as DocumentDispatch<A>)),
-    [write, id],
-  );
-  return [found && is(found) ? found : undefined, dispatch];
 }
 
 /**
