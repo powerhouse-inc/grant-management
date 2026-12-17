@@ -18,3 +18,9 @@ Read that path directly with your file tool; searches skip `node_modules`. If th
 - Reducers can't read other documents or the clock. Every id and every time comes in the input.
 - Never show undo controls or call `write.undo` in this app, and never show a call's fit score.
 - After a model change run `ph model check`, `npm run tsc`, `npm run lint` and `npm run test:coverage`. Reducer coverage stays at 95% or more.
+
+## OpenRouter agents
+
+When delegating UI work through OpenCode, include both `six-minds-design-skill` and `vercel-react-best-practices` in the assignment. This applies to every OpenRouter model, including DeepSeek, for UI reviews as well as implementation. Read both skills before making UI recommendations or edits. In the Powerhouse workspace they live under `../billing/.claude/skills/` in their respective `SKILL.md` files. For isolated agents, supply the instructions in the brief.
+
+Check the six user needs and compare three layout options before choosing a design. Follow the applicable React guidance, reuse the design system and check desktop and phone layouts in light and dark themes. The project prohibition on undo controls still applies.

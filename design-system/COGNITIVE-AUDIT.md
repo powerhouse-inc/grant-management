@@ -44,18 +44,27 @@ A bare form asks for an Ethereum address before explaining who needs it. A wizar
 
 - **Vision.** A single priority card leads the queue. The four counts above it stay quiet except for overdue decisions.
 - **Wayfinding.** Each nonzero count opens the applications list or moves focus to the first matching item. Upcoming dates open their related records.
-- **Memory.** The same counts, date list and priority action appear on desktop and phone. On narrow screens the dates follow the action.
+- **Memory.** The same counts, date list and priority action appear on desktop and phone. On narrow screens, dates and service notices follow the work list.
 - **Language.** The first form explains what a decider can do and whose address to enter.
 - **Decision.** The next task and the next date can belong to different applications. Showing them together helps the team plan the day.
 - **Emotion.** An error identifies the affected field. A failed refresh cannot produce an all-clear message.
 
 These are design hypotheses. Test whether a new preparer can identify the right decider and whether a returning signer can find the nearest deadline without scrolling through the full queue.
 
+## Organizing the daily work
+
+A single table fits many rows but leaves little room for the reason behind a suggestion. A stage board works for applications but has no clear place for expiring evidence or a failed source. The chosen overview groups work by what a person can do next.
+
+- Keep one priority task, with one filled action. Place overdue decisions first in **Decisions**, then show calls and results that need judgment.
+- Group documents, answers and dates under **Follow-up**. Each row gives the relevant context and opens the record or dialog needed to act.
+- Keep the next dates, unfinished requests and source problems visible alongside the work. Label each unfinished operation and link back to its record. Source problems share one link to Settings.
+- Check keyboard focus after selecting a count. On phones check that every action remains reachable without horizontal scrolling.
+
 ## Six Minds mapping by screen
 
 | Screen      | Attention and orientation                                         | Familiar terms and conventions                       | Decision and reassurance                                                                 |
 | ----------- | ----------------------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Now         | Pinned overdue decision first, then requests, questions and alerts | Counts in sidebar, plain headings, last-worked dates | Shows failed or empty sources openly; limits suggestions to five; flags external undos   |
+| Now         | Priority task, then decisions and follow-up | Counts in sidebar, plain headings, last-worked dates | Shows failed or empty sources openly; limits suggestions to five; flags external undos   |
 | Call        | AI rule banner, own share and deadline above numbered conditions  | Company, role and AI rule pickers; past awards table | Quotes exact call words and pages; requires a reason for Go/No-go; guards non-deciders   |
 | Application | Stage strip with dates across top, then AI rule and project brief | Required items list, check findings, package box     | One question at a time; keeps AI mark on edit; blocks packaging on open blocking findings |
 | Company     | Company name, size and Upload file button above facts and files   | Company switcher, issue and expiry dates, signers    | Defaults uploads to Confidential and asks again before accepting Not confidential        |

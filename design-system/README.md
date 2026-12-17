@@ -16,7 +16,7 @@ The far-left rail simulates Connect, showing Grant Management alongside other Co
 
 ## Read Now
 
-The four counts show open applications, overdue decisions, funder requests and unanswered questions. Select a nonzero count to open the applications list or move focus to the matching work. **Coming up** opens the record for each date. On a phone, the dates follow the priority action.
+The four counts show open applications, overdue decisions, funder requests and unanswered questions. Select a nonzero count to open the applications list or move focus to the matching work. **Coming up** opens the record for each date. Below the priority task, **Decisions** collects the calls and results awaiting judgment. **Follow-up** groups requests, questions and evidence. On a phone the date list and service notices follow those two groups.
 
 The preview starts with a populated team. The live app also guides a new team through adding a decider, creating the shared calls drive if needed and choosing a company.
 
@@ -24,7 +24,7 @@ The preview starts with a populated team. The live app also guides a new team th
 
 This walkthrough takes one fictional call from a suggestion on **Now** to a recorded result. Start as **Tomasz Kowalski** (the default preview person) or click **Reset** first.
 
-1. **Open a suggestion on Now.** Scroll to **Suggested calls** and select **Open** on **Green Workshop Equipment Grant** (Iberian Innovation Board, rolling call with no deadline, €24,000 own share of €60,000).
+1. **Open a suggestion on Now.** Find the suggested call under **Decisions** and select **Open** on **Green Workshop Equipment Grant** (Iberian Innovation Board, rolling call with no deadline, €24,000 own share of €60,000).
 2. **Check the reading on Call.** The reading panel starts with a dashed warm border (`Unconfirmed call reading`). Read the summary, rolling deadline, own share and numbered condition with its quoted words. Change the **AI rule** if needed, then select **Confirm reading** (or **Correct reading** to edit and confirm).
 3. **Record a Go decision.** Under **Go or no-go decision**, write a short reason (for example, `Covers Lisbon bench upgrade within Q1 budget`) and select **Decide Go — start application**. Notice the permanent-record note: there is no undo. Select **Open application** inside the green Go callout.
 4. **Answer the question and confirm every item on Application.** In **Items we must send**, answer the one highlighted question (`Equipment list and workshop site`) and select **Save answer**. Select **Confirm item** on both rows so zero unconfirmed items remain.

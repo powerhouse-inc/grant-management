@@ -1,4 +1,8 @@
-import { OverviewTotals, OverviewFocus } from "../../ui/overview.js";
+import {
+  OverviewTotals,
+  OverviewFocus,
+  QueueGroup,
+} from "../../ui/overview.js";
 import { countOpen } from "../../lib/calls/applications.js";
 import { SetupProgress } from "../SetupProgress.js";
 import { useMemo, useRef, useState } from "react";
@@ -31,12 +35,11 @@ import type {
   GrantsNowItem,
   GrantsNowKind,
 } from "../../lib/grants-types.js";
-import { arrangeNow } from "../../lib/now/arrange.js";
+import { arrangeNow, workGroups } from "../../lib/now/arrange.js";
 import { leadsTo, type LeadsContext } from "../../lib/now/leads-to.js";
 import {
   daysText,
   describeNow,
-  sectionTitle,
   watchText,
   type NowWordsContext,
 } from "../../lib/now/wording.js";
@@ -132,6 +135,7 @@ export function NowScreen({
     () => (query.data ? arrangeNow(query.data.grantsNow.items) : undefined),
     [query.data],
   );
+  const groups = layout && workGroups(layout);
   const now = query.data?.grantsNow.now ?? "";
 
   const wordsContext = useMemo<NowWordsContext>(
@@ -248,89 +252,150 @@ export function NowScreen({
     const [tone, Icon] = KIND_LOOK[item.kind];
     const company =
       item.companyId === null ? null : wordsContext.companyName(item.companyId);
-    const Heading = first ? "h2" : "h3";
+    const t = strings.now;
+    const compact = !first;
+    const source = item.kind === "SOURCE_FAILED";
+    const retry = item.kind === "REQUEST_NOT_FINISHED";
     const problem =
-      item.kind === "SOURCE_FAILED" &&
-      item.what !== null &&
-      Object.hasOwn(sourceProblems, item.what)
+      source && item.what && Object.hasOwn(sourceProblems, item.what)
         ? (item.what as SourceProblem)
         : null;
-
-    const body = (
-      <>
-        {(first ||
-          item.kind !== "DECISION_OVERDUE" ||
-          companies.length > 1) && (
-          <div className="gm-between">
-            <div className="gm-row gm-wrap-row">
-              <span className="gm-badge" data-tone={tone}>
-                <Icon size={14} aria-hidden />
-                {first
-                  ? `${strings.now.oneThingFirst} · ${words.label}`
-                  : words.label}
-              </span>
-              {problem && <SourceProblemBadge value={problem} />}
-            </div>
-            {company && companies.length > 1 && (
-              <span className="gm-note">
-                {fill(strings.now.forCompany, { company })}
-              </span>
-            )}
-          </div>
+    const action =
+      compact && Object.hasOwn(t.quickAction, item.kind)
+        ? t.quickAction[item.kind as keyof typeof t.quickAction]
+        : words.action;
+    const label =
+      retry && item.what && Object.hasOwn(t.retryTask, item.what)
+        ? t.retryTask[item.what as keyof typeof t.retryTask]
+        : words.label;
+    const showCompany = company && companies.length > 1;
+    const Heading = first ? "h2" : "h3";
+    const actions = !source && (
+      <div className="gm-actions">
+        {item.kind === "SUGGESTION" && item.applicationId !== null && (
+          <Button
+            kind="quiet"
+            aria-label={t.turnDownAction + " · " + words.title}
+            onClick={() => setAsking({ kind: "TURN_DOWN", item })}
+          >
+            {t.turnDownAction}
+          </Button>
         )}
-        <Heading tabIndex={-1} data-now-kind={item.kind}>
-          {words.title}
-        </Heading>
-        {words.text &&
-          (words.byModel ? (
-            <div className="gm-list-item gm-unconfirmed gm-stack-sm">
-              <div className="gm-row gm-wrap-row">
-                <MakerBadge value="MODEL" />
-                <span className="gm-note">{strings.now.byModel}</span>
-              </div>
-              <p>{words.text}</p>
-            </div>
-          ) : (
-            <p>{words.text}</p>
-          ))}
-        {renderDates(item)}
-        {item.kind === "UNDO" && (
-          <p className="gm-note">{strings.now.noUndoHere}</p>
+        {item.kind === "MISSED_TO_EXPLAIN" && item.applicationId !== null && (
+          <Button
+            aria-label={
+              (first ? t.explainMissedTitle : t.explain) + " · " + words.title
+            }
+            onClick={() => setAsking({ kind: "EXPLAIN", item })}
+          >
+            {first ? t.explainMissedTitle : t.explain}
+          </Button>
         )}
-        <div className="gm-actions">
-          {item.kind === "SUGGESTION" && item.applicationId !== null && (
-            <Button onClick={() => setAsking({ kind: "TURN_DOWN", item })}>
-              {strings.now.turnDownAction}
-            </Button>
-          )}
-          {item.kind === "MISSED_TO_EXPLAIN" && item.applicationId !== null && (
-            <Button onClick={() => setAsking({ kind: "EXPLAIN", item })}>
-              {strings.now.explainMissedTitle}
-            </Button>
-          )}
-          {route && (
-            <Button
-              kind={first ? "primary" : "secondary"}
-              onClick={() => go(route)}
-            >
-              {words.action}
-              <ChevronRight size={16} aria-hidden />
-            </Button>
-          )}
-        </div>
-      </>
+        {route && (
+          <Button
+            kind={
+              first
+                ? "primary"
+                : item.kind === "MISSED_TO_EXPLAIN" || retry
+                  ? "quiet"
+                  : "secondary"
+            }
+            aria-label={action + " · " + words.title}
+            onClick={() => go(route)}
+          >
+            {action}
+            <ChevronRight size={15} aria-hidden />
+          </Button>
+        )}
+      </div>
     );
-
-    if (first) {
+    const title = (
+      <Heading tabIndex={-1} data-now-kind={item.kind}>
+        {words.title}
+      </Heading>
+    );
+    const maker = words.byModel && <MakerBadge value="MODEL" />;
+    if (first)
       return (
         <Panel key={item.key} className="gm-stack-sm gm-now-first">
-          {body}
+          <div className="gm-between">
+            <span className="gm-badge" data-tone={tone}>
+              <Icon size={14} aria-hidden />
+              {t.oneThingFirst} · {words.label}
+            </span>
+            {showCompany && (
+              <span className="gm-note">{fill(t.forCompany, { company })}</span>
+            )}
+          </div>
+          {title}
+          {maker}
+          {words.text && <p>{words.text}</p>}
+          {renderDates(item)}
+          {item.kind === "UNDO" && <p className="gm-note">{t.noUndoHere}</p>}
+          {actions}
         </Panel>
       );
-    }
+
+    const dateOnly =
+      item.kind === "EVIDENCE_EXPIRING" ||
+      item.kind === "DECISION_OVERDUE" ||
+      item.kind === "SUGGESTION" ||
+      item.what === "DECIDE_BY" ||
+      (item.kind === "MISSED_TO_EXPLAIN" && !item.timeKnown);
+    const dateLabel =
+      item.kind === "EVIDENCE_EXPIRING"
+        ? item.what === "EXPIRED"
+          ? t.expiredOn
+          : t.fileExpires
+        : item.kind === "MISSED_TO_EXPLAIN"
+          ? t.missedOn
+          : t.reviewDeadline;
+    const detail =
+      retry && label !== words.label
+        ? item.at
+          ? fill(t.words.askedAt, { at: formatDayTime(item.at) })
+          : null
+        : (item.kind === "EVIDENCE_EXPIRING" && item.what !== "EXPIRED") ||
+            item.kind === "DECISION_OVERDUE" ||
+            item.what === "DECIDE_BY"
+          ? null
+          : words.text;
+
     return (
-      <article key={item.key} className="gm-list-item gm-stack-sm gm-now-task">
-        {body}
+      <article key={item.key} className="gm-queue-row">
+        <div className="gm-row-copy">
+          <div className="gm-row gm-wrap-row gm-task-meta">
+            {source && problem ? (
+              <SourceProblemBadge value={problem} />
+            ) : (
+              <span className="gm-task-kind" data-tone={tone}>
+                <Icon size={14} aria-hidden />
+                {label}
+              </span>
+            )}
+            {maker}
+            {showCompany && <span className="gm-note">{company}</span>}
+          </div>
+          {title}
+          {detail && <p className="gm-note">{detail}</p>}
+          {item.dueAt &&
+            (dateOnly ? (
+              <div className="gm-row gm-wrap-row gm-note">
+                <span>
+                  {dateLabel} {formatDay(item.dueAt)}
+                </span>
+                {item.daysLeft != null && (
+                  <strong className="gm-days" data-late={item.daysLeft < 0}>
+                    {daysText(item.daysLeft)}
+                  </strong>
+                )}
+              </div>
+            ) : (
+              renderDates(item)
+            ))}
+          {item.kind === "UNDO" && <p className="gm-note">{t.noUndoHere}</p>}
+        </div>
+        {actions}
       </article>
     );
   }
@@ -446,114 +511,127 @@ export function NowScreen({
               questions={shortcut("QUESTION")}
             />
           )}
-          {layout.first ? (
-            <OverviewFocus dates={dates}>
-              {renderItem(layout.first, true)}
-            </OverviewFocus>
-          ) : needsCompany ? (
-            <Panel className="gm-stack">
-              <h2>{strings.firstRun.companyTitle}</h2>
-              <p>{strings.firstRun.companyNote}</p>
-              <div>
-                <Button
-                  kind="primary"
-                  onClick={() => go({ screen: "company", companyId: null })}
+          <OverviewFocus
+            dates={dates}
+            aside={
+              <>
+                {layout.watchNotRun && (
+                  <Callout
+                    tone="amber"
+                    role="status"
+                    icon={<Clock3 size={18} aria-hidden />}
+                    title={strings.now.kinds.WATCH_NOT_RUN}
+                    action={
+                      <Button onClick={() => go({ screen: "settings" })}>
+                        {strings.now.openSettingsAction}
+                      </Button>
+                    }
+                  >
+                    {watchText(layout.watchNotRun)}
+                  </Callout>
+                )}
+
+                {layout.aiLimit && (
+                  <Callout
+                    tone="amber"
+                    icon={<Euro size={18} aria-hidden />}
+                    title={strings.now.aiLimitTitle}
+                    action={
+                      <Button onClick={() => go({ screen: "settings" })}>
+                        {strings.now.openSettingsAction}
+                      </Button>
+                    }
+                  >
+                    {strings.now.aiLimitNote}
+                  </Callout>
+                )}
+
+                {groups && (
+                  <QueueGroup
+                    title={strings.now.retries}
+                    count={groups.retries.length}
+                  >
+                    {groups.retries.map((item) => renderItem(item))}
+                  </QueueGroup>
+                )}
+                <QueueGroup
+                  title={strings.now.sourceIssues}
+                  count={layout.failedSources.length}
+                  action={
+                    <Button
+                      kind="quiet"
+                      onClick={() => go({ screen: "settings" })}
+                    >
+                      {strings.now.settingsLink}
+                    </Button>
+                  }
                 >
-                  {strings.firstRun.companyAction}
-                  <ChevronRight size={16} aria-hidden />
-                </Button>
-              </div>
-            </Panel>
-          ) : (
+                  {layout.failedSources.map((item) => renderItem(item))}
+                </QueueGroup>
+              </>
+            }
+          >
+            {layout.first ? (
+              renderItem(layout.first, true)
+            ) : needsCompany ? (
+              <Panel className="gm-stack">
+                <h2>{strings.firstRun.companyTitle}</h2>
+                <p>{strings.firstRun.companyNote}</p>
+                <div>
+                  <Button
+                    kind="primary"
+                    onClick={() => go({ screen: "company", companyId: null })}
+                  >
+                    {strings.firstRun.companyAction}
+                    <ChevronRight size={16} aria-hidden />
+                  </Button>
+                </div>
+              </Panel>
+            ) : (
+              !query.problem &&
+              layout.count === 0 && (
+                <Callout
+                  tone="green"
+                  icon={<CircleCheck size={18} aria-hidden />}
+                  title={strings.now.nothingFirstTitle}
+                >
+                  {strings.now.nothingFirstBody}
+                </Callout>
+              )
+            )}
+
+            {groups && (
+              <>
+                <QueueGroup
+                  title={strings.now.decisions}
+                  count={groups.decisions.length}
+                >
+                  {groups.decisions.map((item) => renderItem(item))}
+                </QueueGroup>
+                <QueueGroup
+                  title={strings.now.followUp}
+                  count={groups.followUp.length}
+                >
+                  {groups.followUp.map((item) => renderItem(item))}
+                </QueueGroup>
+              </>
+            )}
+          </OverviewFocus>
+          {!setup &&
             !query.problem &&
-            layout.count === 0 && (
-              <Callout
-                tone="green"
-                icon={<CircleCheck size={18} aria-hidden />}
-                title={strings.now.nothingFirstTitle}
-              >
-                {strings.now.nothingFirstBody}
-              </Callout>
-            )
-          )}
-
-          {layout.overdue.length > 0 && (
-            <section className="gm-stack-sm">
-              <h2>{strings.now.overdueHeading}</h2>
-              {layout.overdue.map((item) => renderItem(item))}
-            </section>
-          )}
-
-          {layout.watchNotRun && (
-            <Callout
-              tone="amber"
-              role="status"
-              icon={<Clock3 size={18} aria-hidden />}
-              title={strings.now.kinds.WATCH_NOT_RUN}
-              action={
-                <Button onClick={() => go({ screen: "settings" })}>
-                  {strings.now.openSettingsAction}
-                </Button>
-              }
-            >
-              {watchText(layout.watchNotRun)}
-            </Callout>
-          )}
-
-          {layout.aiLimit && (
-            <Callout
-              tone="amber"
-              icon={<Euro size={18} aria-hidden />}
-              title={strings.now.aiLimitTitle}
-              action={
-                <Button onClick={() => go({ screen: "settings" })}>
-                  {strings.now.openSettingsAction}
-                </Button>
-              }
-            >
-              {strings.now.aiLimitNote}
-            </Callout>
-          )}
-
-          {layout.sections.map((section) => (
-            <section key={section.kind} className="gm-stack-sm">
-              <h2>{sectionTitle(section.kind)}</h2>
-              {section.kind === "SUGGESTION" && (
-                <p className="gm-note">{strings.now.suggestionsLimitNote}</p>
-              )}
-              {section.items.map((item) => renderItem(item))}
-            </section>
-          ))}
-
-          {!setup && !suggesting && (
-            <p className="gm-note">{strings.now.suggestionsOff}</p>
-          )}
-
-          {layout.failedSources.length > 0 ? (
-            <Panel className="gm-stack">
-              <div className="gm-between">
-                <div className="gm-row">
-                  <WifiOff size={18} aria-hidden />
-                  <h2>{strings.now.failedSources}</h2>
+            (!suggesting || !layout.failedSources.length) && (
+              <footer className="gm-between gm-now-footer">
+                <div className="gm-note">
+                  {!suggesting && <p>{strings.now.suggestionsOff}</p>}
+                  {!layout.failedSources.length && (
+                    <p>{strings.now.noFailedSources}</p>
+                  )}
                 </div>
                 <Button kind="quiet" onClick={() => go({ screen: "settings" })}>
                   {strings.now.openSettingsAction}
                 </Button>
-              </div>
-              <p className="gm-note">{strings.now.failedSourcesNote}</p>
-              {layout.failedSources.map((item) => renderItem(item))}
-            </Panel>
-          ) : (
-            !setup &&
-            !query.problem && (
-              <div className="gm-between">
-                <span className="gm-note">{strings.now.noFailedSources}</span>
-                <Button kind="quiet" onClick={() => go({ screen: "settings" })}>
-                  {strings.now.openSettingsAction}
-                </Button>
-              </div>
-            )
-          )}
+              </footer>
+            )}
         </>
       )}
 

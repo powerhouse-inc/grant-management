@@ -69,32 +69,66 @@ export function OverviewTotals({
   );
 }
 
-/** Keep the priority task first in both reading and keyboard order. */
+export function QueueGroup({
+  title,
+  count,
+  children,
+  action,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  if (count === 0) return null;
+  return (
+    <section className="gm-queue">
+      <header>
+        <h2>
+          {title} <span>{count}</span>
+        </h2>
+        {action}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** Keep the action list first in reading order, independent of the height of the agenda. */
 export function OverviewFocus({
   dates,
   children,
+  aside,
 }: {
   dates: Upcoming[];
   children: ReactNode;
+  aside?: ReactNode;
 }) {
-  if (!dates.length) return <>{children}</>;
   return (
     <div className="gm-focus-grid">
-      {children}
-      <section className="gm-agenda">
-        <h2 className="gm-row">
-          <CalendarDays size={18} aria-hidden />
-          {t.comingUp}
-        </h2>
-        {dates.slice(0, 3).map((date) => (
-          <button type="button" key={date.id} onClick={date.open}>
-            <span className="gm-agenda-date">{date.when}</span>
-            <strong>{date.title}</strong>
-            <span className="gm-note">{date.kind}</span>
-            <ChevronRight size={16} aria-hidden />
-          </button>
-        ))}
-      </section>
+      <div className="gm-work-column">{children}</div>
+      {(dates.length > 0 || aside) && (
+        <aside className="gm-info-column">
+          {dates.length > 0 && (
+            <section className="gm-agenda">
+              <h2 className="gm-row">
+                <CalendarDays size={17} aria-hidden />
+                {t.comingUp}
+              </h2>
+              {dates.slice(0, 3).map((date) => (
+                <button type="button" key={date.id} onClick={date.open}>
+                  <strong>{date.title}</strong>
+                  <span className="gm-note">
+                    {date.kind} · {date.when}
+                  </span>
+                  <ChevronRight size={16} aria-hidden />
+                </button>
+              ))}
+            </section>
+          )}
+          {aside}
+        </aside>
+      )}
     </div>
   );
 }

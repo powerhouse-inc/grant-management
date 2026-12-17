@@ -591,49 +591,151 @@
   right: var(--gm-3);
   bottom: var(--gm-4);
 }
+
 .grant-management .gm-focus-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: var(--gm-5);
+  grid-template-columns: minmax(0, 1.52fr) minmax(0, 1fr);
+  gap: var(--gm-8);
   align-items: start;
 }
-.grant-management .gm-focus-grid > .gm-panel {
+.grant-management .gm-focus-grid:not(:has(.gm-info-column > *)),
+.grant-management .gm-focus-grid:has(.gm-work-column:empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.grant-management :is(.gm-info-column, .gm-work-column):empty {
+  display: none;
+}
+.grant-management :is(.gm-info-column, .gm-work-column) {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gm-5);
+  container-type: inline-size;
+}
+.grant-management .gm-work-column > .gm-panel {
   gap: var(--gm-3);
 }
 .grant-management .gm-focus-grid .gm-actions {
   margin-top: 0;
 }
-.grant-management .gm-agenda {
-  min-width: 0;
-}
+.grant-management .gm-queue header,
 .grant-management .gm-agenda h2 {
+  min-height: 36px;
+  border-bottom: 1px solid var(--gm-line);
+  display: flex;
+  align-items: center;
+  padding-bottom: var(--gm-2);
+}
+.grant-management .gm-queue header {
+  justify-content: space-between;
+  gap: var(--gm-2);
+  flex-wrap: wrap;
+}
+.grant-management :is(.gm-queue, .gm-agenda) h2 {
   font-size: var(--gm-lead);
-  padding: var(--gm-1) var(--gm-2) var(--gm-3);
+}
+.grant-management .gm-queue h2 span {
+  display: inline-block;
+  vertical-align: middle;
+  background: var(--gm-soft);
+  border-radius: var(--gm-radius-sm);
+  font-size: var(--gm-caption);
+  min-width: 22px;
+  text-align: center;
+  padding: 2px 6px;
+  margin-left: var(--gm-1);
+}
+.grant-management .gm-queue-row {
+  display: flex;
+  gap: var(--gm-3);
+  padding: var(--gm-3) 0;
+  align-items: center;
+  justify-content: space-between;
+}
+.grant-management .gm-queue-row + .gm-queue-row,
+.grant-management .gm-agenda button + button {
+  border-top: 1px solid var(--gm-line);
+}
+.grant-management .gm-row-copy {
+  min-width: 0;
+  display: grid;
+  gap: var(--gm-1);
+}
+.grant-management .gm-row-copy h3 {
+  font-size: var(--gm-body);
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+.grant-management .gm-task-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 560;
+  font-size: var(--gm-caption);
+}
+.grant-management .gm-task-meta {
+  font-size: var(--gm-caption);
+}
+.grant-management .gm-days {
+  color: var(--gm-muted);
+  font-weight: 560;
+}
+.grant-management .gm-days[data-late="true"] {
+  color: var(--gm-red);
+}
+.grant-management .gm-queue .gm-btn {
+  font-size: var(--gm-small);
+  min-height: 34px;
+  padding: 6px 10px;
+}
+.grant-management .gm-queue-row > .gm-actions {
+  flex: none;
+  max-width: 145px;
+  gap: var(--gm-1);
+}
+.grant-management .gm-queue .gm-btn[data-kind="quiet"] {
+  color: var(--gm-link);
+  padding-inline: var(--gm-1);
 }
 .grant-management .gm-agenda button {
-  text-align: left;
-  width: 100%;
   display: grid;
+  align-items: center;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--gm-1) var(--gm-2);
-  padding: var(--gm-3) var(--gm-2);
-  border-top: 1px solid var(--gm-line);
-  font-size: var(--gm-small);
+  width: 100%;
+  text-align: left;
+  padding: var(--gm-3) 0;
 }
 .grant-management .gm-agenda strong {
-  font-weight: 640;
+  font-weight: 620;
   font-size: var(--gm-body);
 }
 .grant-management .gm-agenda button svg {
   grid-column: 2;
-  grid-row: 1/4;
-  align-self: center;
+  grid-row: 1/3;
   color: var(--gm-muted);
 }
-.grant-management .gm-agenda-date {
-  color: var(--gm-muted);
-  font-weight: 620;
+.grant-management .gm-agenda .gm-note {
   font-variant-numeric: tabular-nums;
+}
+@container (max-width:440px) {
+  .grant-management .gm-queue-row {
+    flex-wrap: wrap;
+    gap: var(--gm-2);
+  }
+  .grant-management .gm-queue-row > .gm-actions {
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+  .grant-management .gm-queue-row > .gm-actions > .gm-btn {
+    flex: 0 1 auto;
+  }
+}
+@media (pointer: coarse) {
+  .grant-management .gm-queue .gm-btn {
+    min-height: 44px;
+  }
 }
 .grant-management :is(button.gm-total, .gm-agenda button):hover {
   background: var(--gm-rail);

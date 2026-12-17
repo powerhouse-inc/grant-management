@@ -1,4 +1,5 @@
 import {
+  QueueGroup,
   OverviewTotals,
   OverviewFocus,
 } from "../editors/grant-management/ui/overview.js";
@@ -23,7 +24,6 @@ import {
   Upload,
   UserCheck,
   Users,
-  WifiOff,
 } from "lucide-react";
 import {
   AiRuleBadge,
@@ -1756,7 +1756,90 @@ export function Screens({
             open: jump("#gm-questions"),
           }}
         />
-        <OverviewFocus dates={dates}>
+        <OverviewFocus
+          dates={dates}
+          aside={
+            <>
+              <QueueGroup
+                title={strings.now.sourceIssues}
+                count={failedSources.length}
+                action={
+                  <Button kind="quiet" onClick={() => navigate("Settings")}>
+                    {strings.now.settingsLink}
+                  </Button>
+                }
+              >
+                {failedSources.map((src) => (
+                  <article key={src.id} className="gm-queue-row">
+                    <div className="gm-row-copy">
+                      <div>
+                        {src.problem && (
+                          <SourceProblemBadge value={src.problem} />
+                        )}
+                      </div>
+                      <h3>{src.name}</h3>
+                      <p className="gm-note">
+                        {src.problemDetail} · {strings.now.lastWorked}{" "}
+                        {src.lastWorked}
+                      </p>
+                    </div>
+                  </article>
+                ))}
+              </QueueGroup>
+              {/* AI Spending Limit Reached */}
+              {aiLimitReached && (
+                <Callout
+                  tone="amber"
+                  icon={<Euro size={18} aria-hidden />}
+                  title={`${strings.now.aiLimitTitle} (${euros(state.aiSpentThisMonth)} of ${euros(state.aiMonthlyLimit)})`}
+                  action={
+                    <Button onClick={() => navigate("Settings")}>
+                      {strings.now.openSettingsAction}
+                    </Button>
+                  }
+                >
+                  {strings.now.aiLimitNote}
+                </Callout>
+              )}
+
+              {/* Undo made another way */}
+              {!state.externalUndoReviewed && (
+                <Callout
+                  tone="purple"
+                  icon={<ShieldAlert size={18} aria-hidden />}
+                  title={strings.now.externalUndoTitle}
+                  action={
+                    <div className="gm-row">
+                      <Button onClick={() => openApplication("APP-2027-01")}>
+                        {strings.common.open}
+                      </Button>
+                      <Button
+                        kind="quiet"
+                        onClick={() => {
+                          setState((prev) => ({
+                            ...prev,
+                            externalUndoReviewed: true,
+                          }));
+                          setNotice(
+                            "External revision-history undo marked reviewed.",
+                          );
+                        }}
+                      >
+                        {strings.now.markReviewedAction}
+                      </Button>
+                    </div>
+                  }
+                >
+                  {strings.now.externalUndoNote} Affected item:{" "}
+                  <strong>
+                    Coastal Microgrid Resilience Pilot — Work package budget
+                  </strong>{" "}
+                  (16 Dec 2026).
+                </Callout>
+              )}
+            </>
+          }
+        >
           {/* ONE THING FIRST — Overdue decision stays pinned at the top */}
           {pinnedOverdue ? (
             <Panel className="gm-stack">
@@ -1808,98 +1891,59 @@ export function Screens({
               requests and open questions below.
             </Callout>
           )}
-        </OverviewFocus>
-        {/* AI Spending Limit Reached */}
-        {aiLimitReached && (
-          <Callout
-            tone="amber"
-            icon={<Euro size={18} aria-hidden />}
-            title={`${strings.now.aiLimitTitle} (${euros(state.aiSpentThisMonth)} of ${euros(state.aiMonthlyLimit)})`}
-            action={
-              <Button onClick={() => navigate("Settings")}>
-                {strings.now.openSettingsAction}
-              </Button>
-            }
-          >
-            {strings.now.aiLimitNote}
-          </Callout>
-        )}
 
-        {/* Undo made another way */}
-        {!state.externalUndoReviewed && (
-          <Callout
-            tone="purple"
-            icon={<ShieldAlert size={18} aria-hidden />}
-            title={strings.now.externalUndoTitle}
-            action={
-              <div className="gm-row">
-                <Button onClick={() => openApplication("APP-2027-01")}>
-                  {strings.common.open}
-                </Button>
-                <Button
-                  kind="quiet"
-                  onClick={() => {
-                    setState((prev) => ({
-                      ...prev,
-                      externalUndoReviewed: true,
-                    }));
-                    setNotice(
-                      "External revision-history undo marked reviewed.",
-                    );
-                  }}
-                >
-                  {strings.now.markReviewedAction}
-                </Button>
-              </div>
-            }
+          <QueueGroup
+            title={strings.now.decisions}
+            count={activeSuggestions.length + unconfirmedResults.length}
           >
-            {strings.now.externalUndoNote} Affected item:{" "}
-            <strong>
-              Coastal Microgrid Resilience Pilot — Work package budget
-            </strong>{" "}
-            (16 Dec 2026).
-          </Callout>
-        )}
-
-        {/* Funder Requests */}
-        {funderRequestApps.length > 0 && (
-          <section className="gm-stack-sm">
-            <h2 id="gm-requests" tabIndex={-1}>
-              {strings.now.funderRequests}
-            </h2>
-            {funderRequestApps.map((app) => (
-              <Panel key={app.id} className="gm-stack-sm">
-                <div className="gm-between">
+            {activeSuggestions.map((sug) => (
+              <article key={sug.id} className="gm-queue-row">
+                <div className="gm-row-copy">
                   <div className="gm-row gm-wrap-row">
-                    <StageBadge value={app.stage} role={app.role} />
-                    <h3>{app.title}</h3>
+                    <span className="gm-task-kind" data-tone="purple">
+                      <Sparkles size={14} aria-hidden />
+                      {strings.now.kinds.SUGGESTION}
+                    </span>
+                    <AiRuleBadge value={sug.aiRule} />
                   </div>
-                  <span className="gm-note">
-                    {app.funder} · Received {app.funderRequest?.receivedDate}
-                  </span>
+                  <div className="gm-between">
+                    <div className="gm-row gm-wrap-row">
+                      <h3>{sug.title}</h3>
+                    </div>
+                    <span className="gm-note">
+                      {sug.source} · {strings.common.seenOn} {sug.dateSeen}
+                    </span>
+                  </div>
+                  <p>
+                    {sug.funder} · For <strong>{sug.companyName}</strong> · Own
+                    share{" "}
+                    <span className="gm-money">{euros(sug.ownShare)}</span> of{" "}
+                    <span className="gm-money">{euros(sug.totalCost)}</span>
+                  </p>
+                  <p className="gm-note">{sug.whySuggested}</p>
+                  <DeadlineDisplay deadline={sug.deadline} compact />
                 </div>
-                <p>{app.funderRequest?.summary}</p>
-                {app.funderRequest && (
-                  <DeadlineDisplay deadline={app.funderRequest.deadline} />
-                )}
                 <div className="gm-actions">
                   <Button
-                    kind="primary"
-                    onClick={() => openApplication(app.id)}
+                    kind="quiet"
+                    onClick={() => {
+                      setTurnDownTarget(sug);
+                      setTurnDownReason("");
+                    }}
                   >
-                    {strings.now.answerQuestionAction}
-                    <ChevronRight size={16} aria-hidden />
+                    {strings.now.turnDownAction}
                   </Button>
+                  {sug.callId && (
+                    <Button
+                      kind="secondary"
+                      onClick={() => openCall(sug.callId!)}
+                    >
+                      {strings.common.open}
+                    </Button>
+                  )}
                 </div>
-              </Panel>
+              </article>
             ))}
-          </section>
-        )}
-
-        {/* Proposed Results (unconfirmed) */}
-        {unconfirmedResults.length > 0 && (
-          <section className="gm-stack-sm">
-            <h2>{strings.now.proposedResults}</h2>
             {unconfirmedResults.map((res) => (
               <Panel key={res.id} unconfirmed className="gm-stack-sm">
                 <div className="gm-between">
@@ -1921,7 +1965,7 @@ export function Screens({
                 <SourceCitation citation={res.citation} />
                 <div className="gm-actions">
                   <Button
-                    kind="primary"
+                    kind="secondary"
                     onClick={() => {
                       setState((prev) => ({
                         ...prev,
@@ -1946,218 +1990,110 @@ export function Screens({
                 </div>
               </Panel>
             ))}
-          </section>
-        )}
-
-        {/* Questions & Deadlines & Expiring Evidence & Missed Grants */}
-        <div className="gm-grid-two">
-          <Panel className="gm-stack-sm">
-            <h2 id="gm-questions" tabIndex={-1}>
-              {strings.now.openQuestions}
-            </h2>
-            {openQuestions.length === 0 ? (
-              <p className="gm-note">No unanswered questions right now.</p>
-            ) : (
-              openQuestions.map(({ app, row }) => (
-                <div key={row.id} className="gm-list-item gm-stack-sm">
-                  <div className="gm-between">
-                    <strong>{app.title}</strong>
-                    <span className="gm-note">For {row.question?.askedOf}</span>
-                  </div>
-                  <p>{row.question?.prompt}</p>
-                  <div className="gm-actions">
-                    <Button
-                      kind="primary"
-                      onClick={() => openApplication(app.id)}
-                    >
-                      {strings.now.answerQuestionAction}
-                    </Button>
-                  </div>
-                </div>
-              ))
-            )}
-          </Panel>
-
-          <Panel className="gm-stack-sm">
-            <h2>{strings.now.upcomingDeadlines}</h2>
-            {state.applications
-              .filter((a) => a.stage === "PREPARING" || a.stage === "SUBMITTED")
-              .map((app) => (
-                <div key={app.id} className="gm-list-item gm-stack-sm">
-                  <div className="gm-between">
-                    <strong>{app.title}</strong>
-                    <StageBadge value={app.stage} role={app.role} />
-                  </div>
-                  <DeadlineDisplay deadline={app.deadline} compact />
-                  <div className="gm-actions">
-                    <Button onClick={() => openApplication(app.id)}>
-                      {strings.common.open}
-                    </Button>
-                  </div>
-                </div>
-              ))}
-          </Panel>
-        </div>
-
-        <div className="gm-grid-two">
-          <Panel className="gm-stack-sm">
-            <h2>{strings.now.expiringEvidence}</h2>
-            {expiringFiles.length === 0 ? (
-              <p className="gm-note">
-                No certificates expiring within 30 days.
-              </p>
-            ) : (
-              expiringFiles.map(({ company, file }) => (
-                <div key={file.id} className="gm-list-item gm-stack-sm">
-                  <div className="gm-between">
-                    <EvidenceKindBadge value={file.kind} />
-                    <span className="gm-badge" data-tone="amber">
-                      <Clock3 size={14} aria-hidden />
-                      Expires {file.expires}
-                    </span>
-                  </div>
-                  <strong>{file.name}</strong>
+          </QueueGroup>
+          <QueueGroup
+            title={strings.now.followUp}
+            count={
+              funderRequestApps.length +
+              openQuestions.length +
+              expiringFiles.length +
+              openMissed.length
+            }
+          >
+            {funderRequestApps.map((app, i) => (
+              <article key={app.id} className="gm-queue-row">
+                <div className="gm-row-copy">
+                  <span className="gm-task-kind" data-tone="purple">
+                    {strings.now.kinds.FUNDER_REQUEST}
+                  </span>
+                  <h3 id={i === 0 ? "gm-requests" : undefined} tabIndex={-1}>
+                    {app.title}
+                  </h3>
                   <p className="gm-note">
-                    {company.name} · Issued {file.issued}
+                    {app.funder} · {app.funderRequest?.summary}
                   </p>
-                  <div className="gm-actions">
-                    <Button
-                      onClick={() => {
-                        setState((prev) => ({
-                          ...prev,
-                          activeCompanyId: company.id,
-                        }));
-                        navigate("Company");
-                      }}
-                    >
-                      {strings.now.openCompanyAction}
-                    </Button>
-                  </div>
+                  {app.funderRequest && (
+                    <DeadlineDisplay
+                      deadline={app.funderRequest.deadline}
+                      compact
+                    />
+                  )}
                 </div>
-              ))
-            )}
-          </Panel>
-
-          <Panel className="gm-stack-sm">
-            <h2>{strings.now.missedGrants}</h2>
-            {openMissed.length === 0 ? (
-              <p className="gm-note">
-                All missed grants have an explanation recorded.
-              </p>
-            ) : (
-              openMissed.map((m) => (
-                <div key={m.id} className="gm-list-item gm-stack-sm">
-                  <div className="gm-between">
-                    <strong>{m.title}</strong>
-                    <StageBadge value="MISSED" />
-                  </div>
+                <div className="gm-actions">
+                  <Button onClick={() => openApplication(app.id)}>
+                    {strings.now.quickAction.FUNDER_REQUEST}
+                  </Button>
+                </div>
+              </article>
+            ))}
+            {openQuestions.map(({ app, row }, i) => (
+              <article key={app.id + row.id} className="gm-queue-row">
+                <div className="gm-row-copy">
+                  <span className="gm-task-kind" data-tone="blue">
+                    {strings.now.kinds.QUESTION} · {row.question?.askedOf}
+                  </span>
+                  <h3 id={i === 0 ? "gm-questions" : undefined} tabIndex={-1}>
+                    {app.title}
+                  </h3>
+                  <p className="gm-note">{row.question?.prompt}</p>
+                </div>
+                <div className="gm-actions">
+                  <Button onClick={() => openApplication(app.id)}>
+                    {strings.now.quickAction.QUESTION}
+                  </Button>
+                </div>
+              </article>
+            ))}
+            {openMissed.map((m) => (
+              <article key={m.id} className="gm-queue-row">
+                <div className="gm-row-copy">
+                  <span className="gm-task-kind" data-tone="red">
+                    {strings.now.kinds.MISSED_TO_EXPLAIN}
+                  </span>
+                  <h3>{m.title}</h3>
                   <p className="gm-note">
-                    {m.funder} · Closed {m.closedDate}
+                    {m.funder} · {strings.now.missedOn} {m.closedDate}
                   </p>
-                  <div className="gm-actions">
-                    <Button
-                      onClick={() => {
-                        setMissedTarget(m);
-                        setMissedReason("");
-                      }}
-                    >
-                      {strings.now.explainMissedTitle}
-                    </Button>
-                  </div>
                 </div>
-              ))
-            )}
-          </Panel>
-        </div>
-
-        {/* Suggested calls (at most five) */}
-        <Panel className="gm-stack">
-          <div className="gm-between">
-            <div>
-              <h2>{strings.now.suggestions}</h2>
-              <p className="gm-note">{strings.now.suggestionsLimitNote}</p>
-            </div>
-            <span className="gm-note">
-              Showing {activeSuggestions.length} of at most 5
-            </span>
-          </div>
-          {activeSuggestions.length === 0 ? (
-            <p className="gm-note">No remaining suggestions in this list.</p>
-          ) : (
-            <div className="gm-stack-sm">
-              {activeSuggestions.map((sug) => (
-                <article
-                  key={sug.id}
-                  className="gm-list-item gm-unconfirmed gm-stack-sm"
-                >
-                  <div className="gm-between">
-                    <div className="gm-row gm-wrap-row">
-                      <h3>{sug.title}</h3>
-                      <AiRuleBadge value={sug.aiRule} />
-                    </div>
-                    <span className="gm-note">
-                      {sug.source} · {strings.common.seenOn} {sug.dateSeen}
-                    </span>
-                  </div>
-                  <p>
-                    {sug.funder} · For <strong>{sug.companyName}</strong> · Own
-                    share{" "}
-                    <span className="gm-money">{euros(sug.ownShare)}</span> of{" "}
-                    <span className="gm-money">{euros(sug.totalCost)}</span>
-                  </p>
-                  <p className="gm-note">{sug.whySuggested}</p>
-                  <DeadlineDisplay deadline={sug.deadline} compact />
-                  <div className="gm-actions">
-                    <Button
-                      onClick={() => {
-                        setTurnDownTarget(sug);
-                        setTurnDownReason("");
-                      }}
-                    >
-                      {strings.now.turnDownAction}
-                    </Button>
-                    {sug.callId && (
-                      <Button
-                        kind="primary"
-                        onClick={() => openCall(sug.callId!)}
-                      >
-                        {strings.common.open}
-                      </Button>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </Panel>
-
-        {/* Failed sources — ALWAYS stays visible */}
-        <Panel className="gm-stack">
-          <div className="gm-between">
-            <div className="gm-row">
-              <WifiOff size={18} aria-hidden />
-              <h2>{strings.now.failedSources}</h2>
-            </div>
-            <Button kind="quiet" onClick={() => navigate("Settings")}>
-              {strings.now.openSettingsAction}
-            </Button>
-          </div>
-          <p className="gm-note">{strings.now.failedSourcesNote}</p>
-          {failedSources.map((src) => (
-            <div key={src.id} className="gm-list-item gm-stack-sm">
-              <div className="gm-between">
-                <strong>{src.name}</strong>
-                {src.problem && <SourceProblemBadge value={src.problem} />}
-              </div>
-              <p className="gm-note">
-                {src.problemDetail} ·{" "}
-                <strong>
-                  {strings.now.lastWorked}: {src.lastWorked}
-                </strong>
-              </p>
-            </div>
-          ))}
-        </Panel>
+                <div className="gm-actions">
+                  <Button
+                    onClick={() => {
+                      setMissedTarget(m);
+                      setMissedReason("");
+                    }}
+                  >
+                    {strings.now.explain}
+                  </Button>
+                </div>
+              </article>
+            ))}
+            {expiringFiles.map(({ company, file }) => (
+              <article key={file.id} className="gm-queue-row">
+                <div className="gm-row-copy">
+                  <span className="gm-task-kind" data-tone="amber">
+                    <Clock3 size={14} aria-hidden />
+                    {strings.now.fileExpires} {file.expires}
+                  </span>
+                  <h3>{file.name}</h3>
+                  <p className="gm-note">{company.name}</p>
+                </div>
+                <div className="gm-actions">
+                  <Button
+                    onClick={() => {
+                      setState((prev) => ({
+                        ...prev,
+                        activeCompanyId: company.id,
+                      }));
+                      navigate("Company");
+                    }}
+                  >
+                    {strings.now.quickAction.EVIDENCE_EXPIRING}
+                  </Button>
+                </div>
+              </article>
+            ))}
+          </QueueGroup>
+        </OverviewFocus>
       </div>
     );
   }

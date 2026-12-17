@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SECTION_ORDER, arrangeNow } from "../arrange.js";
+import { SECTION_ORDER, arrangeNow, workGroups } from "../arrange.js";
 import { ALL_KINDS, item } from "./item.js";
 
 describe("arrangeNow", () => {
@@ -98,4 +98,74 @@ describe("arrangeNow", () => {
     expect(shown.length).toBe(items.length - single.length);
     expect(layout.count).toBe(items.length);
   });
+});
+
+it("groups overdue decisions first and routes sections to decisions, follow-up and retries", () => {
+  const first = item("SUGGESTION", { applicationId: "first" });
+  const overdueA = item("DECISION_OVERDUE", { applicationId: "overdue-a" });
+  const overdueB = item("DECISION_OVERDUE", { applicationId: "overdue-b" });
+  const decideBy = item("DEADLINE", {
+    applicationId: "decide-by",
+    what: "DECIDE_BY",
+  });
+  const proposed = item("PROPOSED_RESULT", { applicationId: "proposed" });
+  const suggestion = item("SUGGESTION", { applicationId: "suggestion" });
+  const question = item("QUESTION", { applicationId: "question" });
+  const deadline = item("DEADLINE", { applicationId: "other-deadline" });
+  const review = item("REVIEW_STOPPED", { applicationId: "review" });
+  const unfinished = item("REQUEST_NOT_FINISHED", {
+    applicationId: "unfinished",
+  });
+  const funder = item("FUNDER_REQUEST", { applicationId: "funder" });
+  const watch = item("WATCH_NOT_RUN");
+  const limit = item("AI_LIMIT_REACHED");
+  const failed = item("SOURCE_FAILED", { documentId: "failed" });
+  const groups = workGroups(
+    arrangeNow([
+      first,
+      suggestion,
+      decideBy,
+      proposed,
+      review,
+      question,
+      overdueA,
+      unfinished,
+      deadline,
+      overdueB,
+      funder,
+      watch,
+      limit,
+      failed,
+    ]),
+  );
+  const all = [...groups.decisions, ...groups.followUp, ...groups.retries];
+  expect(groups.decisions.slice(0, 2)).toEqual([overdueA, overdueB]);
+  expect(new Set(groups.decisions)).toEqual(
+    new Set([overdueA, overdueB, decideBy, proposed, suggestion]),
+  );
+  expect(new Set(groups.followUp)).toEqual(
+    new Set([deadline, question, funder]),
+  );
+  expect(new Set(groups.retries)).toEqual(new Set([review, unfinished]));
+  expect(all).not.toContain(first);
+  expect(all).not.toContain(watch);
+  expect(all).not.toContain(limit);
+  expect(all).not.toContain(failed);
+});
+
+it("places every remaining work item in exactly one group without loss", () => {
+  const items = ALL_KINDS.flatMap((kind, index) => [
+    item(kind, { documentId: `a-${index}` }),
+    item(kind, { documentId: `b-${index}` }),
+  ]);
+  const layout = arrangeNow(items);
+  const groups = workGroups(layout);
+  const grouped = [...groups.decisions, ...groups.followUp, ...groups.retries];
+  const expected = [
+    ...layout.overdue,
+    ...layout.sections.flatMap((section) => section.items),
+  ];
+  expect(grouped).toHaveLength(expected.length);
+  expect(new Set(grouped)).toEqual(new Set(expected));
+  expect(new Set(grouped).size).toBe(grouped.length);
 });

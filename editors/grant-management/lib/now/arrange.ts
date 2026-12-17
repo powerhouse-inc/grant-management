@@ -62,3 +62,29 @@ export function arrangeNow(items: readonly GrantsNowItem[]): NowLayout {
     count: items.length,
   };
 }
+
+/** One home for each outstanding task. The first task and service notices stand alone. */
+export function workGroups(layout: NowLayout) {
+  const decisions = [...layout.overdue];
+  const followUp: GrantsNowItem[] = [];
+  const retries: GrantsNowItem[] = [];
+  for (const section of layout.sections) {
+    for (const item of section.items) {
+      if (
+        item.kind === "REQUEST_NOT_FINISHED" ||
+        item.kind === "REVIEW_STOPPED"
+      ) {
+        retries.push(item);
+      } else if (
+        item.kind === "SUGGESTION" ||
+        item.kind === "PROPOSED_RESULT" ||
+        (item.kind === "DEADLINE" && item.what === "DECIDE_BY")
+      ) {
+        decisions.push(item);
+      } else {
+        followUp.push(item);
+      }
+    }
+  }
+  return { decisions, followUp, retries };
+}
