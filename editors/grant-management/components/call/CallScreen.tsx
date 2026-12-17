@@ -1,0 +1,1018 @@
+import {
+  addDocument,
+  useDocumentsInSelectedDrive,
+  useNodesInSelectedDrive,
+  useRenownAuth,
+} from "@powerhousedao/reactor-browser";
+import { generateId } from "document-model";
+import type { Action } from "document-model";
+import { GrantApplication } from "document-models/grant-application";
+import { GrantCall } from "document-models/grant-call";
+import { GrantCompany } from "document-models/grant-company";
+import { GrantEvidence } from "document-models/grant-evidence";
+import { GrantSettings } from "document-models/grant-settings";
+import { ArrowLeft, TriangleAlert } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { rulingAiRule } from "../../lib/call/ai-rule.js";
+import {
+  applicationFor,
+  applicationName,
+  applicationsOfCall,
+  pickApplication,
+  setCallInput,
+  startApplication,
+} from "../../lib/call/applicant.js";
+import { changesSinceCheck } from "../../lib/call/changes.js";
+import type { Change } from "../../lib/call/changes.js";
+import type {
+  DateCorrection,
+  DetailsCorrection,
+  ItemCorrection,
+  NewDate,
+  NewItem,
+} from "../../lib/call/corrections.js";
+import {
+  aimedCutOff,
+  cutOffsOf,
+  defaultDecideBy,
+  laterCutOffs,
+} from "../../lib/call/cut-off.js";
+import { exclusionsFor } from "../../lib/call/exclusions.js";
+import { confirmReading, decideGo } from "../../lib/call/go.js";
+import type { GoPorts } from "../../lib/call/go.js";
+import {
+  judgedConditions,
+  nextToJudge,
+  tally,
+} from "../../lib/call/judgements.js";
+import type { JudgementInput, PageRef } from "../../lib/call/judgements.js";
+import { ownShare } from "../../lib/call/own-share.js";
+import { readCallState } from "../../lib/call/read-call.js";
+import { anyRunning, openRequests } from "../../lib/call/requests.js";
+import type { RequestKind } from "../../lib/call/requests.js";
+import { actionsFor, whoIs } from "../../lib/call/stage-actions.js";
+import { syncCallInput } from "../../lib/call/sync.js";
+import { fill, ourDay } from "../../lib/call/text.js";
+import type {
+  AiRuleKind,
+  CallDate,
+  CallState,
+  Condition,
+  CutOff,
+  ItemKind,
+  Outcome,
+} from "../../lib/call/types.js";
+import { deadlineInfo } from "../../lib/calls/deadline-info.js";
+import { evidenceTitle, groupDriveCompanies } from "../../lib/companies.js";
+import { GRANTS_CALL_QUERY } from "../../lib/grants-types.js";
+import type { GrantsCall, GrantsCallData } from "../../lib/grants-types.js";
+import { APPLICATION_TYPE } from "../../lib/now/add-call.js";
+import { grantsQuery } from "../../lib/server.js";
+import { shortAddress } from "../../lib/settings.js";
+import { useGrantsQuery } from "../../lib/use-grants.js";
+import { Button, Callout, CallStatusBadge } from "../../ui/components.js";
+import { strings } from "../../ui/strings.js";
+import { AiRulePanel } from "./AiRulePanel.js";
+import type { CallRuleInput } from "./AiRulePanel.js";
+import { ApplicantPanel } from "./ApplicantPanel.js";
+import type { Applicant } from "./ApplicantPanel.js";
+import { ChangeList } from "./ChangeList.js";
+import { ConditionsPanel } from "./ConditionsPanel.js";
+import { DateDialog } from "./DateDialog.js";
+import { DatesAndFilesPanel } from "./DatesAndFilesPanel.js";
+import { DecisionPanel } from "./DecisionPanel.js";
+import type { CallChanged } from "./DecisionPanel.js";
+import { DetailsDialog } from "./DetailsDialog.js";
+import { HistoryPanel } from "./HistoryPanel.js";
+import { ItemDialog } from "./ItemDialog.js";
+import type { HeldItem } from "./ItemDialog.js";
+import { ItemsPanel } from "./ItemsPanel.js";
+import { JudgeDialog } from "./JudgeDialog.js";
+import { PageDialog } from "./PageDialog.js";
+import { ReadingPanel } from "./ReadingPanel.js";
+import { RequestsBar } from "./RequestsBar.js";
+import { useNow, useRun } from "./shared.js";
+import { build, sendToApplication, sendToCall } from "./writes.js";
+import type { Refusal } from "./writes.js";
+
+const text = strings.call;
+
+/** How often the call is read again: quickly while a request runs, slowly otherwise. */
+const WAITING_REFRESH_MS = 15_000;
+const IDLE_REFRESH_MS = 120_000;
+
+export type CallScreenProps = {
+  driveId: string;
+  callId: string;
+  applicationId: string | null;
+  onOpenApplication: (applicationId: string) => void;
+  onBack: () => void;
+};
+
+const nowIso = () => new Date().toISOString();
+
+/**
+ * The Call screen: can we win this, as this company? It reads the call
+ * from the server, because calls live in a drive the browser doesn't hold,
+ * and the application from the company drive.
+ */
+export function CallScreen(props: CallScreenProps) {
+  const { driveId, callId, onBack } = props;
+  // True while a request of the call or the application waits for its answer.
+  const [waiting, setWaiting] = useState(false);
+  const query = useGrantsQuery<GrantsCallData<unknown>>(
+    GRANTS_CALL_QUERY,
+    { driveId, callId },
+    { refreshMs: waiting ? WAITING_REFRESH_MS : IDLE_REFRESH_MS },
+  );
+  const found = query.data?.grantsCall ?? null;
+  const call = useMemo(
+    () => (found ? readCallState(found.state) : null),
+    [found],
+  );
+
+  const back = (
+    <Button kind="quiet" onClick={onBack}>
+      <ArrowLeft size={16} aria-hidden />
+      {strings.common.back}
+    </Button>
+  );
+
+  if (found && call) {
+    return (
+      <CallView
+        key={`${callId}:${props.applicationId ?? ""}`}
+        {...props}
+        found={found}
+        call={call}
+        stale={query.problem?.message}
+        reload={query.reload}
+        onWaiting={setWaiting}
+      />
+    );
+  }
+
+  return (
+    <div className="gm-stack">
+      <div>{back}</div>
+      <h1 className="ds-title">{text.title}</h1>
+      {query.problem ? (
+        <Callout
+          tone="red"
+          role="alert"
+          icon={<TriangleAlert size={18} aria-hidden />}
+          title={text.callNotLoaded}
+          action={
+            <Button onClick={query.reload}>{strings.common.tryAgain}</Button>
+          }
+        >
+          {query.problem.message}
+        </Callout>
+      ) : query.loading ? (
+        <p className="gm-note" role="status">
+          {text.loadingCall}
+        </p>
+      ) : (
+        <Callout tone="amber" icon={<TriangleAlert size={18} aria-hidden />}>
+          {found ? text.callUnreadable : text.callNotFound}
+        </Callout>
+      )}
+    </div>
+  );
+}
+
+type OpenDialog =
+  | { kind: "DETAILS" }
+  | { kind: "DATE"; date: CallDate | null }
+  | { kind: "ITEM"; held: HeldItem | null; startKind: ItemKind }
+  | { kind: "JUDGE"; condition: Condition; outcome: Outcome | "" };
+
+function CallView({
+  driveId,
+  callId,
+  applicationId,
+  onOpenApplication,
+  onBack,
+  found,
+  call,
+  stale,
+  reload,
+  onWaiting,
+}: CallScreenProps & {
+  found: GrantsCall<unknown>;
+  call: CallState;
+  /** Set when the last reload failed and the screen shows an older answer. */
+  stale: string | undefined;
+  reload: () => void;
+  onWaiting: (waiting: boolean) => void;
+}) {
+  const auth = useRenownAuth();
+  const rawDocuments = useDocumentsInSelectedDrive();
+  const rawNodes = useNodesInSelectedDrive();
+  const now = useNow();
+  const signedIn = Boolean(auth.address);
+
+  const [shownId, setShownId] = useState(applicationId);
+
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const [page, setPage] = useState<{ ref: PageRef; words: string } | null>(
+    null,
+  );
+  const [choice, setChoice] = useState<Applicant | null>(null);
+  const [goChanged, setGoChanged] = useState<CallChanged | null>(null);
+  const [movedOn, setMovedOn] = useState<Change[] | null>(null);
+  // A document that was created but not tied to the call, so a retry reuses it.
+  const untied = useRef<string | null>(null);
+  // Each version of the call as this screen showed it, to say later what changed.
+  const [seen, setSeen] = useState<ReadonlyMap<number, CallState>>(
+    () => new Map([[call.version, call]]),
+  );
+  if (seen.get(call.version) !== call) {
+    setSeen(new Map(seen).set(call.version, call));
+  }
+
+  const readingRun = useRun();
+  const filesRun = useRun();
+  const applicantRun = useRun();
+  const callRuleRun = useRun();
+  const ourRuleRun = useRun();
+  const correctRun = useRun();
+  const judgeRun = useRun();
+  const decisionRun = useRun();
+
+  const applications = useMemo(
+    () => (rawDocuments ?? []).filter(GrantApplication.utils.isDocumentOfType),
+    [rawDocuments],
+  );
+  const settings = useMemo(
+    () =>
+      (rawDocuments ?? []).find(GrantSettings.utils.isDocumentOfType)?.state
+        .global,
+    [rawDocuments],
+  );
+  const companies = useMemo(
+    () =>
+      groupDriveCompanies(
+        rawNodes ?? [],
+        (rawDocuments ?? []).filter(GrantCompany.utils.isDocumentOfType),
+        (rawDocuments ?? []).filter(GrantEvidence.utils.isDocumentOfType),
+      ),
+    [rawNodes, rawDocuments],
+  );
+
+  const applicationDoc = pickApplication(applications, callId, shownId);
+  const application = applicationDoc?.state.global ?? null;
+  const shownApplicationId = applicationDoc?.header.id ?? null;
+  const ofCall = applicationsOfCall(applications, callId);
+
+  // What the applicant form shows: what a person chose there, else the
+  // application's applicant, else the drive's first company applying alone.
+  const current: Applicant | null = application?.companyId
+    ? {
+        companyId: application.companyId,
+        role: application.role,
+        leadName: application.leadName ?? "",
+      }
+    : null;
+  const applicant: Applicant = choice ??
+    current ?? {
+      companyId: companies.at(0)?.company.header.id ?? "",
+      role: "ALONE",
+      leadName: "",
+    };
+  // Judgements belong to the application's own company. Without an
+  // application the screen follows the form.
+  const companyId =
+    current?.companyId ??
+    (applicant.companyId === "" ? null : applicant.companyId);
+  const role = current?.role ?? applicant.role;
+  const company = companies.find(
+    (each) => each.company.header.id === companyId,
+  );
+  const companyName = (id: string | null | undefined) =>
+    companies.find((each) => each.company.header.id === id)?.displayName ??
+    null;
+
+  const who = whoIs(application?.people ?? [], auth.address);
+  const may = application ? actionsFor(application.stage, who) : null;
+  const people = application?.people ?? settings?.people ?? [];
+  const personName = (address: string) =>
+    people.find((each) => each.address?.toLowerCase() === address.toLowerCase())
+      ?.name ?? shortAddress(address);
+
+  const items = judgedConditions({
+    callId,
+    conditions: call.conditions,
+    judgements: application?.judgements ?? [],
+    role,
+  });
+  const count = tally(items);
+  const ruling = rulingAiRule(call, application);
+  const requests = openRequests(call, application, now);
+  const running = (kind: RequestKind) =>
+    requests.some((each) => each.kind === kind && each.state === "RUNNING");
+  const waiting = anyRunning(requests);
+  useEffect(() => onWaiting(waiting), [onWaiting, waiting]);
+
+  const cutOff = application?.cutOff ?? aimedCutOff(call, null, now);
+  const deadline = deadlineInfo(
+    cutOff ?? { at: null, timeKnown: null, timeZone: null },
+    { now, rolling: call.rolling },
+  );
+  const share = ownShare({
+    fundingRate: call.fundingRate,
+    amountMax: call.amountMax,
+    cost: application?.brief?.cost,
+  });
+  const fit = found.fits.find((each) => each.companyId === companyId);
+
+  /** What rules the call out for a company in a role. */
+  const exclusionsOf = (id: string | null, as: Applicant["role"]) => {
+    const entry = companies.find((each) => each.company.header.id === id);
+    if (!entry || !id) return [];
+    return exclusionsFor({
+      callId,
+      call,
+      company: entry.company.state.global,
+      role: as,
+      ruledOut: found.row.ruledOut,
+      companyId: id,
+      stageOf: (applicationId) =>
+        applications.find((each) => each.header.id === applicationId)?.state
+          .global.stage,
+    });
+  };
+  const exclusions = exclusionsOf(companyId, role);
+  // The form shows what a change of company or role would mean before it is saved.
+  const formExclusions = exclusionsOf(applicant.companyId, applicant.role);
+
+  const check = application?.readingCheck ?? null;
+  const checkIsCurrent = check !== null && check.callVersion === call.version;
+  const sinceCheck =
+    check !== null && !checkIsCurrent
+      ? changesSinceCheck({
+          shown: seen.get(check.callVersion) ?? null,
+          fresh: call,
+          checked: check,
+        })
+      : null;
+
+  const evidence = (company?.evidence ?? []).map((doc) => ({
+    id: doc.header.id,
+    name: evidenceTitle(doc),
+  }));
+  const evidenceName = (documentId: string) =>
+    companies
+      .flatMap((each) => each.evidence)
+      .filter((doc) => doc.header.id === documentId)
+      .map(evidenceTitle)
+      .at(0);
+
+  // --- Writes -------------------------------------------------------------
+
+  function toApplication(make: () => Action): Promise<Refusal> {
+    if (shownApplicationId === null) {
+      return Promise.resolve(strings.errors.notSaved);
+    }
+    const built = build(make);
+    if (!built.ok) return Promise.resolve(built.message);
+    return sendToApplication(shownApplicationId, built.action, signedIn);
+  }
+
+  async function toCall(make: () => Action): Promise<Refusal> {
+    const built = build(make);
+    if (!built.ok) return built.message;
+    const refused = await sendToCall(callId, [built.action]);
+    reload();
+    return refused;
+  }
+
+  /**
+   * After a change to the applicant, an item or the AI rule, the job is
+   * asked to bring the application's checks up to date.
+   */
+  async function askRefresh(): Promise<Refusal> {
+    if (!may?.REQUEST_REFRESH.ok) return null;
+    const refused = await toApplication(() =>
+      GrantApplication.actions.requestRefresh({ at: nowIso() }),
+    );
+    return refused === null
+      ? null
+      : fill(text.savedButNoRefresh, { reason: refused });
+  }
+
+  async function thenRefresh(write: Promise<Refusal>): Promise<Refusal> {
+    const refused = await write;
+    return refused ?? askRefresh();
+  }
+
+  const ports: GoPorts = {
+    readCall: async () => {
+      const read = await grantsQuery<GrantsCallData<unknown>>(
+        GRANTS_CALL_QUERY,
+        { driveId, callId },
+      );
+      if (!read.ok) return { ok: false, message: read.problem.message };
+      const fresh = read.value.grantsCall
+        ? readCallState(read.value.grantsCall.state)
+        : null;
+      return fresh
+        ? { ok: true, call: fresh }
+        : { ok: false, message: text.callNotFound };
+    },
+    syncCall: (input) =>
+      toApplication(() => GrantApplication.actions.syncCall(input)),
+    confirmReading: (input) =>
+      toApplication(() => GrantApplication.actions.confirmReading(input)),
+    decide: (input) =>
+      toApplication(() => GrantApplication.actions.decide(input)),
+    requestRefresh: (input) =>
+      toApplication(() => GrantApplication.actions.requestRefresh(input)),
+    newId: generateId,
+    now: nowIso,
+  };
+
+  function confirm() {
+    if (!application) return;
+    setMovedOn(null);
+    void readingRun.run(async () => {
+      const result = await confirmReading(ports, { application, shown: call });
+      if (result.outcome === "DONE") return null;
+      if (result.outcome === "CALL_CHANGED") {
+        setMovedOn(result.changes);
+        reload();
+        return text.confirmCallChanged;
+      }
+      return result.message;
+    }, text.readingConfirmed);
+  }
+
+  function go(reason: string) {
+    if (!application) return;
+    setGoChanged(null);
+    void decisionRun.run(async () => {
+      const result = await decideGo(ports, {
+        application,
+        shown: seen.get(application.readingCheck?.callVersion ?? -1) ?? call,
+        reason,
+      });
+      if (result.outcome === "DONE") {
+        return result.refreshRefused === null
+          ? null
+          : fill(text.goButNoRefresh, { reason: result.refreshRefused });
+      }
+      if (result.outcome === "CALL_CHANGED") {
+        setGoChanged(result);
+        reload();
+        return text.goRefusedTitle;
+      }
+      return result.message;
+    }, text.goDone);
+  }
+
+  function start(wanted: Applicant) {
+    const entry = companies.find(
+      (each) => each.company.header.id === wanted.companyId,
+    );
+    if (!entry || !settings) return;
+    void applicantRun.run(async () => {
+      const result = await startApplication(
+        {
+          createApplication: async (name) => {
+            if (untied.current !== null) {
+              return { ok: true, id: untied.current };
+            }
+            try {
+              const node = await addDocument(
+                driveId,
+                name,
+                APPLICATION_TYPE,
+                entry.folderId ?? undefined,
+              );
+              return { ok: true, id: node.id };
+            } catch (error) {
+              return {
+                ok: false,
+                message: `${strings.errors.notSavedPrefix}${error instanceof Error ? error.message : String(error)}`,
+              };
+            }
+          },
+          setCall: (id, input) => {
+            const built = build(() => GrantApplication.actions.setCall(input));
+            return built.ok
+              ? sendToApplication(id, built.action, signedIn)
+              : Promise.resolve(built.message);
+          },
+        },
+        {
+          name: applicationName(call, entry.displayName),
+          setCall: setCallInput({
+            callId,
+            call,
+            companyId: wanted.companyId,
+            role: wanted.role,
+            people: settings.people,
+            now: nowIso(),
+          }),
+        },
+      );
+      if (!result.ok) {
+        untied.current = result.applicationId;
+        return result.message;
+      }
+      untied.current = null;
+      setShownId(result.applicationId);
+      setChoice(null);
+      const id = result.applicationId;
+      // `setCall` takes no lead's name, so a partner's lead is set right after.
+      if (wanted.role === "PARTNER" && wanted.leadName !== "") {
+        const refused = await sendToApplication(
+          id,
+          GrantApplication.actions.setApplicant(wanted),
+          signedIn,
+        );
+        if (refused !== null) return refused;
+      }
+      const refused = await sendToApplication(
+        id,
+        GrantApplication.actions.requestRefresh({ at: nowIso() }),
+        signedIn,
+      );
+      return refused === null
+        ? null
+        : fill(text.savedButNoRefresh, { reason: refused });
+    }, text.started);
+  }
+
+  function setApplicant(wanted: Applicant) {
+    void applicantRun
+      .run(
+        () =>
+          thenRefresh(
+            toApplication(() =>
+              GrantApplication.actions.setApplicant({
+                companyId: wanted.companyId,
+                role: wanted.role,
+                ...(wanted.role === "PARTNER" && wanted.leadName !== ""
+                  ? { leadName: wanted.leadName }
+                  : {}),
+              }),
+            ),
+          ),
+        text.applicantSaved,
+      )
+      .then((applied) => {
+        // The form follows the application again.
+        if (applied) setChoice(null);
+      });
+  }
+
+  const correct = (make: () => Action) =>
+    correctRun.run(() => thenRefresh(toCall(make)), text.correctionSaved);
+
+  function requestAgain(kind: RequestKind): (() => void) | null {
+    if (kind === "READING") return requestReading;
+    if (kind === "FETCH") return requestFetch;
+    if (kind === "REFRESH" && may?.REQUEST_REFRESH.ok) return refresh;
+    return null;
+  }
+
+  function requestReading() {
+    void filesRun.run(
+      () => toCall(() => GrantCall.actions.requestReading({ at: nowIso() })),
+      text.readingAsked,
+    );
+  }
+
+  function requestFetch() {
+    void filesRun.run(
+      () => toCall(() => GrantCall.actions.requestFetch({ at: nowIso() })),
+      text.fetchAsked,
+    );
+  }
+
+  function refresh() {
+    void decisionRun.run(
+      () =>
+        toApplication(() =>
+          GrantApplication.actions.requestRefresh({ at: nowIso() }),
+        ),
+      text.refreshAsked,
+    );
+  }
+
+  const openPage = (ref: PageRef, words: string) => setPage({ ref, words });
+  const openOther = (id: string) => {
+    if (ofCall.some((each) => each.header.id === id)) {
+      setShownId(id);
+      setChoice(null);
+      setGoChanged(null);
+      setMovedOn(null);
+    } else onOpenApplication(id);
+  };
+
+  return (
+    <div className="gm-stack gm-call">
+      <div>
+        <Button kind="quiet" onClick={onBack}>
+          <ArrowLeft size={16} aria-hidden />
+          {strings.common.back}
+        </Button>
+      </div>
+      <header className="gm-stack-sm">
+        <div className="gm-between">
+          <h1 className="ds-title">
+            {call.title?.trim() || text.untitledCall}
+          </h1>
+          <CallStatusBadge value={call.status} />
+        </div>
+        <p className="gm-note">{text.question}</p>
+      </header>
+
+      {stale && (
+        <Callout
+          tone="amber"
+          role="status"
+          icon={<TriangleAlert size={18} aria-hidden />}
+          title={text.staleTitle}
+          action={<Button onClick={reload}>{strings.common.tryAgain}</Button>}
+        >
+          {stale}
+        </Callout>
+      )}
+
+      <RequestsBar
+        requests={requests}
+        busy={filesRun.busy || decisionRun.busy}
+        onAgain={requestAgain}
+      />
+
+      <AiRulePanel
+        key={`ai:${shownApplicationId ?? ""}:${application?.aiRule ?? ""}`}
+        call={call}
+        callId={callId}
+        application={application}
+        ruling={ruling}
+        mayBan={may?.BAN_AI ?? { ok: false, why: "STAGE" }}
+        maySetRule={may?.SET_AI_RULE ?? { ok: false, why: "STAGE" }}
+        callRun={callRuleRun}
+        applicationRun={ourRuleRun}
+        onSetCallRule={(input: CallRuleInput) =>
+          callRuleRun.run(
+            () =>
+              thenRefresh(
+                toCall(() =>
+                  GrantCall.actions.correctDetails({ aiRule: input }),
+                ),
+              ),
+            text.aiRuleSaved,
+          )
+        }
+        onSetApplicationRule={(rule: AiRuleKind) =>
+          ourRuleRun.run(
+            () =>
+              thenRefresh(
+                toApplication(() =>
+                  GrantApplication.actions.setAiRule({ rule }),
+                ),
+              ),
+            text.aiRuleSaved,
+          )
+        }
+        onOpenPage={openPage}
+      />
+
+      <ReadingPanel
+        call={call}
+        deadline={deadline}
+        share={share}
+        fitBecause={fit?.because ?? null}
+        check={
+          check === null
+            ? null
+            : {
+                current: checkIsCurrent,
+                by: personName(check.by),
+                day: ourDay(check.at),
+              }
+        }
+        changesSinceCheck={[
+          ...(sinceCheck?.found ?? []),
+          ...(sinceCheck?.recorded ?? []),
+        ]}
+        hasApplication={application !== null}
+        readingRuns={running("READING")}
+        mayConfirm={may?.CONFIRM_READING ?? null}
+        run={readingRun}
+        onConfirm={confirm}
+        onCorrectDetails={() => {
+          correctRun.setError(undefined);
+          setDialog({ kind: "DETAILS" });
+        }}
+      />
+
+      {movedOn && (
+        <Callout
+          tone="amber"
+          role="alert"
+          icon={<TriangleAlert size={18} aria-hidden />}
+          title={text.movedOnTitle}
+        >
+          <p>{text.movedOnBody}</p>
+          <ChangeList changes={movedOn} />
+        </Callout>
+      )}
+
+      <DatesAndFilesPanel
+        call={call}
+        callId={callId}
+        now={now}
+        aimedDateId={cutOff?.dateId ?? null}
+        run={filesRun}
+        readingRuns={running("READING")}
+        fetchRuns={running("FETCH")}
+        onAddDate={() => {
+          correctRun.setError(undefined);
+          setDialog({ kind: "DATE", date: null });
+        }}
+        onCorrectDate={(date) => {
+          correctRun.setError(undefined);
+          setDialog({ kind: "DATE", date });
+        }}
+        onRequestReading={requestReading}
+        onRequestFetch={requestFetch}
+        onOpenPage={openPage}
+      />
+
+      <ApplicantPanel
+        companies={companies.map((each) => ({
+          id: each.company.header.id,
+          name: each.displayName,
+        }))}
+        others={ofCall.map((each) => ({
+          id: each.header.id,
+          companyName:
+            companyName(each.state.global.companyId) ?? text.unknownCompany,
+          stage: each.state.global.stage,
+        }))}
+        shownApplicationId={shownApplicationId}
+        current={current}
+        applicationOfCompany={(id) =>
+          applicationFor(applications, callId, id)?.header.id ?? null
+        }
+        exclusions={formExclusions}
+        maySetApplicant={may?.SET_APPLICANT ?? null}
+        signedIn={signedIn}
+        run={applicantRun}
+        onStart={start}
+        onSetApplicant={setApplicant}
+        onShowApplication={openOther}
+        value={applicant}
+        onChange={setChoice}
+      />
+
+      <ConditionsPanel
+        items={items}
+        next={application ? nextToJudge(items) : null}
+        count={count}
+        readingConfirmed={checkIsCurrent}
+        hasApplication={application !== null}
+        companyName={companyName(companyId) ?? text.thisCompany}
+        files={call.files}
+        callId={callId}
+        mayJudge={may?.JUDGE ?? null}
+        evidenceName={evidenceName}
+        onJudge={(condition, outcome) => {
+          judgeRun.setError(undefined);
+          setDialog({ kind: "JUDGE", condition, outcome });
+        }}
+        onCorrect={(condition) => {
+          correctRun.setError(undefined);
+          setDialog({
+            kind: "ITEM",
+            held: { kind: "CONDITION", item: condition },
+            startKind: "CONDITION",
+          });
+        }}
+        onAdd={() => {
+          correctRun.setError(undefined);
+          setDialog({ kind: "ITEM", held: null, startKind: "CONDITION" });
+        }}
+        onOpenPage={openPage}
+      />
+
+      <ItemsPanel
+        requirements={call.requirements.filter((item) => !item.gone)}
+        criteria={call.criteria.filter((item) => !item.gone)}
+        threshold={call.threshold ?? null}
+        readingConfirmed={checkIsCurrent}
+        files={call.files}
+        callId={callId}
+        onCorrectRequirement={(item) => {
+          correctRun.setError(undefined);
+          setDialog({
+            kind: "ITEM",
+            held: { kind: "REQUIREMENT", item },
+            startKind: "REQUIREMENT",
+          });
+        }}
+        onCorrectCriterion={(item) => {
+          correctRun.setError(undefined);
+          setDialog({
+            kind: "ITEM",
+            held: { kind: "CRITERION", item },
+            startKind: "CRITERION",
+          });
+        }}
+        onAddRequirement={() => {
+          correctRun.setError(undefined);
+          setDialog({ kind: "ITEM", held: null, startKind: "REQUIREMENT" });
+        }}
+        onAddCriterion={() => {
+          correctRun.setError(undefined);
+          setDialog({ kind: "ITEM", held: null, startKind: "CRITERION" });
+        }}
+        onOpenPage={openPage}
+      />
+
+      <HistoryPanel
+        pastAwards={found.pastAwards}
+        earlierDecisions={found.earlierDecisions}
+        currency={call.currency ?? null}
+        companyName={companyName}
+        shownApplicationId={shownApplicationId}
+        onShowApplication={(decision) => openOther(decision.applicationId)}
+      />
+
+      {application && may && shownApplicationId && (
+        <DecisionPanel
+          key={shownApplicationId}
+          application={application}
+          callVersion={call.version}
+          cutOffs={cutOffsOf(call)}
+          later={laterCutOffs(call, application.cutOff)}
+          suggestedDecideBy={defaultDecideBy(cutOff, now)}
+          defaultDecideByFor={(each: CutOff) => defaultDecideBy(each, now)}
+          now={now}
+          count={count}
+          excluded={exclusions.length > 0}
+          may={{
+            setDecideBy: may.SET_DECIDE_BY,
+            sync: may.SYNC_CALL,
+            go: may.DECIDE_GO,
+            noGo: may.DECIDE_NO_GO,
+            explainMissed: may.EXPLAIN_MISSED,
+            reopen: may.REOPEN_MISSED,
+            refresh: may.REQUEST_REFRESH,
+          }}
+          run={decisionRun}
+          changed={goChanged}
+          personName={personName}
+          onSetDecideBy={(input) =>
+            void decisionRun.run(
+              () =>
+                toApplication(() =>
+                  GrantApplication.actions.setDecideBy(input),
+                ),
+              text.decideBySaved,
+            )
+          }
+          onSync={() =>
+            void decisionRun.run(
+              () =>
+                toApplication(() =>
+                  GrantApplication.actions.syncCall(
+                    syncCallInput(call, application, {
+                      now: nowIso(),
+                      newId: generateId,
+                    }),
+                  ),
+                ),
+              text.synced,
+            )
+          }
+          onGo={go}
+          onNoGo={(reason) => {
+            setGoChanged(null);
+            void decisionRun.run(
+              () =>
+                toApplication(() =>
+                  GrantApplication.actions.decide({
+                    go: false,
+                    reason,
+                    at: nowIso(),
+                  }),
+                ),
+              text.noGoDone,
+            );
+          }}
+          onExplainMissed={(why) =>
+            void decisionRun.run(
+              () =>
+                toApplication(() =>
+                  GrantApplication.actions.explainMissed({ why }),
+                ),
+              text.missedWhySaved,
+            )
+          }
+          onReopen={(input) =>
+            void decisionRun.run(async () => {
+              const refused = await toApplication(() =>
+                GrantApplication.actions.setDecideBy(input),
+              );
+              if (refused !== null) return refused;
+              // The stage is "considering" again, so the checks can be asked for.
+              const refresh = await sendToApplication(
+                shownApplicationId,
+                GrantApplication.actions.requestRefresh({ at: nowIso() }),
+                signedIn,
+              );
+              return refresh === null
+                ? null
+                : fill(text.savedButNoRefresh, { reason: refresh });
+            }, text.reopened)
+          }
+          onRefresh={refresh}
+          onOpenApplication={() => onOpenApplication(shownApplicationId)}
+        />
+      )}
+
+      {dialog?.kind === "DETAILS" && (
+        <DetailsDialog
+          call={call}
+          busy={correctRun.busy}
+          refusal={correctRun.error}
+          onSave={(correction: DetailsCorrection) =>
+            correct(() => GrantCall.actions.correctDetails(correction))
+          }
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "DATE" && (
+        <DateDialog
+          date={dialog.date}
+          defaultZone={cutOff?.timeZone ?? call.dates.at(0)?.timeZone ?? ""}
+          busy={correctRun.busy}
+          refusal={correctRun.error}
+          newId={generateId}
+          onAdd={(input: NewDate) =>
+            correct(() => GrantCall.actions.addDate(input))
+          }
+          onCorrect={(input: DateCorrection) =>
+            correct(() => GrantCall.actions.correctDate(input))
+          }
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "ITEM" && (
+        <ItemDialog
+          held={dialog.held}
+          startKind={dialog.startKind}
+          files={call.files}
+          busy={correctRun.busy}
+          refusal={correctRun.error}
+          newId={generateId}
+          onAdd={(input: NewItem) =>
+            correct(() => GrantCall.actions.addItem(input))
+          }
+          onCorrect={(input: ItemCorrection) =>
+            correct(() => GrantCall.actions.correctItem(input))
+          }
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "JUDGE" && (
+        <JudgeDialog
+          condition={dialog.condition}
+          startOutcome={dialog.outcome}
+          companyName={companyName(companyId) ?? text.thisCompany}
+          evidence={evidence}
+          files={call.files}
+          callId={callId}
+          busy={judgeRun.busy}
+          refusal={judgeRun.error}
+          newId={generateId}
+          onJudge={(input: JudgementInput) =>
+            judgeRun.run(
+              () =>
+                toApplication(() =>
+                  GrantApplication.actions.judgeCondition(input),
+                ),
+              text.judgementSaved,
+            )
+          }
+          onOpenPage={openPage}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {page && (
+        <PageDialog
+          key={`${page.ref.documentId}:${page.ref.fileId ?? ""}:${page.ref.page}`}
+          page={page.ref}
+          words={page.words}
+          onClose={() => setPage(null)}
+        />
+      )}
+    </div>
+  );
+}

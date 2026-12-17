@@ -1,0 +1,198 @@
+import { useState } from "react";
+import type { FormEvent } from "react";
+import {
+  detailsCorrection,
+  detailsFormOf,
+} from "../../lib/call/corrections.js";
+import type {
+  DetailsCorrection,
+  DetailsForm,
+} from "../../lib/call/corrections.js";
+import type { CallState, CallStatus } from "../../lib/call/types.js";
+import { Button, Dialog } from "../../ui/components.js";
+import { strings } from "../../ui/strings.js";
+import { callStatuses } from "../../ui/vocabulary.js";
+import { Refused } from "./shared.js";
+
+const text = strings.call;
+const STATUSES = Object.keys(callStatuses) as CallStatus[];
+
+/** Corrects the call's details. Only the fields that changed are sent. */
+export function DetailsDialog({
+  call,
+  busy,
+  refusal,
+  onSave,
+  onClose,
+}: {
+  call: CallState;
+  busy: boolean;
+  refusal: string | undefined;
+  onSave: (correction: DetailsCorrection) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const [form, setForm] = useState<DetailsForm>(() => detailsFormOf(call));
+  const [problem, setProblem] = useState<string>();
+
+  function set<Field extends keyof DetailsForm>(
+    field: Field,
+    value: DetailsForm[Field],
+  ) {
+    setForm((before) => ({ ...before, [field]: value }));
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setProblem(undefined);
+    const correction = detailsCorrection(call, form);
+    if (!correction.ok) {
+      setProblem(correction.message);
+      return;
+    }
+    if (correction.value === null) {
+      onClose();
+      return;
+    }
+    if (await onSave(correction.value)) onClose();
+  }
+
+  return (
+    <Dialog title={text.detailsTitle} close={onClose}>
+      <form className="gm-stack" onSubmit={(event) => void submit(event)}>
+        <Refused message={problem ?? refusal} />
+        <p className="gm-note">{text.correctionNote}</p>
+        <label>
+          {text.fieldTitle}
+          <input
+            type="text"
+            value={form.title}
+            onChange={(e) => set("title", e.target.value)}
+          />
+        </label>
+        <div className="gm-call-grid">
+          <label>
+            {text.fieldFunder}
+            <input
+              type="text"
+              value={form.funder}
+              onChange={(e) => set("funder", e.target.value)}
+            />
+          </label>
+          <label>
+            {text.fieldProgramme}
+            <input
+              type="text"
+              value={form.programme}
+              onChange={(e) => set("programme", e.target.value)}
+            />
+          </label>
+        </div>
+        <label>
+          {text.fieldLink}
+          <input
+            type="url"
+            inputMode="url"
+            value={form.url}
+            onChange={(e) => set("url", e.target.value)}
+          />
+        </label>
+        <label>
+          {text.fieldSummary}
+          <textarea
+            rows={3}
+            value={form.summary}
+            onChange={(e) => set("summary", e.target.value)}
+          />
+        </label>
+        <div className="gm-call-grid">
+          <label>
+            {text.fieldStatus}
+            <select
+              value={form.status}
+              onChange={(e) => set("status", e.target.value as CallStatus)}
+            >
+              {STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {callStatuses[status][0]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {text.fieldLanguages}
+            <input
+              type="text"
+              value={form.languages}
+              placeholder={text.fieldLanguagesHint}
+              onChange={(e) => set("languages", e.target.value)}
+            />
+          </label>
+        </div>
+        <label className="gm-check">
+          <input
+            type="checkbox"
+            checked={form.rolling}
+            onChange={(e) => set("rolling", e.target.checked)}
+          />
+          {text.fieldRolling}
+        </label>
+        <div className="gm-call-grid">
+          <label>
+            {text.fieldAmountMin}
+            <input
+              type="text"
+              inputMode="decimal"
+              value={form.amountMin}
+              onChange={(e) => set("amountMin", e.target.value)}
+            />
+          </label>
+          <label>
+            {text.fieldAmountMax}
+            <input
+              type="text"
+              inputMode="decimal"
+              value={form.amountMax}
+              onChange={(e) => set("amountMax", e.target.value)}
+            />
+          </label>
+          <label>
+            {text.fieldCurrency}
+            <input
+              type="text"
+              value={form.currency}
+              placeholder="EUR"
+              maxLength={3}
+              onChange={(e) => set("currency", e.target.value)}
+            />
+          </label>
+          <label>
+            {text.fieldFundingRate}
+            <input
+              type="text"
+              inputMode="decimal"
+              value={form.fundingRate}
+              onChange={(e) => set("fundingRate", e.target.value)}
+            />
+          </label>
+          <label>
+            {text.fieldThreshold}
+            <input
+              type="text"
+              inputMode="decimal"
+              value={form.threshold}
+              onChange={(e) => set("threshold", e.target.value)}
+            />
+          </label>
+        </div>
+        <div className="gm-actions">
+          <Button onClick={onClose} disabled={busy}>
+            {strings.common.cancel}
+          </Button>
+          <Button type="submit" kind="primary" disabled={busy}>
+            {busy ? strings.common.saving : strings.common.save}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

@@ -1,0 +1,225 @@
+import { describe, expect, it } from "vitest";
+import { askedItems, fileName, readCall } from "../call.js";
+import { aCall, anApplication, requirement, row } from "./fixtures.js";
+
+describe("readCall", () => {
+  it("is null when the answer isn't a call", () => {
+    expect(readCall("call-1", null)).toBeNull();
+    expect(readCall("call-1", "text")).toBeNull();
+    expect(readCall("call-1", [1, 2])).toBeNull();
+  });
+
+  it("reads an empty state as a call with nothing in it", () => {
+    expect(readCall("call-1", {})).toEqual({
+      id: "call-1",
+      title: null,
+      funder: null,
+      programme: null,
+      version: 0,
+      aiRule: null,
+      amountMin: null,
+      amountMax: null,
+      fundingRate: null,
+      currency: null,
+      files: [],
+      requirements: [],
+      criteria: [],
+    });
+  });
+
+  it("reads the fields the screen uses", () => {
+    const call = readCall("call-1", {
+      title: "Pilot lines for small makers",
+      funder: "Harbour Innovation Fund",
+      programme: "Maker pilots",
+      version: 3,
+      aiRule: {
+        rule: "DISCLOSE",
+        source: { fileId: "file-guide", page: 4, words: "Declare any AI use." },
+      },
+      amountMin: 10000,
+      amountMax: 60000,
+      fundingRate: 70,
+      currency: "EUR",
+      files: [{ id: "file-guide", name: "guide.pdf" }, { id: "file-form" }],
+      requirements: [
+        {
+          id: "req-1",
+          number: "2.1",
+          text: "Describe the project.",
+          kind: "ANSWER",
+          mandatory: true,
+          formFileId: "file-form",
+          limit: 2000,
+          limitUnit: "CHARACTERS",
+          formats: ["PDF", 7],
+          source: { fileId: "file-guide", page: 9, words: "Describe it." },
+          changedIn: 2,
+        },
+      ],
+      criteria: [{ id: "c1", number: "A", name: "Impact", maxPoints: 30 }],
+    });
+    expect(call).toMatchObject({
+      version: 3,
+      aiRule: {
+        rule: "DISCLOSE",
+        source: { fileId: "file-guide", page: 4, words: "Declare any AI use." },
+      },
+      amountMax: 60000,
+      fundingRate: 70,
+      files: [
+        { id: "file-guide", name: "guide.pdf" },
+        { id: "file-form", name: "file-form" },
+      ],
+      criteria: [
+        { id: "c1", number: "A", name: "Impact", maxPoints: 30, gone: false },
+      ],
+    });
+    expect(call?.requirements[0]).toEqual({
+      id: "req-1",
+      number: "2.1",
+      text: "Describe the project.",
+      kind: "ANSWER",
+      mandatory: true,
+      formFileId: "file-form",
+      limit: 2000,
+      limitUnit: "CHARACTERS",
+      copies: null,
+      maxAgeDays: null,
+      formats: ["PDF"],
+      source: { fileId: "file-guide", page: 9, words: "Describe it." },
+      gone: false,
+      changedIn: 2,
+    });
+  });
+
+  it("trusts nothing about the shape of what it is given", () => {
+    const call = readCall("call-1", {
+      title: 42,
+      version: "three",
+      aiRule: { rule: "WHATEVER" },
+      amountMax: "a lot",
+      files: "none",
+      requirements: [
+        null,
+        "text",
+        { number: "no id" },
+        { id: "req-2", kind: "SPELL", mandatory: "yes", source: { page: 1 } },
+      ],
+      criteria: [{ name: "no id" }],
+    });
+    expect(call).toMatchObject({
+      title: null,
+      version: 0,
+      aiRule: null,
+      amountMax: null,
+      files: [],
+      criteria: [],
+    });
+    // An item of a kind we don't know still shows, as a document that isn't mandatory.
+    expect(call?.requirements).toHaveLength(1);
+    expect(call?.requirements[0]).toMatchObject({
+      id: "req-2",
+      kind: "DOCUMENT",
+      mandatory: false,
+      source: null,
+    });
+  });
+});
+
+describe("askedItems", () => {
+  const extraItems = [
+    {
+      id: "extra-lead",
+      from: "LEAD" as const,
+      text: "A signed partner letter",
+      kind: "DOCUMENT" as const,
+      mandatory: true,
+      limit: null,
+      limitUnit: null,
+      dueAt: "2026-10-20T00:00:00.000Z",
+    },
+    {
+      id: "extra-funder",
+      from: "FUNDER" as const,
+      text: "A newer tax certificate",
+      kind: "DOCUMENT" as const,
+      mandatory: true,
+      limit: null,
+      limitUnit: null,
+      dueAt: null,
+    },
+  ];
+
+  it("lists the call's items in the call's order, then the lead's, then the funder's, then the unknown", () => {
+    const state = anApplication({
+      extraItems,
+      rows: [
+        row("funder", { askedById: "extra-funder" }),
+        row("lost", { askedById: "req-lost" }),
+        row("b"),
+        row("lead", { askedById: "extra-lead" }),
+        row("a"),
+      ],
+    });
+    const call = aCall({
+      requirements: [
+        requirement("req-a", { number: "1" }),
+        requirement("req-b", { number: "2", limit: 500, limitUnit: "WORDS" }),
+      ],
+    });
+    const items = askedItems(state, call);
+    expect(items.map((each) => each.row.id)).toEqual([
+      "a",
+      "b",
+      "lead",
+      "funder",
+      "lost",
+    ]);
+    expect(items.map((each) => each.asker)).toEqual([
+      "CALL",
+      "CALL",
+      "LEAD",
+      "FUNDER",
+      "CALL",
+    ]);
+    expect(items[1]).toMatchObject({
+      known: true,
+      number: "2",
+      limit: 500,
+      limitUnit: "WORDS",
+      extraItem: null,
+    });
+    expect(items[2]).toMatchObject({
+      text: "A signed partner letter",
+      dueAt: "2026-10-20T00:00:00.000Z",
+      number: null,
+    });
+    expect(items[2].extraItem).toBe(extraItems[0]);
+    expect(items[4]).toMatchObject({ known: false, text: null, kind: null });
+  });
+
+  it("drops no row while the call isn't loaded", () => {
+    const state = anApplication({ rows: [row("a"), row("b")] });
+    const items = askedItems(state, null);
+    expect(items.map((each) => each.row.id)).toEqual(["a", "b"]);
+    expect(items.every((each) => !each.known)).toBe(true);
+  });
+
+  it("marks an item the call no longer asks for", () => {
+    const state = anApplication({ rows: [row("a")] });
+    const [item] = askedItems(
+      state,
+      aCall({ requirements: [requirement("req-a", { gone: true })] }),
+    );
+    expect(item.gone).toBe(true);
+  });
+});
+
+describe("fileName", () => {
+  it("names a file of the call, or nothing", () => {
+    expect(fileName(aCall(), "file-guide")).toBe("guide.pdf");
+    expect(fileName(aCall(), "file-other")).toBeNull();
+    expect(fileName(null, "file-guide")).toBeNull();
+  });
+});

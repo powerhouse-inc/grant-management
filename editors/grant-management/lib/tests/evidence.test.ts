@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import {
+  classifyEvidenceExpiry,
+  daysUntilExpiry,
+  isAlwaysPrivateKind,
+  nextPersonalFileName,
+} from "../evidence.js";
+
+describe("evidence helpers", () => {
+  it("classifies expired, expiring within 30 days, valid and no-expiry files", () => {
+    const today = "2026-12-17";
+    expect(classifyEvidenceExpiry(null, today)).toBe("none");
+    expect(classifyEvidenceExpiry("2026-12-16T00:00:00.000Z", today)).toBe(
+      "expired",
+    );
+    expect(classifyEvidenceExpiry("2026-12-17T00:00:00.000Z", today)).toBe(
+      "expiring_soon",
+    );
+    expect(classifyEvidenceExpiry("2027-01-16T00:00:00.000Z", today)).toBe(
+      "expiring_soon",
+    );
+    expect(classifyEvidenceExpiry("2027-01-17T00:00:00.000Z", today)).toBe(
+      "valid",
+    );
+    expect(daysUntilExpiry("2026-12-20T00:00:00.000Z", today)).toBe(3);
+    expect(daysUntilExpiry("2026-12-10T00:00:00.000Z", today)).toBe(-7);
+    expect(daysUntilExpiry(undefined, today)).toBeNull();
+  });
+
+  it("identifies always-private kinds", () => {
+    expect(isAlwaysPrivateKind("CV")).toBe(true);
+    expect(isAlwaysPrivateKind("EMPLOYMENT_FORM")).toBe(true);
+    expect(isAlwaysPrivateKind("TAX_CERTIFICATE")).toBe(false);
+    expect(isAlwaysPrivateKind(null)).toBe(false);
+  });
+
+  it("picks the next neutral personal-file name", () => {
+    expect(nextPersonalFileName([])).toBe("Personal file 1");
+    expect(nextPersonalFileName(["Tax clearance", "Annual accounts"])).toBe(
+      "Personal file 1",
+    );
+    expect(nextPersonalFileName(["Personal file 1", "Personal file 2"])).toBe(
+      "Personal file 3",
+    );
+    expect(nextPersonalFileName(["Personal file 1", "personal file 5"])).toBe(
+      "Personal file 6",
+    );
+  });
+});

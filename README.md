@@ -1,61 +1,67 @@
-# Powerhouse project
+# Grant Management
 
-This project is a Powerhouse package: document models, and the editors, drive apps, subgraphs and processors around them. `ph init` created it.
+A Powerhouse drive app that takes a team from "which grant?" to an application ready to submit. It watches for funding calls, shows whether a company can win one, builds the application one required item at a time, and checks it the way the funder will. A person decides, answers what only they know, and submits.
 
-## Docs
+This package is under construction. [The architecture](docs/architecture.md) says which parts are built.
 
-The Powerhouse docs that match this project's version are installed with it. Start with `node_modules/@powerhousedao/ph-cli/dist/docs/README.md`. `AGENTS.md` points coding agents at the same docs.
+## What is here
 
-## Run the project
+| Part                  | Where                                                           |
+| --------------------- | --------------------------------------------------------------- |
+| Six document models   | `document-models/grant-*`                                       |
+| The rules in code     | `editors/grant-management/kit/rules/`                           |
+| The drive app         | `editors/grant-management/`                                     |
+| The design system     | `design-system/` ([open the preview](design-system/index.html)) |
+| Grant workflows       | `pieces/grants/` ([README](pieces/grants/README.md))            |
+| Grant files processor | `processors/grants-files/`                                      |
+| Grant index processor | `processors/grants-index/`                                      |
+| Grant subgraph        | `subgraphs/grants/`                                             |
+| Vocabulary            | [CONTEXT.md](CONTEXT.md)                                        |
+| Decisions             | [docs/adr/](docs/adr/README.md)                                 |
+
+The Powerhouse docs that match this project's version are installed with it. Start with `node_modules/@powerhousedao/ph-cli/dist/docs/README.md`. `AGENTS.md` points coding agents at the same docs and at this project's own rules.
+
+## Run it
+
+Use Node 24 or later.
 
 ```bash
+bun install
 npm run vetra
 ```
 
-This runs `ph run vetra`: Vetra Studio and a Switchboard. The applications this project can run are its hosts, defined under `hosts/` and started with `ph run <host>` (for example `ph run vetra` or `ph run switchboard`). See `hosts/README.md`.
+This runs Vetra Studio and a Switchboard.
 
-## Add a module
+1. Create a drive with the Grant Management app.
+2. Name the first decider and enter their Ethereum address.
+3. In Now, have the signed-in decider create the shared Grant calls drive once, if missing.
+4. Open Company to add an applicant, then return to Now.
 
-`ph generate` writes a module's files once. After that, they are yours. It also adds the module to the generated lists in its folder and to `powerhouse.manifest.json`.
-
-| Module                          | Command                                                   |
-| ------------------------------- | --------------------------------------------------------- |
-| Document model, with its editor | `ph generate document-model --name <name>`                |
-| Editor                          | `ph generate editor --name <name> --document-type <type>` |
-| Drive app                       | `ph generate app --name <name>`                           |
-| Processor                       | `ph generate processor --name <name>`                     |
-| Subgraph                        | `ph generate subgraph --name <name>`                      |
-
-Without a global install of `ph`, run the project's copy through your package manager, such as `npx ph-cli` or `pnpm exec ph-cli`.
-
-A document model with a `<name>.json` file or a `gen/` folder, and a subgraph class that extends `BaseSubgraph` but not `Subgraph`, are legacy code. 6.4 removes support for them. See `13-legacy-and-migration/01-legacy-code.md` in the docs.
-
-## npm scripts
-
-- `vetra`: runs the `vetra` host (`ph run vetra`): Vetra Studio and a Switchboard.
-- `connect`: runs the `connect` host (`ph run connect`).
-- `build`: builds the package with `ph build`.
-- `generate`: runs `ph generate`.
-- `test`, `test:watch`: run the tests with Vitest.
-- `test:coverage`: runs the tests and fails when reducer coverage is below 95%.
-- `tsc`, `tsc:watch`: type-check the project.
-- `lint`, `lint:fix`: check the code with oxlint, with type information. `lint:fix` fixes what it can.
-- `format`, `format:check`: format the code with oxfmt, or report files that need it.
-- `check-circular-imports`: lists the circular imports reachable from `index.ts`, with dpdm. It exits 0 even when it finds some.
-- `mcp`: runs the `reactor-mcp` server for coding agents. Its first tool call starts Vetra when it isn't running.
+See [the local server checks](docs/adr/0019-five-checks-on-a-running-server.md) before using real data.
 
 ## Check your work
 
-After a change, run these from the project root:
-
 ```bash
-npm run tsc
-npm run lint:fix
-npm run test
+ph model check          # every document model loads and is valid
+npm run tsc             # types
+npm run lint            # lint rules, with type information
+npm run test:coverage   # every test; reducers and rules stay at 95% or more
+npm run design          # the design system: types, contrast in both themes, the offline preview
 ```
-
-After a change to a document model, also run `npm run test:coverage` and `ph model check`. See `01-get-started/07-check-your-work.md` in the docs.
 
 ## Build and publish
 
-See `01-get-started/08-build-and-publish.md` in the docs.
+```bash
+ph build
+ph publish
+```
+
+`ph build` writes the package to `dist/`. `ph publish` sends it to the Powerhouse registry. The manifest in `powerhouse.manifest.json` lists what the package offers.
+
+## What stays out of this repository
+
+The product specification, company data and anything about live applications are private. They live in `.scratch/`, which Git ignores. Tests, examples and the design system use invented companies, people, funders and calls.
+
+## Licence
+
+AGPL-3.0-only.

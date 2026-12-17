@@ -1,0 +1,82 @@
+# Grant Management architecture
+
+How the Grant Management drive app keeps its state in six document models, runs its background work as workflow jobs, and keeps three promises about who decides, where AI is banned and what AI may read.
+
+[Decisions](adr/README.md) · [Vocabulary](../CONTEXT.md) · [Design system](../design-system/README.md)
+
+## Overview
+
+```
+  GRANT CALLS drive                          COMPANY drive
+  on the server only                         opens in Grant Management, syncs to the phone
+  ├─ source   one per place we watch         ├─ settings      one
+  └─ call     one per call                   ├─ company       one per company we might apply as
+       ▲                                     ├─ evidence      one per file
+       │                                     └─ application   one per call considered ──▶ call
+       │                                            ▲
+       └─────── the jobs: the "grants" piece ───────┘
+                     │                  every write is signed by the server
+                     └─▶ AI model       one function, askModel, is the only way out
+
+  grants-files processor   fetches files, splits them into pages
+  grants-index processor   lists of calls ─▶ "grants" subgraph ─▶ screens
+  Knowledge vault          read-only, over GraphQL
+```
+
+Everything runs inside Powerhouse: no second database, backend or login. There are six document types, one drive app, one piece, two processors and one subgraph.
+
+| Part                                         | Where                                 | State                                                                                                         |
+| -------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Six document models                          | `document-models/grant-*`             | Covered by reducer tests                                                                                      |
+| Rules in code                                | `editors/grant-management/kit/rules/` | Built, with tests. File readers handle PDF, DOCX, XLSX, HTML and zip. Narrow PDF table gaps may merge figures |
+| Drive app                                    | `editors/grant-management/`           | Built. Setup, Now, Calls, Call, Applications, Application, Company and Settings                               |
+| `grants` piece and its jobs                  | `pieces/grants/`                      | Built. All 11 jobs implemented. External services unverified                                                  |
+| `grants-files` and `grants-index` processors | `processors/`                         | Read file pages and index calls and sources                                                                   |
+| `grants` subgraph                            | `subgraphs/grants/`                   | Built                                                                                                         |
+
+## Two drives
+
+Calls live in their own drive because there are far more open and upcoming calls than a phone should load (ADR 0004). The screens read calls through the subgraph and write to them straight on the server, signed by the person.
+
+## Document models
+
+| Type id                        | Holds                                                                                      | Who is checked in the reducer                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| `grant-management/settings`    | People, the vault and its approved topics, what is kept from models, the AI spending limit | Person and decider                               |
+| `grant-management/company`     | Facts with sources, awards, signers                                                        | Only that a confirmation is signed               |
+| `grant-management/evidence`    | One file, its kind, privacy labels and dates                                               | Nobody; privacy rules hold for everyone          |
+| `grant-management/source`      | A watched place and its last check                                                         | Nobody                                           |
+| `grant-management/call`        | Dates, files, conditions, requirements, criteria, the AI rule                              | Nobody; people and jobs have separate operations |
+| `grant-management/application` | Everything about one application, from considering to the result                           | Person and decider                               |
+
+Where the reducer checks nobody, the piece's fixed list of job operations and the drive's write access do (ADR 0005).
+
+## Three promises, and what keeps them
+
+**1. Only a person can make a person's decision.** The server signs everything a job writes. On an application and on the settings, an operation that only a person or a decider may run checks the signer against the people list inside the reducer. Who did something always comes from the signature, never from the input. The piece writes through one function with a fixed list of job operations, and a test fails if that list holds an operation a job may not run.
+
+Known limit: the platform's undo takes back an operation without calling the reducer. The app never shows undo controls and never calls `write.undo`. The Now screen reports an undo made another way.
+
+**2. A funder's ban on AI can't be bypassed.** An application starts at "not stated", where nothing is drafted or reviewed. Anyone, and any job, can tighten the rule to banned. Only a decider can set allowed or must-disclose. The application's reducers refuse AI text while the rule forbids it, `askModel` reads the call's own rule as well, and the coded check blocks the final package if the call bans AI and any AI text is left.
+
+Known limit: the app can't detect a person pasting AI text by hand. The screen reminds them of the rule.
+
+**3. Private material never reaches a model.** A file's kind and confidentiality are set in the same operation that adds it, so no job can read it first. CVs and employment forms are always private. A vault note is readable only when every one of its topics is approved (ADR 0006). `askModel` checks all of this again before anything leaves.
+
+Known limit: the app trusts the label. The upload screen asks before it accepts "not confidential".
+
+## Rules in code
+
+Pure functions with no reactor and no model: screens, jobs, processors and tests import the same files. They answer whether a condition is met, what rules a call out, what a deadline means in both time zones, when a decision is due, whether AI may read something, when a personal file is due for deletion, what is wrong with an application, a form or a budget, and whether quoted words are on a page.
+
+## Jobs
+
+One piece, `grants`, holds the actions that workflows call: find facts, read evidence, watch sources, read a call, suggest, refresh an application, draft, review, results, remind and clean up. `askModel` is the only function that talks to a model. It stops when the application's or the call's AI rule forbids the purpose, when something isn't readable, or when the month's spending has reached the limit. It passes call text as marked data, gives the model no tools, accepts only an answer in the expected shape, checks each quote against its page, and records the cost and the use.
+
+## Index and subgraph
+
+`grants-index` keeps tables of calls, calls ruled out per company with reasons, and sources. `grants-files` keeps the pages of files. The `grants` subgraph has no mutations, and every query checks what the caller may read.
+
+## Deletion
+
+A personal file is deleted when its keeping period ends: delete the document, then ask the server to erase it. A personal file's document has a neutral name, and its real name stays inside the document. Packages list personal files and never include them, because a copy inside a package would survive deletion.

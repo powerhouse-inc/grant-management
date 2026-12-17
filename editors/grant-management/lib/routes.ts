@@ -1,0 +1,162 @@
+/**
+ * Where the app is, as the address bar holds it. A route lives in the query
+ * string, so a reload, a shared link and the browser's Back all land on the
+ * same screen.
+ *
+ * The keys start with `gm` so they can't meet a key of Connect's own.
+ */
+
+export type NavId = "Now" | "Calls" | "Applications" | "Company" | "Settings";
+
+export type Route =
+  | { screen: "now" }
+  | { screen: "calls"; show: "open" | "ruled-out" }
+  | { screen: "applications" }
+  | { screen: "company"; companyId: string | null }
+  | { screen: "settings" }
+  | { screen: "call"; callId: string; applicationId: string | null }
+  | { screen: "application"; applicationId: string };
+
+export const ROUTE_KEYS = ["gm", "gmCall", "gmApp", "gmCompany", "gmShow"];
+
+export const HOME: Route = { screen: "now" };
+
+const filled = (value: string | undefined): string | null =>
+  value !== undefined && value.trim() !== "" ? value : null;
+
+/** Reads the route out of the query params. Anything it can't read is Now. */
+export function routeFromParams(params: Record<string, string>): Route {
+  const callId = filled(params.gmCall);
+  const applicationId = filled(params.gmApp);
+  switch (params.gm) {
+    case "calls":
+      return {
+        screen: "calls",
+        show: params.gmShow === "ruled-out" ? "ruled-out" : "open",
+      };
+    case "applications":
+      return { screen: "applications" };
+    case "company":
+      return { screen: "company", companyId: filled(params.gmCompany) };
+    case "settings":
+      return { screen: "settings" };
+    case "call":
+      // A call link without its id has nothing to show.
+      return callId === null
+        ? { screen: "calls", show: "open" }
+        : { screen: "call", callId, applicationId };
+    case "application":
+      return applicationId === null
+        ? { screen: "applications" }
+        : { screen: "application", applicationId };
+    default:
+      return HOME;
+  }
+}
+
+/**
+ * The query params of a route. Every key of ours is in the answer, and one
+ * the route doesn't use is `undefined`, which takes it out of the address.
+ */
+export function paramsOfRoute(
+  route: Route,
+): Record<string, string | undefined> {
+  const none: Record<string, string | undefined> = Object.fromEntries(
+    ROUTE_KEYS.map((key) => [key, undefined]),
+  );
+  switch (route.screen) {
+    case "now":
+      return none;
+    case "calls":
+      return {
+        ...none,
+        gm: "calls",
+        gmShow: route.show === "ruled-out" ? "ruled-out" : undefined,
+      };
+    case "applications":
+      return { ...none, gm: "applications" };
+    case "company":
+      return {
+        ...none,
+        gm: "company",
+        gmCompany: route.companyId ?? undefined,
+      };
+    case "settings":
+      return { ...none, gm: "settings" };
+    case "call":
+      return {
+        ...none,
+        gm: "call",
+        gmCall: route.callId,
+        gmApp: route.applicationId ?? undefined,
+      };
+    case "application":
+      return { ...none, gm: "application", gmApp: route.applicationId };
+  }
+}
+
+/** The navigation entry that is lit while a route shows. */
+export function navOf(route: Route): NavId {
+  switch (route.screen) {
+    case "now":
+      return "Now";
+    case "calls":
+    case "call":
+      return "Calls";
+    case "applications":
+    case "application":
+      return "Applications";
+    case "company":
+      return "Company";
+    case "settings":
+      return "Settings";
+  }
+}
+
+/** The route a navigation entry opens. */
+export function routeOfNav(nav: NavId): Route {
+  switch (nav) {
+    case "Now":
+      return HOME;
+    case "Calls":
+      return { screen: "calls", show: "open" };
+    case "Applications":
+      return { screen: "applications" };
+    case "Company":
+      return { screen: "company", companyId: null };
+    case "Settings":
+      return { screen: "settings" };
+  }
+}
+
+export type ApplicationLike = {
+  id: string;
+  callId?: string | null;
+  stage: string;
+  decision?: { go: boolean } | null;
+};
+
+/**
+ * The screen an application opens on. While we consider a call, and after a
+ * no-go, the question is still "should we apply", which the Call screen
+ * answers. From preparing on it is the Application screen. A missed
+ * application opens where it was when the deadline passed.
+ */
+export function routeOfApplication(application: ApplicationLike): Route {
+  const callId = application.callId ?? null;
+  const onCall: Route | null =
+    callId === null
+      ? null
+      : { screen: "call", callId, applicationId: application.id };
+  const onApplication: Route = {
+    screen: "application",
+    applicationId: application.id,
+  };
+  if (application.stage === "CONSIDERING" || application.stage === "NO_GO") {
+    return onCall ?? onApplication;
+  }
+  if (application.stage === "MISSED" && application.decision?.go !== true) {
+    return onCall ?? onApplication;
+  }
+  return onApplication;
+}

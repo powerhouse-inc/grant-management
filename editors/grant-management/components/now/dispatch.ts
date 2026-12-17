@@ -1,0 +1,27 @@
+import { dispatchActions } from "@powerhousedao/reactor-browser";
+import type { Action } from "document-model";
+import { formatDispatchErrors } from "../../lib/errors.js";
+
+/**
+ * Sends actions to a document of the company drive and waits for the
+ * outcome. The answer is null when every action applied, else the refusal
+ * in plain words. A refused action is never passed over in silence.
+ */
+export async function dispatchTo(
+  documentId: string,
+  actions: Action[],
+  signedIn: boolean,
+): Promise<string | null> {
+  let refusal: string | null = null;
+  try {
+    await dispatchActions(actions, documentId, (errors) => {
+      refusal = formatDispatchErrors(errors, { signedIn });
+    });
+  } catch (error) {
+    refusal = formatDispatchErrors(
+      [error instanceof Error ? error : new Error(String(error))],
+      { signedIn },
+    );
+  }
+  return refusal;
+}

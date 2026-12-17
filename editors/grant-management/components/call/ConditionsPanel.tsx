@@ -1,0 +1,347 @@
+import {
+  BookOpenText,
+  CircleDashed,
+  ExternalLink,
+  Pencil,
+  Plus,
+  Quote,
+  Scale,
+  UserCheck,
+} from "lucide-react";
+import type {
+  JudgedCondition,
+  PageRef,
+  ShownSource,
+  Tally,
+} from "../../lib/call/judgements.js";
+import type { Allowed } from "../../lib/call/stage-actions.js";
+import { fill, ourDay } from "../../lib/call/text.js";
+import type {
+  CallFile,
+  Condition,
+  Maker,
+  Outcome,
+} from "../../lib/call/types.js";
+import { Badge, Button, ConditionOutcomeBadge } from "../../ui/components.js";
+import { strings } from "../../ui/strings.js";
+import { conditionOutcomes, makers, sourceKinds } from "../../ui/vocabulary.js";
+import { Locked, QuoteBlock } from "./shared.js";
+
+const text = strings.call;
+
+const OUTCOMES = Object.keys(conditionOutcomes) as Outcome[];
+
+const JUDGED_BY: Record<Maker, string> = {
+  CODE: text.judgedByCode,
+  MODEL: text.judgedByModel,
+  PERSON: text.judgedByPerson,
+};
+
+const APPLIES: Record<Condition["appliesTo"], string> = {
+  EVERYONE: text.appliesEveryone,
+  LEAD: text.appliesLead,
+  PARTNER: text.appliesPartner,
+};
+
+const CHECKED_BY: Record<Condition["checkedBy"], string> = {
+  REGISTER: text.checkedRegister,
+  DECLARATION: text.checkedDeclaration,
+  DOCUMENT: text.checkedDocument,
+  FUNDER_RECORDS: text.checkedFunderRecords,
+};
+
+function SourceRow({
+  shown,
+  evidenceName,
+  onOpenPage,
+}: {
+  shown: ShownSource;
+  evidenceName: (documentId: string) => string | undefined;
+  onOpenPage: (page: PageRef, words: string) => void;
+}) {
+  const { source, page } = shown;
+  const name =
+    source.kind === "EVIDENCE" && source.documentId
+      ? evidenceName(source.documentId)
+      : undefined;
+  return (
+    <figure className="gm-citation">
+      <figcaption className="gm-between gm-citation-head">
+        <span className="gm-row gm-wrap-row">
+          <Quote size={14} aria-hidden />
+          <strong>{sourceKinds[source.kind]}</strong>
+          {name && <span>{name}</span>}
+          {source.page != null && (
+            <span className="gm-note">
+              {strings.common.pageLabel} {source.page}
+            </span>
+          )}
+        </span>
+        <span className="gm-row gm-wrap-row gm-citation-meta">
+          <span className="gm-note">
+            {strings.common.seenOn} {ourDay(source.seenAt)}
+          </span>
+          {page && (
+            <Button
+              kind="quiet"
+              aria-label={fill(text.seePageOf, { page: page.page })}
+              onClick={() => onOpenPage(page, source.quote ?? "")}
+            >
+              <BookOpenText size={15} aria-hidden />
+              {text.seePage}
+            </Button>
+          )}
+          {source.url && (
+            <a href={source.url} target="_blank" rel="noreferrer noopener">
+              <ExternalLink size={14} aria-hidden /> {text.openLink}
+            </a>
+          )}
+        </span>
+      </figcaption>
+      {source.quote ? (
+        <blockquote>“{source.quote}”</blockquote>
+      ) : (
+        <p className="gm-note">{text.sourceNoWords}</p>
+      )}
+    </figure>
+  );
+}
+
+function ConditionCard({
+  item,
+  readingConfirmed,
+  files,
+  callId,
+  mayJudge,
+  evidenceName,
+  onJudge,
+  onCorrect,
+  onOpenPage,
+}: {
+  item: JudgedCondition;
+  readingConfirmed: boolean;
+  files: readonly CallFile[];
+  callId: string;
+  /** Null when there is no application to judge for yet. */
+  mayJudge: Allowed | null;
+  evidenceName: (documentId: string) => string | undefined;
+  onJudge: (condition: Condition, outcome: Outcome | "") => void;
+  onCorrect: (condition: Condition) => void;
+  onOpenPage: (page: PageRef, words: string) => void;
+}) {
+  const { condition, judgement } = item;
+  return (
+    <article
+      className={"gm-condition" + (readingConfirmed ? "" : " gm-unconfirmed")}
+      data-confirmed={readingConfirmed ? "true" : "false"}
+    >
+      <div className="gm-between gm-condition-head">
+        <div className="gm-row">
+          <span className="gm-num">{condition.number}</span>
+          <h3>{condition.text}</h3>
+        </div>
+        {judgement ? (
+          <ConditionOutcomeBadge value={judgement.outcome} />
+        ) : (
+          <span className="gm-badge gm-badge-dashed" data-tone="slate">
+            <CircleDashed size={14} aria-hidden />
+            {text.notJudged}
+          </span>
+        )}
+      </div>
+
+      <div className="gm-row gm-wrap-row">
+        {judgement && (
+          <Badge
+            entry={makers[judgement.madeBy]}
+            labelOverride={JUDGED_BY[judgement.madeBy]}
+            dashed={judgement.madeBy !== "PERSON"}
+          />
+        )}
+        {!item.applies && (
+          <span className="gm-badge" data-tone="slate">
+            {fill(text.notForOurRole, { who: APPLIES[condition.appliesTo] })}
+          </span>
+        )}
+        {condition.corrected && (
+          <span className="gm-badge" data-tone="green">
+            <UserCheck size={14} aria-hidden />
+            {text.correctedByPerson}
+          </span>
+        )}
+      </div>
+
+      {judgement && judgement.why.trim() !== "" && (
+        <p className="gm-condition-proof">{judgement.why}</p>
+      )}
+
+      {item.sources.length > 0 && (
+        <div className="gm-stack-sm">
+          <span className="gm-note">{text.proofHeading}</span>
+          {item.sources.map((shown) => (
+            <SourceRow
+              key={shown.key}
+              shown={shown}
+              evidenceName={evidenceName}
+              onOpenPage={onOpenPage}
+            />
+          ))}
+        </div>
+      )}
+
+      <div className="gm-stack-sm">
+        <span className="gm-note">{text.callSays}</span>
+        <QuoteBlock
+          quote={condition.source}
+          files={files}
+          callId={callId}
+          onOpenPage={onOpenPage}
+        />
+        <p className="gm-note">
+          {fill(text.checkedByLine, { how: CHECKED_BY[condition.checkedBy] })}
+          {condition.group
+            ? ` · ${fill(text.groupLine, { group: condition.group })}`
+            : ""}
+          {condition.test ? ` · ${text.codeCanDecide}` : ""}
+        </p>
+      </div>
+
+      <div className="gm-condition-actions">
+        <div className="gm-row gm-wrap-row">
+          {mayJudge?.ok && (
+            <Button onClick={() => onJudge(condition, "")}>
+              <Scale size={15} aria-hidden />
+              {judgement ? text.judgeAgain : text.judge}
+            </Button>
+          )}
+          <Button kind="quiet" onClick={() => onCorrect(condition)}>
+            <Pencil size={15} aria-hidden />
+            {text.correctItem}
+          </Button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+/**
+ * The conditions with their proof. On top is the one condition to settle
+ * next, so a person on a phone answers one question at a time.
+ */
+export function ConditionsPanel({
+  items,
+  next,
+  count,
+  readingConfirmed,
+  hasApplication,
+  companyName,
+  files,
+  callId,
+  mayJudge,
+  evidenceName,
+  onJudge,
+  onCorrect,
+  onAdd,
+  onOpenPage,
+}: {
+  items: JudgedCondition[];
+  next: JudgedCondition | null;
+  count: Tally;
+  readingConfirmed: boolean;
+  hasApplication: boolean;
+  companyName: string;
+  files: readonly CallFile[];
+  callId: string;
+  mayJudge: Allowed | null;
+  evidenceName: (documentId: string) => string | undefined;
+  onJudge: (condition: Condition, outcome: Outcome | "") => void;
+  onCorrect: (condition: Condition) => void;
+  onAdd: () => void;
+  onOpenPage: (page: PageRef, words: string) => void;
+}) {
+  return (
+    <section className="gm-stack-sm" aria-labelledby="gm-call-conditions">
+      <div className="gm-between">
+        <h2 id="gm-call-conditions">
+          {text.conditionsHeading} ({items.length})
+        </h2>
+        <Button kind="quiet" onClick={onAdd}>
+          <Plus size={15} aria-hidden />
+          {text.addCondition}
+        </Button>
+      </div>
+
+      {hasApplication && count.applies > 0 && (
+        <p className="gm-note">
+          {fill(text.tally, {
+            met: count.met,
+            notMet: count.notMet,
+            open: count.notKnown + count.notJudged,
+            declare: count.toDeclare,
+          })}
+        </p>
+      )}
+      {!hasApplication && items.length > 0 && (
+        <p className="gm-note">{text.judgeNeedsApplication}</p>
+      )}
+      {mayJudge && !mayJudge.ok && <Locked allowed={mayJudge} />}
+
+      {next && mayJudge?.ok && (
+        <div className="gm-question-box">
+          <div className="gm-between">
+            <strong>{text.nextQuestionHeading}</strong>
+            <span className="gm-note">
+              {fill(text.nextQuestionLeft, {
+                count: count.notKnown + count.notJudged,
+              })}
+            </span>
+          </div>
+          <p className="gm-question-prompt">
+            {fill(text.judgeQuestion, { company: companyName })}
+          </p>
+          <p>
+            <span className="gm-num">{next.condition.number}</span>{" "}
+            {next.condition.text}
+          </p>
+          <QuoteBlock
+            quote={next.condition.source}
+            files={files}
+            callId={callId}
+            onOpenPage={onOpenPage}
+          />
+          <div className="gm-condition-actions">
+            <div className="gm-row gm-wrap-row">
+              {OUTCOMES.map((outcome) => (
+                <Button
+                  key={outcome}
+                  onClick={() => onJudge(next.condition, outcome)}
+                >
+                  {conditionOutcomes[outcome][0]}
+                </Button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {items.length === 0 ? (
+        <p className="gm-note">{text.noConditions}</p>
+      ) : (
+        items.map((item) => (
+          <ConditionCard
+            key={item.condition.id}
+            item={item}
+            readingConfirmed={readingConfirmed}
+            files={files}
+            callId={callId}
+            mayJudge={mayJudge}
+            evidenceName={evidenceName}
+            onJudge={onJudge}
+            onCorrect={onCorrect}
+            onOpenPage={onOpenPage}
+          />
+        ))
+      )}
+    </section>
+  );
+}

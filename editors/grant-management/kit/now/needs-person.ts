@@ -1,0 +1,519 @@
+/**
+ * What needs a person, in order. The Now screen and the daily reminder both
+ * call this one function, so the email and the screen can't disagree.
+ *
+ * It takes plain state and the time now, and reads no document, no clock and
+ * no index itself. It gives codes and values, never sentences: the words
+ * belong to the strings file of whoever shows the list.
+ *
+ * A fit score orders the suggestions and never leaves this file.
+ */
+import { deadline, OUR_ZONE } from "../rules/deadline.js";
+import type { RuleCutOff, RuleStage } from "../rules/types.js";
+import { daysBetween, inZone } from "../rules/zones.js";
+
+export const NOW_KINDS = [
+  "FUNDER_REQUEST",
+  "DECISION_OVERDUE",
+  "DEADLINE",
+  "PROPOSED_RESULT",
+  "MISSED_TO_EXPLAIN",
+  "EVIDENCE_EXPIRING",
+  "QUESTION",
+  "ERASURE_NEEDED",
+  "CONTRACT_DATE_NEEDED",
+  "REVIEW_STOPPED",
+  "SUGGESTION",
+  "SOURCE_FAILED",
+  "WATCH_NOT_RUN",
+  "AI_LIMIT_REACHED",
+  "REQUEST_NOT_FINISHED",
+  "UNDO",
+] as const;
+
+export type NowKind = (typeof NOW_KINDS)[number];
+
+/** A cut-off this close shows as a deadline. */
+export const DEADLINE_WITHIN_DAYS = 14;
+/** A go or no-go due this soon shows as a deadline. */
+export const DECIDE_WITHIN_DAYS = 7;
+/** Evidence that expires this soon shows as expiring. */
+export const EVIDENCE_WITHIN_DAYS = 30;
+/** Watch runs daily, so this long without a check means it didn't run. */
+export const WATCH_LATE_HOURS = 26;
+/** A request this old didn't finish. */
+export const REQUEST_LATE_MINUTES = 60;
+/** An undo stays on the list this long, because nothing can mark it as seen. */
+export const UNDO_SHOWN_DAYS = 30;
+
+export const APPLICATION_TYPE = "grant-management/application";
+export const EVIDENCE_TYPE = "grant-management/evidence";
+export const SETTINGS_TYPE = "grant-management/settings";
+export const SOURCE_TYPE = "grant-management/source";
+export const CALL_TYPE = "grant-management/call";
+export const COMPANY_TYPE = "grant-management/company";
+
+export type NowItem = {
+  key: string;
+  kind: NowKind;
+  what: string | null;
+  documentId: string | null;
+  documentType: string | null;
+  applicationId: string | null;
+  callId: string | null;
+  companyId: string | null;
+  title: string | null;
+  text: string | null;
+  dueAt: string | null;
+  timeKnown: boolean | null;
+  timeZone: string | null;
+  daysLeft: number | null;
+  at: string | null;
+  by: string | null;
+  count: number | null;
+};
+
+export type NowApplication = {
+  id: string;
+  callId?: string | null;
+  companyId?: string | null;
+  stage: RuleStage;
+  suggestion?: { on: string; because: string } | null;
+  cutOff?: RuleCutOff | null;
+  decideBy?: string | null;
+  decision?: unknown;
+  missedWhy?: string | null;
+  rows?: {
+    state: string;
+    question?: string | null;
+    evidenceIds?: string[];
+  }[];
+  submission?: unknown;
+  requests?: {
+    id: string;
+    dueAt: string;
+    timeZone?: string | null;
+    text: string;
+    answeredAt?: string | null;
+  }[];
+  proposedResult?: {
+    company: string;
+    foundAt: string;
+    rejected: boolean;
+  } | null;
+  result?: { funded?: boolean } | null;
+  keepFilesUntil?: string | null;
+  reviewStopped?: { why: string; at: string } | null;
+  refreshAskedAt?: string | null;
+  draftAskedAt?: string | null;
+  reviewAskedAt?: string | null;
+};
+
+export type NowEvidence = {
+  id: string;
+  title?: string | null;
+  personal?: boolean;
+  validUntil?: string | null;
+  readAskedAt?: string | null;
+};
+
+export type NowSettings = {
+  id: string;
+  pendingErasures?:
+    | { documentId: string; deletedAt: string; why: string; name: string }[]
+    | null;
+  monthlyLimitEur: number;
+  spending: { month: string; eur: number }[];
+};
+
+export type NowSource = {
+  id: string;
+  title?: string | null;
+  active: boolean;
+  reader?: string | null;
+  lastCheckAt?: string | null;
+  lastGoodAt?: string | null;
+  problem?: string | null;
+};
+
+export type NowCall = {
+  id: string;
+  title?: string | null;
+  fits?: { companyId: string; score: number }[];
+  readAskedAt?: string | null;
+  fetchAskedAt?: string | null;
+};
+
+export type NowCompany = { id: string; factsAskedAt?: string | null };
+
+export type NowUndo = {
+  documentId: string;
+  documentType: string;
+  /** RETRACT, UNDO or REDO. */
+  actionType: string;
+  /** The operation's place in its scope. Tells two undos of one document apart. */
+  index: number;
+  at: string;
+  by?: string | null;
+};
+
+export type NowInput = {
+  now: string;
+  ourZone?: string;
+  applications: NowApplication[];
+  evidence: NowEvidence[];
+  settings: NowSettings[];
+  sources: NowSource[];
+  calls: NowCall[];
+  companies?: NowCompany[];
+  undos?: NowUndo[];
+};
+
+/** The stages in which an application is still worked on. */
+const OPEN_STAGES: readonly RuleStage[] = [
+  "CONSIDERING",
+  "PREPARING",
+  "SUBMITTED",
+  "ANSWERING",
+];
+
+type Sorted = { item: NowItem; order: (string | number)[] };
+
+const EMPTY: Omit<NowItem, "key" | "kind"> = {
+  what: null,
+  documentId: null,
+  documentType: null,
+  applicationId: null,
+  callId: null,
+  companyId: null,
+  title: null,
+  text: null,
+  dueAt: null,
+  timeKnown: null,
+  timeZone: null,
+  daysLeft: null,
+  at: null,
+  by: null,
+  count: null,
+};
+
+/** Compares two lists of sort values, left to right. */
+function byOrder(left: Sorted, right: Sorted): number {
+  for (let at = 0; at < left.order.length; at += 1) {
+    const a = left.order[at];
+    const b = right.order[at];
+    if (a === b) continue;
+    return a < b ? -1 : 1;
+  }
+  return 0;
+}
+
+/** A missing time sorts after every real one. */
+const LAST = "9999";
+
+export function needsPerson(input: NowInput): NowItem[] {
+  const ourZone = input.ourZone ?? OUR_ZONE;
+  const nowMs = Date.parse(input.now);
+  const today = inZone(nowMs, ourZone).day;
+  const calls = new Map(input.calls.map((call) => [call.id, call]));
+  const found: Sorted[] = [];
+
+  const add = (
+    kind: NowKind,
+    key: string,
+    order: (string | number)[],
+    values: Partial<Omit<NowItem, "key" | "kind">>,
+  ) => {
+    found.push({
+      item: { ...EMPTY, ...values, key: `${kind}:${key}`, kind },
+      order: [NOW_KINDS.indexOf(kind), ...order, key],
+    });
+  };
+
+  const ofApplication = (application: NowApplication) => ({
+    documentId: application.id,
+    documentType: APPLICATION_TYPE,
+    applicationId: application.id,
+    callId: application.callId ?? null,
+    companyId: application.companyId ?? null,
+    title: calls.get(application.callId ?? "")?.title ?? null,
+  });
+
+  function addLate(
+    what: string,
+    at: string | null | undefined,
+    id: string,
+    values: Partial<Omit<NowItem, "key" | "kind">>,
+  ) {
+    if (at == null) return;
+    if (nowMs - Date.parse(at) <= REQUEST_LATE_MINUTES * 60_000) return;
+    add("REQUEST_NOT_FINISHED", `${id}:${what}`, [at], { ...values, what, at });
+  }
+
+  const usedByOpen = new Set<string>();
+
+  for (const application of input.applications) {
+    const about = ofApplication(application);
+    const open = OPEN_STAGES.includes(application.stage);
+    const cutOff = application.cutOff ?? null;
+    const due = deadline(cutOff, { now: input.now, ourZone });
+    const cutOffValues =
+      cutOff === null || due.kind === "NONE"
+        ? {}
+        : {
+            dueAt: cutOff.at,
+            timeKnown: due.timeGiven,
+            timeZone: due.funder.zone,
+            daysLeft: due.daysLeft,
+          };
+
+    for (const request of application.requests ?? []) {
+      if (request.answeredAt != null) continue;
+      add(
+        "FUNDER_REQUEST",
+        `${application.id}:${request.id}`,
+        [request.dueAt],
+        {
+          ...about,
+          text: request.text,
+          dueAt: request.dueAt,
+          timeKnown: true,
+          timeZone: request.timeZone ?? null,
+          daysLeft: daysBetween(today, inZone(request.dueAt, ourZone).day),
+        },
+      );
+    }
+
+    const undecided =
+      application.stage === "CONSIDERING" && application.decision == null;
+    const decideBy = application.decideBy ?? null;
+    const decideIn = decideBy === null ? null : daysBetween(today, decideBy);
+    const overdue = undecided && decideIn !== null && decideIn < 0;
+
+    if (overdue) {
+      add("DECISION_OVERDUE", application.id, [decideBy as string], {
+        ...about,
+        dueAt: decideBy,
+        timeKnown: false,
+        daysLeft: decideIn,
+      });
+    } else if (undecided && application.suggestion != null) {
+      const score =
+        calls
+          .get(application.callId ?? "")
+          ?.fits?.find((fit) => fit.companyId === application.companyId)
+          ?.score ?? 0;
+      add(
+        "SUGGESTION",
+        application.id,
+        // The best fit first. The score stops here.
+        [-score, application.suggestion.on],
+        {
+          ...about,
+          text: application.suggestion.because,
+          dueAt: decideBy,
+          timeKnown: decideBy === null ? null : false,
+          daysLeft: decideIn,
+          at: application.suggestion.on,
+        },
+      );
+    } else if (
+      undecided &&
+      decideIn !== null &&
+      decideIn <= DECIDE_WITHIN_DAYS
+    ) {
+      add("DEADLINE", `${application.id}:decide`, [decideBy as string], {
+        ...about,
+        what: "DECIDE_BY",
+        dueAt: decideBy,
+        timeKnown: false,
+        daysLeft: decideIn,
+      });
+    }
+
+    if (
+      application.stage === "PREPARING" &&
+      application.submission == null &&
+      due.kind === "DATED" &&
+      due.daysLeft <= DEADLINE_WITHIN_DAYS
+    ) {
+      add(
+        "DEADLINE",
+        `${application.id}:cut-off`,
+        [(cutOff as RuleCutOff).at],
+        {
+          ...about,
+          what: "CUT_OFF",
+          ...cutOffValues,
+        },
+      );
+    }
+
+    const proposed = application.proposedResult ?? null;
+    if (proposed !== null && !proposed.rejected && application.result == null) {
+      add("PROPOSED_RESULT", application.id, [proposed.foundAt], {
+        ...about,
+        text: proposed.company,
+        at: proposed.foundAt,
+      });
+    }
+
+    if (application.stage === "MISSED" && application.missedWhy == null) {
+      add("MISSED_TO_EXPLAIN", application.id, [cutOff?.at ?? LAST], {
+        ...about,
+        ...cutOffValues,
+      });
+    }
+
+    const rows = application.rows ?? [];
+    if (open) {
+      for (const row of rows) {
+        for (const id of row.evidenceIds ?? []) usedByOpen.add(id);
+      }
+      const asked = rows.filter(
+        (row) => row.state === "ASKED" && row.question != null,
+      );
+      if (asked.length > 0) {
+        add("QUESTION", application.id, [cutOff?.at ?? LAST], {
+          ...about,
+          text: asked[0].question,
+          count: asked.length,
+          ...cutOffValues,
+        });
+      }
+    }
+
+    if (application.result?.funded && !application.keepFilesUntil) {
+      add("CONTRACT_DATE_NEEDED", application.id, [], about);
+    }
+    if (open && application.reviewStopped) {
+      add("REVIEW_STOPPED", application.id, [], {
+        ...about,
+        text: application.reviewStopped.why,
+        at: application.reviewStopped.at,
+      });
+    }
+    const waits: [string, string | null | undefined][] = [
+      ["REFRESH", application.refreshAskedAt],
+      ["DRAFT", application.draftAskedAt],
+      ["REVIEW", application.reviewAskedAt],
+    ];
+    for (const [what, at] of waits) {
+      addLate(what, at, application.id, about);
+    }
+  }
+
+  for (const file of input.evidence) {
+    const about = {
+      documentId: file.id,
+      documentType: EVIDENCE_TYPE,
+      // A personal file's title can name a person, and the list goes out by email.
+      title: file.personal === true ? null : (file.title ?? null),
+    };
+    addLate("FILE_READING", file.readAskedAt, file.id, about);
+    const validUntil = file.validUntil ?? null;
+    if (validUntil === null) continue;
+    const left = daysBetween(today, validUntil);
+    // Once it has expired, it matters only while an open application uses it.
+    if (left > EVIDENCE_WITHIN_DAYS || (left < 0 && !usedByOpen.has(file.id)))
+      continue;
+    add("EVIDENCE_EXPIRING", file.id, [validUntil], {
+      ...about,
+      what: left < 0 ? "EXPIRED" : "EXPIRING",
+      dueAt: validUntil,
+      timeKnown: false,
+      daysLeft: left,
+    });
+  }
+
+  for (const call of input.calls) {
+    const about = {
+      documentId: call.id,
+      documentType: CALL_TYPE,
+      callId: call.id,
+      title: call.title ?? null,
+    };
+    addLate("READING", call.readAskedAt, call.id, about);
+    addLate("FETCH", call.fetchAskedAt, call.id, about);
+  }
+
+  for (const company of input.companies ?? []) {
+    addLate("FACTS", company.factsAskedAt, company.id, {
+      documentId: company.id,
+      documentType: COMPANY_TYPE,
+      companyId: company.id,
+    });
+  }
+
+  const watched = input.sources.filter(
+    (source) => source.active && source.reader != null,
+  );
+  for (const source of input.sources) {
+    if (!source.active || source.problem == null) continue;
+    add("SOURCE_FAILED", source.id, [source.lastGoodAt ?? ""], {
+      what: source.problem,
+      documentId: source.id,
+      documentType: SOURCE_TYPE,
+      title: source.title ?? null,
+      at: source.lastGoodAt ?? null,
+    });
+  }
+  if (watched.length > 0) {
+    const last = watched.reduce<string | null>((latest, source) => {
+      const at = source.lastCheckAt ?? null;
+      return at !== null && (latest === null || at > latest) ? at : latest;
+    }, null);
+    if (
+      last === null ||
+      nowMs - Date.parse(last) > WATCH_LATE_HOURS * 3_600_000
+    ) {
+      add("WATCH_NOT_RUN", "watch", [], { at: last });
+    }
+  }
+
+  const month = new Date(nowMs).toISOString().slice(0, 7);
+  for (const settings of input.settings) {
+    for (const entry of settings.pendingErasures ?? []) {
+      add("ERASURE_NEEDED", entry.documentId, [entry.deletedAt], {
+        documentType: SETTINGS_TYPE,
+        documentId: settings.id,
+        at: entry.deletedAt,
+        text: entry.why,
+        title: entry.name,
+      });
+    }
+    const spent =
+      settings.spending.find((each) => each.month === month)?.eur ?? 0;
+    if (spent < settings.monthlyLimitEur) continue;
+    add("AI_LIMIT_REACHED", settings.id, [], {
+      what: month,
+      documentId: settings.id,
+      documentType: SETTINGS_TYPE,
+    });
+  }
+
+  for (const undo of input.undos ?? []) {
+    const age = nowMs - Date.parse(undo.at);
+    if (age > UNDO_SHOWN_DAYS * 86_400_000) continue;
+    const application =
+      undo.documentType === APPLICATION_TYPE
+        ? input.applications.find((each) => each.id === undo.documentId)
+        : undefined;
+    add(
+      "UNDO",
+      `${undo.documentId}:${undo.index}`,
+      // The newest first.
+      [-Date.parse(undo.at)],
+      {
+        ...(application === undefined ? {} : ofApplication(application)),
+        what: undo.actionType,
+        documentId: undo.documentId,
+        documentType: undo.documentType,
+        at: undo.at,
+        by: undo.by ?? null,
+      },
+    );
+  }
+
+  return found.sort(byOrder).map((each) => each.item);
+}

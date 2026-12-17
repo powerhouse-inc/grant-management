@@ -1,15 +1,66 @@
 {
-  "name": "grant-management",
-  "description": "",
-  "category": "",
+  "name": "@powerhousedao/grant-management",
+  "description": "Grant management for Powerhouse teams: watch funding calls, judge whether a company can win them, and build an application ready to submit, in one Connect drive app.",
+  "category": "Productivity",
   "publisher": {
-    "name": "",
-    "url": ""
+    "name": "Powerhouse",
+    "url": "https://www.powerhouse.io/"
   },
-  "documentModels": [],
-  "apps": [],
+  "documentModels": [
+    {
+      "id": "grant-management/settings",
+      "name": "Grant Settings"
+    },
+    {
+      "id": "grant-management/company",
+      "name": "Grant Company"
+    },
+    {
+      "id": "grant-management/evidence",
+      "name": "Grant Evidence"
+    },
+    {
+      "id": "grant-management/source",
+      "name": "Grant Source"
+    },
+    {
+      "id": "grant-management/call",
+      "name": "Grant Call"
+    },
+    {
+      "id": "grant-management/application",
+      "name": "Grant Application"
+    }
+  ],
+  "apps": [
+    {
+      "id": "grant-management",
+      "name": "Grant Management",
+      "documentTypes": ["powerhouse/document-drive"]
+    }
+  ],
   "editors": [],
-  "processors": [],
-  "subgraphs": [],
+  "processors": [
+    {
+      "id": "grants-files",
+      "name": "Grants Files"
+    },
+    {
+      "id": "grants-index",
+      "name": "Grants Index"
+    }
+  ],
+  "subgraphs": [
+    {
+      "id": "grants",
+      "name": "grants"
+    }
+  ],
+  "pieces": [
+    {
+      "id": "@powerhousedao/piece-grants",
+      "name": "Grants"
+    }
+  ],
   "config": []
 }

@@ -1,0 +1,108 @@
+/**
+ * The call's files: the texts the funder publishes, by link or as a copy we
+ * hold. A processor fetches them and reports each copy here. A different
+ * copy of a file of a call we've already read asks for a new reading. A
+ * request to fetch the files again stays open until every file it waits for
+ * has answered, so a fetch that stalls can be seen.
+ */
+import { ph } from "document-model";
+import { grantCallModel } from "../definition.js";
+import { DuplicateId, FileNotFound, NoFile } from "../errors.js";
+
+export const grantCallFiles = grantCallModel.module("files", {
+  description: "The funder's texts, as links and as the copies we hold",
+  operations: ({ global }) => ({
+    addCallFile: global({
+      description:
+        "Add a file of the call, by its link, by an uploaded copy, or both.",
+      input: ph.input({
+        fields: {
+          id: ph.OID({ required: true }),
+          name: ph.String({ required: true }),
+          url: ph.URL(),
+          copy: ph.AttachmentRef(),
+        },
+      }),
+      errors: [
+        DuplicateId.describe("A file of the call already has the id."),
+        NoFile.describe("Neither a link nor a copy was given."),
+      ],
+      reduce(state, input, { errors }) {
+        const url = input.url ?? null;
+        const copy = input.copy ?? null;
+        if (url === null && copy === null) {
+          throw new errors.NoFile("Give the file's link or a copy of it.");
+        }
+        if (state.files.some((file) => file.id === input.id)) {
+          throw new errors.DuplicateId(
+            `A file of the call already has id ${input.id}.`,
+          );
+        }
+        state.files.push({
+          id: input.id,
+          name: input.name,
+          url,
+          copy,
+          copiedAt: null,
+          pages: null,
+          problem: null,
+        });
+      },
+    }),
+
+    setFileCopy: global({
+      description:
+        "Record what fetching a file brought: its copy and how many pages have text, or the problem. Without a copy, the copy we hold stays. A copy that differs from the one we hold, on a call already read, asks for a new reading. Either way the file has answered a requested fetch, and the request is closed once no file is left to answer.",
+      input: ph.input({
+        fields: {
+          id: ph.OID({ required: true }),
+          copy: ph.AttachmentRef(),
+          pages: ph.Int(),
+          problem: ph.String(),
+          copiedAt: ph.DateTime({ required: true }),
+        },
+      }),
+      errors: [FileNotFound],
+      reduce(state, input, { errors }) {
+        const file = state.files.find((each) => each.id === input.id);
+        if (file === undefined) {
+          throw new errors.FileNotFound(
+            `No file of the call has id ${input.id}.`,
+          );
+        }
+        state.fetchWaitsFor = state.fetchWaitsFor.filter(
+          (id) => id !== file.id,
+        );
+        if (state.fetchWaitsFor.length === 0) state.fetchAskedAt = null;
+        if (input.copy == null) {
+          file.problem = input.problem ?? file.problem;
+          return;
+        }
+        if (file.copy !== input.copy && state.reading === "READ") {
+          state.readAskedAt = input.copiedAt;
+        }
+        file.copy = input.copy;
+        file.copiedAt = input.copiedAt;
+        file.pages = input.pages ?? null;
+        file.problem = input.problem ?? null;
+      },
+    }),
+
+    requestFetch: global({
+      description:
+        "Ask for the call's files to be fetched again from their links. The files processor acts on it and reports every file that has a link, changed or not. Until the last of them has answered, the call shows when the fetch was asked for. Asking again starts the wait over.",
+      input: ph.input({ fields: { at: ph.DateTime({ required: true }) } }),
+      errors: [NoFile.describe("No file of the call has a link to fetch.")],
+      reduce(state, input, { errors }) {
+        const linked = state.files.filter((file) => file.url !== null);
+        if (linked.length === 0) {
+          throw new errors.NoFile(
+            "The call has no file with a link to fetch it from.",
+          );
+        }
+        state.fetchAskedAt = input.at;
+        state.fetchWaitsFor = linked.map((file) => file.id);
+      },
+    }),
+  }),
+});

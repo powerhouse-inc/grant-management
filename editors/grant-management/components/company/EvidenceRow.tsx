@@ -1,0 +1,437 @@
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { dispatchActions, useDispatch } from "@powerhousedao/reactor-browser";
+import { GrantApplication } from "document-models/grant-application";
+import { GrantEvidence } from "document-models/grant-evidence";
+import {
+  Bot,
+  CalendarClock,
+  CalendarX2,
+  CircleCheck,
+  Clock3,
+  Download,
+  FileQuestion,
+  FileSearch,
+  FileText,
+  FileWarning,
+  IdCard,
+  LockKeyhole,
+  LockOpen,
+  Pencil,
+  RefreshCw,
+} from "lucide-react";
+import { fill } from "../../lib/call/text.js";
+import { evidenceTitle } from "../../lib/companies.js";
+import type { EvidenceDocument } from "../../lib/companies.js";
+import {
+  formatDay,
+  formatDayHere,
+  formatDayTime,
+  isDayString,
+  toMidnightUtc,
+} from "../../lib/dates.js";
+import { formatDispatchErrors } from "../../lib/errors.js";
+import {
+  classifyEvidenceExpiry,
+  deletionNote,
+  expiryPhrase,
+  proposedDetails,
+  readingState,
+  usedByOpenApplication,
+  usesOf,
+} from "../../lib/evidence.js";
+import type {
+  ApplicationUse,
+  DeletionNote,
+  DetailField,
+  ExpiryPhrase,
+  ReadingState,
+} from "../../lib/evidence.js";
+import { Button, EvidenceKindBadge } from "../../ui/components.js";
+import { strings } from "../../ui/strings.js";
+import { isEvidenceKind } from "../../ui/vocabulary.js";
+
+const text = strings.company;
+
+const DETAIL_NAMES: Record<DetailField, string> = {
+  title: text.detailTitle,
+  issuer: text.detailIssuer,
+  issuedOn: text.detailIssuedOn,
+  validUntil: text.detailValidUntil,
+  signedBy: text.detailSignedBy,
+};
+
+function expiryText(phrase: ExpiryPhrase): string {
+  switch (phrase.kind) {
+    case "EXPIRED_DAYS_AGO":
+      return fill(strings.common.expiredDaysAgo, { n: phrase.days });
+    case "EXPIRED_YESTERDAY":
+      return strings.common.expiredYesterday;
+    case "EXPIRES_TODAY":
+      return strings.common.expiresToday;
+    case "EXPIRES_TOMORROW":
+      return strings.common.expiresTomorrow;
+    default:
+      return fill(strings.common.expiresInDays, { n: phrase.days });
+  }
+}
+
+function ReadingBadge({ reading }: { reading: ReadingState }) {
+  switch (reading.kind) {
+    case "NO_FILE":
+      return null;
+    case "READING":
+      return (
+        <span className="gm-badge" data-tone="blue" role="status">
+          <FileSearch size={14} aria-hidden />
+          {text.readingNow}
+        </span>
+      );
+    case "DID_NOT_FINISH":
+      return (
+        <span className="gm-badge" data-tone="amber">
+          <Clock3 size={14} aria-hidden />
+          {text.readingDidNotFinish}
+        </span>
+      );
+    case "PROBLEM":
+      return (
+        <span className="gm-badge" data-tone="red">
+          <FileWarning size={14} aria-hidden />
+          {text.readingProblem}
+        </span>
+      );
+    case "READ":
+      return (
+        <span
+          className="gm-badge"
+          data-tone={reading.pages > 0 ? "green" : "amber"}
+        >
+          <FileText size={14} aria-hidden />
+          {reading.pages === 0
+            ? text.readingNoText
+            : reading.pages === 1
+              ? text.readingReadOne
+              : fill(text.readingReadMany, { n: reading.pages })}
+        </span>
+      );
+    default:
+      return (
+        <span className="gm-badge" data-tone="slate">
+          <FileQuestion size={14} aria-hidden />
+          {text.readingNotAsked}
+        </span>
+      );
+  }
+}
+
+function deletionText(
+  note: Exclude<DeletionNote, { kind: "NOT_PERSONAL" }>,
+  applicationName: (id: string) => string,
+): string {
+  if (note.kind === "KEPT_WHILE_OPEN") {
+    return fill(text.deleteKeptWhileOpen, {
+      application: applicationName(note.applicationId),
+    });
+  }
+  if (note.kind === "ASK_CONTRACT_DATE") {
+    return fill(text.deleteAskContract, {
+      application: applicationName(note.applicationId),
+    });
+  }
+  const when = fill(note.now ? text.deleteDueNow : text.deleteDueOn, {
+    day: formatDay(note.day),
+  });
+  const why =
+    note.why === "NEVER_USED"
+      ? text.deleteWhyNeverUsed
+      : note.why === "CONTRACT"
+        ? text.deleteWhyContract
+        : text.deleteWhyLastClosed;
+  return `${when} ${why}`;
+}
+
+type EvidenceRowProps = {
+  doc: EvidenceDocument;
+  /** Today where we are, as `YYYY-MM-DD`. */
+  today: string;
+  nowMs: number;
+  applications: readonly ApplicationUse[];
+  signedIn: boolean;
+  canDownload: boolean;
+  onEdit: () => void;
+  onDownload: () => void;
+  /** Shows a refused change at the top of the screen, and as a toast. */
+  onError: (message: string) => void;
+  onSaved: (message: string) => void;
+};
+
+/**
+ * One evidence file: what it is, how private, when it expires, how its
+ * reading stands, what a job proposed for it, and, for a personal file,
+ * when it is due for deletion and why.
+ */
+export function EvidenceRow({
+  doc,
+  today,
+  nowMs,
+  applications,
+  signedIn,
+  canDownload,
+  onEdit,
+  onDownload,
+  onError,
+  onSaved,
+}: EvidenceRowProps) {
+  const [liveDoc, dispatch] = useDispatch(doc);
+  const current = liveDoc ?? doc;
+  const evState = current.state.global;
+  const [contractDay, setContractDay] = useState("");
+  const [contractError, setContractError] = useState<string>();
+
+  const expiryStatus = classifyEvidenceExpiry(evState.validUntil, today);
+  const phrase = expiryPhrase(evState.validUntil, today);
+  const reading = readingState(evState, nowMs);
+  const proposed = proposedDetails(evState);
+  const deletion = deletionNote(
+    {
+      personal: evState.personal,
+      addedAt: evState.addedAt ?? doc.header.createdAtUtcIso,
+    },
+    usesOf(doc.header.id, applications),
+    today,
+  );
+  const applicationName = (id: string) =>
+    applications.find((each) => each.id === id)?.name ??
+    text.untitledApplication;
+
+  function refused(errors: readonly Error[]) {
+    onError(formatDispatchErrors(errors, { signedIn }));
+  }
+
+  function askForReading() {
+    dispatch(
+      GrantEvidence.actions.requestFileReading({
+        at: new Date().toISOString(),
+      }),
+      refused,
+      (_next, { rejected }) => {
+        if (rejected.length === 0) onSaved(text.readingAskedToast);
+      },
+    );
+  }
+
+  function confirmDetails() {
+    // Setting a proposed value as a person keeps it, and a job no longer changes it.
+    dispatch(
+      GrantEvidence.actions.setDetails(
+        Object.fromEntries(proposed.map(({ field, value }) => [field, value])),
+      ),
+      refused,
+      (_next, { rejected }) => {
+        if (rejected.length === 0) onSaved(strings.settings.savedToast);
+      },
+    );
+  }
+
+  function saveContractDate(e: FormEvent, applicationId: string) {
+    e.preventDefault();
+    setContractError(undefined);
+    if (!isDayString(contractDay)) {
+      setContractError(text.contractDateRequired);
+      return;
+    }
+    void dispatchActions(
+      GrantApplication.actions.setKeepFilesUntil({
+        date: toMidnightUtc(contractDay),
+      }),
+      applicationId,
+      (errors) => {
+        const message = formatDispatchErrors(errors, { signedIn });
+        setContractError(message);
+        onError(message);
+      },
+      (_next, { rejected }) => {
+        if (rejected.length === 0) {
+          setContractDay("");
+          onSaved(strings.settings.savedToast);
+        }
+      },
+    );
+  }
+
+  const itemClass =
+    "gm-list-item gm-stack-sm" +
+    (expiryStatus === "expired"
+      ? " gm-expired"
+      : expiryStatus === "expiring_soon" || proposed.length > 0
+        ? " gm-unconfirmed"
+        : "");
+
+  return (
+    <article className={itemClass}>
+      <div className="gm-between">
+        <div className="gm-row gm-wrap-row">
+          {evState.kind && isEvidenceKind(evState.kind) ? (
+            <EvidenceKindBadge value={evState.kind} />
+          ) : (
+            <span className="gm-badge" data-tone="slate">
+              <FileQuestion size={14} aria-hidden />
+              {text.unlabelledKind}
+            </span>
+          )}
+          <strong>{evidenceTitle(current)}</strong>
+        </div>
+
+        <div className="gm-row gm-wrap-row">
+          {expiryStatus === "expired" && (
+            <span className="gm-badge" data-tone="red">
+              <CalendarX2 size={14} aria-hidden />
+              {text.expired}
+            </span>
+          )}
+          {expiryStatus === "expiring_soon" && (
+            <span className="gm-badge" data-tone="amber">
+              <Clock3 size={14} aria-hidden />
+              {text.expiringSoon}
+            </span>
+          )}
+          <span
+            className="gm-badge"
+            data-tone={evState.confidential ? "blue" : "slate"}
+          >
+            {evState.confidential ? (
+              <LockKeyhole size={14} aria-hidden />
+            ) : (
+              <LockOpen size={14} aria-hidden />
+            )}
+            {evState.confidential ? text.confidential : text.notConfidential}
+          </span>
+          {evState.personal && (
+            <span className="gm-badge" data-tone="purple">
+              <IdCard size={14} aria-hidden />
+              {text.personalData}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <p className="gm-note">
+        {evState.file ? evState.file.name : text.fileRefMissing}
+        {evState.issuer ? ` · ${text.issuerPrefix}: ${evState.issuer}` : ""}
+        {evState.signedBy
+          ? ` · ${text.signedByPrefix}: ${evState.signedBy}`
+          : ""}
+      </p>
+
+      <p className="gm-note">
+        {text.issuedLabel}:{" "}
+        {evState.issuedOn ? formatDay(evState.issuedOn) : "—"} ·{" "}
+        {text.expiresLabel}:{" "}
+        <strong>
+          {evState.validUntil ? formatDay(evState.validUntil) : text.noExpiry}
+        </strong>
+        {phrase ? ` · ${expiryText(phrase)}` : ""}
+        {evState.addedAt
+          ? ` · ${text.addedLabel} ${formatDayHere(evState.addedAt)}`
+          : ""}
+      </p>
+
+      {expiryStatus === "expired" &&
+        usedByOpenApplication(doc.header.id, applications) && (
+          <p className="gm-note gm-row gm-evidence-line">
+            <CalendarX2 size={14} aria-hidden />
+            <span>{text.usedByOpenApplication}</span>
+          </p>
+        )}
+
+      {reading.kind !== "NO_FILE" && (
+        <div className="gm-row gm-wrap-row gm-evidence-line">
+          <ReadingBadge reading={reading} />
+          {reading.kind === "PROBLEM" && (
+            <span className="gm-note">{reading.problem}</span>
+          )}
+          {(reading.kind === "READING" ||
+            reading.kind === "DID_NOT_FINISH") && (
+            <span className="gm-note">{formatDayTime(reading.askedAt)}</span>
+          )}
+        </div>
+      )}
+
+      {proposed.length > 0 && (
+        <div className="gm-stack-sm gm-evidence-line">
+          <div className="gm-row gm-wrap-row">
+            <span className="gm-badge gm-badge-dashed" data-tone="amber">
+              <Bot size={14} aria-hidden />
+              {text.proposedDetailsBadge}
+            </span>
+          </div>
+          <p className="gm-note">
+            {fill(text.proposedDetailsNote, {
+              fields: proposed
+                .map(({ field }) => DETAIL_NAMES[field])
+                .join(", "),
+            })}
+          </p>
+        </div>
+      )}
+
+      {deletion.kind !== "NOT_PERSONAL" && (
+        <div className="gm-stack-sm gm-evidence-line">
+          <p className="gm-note gm-row">
+            <CalendarClock size={14} aria-hidden />
+            <span>{deletionText(deletion, applicationName)}</span>
+          </p>
+          {deletion.kind === "ASK_CONTRACT_DATE" && (
+            <form
+              className="gm-inline-form"
+              onSubmit={(e) => saveContractDate(e, deletion.applicationId)}
+            >
+              <label>
+                {text.contractDateLabel}
+                <input
+                  type="date"
+                  value={contractDay}
+                  onChange={(e) => setContractDay(e.target.value)}
+                />
+              </label>
+              <Button type="submit" kind="primary">
+                {text.saveContractDate}
+              </Button>
+              {contractError && (
+                <p className="gm-note" role="alert">
+                  {contractError}
+                </p>
+              )}
+            </form>
+          )}
+        </div>
+      )}
+
+      <div className="gm-actions">
+        {reading.kind !== "NO_FILE" && reading.kind !== "READING" && (
+          <Button onClick={askForReading}>
+            <RefreshCw size={15} aria-hidden />
+            {reading.kind === "NOT_ASKED" ? text.readFile : text.readFileAgain}
+          </Button>
+        )}
+        <Button onClick={onEdit}>
+          <Pencil size={15} aria-hidden />
+          {text.editEvidenceAction}
+        </Button>
+        {evState.file && canDownload && (
+          <Button onClick={onDownload}>
+            <Download size={15} aria-hidden />
+            {text.downloadFile}
+          </Button>
+        )}
+        {proposed.length > 0 && (
+          <Button kind="primary" onClick={confirmDetails}>
+            <CircleCheck size={15} aria-hidden />
+            {text.confirmDetails}
+          </Button>
+        )}
+      </div>
+    </article>
+  );
+}

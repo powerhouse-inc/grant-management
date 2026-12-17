@@ -1,0 +1,622 @@
+/* Layout classes the screens screens use. Tokens come from tokens.css; shared components from components.css. */
+
+/* Shell: the live app's frame and the layout helpers every screen shares. */
+.grant-management {
+  height: 100%;
+  min-height: 100%;
+  background: var(--gm-surface);
+}
+.grant-management .gm-live-shell {
+  display: flex;
+  isolation: isolate;
+  height: 100%;
+  min-height: 100%;
+  background: var(--gm-surface);
+  --gm-icon: 17px;
+}
+.grant-management .gm-brand-mark {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+}
+.grant-management .ds-title {
+  min-height: 40px;
+  margin-bottom: 4px;
+}
+.grant-management .gm-notice-bar {
+  margin-bottom: var(--gm-4);
+}
+.grant-management .gm-grid-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gm-4);
+  align-items: start;
+}
+.grant-management .gm-list-item {
+  padding: var(--gm-3) var(--gm-4);
+  border-radius: var(--gm-radius);
+  border: 1px solid var(--gm-line);
+  background: var(--gm-rail);
+}
+.grant-management .gm-list-item.gm-unconfirmed {
+  background: var(--gm-unconfirmed);
+  border: 1.5px dashed var(--gm-unconfirmed-line);
+}
+.grant-management .gm-list-item.gm-expired {
+  border-color: var(--gm-red);
+  border-width: 1.5px;
+}
+.grant-management .gm-fact-val {
+  font-size: var(--gm-lead);
+  font-weight: 560;
+}
+.grant-management .gm-mono {
+  font-family: var(--gm-mono);
+  font-size: var(--gm-caption);
+  font-variant-numeric: tabular-nums;
+}
+.grant-management .gm-settings-page {
+  max-width: 760px;
+}
+.grant-management .gm-entry {
+  container-type: inline-size;
+  height: 100%;
+  overflow: auto;
+  background: var(--gm-canvas);
+}
+.grant-management .gm-first-run {
+  max-width: 1032px;
+  min-height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(32px, 6cqi, 80px);
+  margin: auto;
+  padding: var(--gm-10) var(--gm-8);
+}
+.grant-management .gm-entry-brand {
+  font-weight: 680;
+  color: var(--gm-link);
+  font-size: var(--gm-lead);
+}
+.grant-management .gm-first-run h1 {
+  font-size: clamp(28px, 4.4cqi, 46px);
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+}
+.grant-management .gm-first-run header p {
+  color: var(--gm-muted);
+  font-size: var(--gm-lead);
+  max-width: 37ch;
+}
+.grant-management .gm-first-run .gm-panel {
+  padding: clamp(20px, 3cqi, 32px);
+}
+.grant-management .gm-first-run .gm-btn {
+  width: 100%;
+}
+.grant-management .gm-setup-steps {
+  display: flex;
+  gap: var(--gm-4);
+  padding: 0;
+  list-style: none;
+  flex-wrap: wrap;
+  font-size: var(--gm-small);
+  font-weight: 580;
+  color: var(--gm-muted);
+}
+.grant-management .gm-entry .gm-setup-steps {
+  flex-direction: column;
+  margin-top: var(--gm-4);
+}
+.grant-management .gm-setup-steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--gm-2);
+  position: relative;
+}
+.grant-management .gm-step-number {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--gm-field);
+  font-variant-numeric: tabular-nums;
+}
+.grant-management .gm-setup-steps [aria-current] {
+  color: var(--gm-link);
+}
+.grant-management [aria-current="step"] .gm-step-number {
+  background: var(--gm-primary);
+  border-color: var(--gm-primary);
+  color: var(--gm-on-primary);
+}
+.grant-management .gm-setup-steps [data-done="true"] .gm-step-number {
+  background: var(--gm-selected);
+  border-color: transparent;
+  color: var(--gm-link);
+}
+.grant-management .gm-now .gm-setup-steps {
+  padding: var(--gm-3) var(--gm-4);
+  background: var(--gm-rail);
+  border-radius: var(--gm-radius);
+}
+@container (min-width:761px) {
+  .grant-management .gm-entry .gm-setup-steps li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 15px;
+    height: var(--gm-4);
+    border-left: 1px solid var(--gm-field);
+  }
+}
+@container (max-width:760px) {
+  .grant-management .gm-first-run {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: auto;
+    max-width: 560px;
+    padding: var(--gm-5) var(--gm-4);
+    gap: var(--gm-4);
+  }
+  .grant-management .gm-first-run header {
+    gap: var(--gm-2);
+  }
+  .grant-management .gm-first-run header p {
+    font-size: var(--gm-body);
+  }
+  .grant-management .gm-entry .gm-setup-steps {
+    margin-top: var(--gm-2);
+  }
+}
+.grant-management .gm-now {
+  container-type: inline-size;
+}
+@container (max-width:760px) {
+  .grant-management :is(.gm-entry, .gm-now) .gm-setup-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--gm-1);
+    font-size: var(--gm-caption);
+  }
+  .grant-management .gm-setup-steps li {
+    flex-direction: column;
+    text-align: center;
+    gap: var(--gm-1);
+  }
+}
+.grant-management .gm-meter {
+  height: 10px;
+  border-radius: 99px;
+  background: var(--gm-soft);
+  overflow: hidden;
+  border: 1px solid var(--gm-line);
+}
+.grant-management .gm-meter-fill {
+  height: 100%;
+  background: var(--gm-link);
+  border-radius: 99px;
+}
+.grant-management .gm-meter-fill[data-limit="reached"] {
+  background: var(--gm-amber);
+}
+.grant-management .gm-fieldset {
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  padding: var(--gm-3) var(--gm-4);
+  margin: 0;
+  display: grid;
+  gap: var(--gm-1);
+}
+.grant-management .gm-fieldset legend {
+  font-size: var(--gm-small);
+  font-weight: 560;
+  padding: 0 6px;
+}
+.grant-management .gm-progress {
+  width: 100%;
+  height: 8px;
+  border-radius: 99px;
+  accent-color: var(--gm-link);
+}
+.grant-management .gm-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--gm-2);
+}
+.grant-management .gm-inline-form > label {
+  flex: 1 1 220px;
+}
+.grant-management .gm-file-input {
+  padding: var(--gm-2);
+}
+@container work (max-width: 700px) {
+  .grant-management .gm-grid-two {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 760px) {
+  .grant-management {
+    --gm-control: 44px;
+  }
+  .grant-management .gs-bar button,
+  .grant-management .gs-brand button,
+  .grant-management .gm-btn {
+    min-height: 44px;
+  }
+  .grant-management .gs-drawer {
+    height: auto;
+    max-height: 70dvh;
+  }
+  .grant-management .gs-drawer .gs-side {
+    width: 100%;
+    padding: 0;
+  }
+  .grant-management .gm-grid-two {
+    grid-template-columns: 1fr;
+  }
+}
+@media (forced-colors: active) {
+  .grant-management button[aria-pressed="true"],
+  .grant-management [aria-current] {
+    outline: 2px solid Highlight;
+  }
+}
+/* End of shell. */
+
+/* Settings */
+.grant-management .gm-plain-list {
+  margin: var(--gm-2) 0;
+  padding-left: var(--gm-5);
+  display: grid;
+  gap: var(--gm-1);
+  list-style: disc;
+}
+.grant-management .gm-source-url {
+  font-family: var(--gm-mono);
+  font-size: var(--gm-caption);
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-source-trap {
+  align-items: flex-start;
+  --gm-icon: 14px;
+}
+.grant-management .gm-source-trap > svg {
+  flex: none;
+  margin-top: 3px;
+}
+.grant-management .gm-source-preset,
+.grant-management .gm-topic {
+  align-items: stretch;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.grant-management .gm-topic-examples {
+  font-size: var(--gm-small);
+  color: var(--gm-muted);
+}
+.grant-management .gm-topic-examples > summary {
+  cursor: pointer;
+  min-height: 28px;
+  color: var(--gm-link);
+}
+.grant-management .gm-topic-examples > summary:focus-visible {
+  outline: 3px solid var(--gm-ring);
+  outline-offset: 2px;
+  border-radius: var(--gm-radius-sm);
+}
+.grant-management .gm-topic-examples ul {
+  margin: var(--gm-1) 0 0;
+  padding-left: var(--gm-5);
+  list-style: disc;
+  color: var(--gm-text);
+}
+@media (max-width: 760px) {
+  .grant-management .gm-topic-examples > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+}
+/* End of settings. */
+
+/* Company */
+.grant-management .gm-evidence-line {
+  align-items: flex-start;
+  --gm-icon: 14px;
+}
+.grant-management .gm-evidence-line > svg,
+.grant-management .gm-evidence-line .gm-row > svg {
+  flex: none;
+  margin-top: 3px;
+}
+.grant-management .gm-evidence-line.gm-stack-sm {
+  align-items: stretch;
+}
+.grant-management .gm-fact-source {
+  align-items: stretch;
+  flex-direction: column;
+}
+.grant-management .gm-page-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 46dvh;
+  overflow: auto;
+  padding: var(--gm-3);
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  background: var(--gm-rail);
+  color: var(--gm-text);
+  font-size: var(--gm-small);
+  line-height: 1.55;
+}
+.grant-management .gm-page-text:focus-visible {
+  outline: 3px solid var(--gm-ring);
+  outline-offset: 2px;
+}
+/* End of company. */
+
+/* Now */
+.grant-management .gm-now-first {
+  border-width: 1.5px;
+  border-color: var(--gm-primary);
+}
+.grant-management .gm-now-overdue {
+  border-width: 1.5px;
+  border-color: var(--gm-red);
+}
+.grant-management .gm-now-sources {
+  border-color: color-mix(in srgb, var(--gm-red) 45%, var(--gm-line));
+}
+.grant-management .gm-now :where(h2, h3) {
+  overflow-wrap: anywhere;
+}
+/* End of now. */
+
+/* Calls */
+.grant-management .gm-call-row h3 {
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-call-reasons {
+  align-items: flex-start;
+}
+.grant-management .gm-call-reasons ul {
+  margin: 0;
+  padding-left: var(--gm-5);
+}
+.grant-management .gm-call-reasons li + li {
+  margin-top: var(--gm-1);
+}
+/* End of calls. */
+
+/* Applications */
+.grant-management .gm-application-row h3 {
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-application-row p.gm-row {
+  align-items: flex-start;
+}
+.grant-management .gm-application-row p.gm-row > svg {
+  flex: none;
+  margin-top: 2px;
+}
+/* End of applications. */
+
+/* Call screen */
+.grant-management .gm-call h1,
+.grant-management .gm-call h3,
+.grant-management .gm-call-break {
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-call-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gm-4);
+  align-items: start;
+}
+.grant-management .gm-call-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--gm-3);
+  align-items: end;
+}
+.grant-management .gm-call-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--gm-3);
+}
+.grant-management .gm-call-inline > label {
+  flex: 1 1 200px;
+}
+.grant-management .gm-call-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gm-3);
+}
+.grant-management .gm-call-facts > div {
+  display: grid;
+  gap: var(--gm-1);
+  padding: var(--gm-3) var(--gm-4);
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  background: var(--gm-surface);
+}
+.grant-management .gm-call-big {
+  font-size: var(--gm-heading);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-call-list,
+.grant-management .gm-call-plain,
+.grant-management .gm-call-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--gm-2);
+}
+.grant-management .gm-call-list > li {
+  padding: var(--gm-3) 0;
+  border-top: 1px solid var(--gm-line);
+}
+.grant-management .gm-call-list > li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.grant-management .gm-call-gone {
+  color: var(--gm-muted);
+}
+.grant-management .gm-call-problem {
+  color: var(--gm-red);
+  font-size: var(--gm-small);
+  align-items: flex-start;
+}
+.grant-management .gm-call-reason {
+  padding-left: var(--gm-3);
+  border-left: 3px solid var(--gm-line);
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-call-changes > li {
+  display: grid;
+  gap: var(--gm-1);
+}
+.grant-management .gm-call-changes .gm-row {
+  align-items: flex-start;
+}
+.grant-management .gm-call-changes .gm-row > svg {
+  flex: none;
+  margin-top: 3px;
+}
+.grant-management .gm-call-before-after {
+  display: grid;
+  gap: var(--gm-1);
+  margin: 0 0 0 var(--gm-6);
+  font-size: var(--gm-small);
+}
+.grant-management .gm-call-before-after > div {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: var(--gm-2);
+}
+.grant-management .gm-call-before-after dt {
+  color: var(--gm-muted);
+}
+.grant-management .gm-call-before-after dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-call-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.grant-management .gm-call-question {
+  font-size: var(--gm-lead);
+  font-weight: 560;
+}
+.grant-management .gm-call-fieldset {
+  display: grid;
+  gap: var(--gm-3);
+  margin: 0;
+  padding: var(--gm-3) var(--gm-4) var(--gm-4);
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  min-width: 0;
+}
+.grant-management .gm-call-fieldset > legend {
+  padding: 0 var(--gm-2);
+  font-weight: 560;
+}
+.grant-management .gm-call-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gm-2);
+}
+.grant-management .gm-call-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gm-2);
+  min-height: 44px;
+  padding: 0 var(--gm-4);
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  background: var(--gm-surface);
+  cursor: pointer;
+}
+.grant-management .gm-call-choice:has(input:checked) {
+  border-color: var(--gm-link);
+  background: var(--gm-selected);
+}
+.grant-management .gm-call-choice:has(input:focus-visible) {
+  outline: 2px solid var(--gm-ring);
+  outline-offset: 2px;
+}
+.grant-management .gm-call-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--gm-3);
+  min-height: 44px;
+  cursor: pointer;
+}
+.grant-management .gm-call-grow {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.grant-management details.gm-condition[open] > .gm-call-summary {
+  margin-bottom: var(--gm-3);
+}
+.grant-management .gm-call-page {
+  max-height: 55vh;
+  overflow: auto;
+  margin: 0;
+  padding: var(--gm-4);
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  background: var(--gm-rail);
+  font: var(--gm-small) / 1.6 var(--gm-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-call-page mark {
+  background: var(--gm-amber-bg);
+  color: var(--gm-text);
+  outline: 2px solid var(--gm-amber);
+  border-radius: var(--gm-radius-sm);
+}
+@media (max-width: 760px) {
+  .grant-management .gm-call-two,
+  .grant-management .gm-call-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .grant-management .gm-call .gm-between {
+    flex-wrap: wrap;
+    gap: var(--gm-2);
+  }
+  .grant-management .gm-call .gm-condition-actions .gm-btn,
+  .grant-management .gm-call .gm-citation .gm-btn {
+    min-height: 44px;
+  }
+  .grant-management .gm-call-inline > .gm-btn,
+  .grant-management .gm-call .gm-question-box .gm-btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+}
+/* A link with its icon beside the words, not above them. */
+.grant-management .gm-call-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gm-1);
+}
+
+/* End of call screen. */

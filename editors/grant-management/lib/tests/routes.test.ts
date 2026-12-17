@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+import {
+  HOME,
+  ROUTE_KEYS,
+  navOf,
+  paramsOfRoute,
+  routeFromParams,
+  routeOfApplication,
+  routeOfNav,
+  type NavId,
+  type Route,
+} from "../routes.js";
+
+/** The params a route leaves in the address: its keys without the empty ones. */
+function inAddress(route: Route): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(paramsOfRoute(route)).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
+}
+
+const ROUTES: Route[] = [
+  { screen: "now" },
+  { screen: "calls", show: "open" },
+  { screen: "calls", show: "ruled-out" },
+  { screen: "applications" },
+  { screen: "company", companyId: null },
+  { screen: "company", companyId: "company-1" },
+  { screen: "settings" },
+  { screen: "call", callId: "call-1", applicationId: null },
+  { screen: "call", callId: "call-1", applicationId: "app-1" },
+  { screen: "application", applicationId: "app-1" },
+];
+
+describe("routes", () => {
+  it.each(ROUTES)("reads back the route it wrote: %j", (route) => {
+    expect(routeFromParams(inAddress(route))).toEqual(route);
+  });
+
+  it("names every key of ours, so a key the route doesn't use leaves the address", () => {
+    for (const route of ROUTES) {
+      expect(Object.keys(paramsOfRoute(route)).sort()).toEqual(
+        [...ROUTE_KEYS].sort(),
+      );
+    }
+    expect(paramsOfRoute({ screen: "settings" })).toMatchObject({
+      gmCall: undefined,
+      gmApp: undefined,
+      gmCompany: undefined,
+      gmShow: undefined,
+    });
+  });
+
+  it("leaves the address clean on Now", () => {
+    expect(inAddress(HOME)).toEqual({});
+  });
+
+  it("opens Now for an address it can't read", () => {
+    expect(routeFromParams({})).toEqual(HOME);
+    expect(routeFromParams({ gm: "nowhere" })).toEqual(HOME);
+    expect(routeFromParams({ other: "1" })).toEqual(HOME);
+  });
+
+  it("falls back to the list when a link has lost its id", () => {
+    expect(routeFromParams({ gm: "call" })).toEqual({
+      screen: "calls",
+      show: "open",
+    });
+    expect(routeFromParams({ gm: "call", gmCall: " " })).toEqual({
+      screen: "calls",
+      show: "open",
+    });
+    expect(routeFromParams({ gm: "application" })).toEqual({
+      screen: "applications",
+    });
+  });
+
+  it("shows open calls unless the address says ruled out", () => {
+    expect(routeFromParams({ gm: "calls", gmShow: "anything" })).toEqual({
+      screen: "calls",
+      show: "open",
+    });
+  });
+
+  it("lights the list's entry while one of its documents shows", () => {
+    expect(
+      navOf({ screen: "call", callId: "call-1", applicationId: null }),
+    ).toBe("Calls");
+    expect(navOf({ screen: "application", applicationId: "app-1" })).toBe(
+      "Applications",
+    );
+  });
+
+  it("opens, for each entry, a route that lights that entry", () => {
+    const entries: NavId[] = [
+      "Now",
+      "Calls",
+      "Applications",
+      "Company",
+      "Settings",
+    ];
+    for (const entry of entries) {
+      expect(navOf(routeOfNav(entry))).toBe(entry);
+    }
+  });
+});
+
+describe("routeOfApplication", () => {
+  const onCall = { screen: "call", callId: "call-1", applicationId: "app-1" };
+  const onApplication = { screen: "application", applicationId: "app-1" };
+  const application = (stage: string, more: object = {}) => ({
+    id: "app-1",
+    callId: "call-1",
+    stage,
+    ...more,
+  });
+
+  it.each(["CONSIDERING", "NO_GO"])("opens the call while %s", (stage) => {
+    expect(routeOfApplication(application(stage))).toEqual(onCall);
+  });
+
+  it.each(["PREPARING", "SUBMITTED", "ANSWERING", "DECIDED", "WITHDRAWN"])(
+    "opens the application while %s",
+    (stage) => {
+      expect(routeOfApplication(application(stage))).toEqual(onApplication);
+    },
+  );
+
+  it("opens a missed application where it was when the deadline passed", () => {
+    expect(routeOfApplication(application("MISSED"))).toEqual(onCall);
+    expect(
+      routeOfApplication(application("MISSED", { decision: { go: false } })),
+    ).toEqual(onCall);
+    expect(
+      routeOfApplication(application("MISSED", { decision: { go: true } })),
+    ).toEqual(onApplication);
+  });
+
+  it("opens the application when it has no call yet", () => {
+    expect(
+      routeOfApplication(application("CONSIDERING", { callId: null })),
+    ).toEqual(onApplication);
+  });
+});

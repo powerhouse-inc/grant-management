@@ -2,9 +2,16 @@
 dist
 coverage
 node_modules
-.env.local
+.env
+.env.*
+!.env.example
 *.tsbuildinfo
 
 .ph
 backup-documents
 projects-import.js
+
+# Local working files: the task tracker (its decisions are recorded in docs/adr/) and Serena's index.
+# The product specification is private and stays in the tracker, never in Git.
+.scratch/
+.serena/

@@ -1,0 +1,1028 @@
+import { ForbiddenError } from "@powerhousedao/reactor-api";
+import type { IRelationalDb } from "@powerhousedao/shared/processors";
+import {
+  createTestRelationalDb,
+  testOperation,
+} from "@powerhousedao/shared/processors/testing";
+import type { OperationWithContext } from "document-model";
+import { visit } from "graphql";
+import { afterEach, describe, expect, it } from "vitest";
+import { GrantsFiles } from "../../processors/grants-files/processor.js";
+import type { DB as FilesDB } from "../../processors/grants-files/schema.js";
+import { EVIDENCE_FILE_ID } from "../../processors/grants-files/work.js";
+import { GrantsIndex } from "../../processors/grants-index/processor.js";
+import type { DB as IndexDB } from "../../processors/grants-index/schema.js";
+import type { GrantsHost, HostDocument } from "./host.js";
+import { GrantsSubgraph } from "./index.js";
+import {
+  callRows,
+  pageRow,
+  ruledOutRows,
+  sourceRows,
+  undoRows,
+  type Readable,
+} from "./queries.js";
+import {
+  grantsCall,
+  grantsCalls,
+  grantsLessons,
+  grantsNow,
+  grantsPage,
+  grantsSources,
+} from "./resolvers.js";
+
+const CALL = "grant-management/call";
+const SOURCE = "grant-management/source";
+const COMPANY = "grant-management/company";
+const APPLICATION = "grant-management/application";
+const EVIDENCE = "grant-management/evidence";
+const SETTINGS = "grant-management/settings";
+
+const NOW = "2027-03-10T09:00:00.000Z";
+const DRIVE = "drive-northwind";
+const ADA = "0x1111111111111111111111111111111111111111";
+
+let db: IRelationalDb | undefined;
+
+afterEach(async () => {
+  await db?.destroy();
+  db = undefined;
+});
+
+/** A server in memory: the two processors' tables, documents, drives and who may read what. */
+async function createWorld() {
+  db = createTestRelationalDb();
+  const indexStore = await db.createNamespace<IndexDB>(
+    GrantsIndex.getNamespace(""),
+  );
+  const index = new GrantsIndex("GrantsIndex", {}, indexStore, "drive-calls");
+  await index.initAndUpgrade();
+  const filesStore = await db.createNamespace<FilesDB>(
+    GrantsFiles.getNamespace(""),
+  );
+  const files = new GrantsFiles("GrantsFiles", {}, filesStore, "drive-calls");
+  files.ports = { now: () => NOW } as never;
+  await files.initAndUpgrade();
+
+  const documents = new Map<string, HostDocument>();
+  const drives = new Map<string, { id: string; documentType: string }[]>([
+    [DRIVE, []],
+  ]);
+  const settingsOf = new Map<string, string[]>();
+  const hidden = new Set<string>();
+  const asked: string[] = [];
+  const pending: OperationWithContext[] = [];
+  let index_ = 0;
+
+  const canRead = (id: string) => !hidden.has(id);
+  const readable: Readable = (query, column) =>
+    hidden.size === 0 ? query : query.where(column, "not in", [...hidden]);
+
+  const host: GrantsHost = {
+    now: () => NOW,
+    assertCanRead: (identifier) => {
+      asked.push(identifier);
+      const known = drives.has(identifier) || documents.has(identifier);
+      // A missing document and a forbidden one give the same answer.
+      return known && canRead(identifier)
+        ? Promise.resolve(identifier)
+        : Promise.reject(new ForbiddenError("to read the document"));
+    },
+    driveFiles: (driveId) => Promise.resolve(drives.get(driveId) ?? []),
+    documents: (ids) =>
+      Promise.resolve(
+        ids.flatMap((id) => {
+          const found = documents.get(id);
+          return found !== undefined && canRead(id) ? [found] : [];
+        }),
+      ),
+    callRows: (ids) =>
+      callRows(GrantsIndex.query("", db as IRelationalDb), readable, ids),
+    ruledOutRows: (companyIds, callId) =>
+      ruledOutRows(
+        GrantsIndex.query("", db as IRelationalDb),
+        readable,
+        companyIds,
+        callId,
+      ),
+    sourceRows: () =>
+      sourceRows(GrantsIndex.query("", db as IRelationalDb), readable),
+    undoRows: (_driveId, documentIds) =>
+      undoRows(
+        GrantsIndex.query("", db as IRelationalDb),
+        readable,
+        documentIds,
+      ),
+    page: (documentId, fileId, page) =>
+      pageRow(
+        GrantsFiles.query("", db as IRelationalDb),
+        documentId,
+        fileId,
+        page,
+      ),
+    settingsFor: (documentId) =>
+      Promise.resolve(
+        (settingsOf.get(documentId) ?? []).flatMap((id) => {
+          const found = documents.get(id);
+          return found === undefined ? [] : [found.state as never];
+        }),
+      ),
+  };
+
+  /** Stores a document, lists it in a drive, and queues it for the index. */
+  function put(
+    id: string,
+    documentType: string,
+    state: Record<string, unknown>,
+    driveId: string | null = DRIVE,
+  ) {
+    documents.set(id, { id, documentType, state });
+    if (driveId !== null) {
+      const listed = drives.get(driveId) ?? [];
+      if (!listed.some((file) => file.id === id)) {
+        drives.set(driveId, [...listed, { id, documentType }]);
+      }
+    }
+    index_ += 1;
+    const entry = testOperation({
+      documentId: id,
+      documentType,
+      type: "SOME_OPERATION",
+      index: index_,
+      timestampUtcMs: NOW,
+    });
+    pending.push({
+      ...entry,
+      context: {
+        ...entry.context,
+        resultingState: JSON.stringify({ global: state }),
+      },
+    });
+  }
+
+  async function indexed() {
+    await index.onOperations(pending.splice(0));
+    expect(index.lastFailure).toBeNull();
+  }
+
+  return {
+    host,
+    put,
+    indexed,
+    index,
+    files,
+    hidden,
+    asked,
+    settingsOf,
+    documents,
+    drives,
+  };
+}
+
+type World = Awaited<ReturnType<typeof createWorld>>;
+
+function callState(overrides: Record<string, unknown> = {}) {
+  return {
+    title: "Open Tools Round 3",
+    funder: "Northwind Foundation",
+    programme: "Open Tools",
+    url: "https://northwind.example/calls/open-tools-3",
+    summary: "Money for open source tools.",
+    status: "OPEN",
+    rolling: false,
+    currency: "EUR",
+    amountMax: 50000,
+    aiRule: { rule: "ALLOWED" },
+    dates: [
+      {
+        id: "date-1",
+        kind: "CUT_OFF",
+        at: "2027-06-01T15:00:00.000Z",
+        timeKnown: true,
+        timeZone: "Europe/Vienna",
+        gone: false,
+      },
+    ],
+    conditions: [],
+    requirements: [
+      {
+        id: "requirement-1",
+        number: "5.1",
+        text: "Describe the work plan.",
+        kind: "ANSWER",
+      },
+    ],
+    criteria: [{ id: "criterion-1", number: "A", name: "Impact" }],
+    reading: "READ",
+    version: 1,
+    fits: [],
+    pastAwards: [],
+    ...overrides,
+  };
+}
+
+function applicationState(overrides: Record<string, unknown> = {}) {
+  return {
+    callId: "call-1",
+    companyId: "company-1",
+    stage: "CONSIDERING",
+    suggestion: null,
+    cutOff: null,
+    decideBy: null,
+    decision: null,
+    missedWhy: null,
+    rows: [],
+    submission: null,
+    requests: [],
+    proposedResult: null,
+    result: null,
+    lessons: [],
+    ...overrides,
+  };
+}
+
+const smallOnly = {
+  id: "condition-size",
+  number: "2.1",
+  appliesTo: "EVERYONE",
+  gone: false,
+  test: { fact: "SIZE", op: "AT_MOST", values: ["SMALL"] },
+};
+
+const company = (size: string) => ({
+  facts: [{ id: "fact-size", key: "SIZE", value: size, confirmedBy: ADA }],
+  awards: [],
+  factsAskedAt: null,
+});
+
+/** The two calls and the two companies most tests start from. */
+async function seed(world: World) {
+  world.put("company-1", COMPANY, company("LARGE"));
+  world.put("call-1", CALL, callState(), null);
+  world.put(
+    "call-2",
+    CALL,
+    callState({
+      title: "Small Makers Fund",
+      funder: "Harbour Trust",
+      programme: "Small Makers",
+      summary: "For micro and small companies.",
+      conditions: [smallOnly],
+      dates: [
+        {
+          id: "date-1",
+          kind: "CUT_OFF",
+          at: "2027-04-15T10:00:00.000Z",
+          timeKnown: true,
+          timeZone: "Europe/Ljubljana",
+          gone: false,
+        },
+      ],
+    }),
+    null,
+  );
+  await world.indexed();
+}
+
+describe("grantsNow", () => {
+  it("lists what needs a person, in the order of the specification", async () => {
+    const world = await createWorld();
+    await seed(world);
+    world.put(
+      "call-1",
+      CALL,
+      callState({
+        fits: [
+          {
+            companyId: "company-1",
+            fits: true,
+            score: 91,
+            because: "x",
+            callVersion: 1,
+          },
+        ],
+      }),
+      null,
+    );
+    world.put(
+      "call-2",
+      CALL,
+      callState({
+        title: "Small Makers Fund",
+        fits: [
+          {
+            companyId: "company-1",
+            fits: true,
+            score: 97,
+            because: "x",
+            callVersion: 1,
+          },
+        ],
+      }),
+      null,
+    );
+    world.put(
+      "application-answering",
+      APPLICATION,
+      applicationState({
+        stage: "ANSWERING",
+        requests: [
+          {
+            id: "request-1",
+            dueAt: "2027-03-20T12:00:00.000Z",
+            timeZone: "Europe/Vienna",
+            text: "Send the missing offer.",
+            answeredAt: null,
+          },
+        ],
+      }),
+    );
+    world.put(
+      "application-overdue",
+      APPLICATION,
+      applicationState({ decideBy: "2027-03-01T00:00:00.000Z" }),
+    );
+    world.put(
+      "application-suggested-lower",
+      APPLICATION,
+      applicationState({
+        suggestion: { on: "2027-03-09T00:00:00.000Z", because: "Fits." },
+      }),
+    );
+    world.put(
+      "application-suggested-higher",
+      APPLICATION,
+      applicationState({
+        callId: "call-2",
+        suggestion: { on: "2027-03-08T00:00:00.000Z", because: "Fits well." },
+      }),
+    );
+    world.put(
+      "source-empty",
+      SOURCE,
+      {
+        title: "Harbour Trust news",
+        gives: "CALLS",
+        active: true,
+        reader: "WEB_PAGE",
+        lastCheckAt: "2027-03-10T06:00:00.000Z",
+        problem: "EMPTY",
+      },
+      null,
+    );
+    world.put("settings-1", SETTINGS, {
+      people: [],
+      approvedTopics: [],
+      keptFromModels: [],
+      monthlyLimitEur: 100,
+      spending: [{ month: "2027-03", eur: 100 }],
+    });
+    world.put("evidence-1", EVIDENCE, {
+      title: "Tax certificate",
+      personal: false,
+      validUntil: "2027-03-20T00:00:00.000Z",
+    });
+    await world.indexed();
+    await world.index.onOperations([
+      testOperation({
+        documentId: "settings-1",
+        documentType: SETTINGS,
+        type: "RETRACT",
+        input: { target: "action-3" },
+        index: 99,
+        timestampUtcMs: "2027-03-09T10:00:00.000Z",
+      }),
+    ]);
+
+    const result = await grantsNow(world.host, { driveId: DRIVE });
+
+    expect(result.now).toBe(NOW);
+    expect(
+      result.items.map((item) => `${item.kind} ${item.documentId}`),
+    ).toEqual([
+      "FUNDER_REQUEST application-answering",
+      "DECISION_OVERDUE application-overdue",
+      "EVIDENCE_EXPIRING evidence-1",
+      // The better fit first, though it was suggested earlier.
+      "SUGGESTION application-suggested-higher",
+      "SUGGESTION application-suggested-lower",
+      "SOURCE_FAILED source-empty",
+      "AI_LIMIT_REACHED settings-1",
+      "UNDO settings-1",
+    ]);
+    expect(result.items[0]).toMatchObject({
+      title: "Open Tools Round 3",
+      text: "Send the missing offer.",
+      daysLeft: 10,
+    });
+    expect(result.items.at(-1)).toMatchObject({ what: "RETRACT" });
+    // A fit score never leaves the server.
+    expect(JSON.stringify(result)).not.toMatch(/score|91|97/);
+  });
+
+  it("shows an empty source as failed", async () => {
+    const world = await createWorld();
+    world.put(
+      "source-1",
+      SOURCE,
+      {
+        title: "Northwind open calls",
+        gives: "CALLS",
+        active: true,
+        reader: "WEB_PAGE",
+        lastCheckAt: "2027-03-10T06:00:00.000Z",
+        lastGoodAt: "2027-03-08T06:00:00.000Z",
+        problem: "EMPTY",
+      },
+      null,
+    );
+    await world.indexed();
+
+    const { items } = await grantsNow(world.host, { driveId: DRIVE });
+
+    expect(items).toEqual([
+      expect.objectContaining({
+        kind: "SOURCE_FAILED",
+        what: "EMPTY",
+        title: "Northwind open calls",
+        at: "2027-03-08T06:00:00.000Z",
+      }),
+    ]);
+  });
+
+  it("refuses a caller who may not read the drive, before it reads anything", async () => {
+    const world = await createWorld();
+    await seed(world);
+    world.hidden.add(DRIVE);
+
+    await expect(grantsNow(world.host, { driveId: DRIVE })).rejects.toThrow(
+      /Forbidden/,
+    );
+    await expect(
+      grantsNow(world.host, { driveId: "no-such-drive" }),
+    ).rejects.toThrow(/Forbidden/);
+    expect(world.asked).toEqual([DRIVE, "no-such-drive"]);
+  });
+
+  it("leaves out what the caller may not read inside a drive they may read", async () => {
+    const world = await createWorld();
+    await seed(world);
+    world.put(
+      "application-secret",
+      APPLICATION,
+      applicationState({ decideBy: "2027-03-01T00:00:00.000Z" }),
+    );
+    world.put(
+      "source-broken",
+      SOURCE,
+      {
+        gives: "CALLS",
+        active: true,
+        problem: "UNREACHABLE",
+      },
+      null,
+    );
+    await world.indexed();
+    expect(
+      (await grantsNow(world.host, { driveId: DRIVE })).items,
+    ).toHaveLength(2);
+
+    world.hidden.add("application-secret").add("source-broken");
+
+    expect((await grantsNow(world.host, { driveId: DRIVE })).items).toEqual([]);
+  });
+});
+
+describe("grantsCalls", () => {
+  it("lists open calls by deadline and leaves out what is ruled out for every company", async () => {
+    const world = await createWorld();
+    await seed(world);
+    world.put("application-1", APPLICATION, applicationState());
+    await world.indexed();
+
+    const open = await grantsCalls(world.host, { driveId: DRIVE });
+    expect(open.map((call) => call.id)).toEqual(["call-1"]);
+    expect(open[0]).toMatchObject({
+      title: "Open Tools Round 3",
+      cutOff: "2027-06-01T15:00:00.000Z",
+      timeZone: "Europe/Vienna",
+      daysLeft: 83,
+      aiRule: "ALLOWED",
+      ruledOut: [],
+      applicationIds: ["application-1"],
+    });
+
+    const ruledOut = await grantsCalls(world.host, {
+      driveId: DRIVE,
+      show: "RULED_OUT",
+    });
+    expect(ruledOut.map((call) => call.id)).toEqual(["call-2"]);
+    expect(ruledOut[0].ruledOut).toEqual([
+      {
+        callId: "call-2",
+        companyId: "company-1",
+        kind: "FAILED_CONDITION",
+        conditionId: "condition-size",
+        conditionNumber: "2.1",
+        group: null,
+        otherCallId: null,
+        otherApplicationId: null,
+        awardIds: [],
+        factIds: ["fact-size"],
+      },
+    ]);
+  });
+
+  it("keeps a call open while one company of the drive can still apply, finds by text and stops at the limit", async () => {
+    const world = await createWorld();
+    await seed(world);
+    world.put("company-2", COMPANY, company("SMALL"));
+    await world.indexed();
+
+    const all = await grantsCalls(world.host, { driveId: DRIVE });
+    expect(all.map((call) => call.id)).toEqual(["call-2", "call-1"]);
+    expect(all[0].ruledOut.map((each) => each.companyId)).toEqual([
+      "company-1",
+    ]);
+
+    expect(
+      (
+        await grantsCalls(world.host, { driveId: DRIVE, text: "harbour small" })
+      ).map((call) => call.id),
+    ).toEqual(["call-2"]);
+    expect(
+      await grantsCalls(world.host, { driveId: DRIVE, limit: 1 }),
+    ).toHaveLength(1);
+    expect(JSON.stringify(all)).not.toContain("score");
+  });
+
+  it("gives no calls to a caller who may not read them", async () => {
+    const world = await createWorld();
+    await seed(world);
+    world.hidden.add("call-1").add("call-2");
+
+    expect(await grantsCalls(world.host, { driveId: DRIVE })).toEqual([]);
+    expect(
+      await grantsCalls(world.host, { driveId: DRIVE, show: "RULED_OUT" }),
+    ).toEqual([]);
+
+    world.hidden.add(DRIVE);
+    await expect(grantsCalls(world.host, { driveId: DRIVE })).rejects.toThrow(
+      /Forbidden/,
+    );
+  });
+
+  it("answers with nothing before the index has its tables", async () => {
+    const world = await createWorld();
+    world.put("company-1", COMPANY, company("SMALL"));
+    await world.index.onOperations([
+      testOperation({
+        documentId: "drive-calls",
+        documentType: "powerhouse/document-drive",
+        type: "DELETE_DOCUMENT",
+        scope: "document",
+      }),
+    ]);
+
+    expect(await grantsCalls(world.host, { driveId: DRIVE })).toEqual([]);
+    expect(await grantsSources(world.host, { driveId: DRIVE })).toEqual([]);
+    expect((await grantsNow(world.host, { driveId: DRIVE })).items).toEqual([]);
+  });
+});
+
+describe("grantsCall", () => {
+  it("returns the call without any score, its past awards and our earlier decisions on the programme", async () => {
+    const world = await createWorld();
+    await seed(world);
+    world.put(
+      "call-1",
+      CALL,
+      callState({
+        fits: [
+          {
+            companyId: "company-1",
+            fits: true,
+            score: 91,
+            because: "Open source tooling.",
+            callVersion: 1,
+          },
+          {
+            companyId: "company-elsewhere",
+            fits: false,
+            score: 12,
+            because: "Too large.",
+            callVersion: 1,
+          },
+        ],
+        pastAwards: [
+          {
+            id: "past-1",
+            company: "Tidewater Labs",
+            project: "Mesh sync",
+            amount: 40000,
+            year: 2026,
+            url: "https://northwind.example/winners-2026",
+          },
+        ],
+      }),
+      null,
+    );
+    world.put(
+      "call-old",
+      CALL,
+      callState({ title: "Open Tools Round 2" }),
+      null,
+    );
+    world.put(
+      "application-old",
+      APPLICATION,
+      applicationState({
+        callId: "call-old",
+        stage: "DECIDED",
+        decision: {
+          go: true,
+          reason: "A good match.",
+          at: "2026-02-01T10:00:00.000Z",
+        },
+        submission: { at: "2026-04-01T10:00:00.000Z" },
+        result: {
+          funded: false,
+          reason: "BELOW_THRESHOLD",
+          decidedOn: "2026-07-01T00:00:00.000Z",
+        },
+      }),
+    );
+    world.put("application-now", APPLICATION, applicationState());
+    await world.indexed();
+
+    const call = await grantsCall(world.host, {
+      driveId: DRIVE,
+      callId: "call-1",
+    });
+
+    expect(call?.row).toMatchObject({
+      id: "call-1",
+      cutOff: "2027-06-01T15:00:00.000Z",
+      applicationIds: ["application-now"],
+    });
+    expect(call?.fits).toEqual([
+      {
+        companyId: "company-1",
+        fits: true,
+        because: "Open source tooling.",
+        callVersion: 1,
+      },
+    ]);
+    expect(call?.pastAwards).toEqual([
+      {
+        id: "past-1",
+        company: "Tidewater Labs",
+        project: "Mesh sync",
+        amount: 40000,
+        year: 2026,
+        url: "https://northwind.example/winners-2026",
+        page: null,
+      },
+    ]);
+    expect(call?.earlierDecisions).toEqual([
+      expect.objectContaining({
+        applicationId: "application-old",
+        callId: "call-old",
+        callTitle: "Open Tools Round 2",
+        go: true,
+        funded: false,
+        resultReason: "BELOW_THRESHOLD",
+      }),
+    ]);
+    expect(call?.state).toMatchObject({
+      requirements: [{ id: "requirement-1" }],
+    });
+    expect(JSON.stringify(call)).not.toMatch(/score|91|12,/);
+  });
+
+  it("says why the call is ruled out for the drive's companies", async () => {
+    const world = await createWorld();
+    await seed(world);
+
+    const call = await grantsCall(world.host, {
+      driveId: DRIVE,
+      callId: "call-2",
+    });
+
+    expect(call?.row.ruledOut).toEqual([
+      expect.objectContaining({
+        kind: "FAILED_CONDITION",
+        companyId: "company-1",
+      }),
+    ]);
+  });
+
+  it("refuses a caller who may not read the call, and answers nothing for a document that isn't a call", async () => {
+    const world = await createWorld();
+    await seed(world);
+
+    expect(
+      await grantsCall(world.host, { driveId: DRIVE, callId: "company-1" }),
+    ).toBeNull();
+
+    world.hidden.add("call-1");
+    await expect(
+      grantsCall(world.host, { driveId: DRIVE, callId: "call-1" }),
+    ).rejects.toThrow(/Forbidden/);
+  });
+});
+
+describe("grantsPage", () => {
+  async function withPages(world: World) {
+    world.put("call-1", CALL, callState(), null);
+    world.put("evidence-1", EVIDENCE, {
+      kind: "REGISTER_EXTRACT",
+      confidential: true,
+      personal: false,
+    });
+    world.put("settings-1", SETTINGS, {
+      approvedTopics: [],
+      keptFromModels: [],
+    });
+    world.settingsOf.set("evidence-1", ["settings-1"]);
+    await world.files.savePages({
+      documentId: "call-1",
+      fileId: "file-guide",
+      ref: "attachment://v1:aa",
+      kind: "PDF",
+      pages: ["Who may apply", "What to send"],
+      problem: null,
+      askedAt: NOW,
+    });
+    await world.files.savePages({
+      documentId: "evidence-1",
+      fileId: EVIDENCE_FILE_ID,
+      ref: "attachment://v1:bb",
+      kind: "PDF",
+      pages: ["Registered 2019"],
+      problem: null,
+      askedAt: NOW,
+    });
+  }
+
+  it("serves a page of a call's file and of an evidence file", async () => {
+    const world = await createWorld();
+    await withPages(world);
+
+    expect(
+      await grantsPage(world.host, {
+        documentId: "call-1",
+        fileId: "file-guide",
+        page: 2,
+      }),
+    ).toEqual({
+      documentId: "call-1",
+      fileId: "file-guide",
+      page: 2,
+      pages: 2,
+      text: "What to send",
+    });
+    // A person who may read the document reads its pages, confidential or not.
+    expect(
+      await grantsPage(world.host, { documentId: "evidence-1", page: 1 }),
+    ).toEqual({
+      documentId: "evidence-1",
+      fileId: EVIDENCE_FILE_ID,
+      page: 1,
+      pages: 1,
+      text: "Registered 2019",
+    });
+    // A call's file may go to a model.
+    expect(
+      await grantsPage(world.host, {
+        documentId: "call-1",
+        fileId: "file-guide",
+        page: 1,
+        forModel: true,
+      }),
+    ).toMatchObject({ text: "Who may apply" });
+  });
+
+  it("answers nothing for a page, a file or a kind of document that has no pages", async () => {
+    const world = await createWorld();
+    await withPages(world);
+
+    expect(
+      await grantsPage(world.host, {
+        documentId: "call-1",
+        fileId: "file-guide",
+        page: 3,
+      }),
+    ).toBeNull();
+    expect(
+      await grantsPage(world.host, { documentId: "call-1", page: 1 }),
+    ).toBeNull();
+    expect(
+      await grantsPage(world.host, { documentId: "settings-1", page: 1 }),
+    ).toBeNull();
+    world.documents.delete("call-1");
+    world.drives.set("call-1", []);
+    expect(
+      await grantsPage(world.host, {
+        documentId: "call-1",
+        fileId: "file-guide",
+        page: 1,
+      }),
+    ).toBeNull();
+  });
+
+  it("refuses a caller who may not read the document", async () => {
+    const world = await createWorld();
+    await withPages(world);
+    world.hidden.add("evidence-1");
+
+    await expect(
+      grantsPage(world.host, { documentId: "evidence-1", page: 1 }),
+    ).rejects.toThrow(/Forbidden/);
+  });
+
+  it.each([
+    [
+      { kind: "REGISTER_EXTRACT", confidential: true, personal: false },
+      "CONFIDENTIAL",
+    ],
+    [{ kind: "LETTER", confidential: true, personal: true }, "CONFIDENTIAL"],
+    [{ kind: "CV", confidential: true, personal: true }, "ALWAYS_PRIVATE"],
+    [{ kind: null, confidential: false, personal: false }, "NOT_LABELLED"],
+  ])("never serves %o to a job acting for a model", async (labels, why) => {
+    const world = await createWorld();
+    await withPages(world);
+    world.put("evidence-1", EVIDENCE, labels);
+
+    await expect(
+      grantsPage(world.host, {
+        documentId: "evidence-1",
+        page: 1,
+        forModel: true,
+      }),
+    ).rejects.toMatchObject({
+      message: "An AI model may not read this file.",
+      extensions: { code: "FORBIDDEN", reason: why },
+    });
+  });
+
+  it("serves a file that isn't confidential to a model, unless a person kept it from models", async () => {
+    const world = await createWorld();
+    await withPages(world);
+    world.put("evidence-1", EVIDENCE, {
+      kind: "ACCOUNTS",
+      confidential: false,
+      personal: false,
+    });
+    const forModel = { documentId: "evidence-1", page: 1, forModel: true };
+
+    expect(await grantsPage(world.host, forModel)).toMatchObject({
+      text: "Registered 2019",
+    });
+
+    // With no settings to be found, the labels alone decide.
+    world.settingsOf.clear();
+    expect(await grantsPage(world.host, forModel)).not.toBeNull();
+
+    world.put("settings-1", SETTINGS, {
+      approvedTopics: [],
+      keptFromModels: [{ documentId: "evidence-1" }],
+    });
+    world.settingsOf.set("evidence-1", ["settings-1"]);
+    await expect(grantsPage(world.host, forModel)).rejects.toMatchObject({
+      extensions: { reason: "KEPT_FROM_MODELS" },
+    });
+  });
+});
+
+describe("grantsLessons and grantsSources", () => {
+  it("gives the lessons of one funder, with the item each is about", async () => {
+    const world = await createWorld();
+    await seed(world);
+    world.put(
+      "application-1",
+      APPLICATION,
+      applicationState({
+        stage: "DECIDED",
+        result: { funded: false, decidedOn: "2026-07-01T00:00:00.000Z" },
+        lessons: [
+          {
+            id: "lesson-1",
+            text: "Name the users in the first paragraph.",
+            requirementId: "requirement-1",
+          },
+        ],
+      }),
+    );
+    world.put(
+      "application-2",
+      APPLICATION,
+      applicationState({
+        callId: "call-2",
+        lessons: [
+          { id: "lesson-2", text: "Ask for less.", criterionId: "criterion-1" },
+        ],
+      }),
+    );
+    world.put("application-3", APPLICATION, applicationState());
+
+    const northwind = await grantsLessons(world.host, {
+      driveId: DRIVE,
+      funder: "northwind foundation",
+    });
+    expect(northwind).toEqual([
+      expect.objectContaining({
+        id: "lesson-1",
+        applicationId: "application-1",
+        callTitle: "Open Tools Round 3",
+        funder: "Northwind Foundation",
+        requirementNumber: "5.1",
+        requirementKind: "ANSWER",
+        funded: false,
+      }),
+    ]);
+    expect(await grantsLessons(world.host, { driveId: DRIVE })).toHaveLength(2);
+
+    world.hidden.add(DRIVE);
+    await expect(grantsLessons(world.host, { driveId: DRIVE })).rejects.toThrow(
+      /Forbidden/,
+    );
+  });
+
+  it("lists the sources with whether each has failed", async () => {
+    const world = await createWorld();
+    world.put(
+      "source-1",
+      SOURCE,
+      {
+        title: "Northwind open calls",
+        url: "https://northwind.example/calls",
+        reader: "WEB_PAGE",
+        gives: "CALLS",
+        active: true,
+        lastCheckAt: "2027-03-10T06:00:00.000Z",
+        lastGoodAt: "2027-03-10T06:00:00.000Z",
+        lastGoodCount: 14,
+        problem: null,
+      },
+      null,
+    );
+    world.put(
+      "source-2",
+      SOURCE,
+      {
+        title: "Harbour Trust",
+        gives: "CALLS",
+        active: true,
+        problem: "EMPTY",
+      },
+      null,
+    );
+    await world.indexed();
+
+    expect(await grantsSources(world.host, { driveId: DRIVE })).toEqual([
+      expect.objectContaining({
+        id: "source-2",
+        failed: true,
+        problem: "EMPTY",
+      }),
+      expect.objectContaining({
+        id: "source-1",
+        failed: false,
+        lastGoodCount: 14,
+      }),
+    ]);
+
+    world.hidden.add(DRIVE);
+    await expect(grantsSources(world.host, { driveId: DRIVE })).rejects.toThrow(
+      /Forbidden/,
+    );
+  });
+});
+
+describe("GrantsSubgraph", () => {
+  it("serves six queries and no mutation, and no type has a score", () => {
+    const subgraph = new GrantsSubgraph({} as never);
+    const resolvers = subgraph.resolvers as Record<string, object>;
+
+    expect(Object.keys(resolvers.Query)).toEqual([
+      "grantsNow",
+      "grantsCalls",
+      "grantsCall",
+      "grantsPage",
+      "grantsLessons",
+      "grantsSources",
+    ]);
+    expect(resolvers.Mutation).toBeUndefined();
+    const fields: string[] = [];
+    visit(subgraph.typeDefs, {
+      FieldDefinition(node) {
+        fields.push(node.name.value);
+      },
+    });
+    expect(fields).toContain("because");
+    expect(fields.filter((name) => /score|chance|probab/i.test(name))).toEqual(
+      [],
+    );
+  });
+});

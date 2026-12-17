@@ -1,0 +1,126 @@
+/* Grant Management. The palette grows from the green of the logo: green carries emphasis,
+   surfaces carry a faint green cast, and status colours keep their own hues. */
+.grant-management {
+  --gm-font:
+    "Inter Variable", Inter, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  --gm-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --gm-caption: 0.75rem;
+  --gm-small: 0.8125rem;
+  --gm-body: 0.875rem;
+  --gm-lead: 1rem;
+  --gm-title: 1.25rem;
+  --gm-heading: 1.75rem;
+  --gm-display: 2rem;
+  --gm-1: 4px;
+  --gm-2: 8px;
+  --gm-3: 12px;
+  --gm-4: 16px;
+  --gm-5: 20px;
+  --gm-6: 24px;
+  --gm-8: 32px;
+  --gm-10: 40px;
+  --gm-12: 48px;
+  --gm-control: 40px;
+  --gm-radius-sm: 6px;
+  --gm-radius: 10px;
+  --gm-radius-lg: 16px;
+  --gm-fast: 140ms;
+  --gm-enter: 200ms;
+  --gm-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --gm-progress: #329dff;
+  --gm-success: #4fc86f;
+  --gm-warning: #ffa132;
+  --gm-destructive: #ea4335;
+  --gm-purple: #8e55ea;
+  --gm-brand: #157f59;
+}
+.grant-management,
+.grant-management [data-theme="light"],
+.grant-management[data-theme="light"] {
+  color-scheme: light;
+  --gm-canvas: #f2f7f4;
+  --gm-surface: #ffffff;
+  --gm-rail: #f6faf8;
+  --gm-soft: #e9f1ed;
+  --gm-unconfirmed: #fff9ef;
+  --gm-unconfirmed-line: #b57415;
+  --gm-text: #16211c;
+  --gm-muted: #50615a;
+  --gm-line: #dbe6e0;
+  --gm-field: #6c7d75;
+  --gm-primary: #136f4e;
+  --gm-on-primary: #ffffff;
+  --gm-hover: #0c573c;
+  --gm-link: #0e6848;
+  --gm-selected: #dcf2e7;
+  --gm-ring: #12805a;
+  --gm-slate: #45564e;
+  --gm-slate-bg: #e8efeb;
+  --gm-blue: #175bb5;
+  --gm-blue-bg: #e8f2ff;
+  --gm-amber: #8a4b00;
+  --gm-amber-bg: #fff2dc;
+  --gm-green: #2a6a1e;
+  --gm-green-bg: #e3f5d8;
+  --gm-red: #ac302c;
+  --gm-red-bg: #ffebe9;
+  --gm-purple-ink: #643caf;
+  --gm-purple-bg: #f0eaff;
+  --gm-shadow: 0 2px 4px #0f2a1e08, 0 12px 32px #0f2a1e08;
+  --gm-overlay: #0b1f1666;
+}
+.dark .grant-management,
+.grant-management.dark,
+.grant-management [data-theme="dark"],
+.grant-management[data-theme="dark"] {
+  color-scheme: dark;
+  --gm-canvas: #0b1310;
+  --gm-surface: #141d19;
+  --gm-rail: #101815;
+  --gm-soft: #1f2c26;
+  --gm-unconfirmed: #292117;
+  --gm-unconfirmed-line: #d49a42;
+  --gm-text: #eef5f1;
+  --gm-muted: #b2c4bb;
+  --gm-line: #2c3b34;
+  --gm-field: #7f958a;
+  --gm-primary: #41cf94;
+  --gm-on-primary: #06201a;
+  --gm-hover: #66dcab;
+  --gm-link: #70dcaf;
+  --gm-selected: #173b2d;
+  --gm-ring: #50d69d;
+  --gm-slate: #cad8d1;
+  --gm-slate-bg: #27342e;
+  --gm-blue: #9acaff;
+  --gm-blue-bg: #193858;
+  --gm-amber: #ffcc81;
+  --gm-amber-bg: #422f1b;
+  --gm-green: #a8e58c;
+  --gm-green-bg: #21391b;
+  --gm-red: #ffa9a3;
+  --gm-red-bg: #4a262b;
+  --gm-purple-ink: #d1b4ff;
+  --gm-purple-bg: #382955;
+  --gm-shadow: 0 8px 26px #0002;
+  --gm-overlay: #040907d0;
+}
+/* A Drive App with no local theme override takes cards, text and borders from Connect,
+   so it sits in the host's light or dark mode. The greens stay its own. */
+.grant-management:not([data-theme]) {
+  --gm-surface: var(--card, light-dark(#ffffff, #141d19));
+  --gm-text: var(--foreground, light-dark(#16211c, #eef5f1));
+  --gm-line: var(--border, light-dark(#dbe6e0, #2c3b34));
+}
+@media (prefers-reduced-motion: reduce) {
+  .grant-management {
+    --gm-fast: 0ms;
+    --gm-enter: 0ms;
+  }
+}
+@media (pointer: coarse) {
+  .grant-management {
+    --gm-control: 44px;
+  }
+}

@@ -1,0 +1,281 @@
+/* Layout classes the application screens use. Tokens come from tokens.css; shared components from components.css. */
+
+/* A section the "Next" step can jump to. The gap keeps its heading clear of the top edge. */
+.grant-management .gm-app-section,
+.grant-management .gm-app-row {
+  scroll-margin-top: var(--gm-6);
+}
+.grant-management .gm-app-section > h2:focus-visible,
+.grant-management .gm-app-row:focus-visible {
+  outline: 3px solid var(--gm-ring);
+  outline-offset: 2px;
+}
+
+/* Text for screen readers only, such as "Done:" before a met precondition. */
+.grant-management .gm-app-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Why a control is off, said under it. */
+.grant-management .gm-app-why {
+  display: block;
+  padding-inline-start: var(--gm-3);
+  border-inline-start: 2px solid var(--gm-line);
+}
+
+/* The reminder not to paste AI text, inside a form. */
+.grant-management .gm-app-reminder {
+  display: flex;
+  align-items: center;
+  gap: var(--gm-2);
+  margin: 0;
+}
+
+/* Lists inside panels and callouts. */
+.grant-management .gm-app-list {
+  margin: 0;
+  padding-inline-start: var(--gm-5);
+  display: grid;
+  gap: var(--gm-1);
+}
+.grant-management .gm-app-plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.grant-management .gm-app-break {
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-app-pre-wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A line of text that works as a button: it jumps to an item on this screen. */
+.grant-management .gm-app-jump {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--gm-control);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gm-link);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The funder's words and the lessons, folded away until asked for. */
+.grant-management .gm-app-details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gm-2);
+  min-height: var(--gm-control);
+  color: var(--gm-link);
+  font-size: var(--gm-small);
+  font-weight: 550;
+  cursor: pointer;
+}
+.grant-management .gm-app-details[open] > summary {
+  margin-bottom: var(--gm-2);
+}
+
+/* A page of the call, shown as plain text. */
+.grant-management .gm-app-page {
+  max-height: 24rem;
+  overflow: auto;
+  margin: 0;
+  padding: var(--gm-3);
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius-sm);
+  background: var(--gm-rail);
+  font: var(--gm-small) / 1.5 var(--gm-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* One row: an item we must send. */
+.grant-management .gm-app-row-head .gm-num {
+  padding-inline: var(--gm-2);
+}
+.grant-management .gm-app-row > h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-app-statements {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--gm-3);
+}
+.grant-management .gm-app-statements > li {
+  display: grid;
+  gap: var(--gm-1);
+  padding-inline-start: var(--gm-3);
+  border-inline-start: 3px solid var(--gm-line);
+}
+/* A statement a model wrote keeps a purple, dashed edge, also after a person edits it. */
+.grant-management .gm-app-statements > li[data-maker="MODEL"] {
+  border-inline-start: 3px dashed var(--gm-purple);
+}
+.grant-management .gm-app-statements p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-app-over {
+  color: var(--gm-red);
+  font-weight: 600;
+}
+.grant-management .gm-app-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--gm-2);
+}
+.grant-management .gm-app-qa {
+  margin: 0;
+  display: grid;
+  gap: var(--gm-1);
+  font-size: var(--gm-small);
+}
+.grant-management .gm-app-qa dt {
+  color: var(--gm-muted);
+}
+.grant-management .gm-app-qa dd {
+  margin: 0 0 var(--gm-2);
+}
+.grant-management .gm-app-quote {
+  margin: 0;
+  padding-inline-start: var(--gm-3);
+  border-inline-start: 2px solid var(--gm-line);
+  color: var(--gm-muted);
+  font-size: var(--gm-small);
+}
+.grant-management .gm-app-editor {
+  padding: var(--gm-4);
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  background: var(--gm-rail);
+}
+.grant-management .gm-app-owner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gm-2);
+}
+.grant-management .gm-app-owner select {
+  width: auto;
+  min-width: 12rem;
+}
+
+/* The budget and the points: tables that scroll sideways on a narrow screen. */
+.grant-management .gm-app-table-wrap {
+  overflow-x: auto;
+}
+.grant-management .gm-app-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--gm-small);
+}
+.grant-management .gm-app-table th,
+.grant-management .gm-app-table td {
+  padding: var(--gm-2) var(--gm-3);
+  border-bottom: 1px solid var(--gm-line);
+  text-align: start;
+  vertical-align: top;
+}
+.grant-management .gm-app-table thead th {
+  color: var(--gm-muted);
+  font-weight: 550;
+}
+.grant-management .gm-app-table .gm-app-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.grant-management .gm-app-sums dd {
+  white-space: normal;
+}
+.grant-management .gm-app-budget-finding {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gm-2);
+  margin: 0;
+  font-size: var(--gm-small);
+}
+.grant-management .gm-app-requested input {
+  max-width: 16rem;
+}
+
+/* What must hold before a package can be built. */
+.grant-management .gm-app-pre {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--gm-1);
+  font-size: var(--gm-small);
+}
+.grant-management .gm-app-pre > li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gm-2);
+}
+.grant-management .gm-app-pre > li > svg {
+  flex: none;
+  margin-top: 3px;
+}
+.grant-management .gm-app-pre > li[data-met="true"] {
+  color: var(--gm-green);
+}
+.grant-management .gm-app-pre > li[data-met="false"] {
+  color: var(--gm-red);
+  font-weight: 550;
+}
+
+.grant-management .gm-app-review {
+  padding-top: var(--gm-4);
+  border-top: 1px solid var(--gm-line);
+}
+
+/* Points for one criterion in the result form. */
+.grant-management .gm-app-points {
+  display: grid;
+  grid-template-columns: 1fr 8rem 2fr;
+  align-items: end;
+  gap: var(--gm-3);
+}
+
+/* Writing, packaging and submitting are laptop work. A phone gets one line that says so. */
+.grant-management .gm-app-laptop {
+  display: contents;
+}
+.grant-management .gm-app-phone-note {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .grant-management .gm-app-laptop {
+    display: none;
+  }
+  .grant-management .gm-app-phone-note {
+    display: flex;
+    align-items: center;
+    gap: var(--gm-2);
+  }
+  .grant-management .gm-app-points {
+    grid-template-columns: 1fr;
+  }
+  .grant-management .gm-app-owner select {
+    width: 100%;
+  }
+}

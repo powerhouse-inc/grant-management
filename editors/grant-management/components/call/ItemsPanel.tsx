@@ -1,0 +1,187 @@
+import { Pencil, Plus, UserCheck } from "lucide-react";
+import type { PageRef } from "../../lib/call/judgements.js";
+import { fill } from "../../lib/call/text.js";
+import type { CallFile, Criterion, Requirement } from "../../lib/call/types.js";
+import { Button, RequirementKindBadge } from "../../ui/components.js";
+import { strings } from "../../ui/strings.js";
+import { QuoteBlock } from "./shared.js";
+
+const text = strings.call;
+
+const UNITS: Record<NonNullable<Requirement["limitUnit"]>, string> = {
+  CHARACTERS: text.unitCharacters,
+  WORDS: text.unitWords,
+  PAGES: text.unitPages,
+};
+
+function Marks({ corrected, gone }: { corrected: boolean; gone: boolean }) {
+  return (
+    <>
+      {corrected && (
+        <span className="gm-badge" data-tone="green">
+          <UserCheck size={14} aria-hidden />
+          {text.correctedByPerson}
+        </span>
+      )}
+      {gone && (
+        <span className="gm-badge" data-tone="slate">
+          {text.itemGoneBadge}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** What the funder asks us to hand in, and how the application is scored. */
+export function ItemsPanel({
+  requirements,
+  criteria,
+  threshold,
+  readingConfirmed,
+  files,
+  callId,
+  onCorrectRequirement,
+  onCorrectCriterion,
+  onAddRequirement,
+  onAddCriterion,
+  onOpenPage,
+}: {
+  requirements: readonly Requirement[];
+  criteria: readonly Criterion[];
+  /** The points an application needs in all. */
+  threshold: number | null;
+  readingConfirmed: boolean;
+  files: readonly CallFile[];
+  callId: string;
+  onCorrectRequirement: (item: Requirement) => void;
+  onCorrectCriterion: (item: Criterion) => void;
+  onAddRequirement: () => void;
+  onAddCriterion: () => void;
+  onOpenPage: (page: PageRef, words: string) => void;
+}) {
+  const cardClass =
+    "gm-condition" + (readingConfirmed ? "" : " gm-unconfirmed");
+  return (
+    <>
+      <section className="gm-stack-sm" aria-labelledby="gm-call-requirements">
+        <div className="gm-between">
+          <h2 id="gm-call-requirements">
+            {text.requirementsHeading} ({requirements.length})
+          </h2>
+          <Button kind="quiet" onClick={onAddRequirement}>
+            <Plus size={15} aria-hidden />
+            {text.addRequirement}
+          </Button>
+        </div>
+        {requirements.length === 0 && (
+          <p className="gm-note">{text.noRequirements}</p>
+        )}
+        {requirements.map((item) => (
+          <details key={item.id} className={cardClass}>
+            <summary className="gm-call-summary">
+              <span className="gm-num">{item.number}</span>
+              <span className="gm-call-grow">{item.text}</span>
+              <RequirementKindBadge value={item.kind} />
+            </summary>
+            <div className="gm-stack-sm">
+              <div className="gm-row gm-wrap-row">
+                <span className="gm-badge" data-tone="slate">
+                  {item.mandatory ? text.mandatory : text.optional}
+                </span>
+                {item.limit != null && item.limitUnit && (
+                  <span className="gm-badge" data-tone="slate">
+                    {fill(text.limitLine, {
+                      limit: item.limit,
+                      unit: UNITS[item.limitUnit],
+                    })}
+                  </span>
+                )}
+                {item.copies != null && (
+                  <span className="gm-badge" data-tone="slate">
+                    {fill(text.copiesLine, { copies: item.copies })}
+                  </span>
+                )}
+                {item.maxAgeDays != null && (
+                  <span className="gm-badge" data-tone="slate">
+                    {fill(text.maxAgeLine, { days: item.maxAgeDays })}
+                  </span>
+                )}
+                {item.formats.length > 0 && (
+                  <span className="gm-badge" data-tone="slate">
+                    {item.formats.join(", ")}
+                  </span>
+                )}
+                <Marks corrected={item.corrected} gone={item.gone} />
+              </div>
+              <QuoteBlock
+                quote={item.source}
+                files={files}
+                callId={callId}
+                onOpenPage={onOpenPage}
+              />
+              <div className="gm-condition-actions">
+                <Button kind="quiet" onClick={() => onCorrectRequirement(item)}>
+                  <Pencil size={15} aria-hidden />
+                  {text.correctItem}
+                </Button>
+              </div>
+            </div>
+          </details>
+        ))}
+      </section>
+
+      <section className="gm-stack-sm" aria-labelledby="gm-call-criteria">
+        <div className="gm-between">
+          <h2 id="gm-call-criteria">
+            {text.criteriaHeading} ({criteria.length})
+          </h2>
+          <Button kind="quiet" onClick={onAddCriterion}>
+            <Plus size={15} aria-hidden />
+            {text.addCriterion}
+          </Button>
+        </div>
+        {threshold !== null && (
+          <p className="gm-note">
+            {fill(text.thresholdLine, { points: threshold })}
+          </p>
+        )}
+        {criteria.length === 0 && <p className="gm-note">{text.noCriteria}</p>}
+        {criteria.map((item) => (
+          <details key={item.id} className={cardClass}>
+            <summary className="gm-call-summary">
+              <span className="gm-num">{item.number}</span>
+              <span className="gm-call-grow">{item.name}</span>
+              {item.maxPoints != null && (
+                <span className="gm-badge" data-tone="slate">
+                  {fill(text.pointsLine, { points: item.maxPoints })}
+                </span>
+              )}
+            </summary>
+            <div className="gm-stack-sm">
+              <div className="gm-row gm-wrap-row">
+                {item.threshold != null && (
+                  <span className="gm-badge" data-tone="slate">
+                    {fill(text.itemThresholdLine, { points: item.threshold })}
+                  </span>
+                )}
+                <Marks corrected={item.corrected} gone={item.gone} />
+              </div>
+              <QuoteBlock
+                quote={item.source}
+                files={files}
+                callId={callId}
+                onOpenPage={onOpenPage}
+              />
+              <div className="gm-condition-actions">
+                <Button kind="quiet" onClick={() => onCorrectCriterion(item)}>
+                  <Pencil size={15} aria-hidden />
+                  {text.correctItem}
+                </Button>
+              </div>
+            </div>
+          </details>
+        ))}
+      </section>
+    </>
+  );
+}

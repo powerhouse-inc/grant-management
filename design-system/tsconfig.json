@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "noEmit": true,
+    "emitDeclarationOnly": false,
+    "incremental": false,
+    "declarationMap": false
+  },
+  "include": [
+    "*.tsx",
+    "*.ts",
+    "../editors/grant-management/ui/*.ts",
+    "../editors/grant-management/ui/*.tsx"
+  ],
+  "exclude": []
+}

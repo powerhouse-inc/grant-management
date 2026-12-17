@@ -1,0 +1,643 @@
+import { GrantApplication } from "document-models/grant-application";
+import { describe, expect, it } from "vitest";
+import {
+  aiMayWrite,
+  callRule,
+  callRuleSetBy,
+  isStricter,
+  rulingAiRule,
+} from "../ai-rule.js";
+import {
+  applicationFor,
+  applicationName,
+  applicationsOfCall,
+  peopleWithAddress,
+  pickApplication,
+  setCallInput,
+  startApplication,
+} from "../applicant.js";
+import { exclusionsFor } from "../exclusions.js";
+import { isOnPage, markQuote } from "../page.js";
+import { readCallState } from "../read-call.js";
+import { anyRunning, openRequests, requestState } from "../requests.js";
+import { syncCallInput } from "../sync.js";
+import { fill, money, ourDay, ourMoment, storedDay } from "../text.js";
+import type { ApplicationDocument, Stage } from "../types.js";
+import { aCall, condition, date, NOW, quote, requirement } from "./fixtures.js";
+
+describe("the rule on AI", () => {
+  it("knows which rule is stricter", () => {
+    expect(isStricter("BANNED", "NOT_STATED")).toBe(true);
+    expect(isStricter("NOT_STATED", "DISCLOSE")).toBe(true);
+    expect(isStricter("DISCLOSE", "ALLOWED")).toBe(true);
+    expect(isStricter("ALLOWED", "ALLOWED")).toBe(false);
+    expect(isStricter("ALLOWED", "BANNED")).toBe(false);
+  });
+
+  it("says who set the call's rule", () => {
+    expect(callRuleSetBy(aCall())).toBe("NOBODY");
+    const rule = {
+      rule: "BANNED" as const,
+      source: quote("No generated text."),
+    };
+    expect(callRuleSetBy(aCall({ aiRule: rule }))).toBe("READING");
+    expect(
+      callRuleSetBy(aCall({ aiRule: rule, setByPerson: ["title", "aiRule"] })),
+    ).toBe("PERSON");
+    expect(callRule(aCall())).toBe("NOT_STATED");
+  });
+
+  it("lets a funder's ban found by a reading win over the application's rule", () => {
+    const ruling = rulingAiRule(
+      aCall({ aiRule: { rule: "BANNED", source: null } }),
+      { aiRule: "ALLOWED" },
+    );
+    expect(ruling).toEqual({
+      rule: "BANNED",
+      call: "BANNED",
+      application: "ALLOWED",
+      funderBans: true,
+      banFoundByReading: true,
+      callHoldsBack: true,
+    });
+    expect(aiMayWrite(ruling)).toBe(false);
+  });
+
+  it("holds to our own rule when it is the stricter one", () => {
+    const ruling = rulingAiRule(
+      aCall({ aiRule: { rule: "ALLOWED", source: null } }),
+      { aiRule: "BANNED" },
+    );
+    expect(ruling).toMatchObject({
+      rule: "BANNED",
+      funderBans: false,
+      callHoldsBack: false,
+    });
+  });
+
+  it("allows writing only when both sides allow it", () => {
+    const allowed = aCall({ aiRule: { rule: "ALLOWED", source: null } });
+    expect(aiMayWrite(rulingAiRule(allowed, { aiRule: "DISCLOSE" }))).toBe(
+      true,
+    );
+    expect(aiMayWrite(rulingAiRule(allowed, { aiRule: "NOT_STATED" }))).toBe(
+      false,
+    );
+    expect(aiMayWrite(rulingAiRule(aCall(), { aiRule: "ALLOWED" }))).toBe(
+      false,
+    );
+    expect(rulingAiRule(allowed, null)).toMatchObject({
+      rule: "ALLOWED",
+      application: null,
+      callHoldsBack: false,
+    });
+  });
+});
+
+describe("requests", () => {
+  it("counts a request as not finished after an hour", () => {
+    expect(requestState(null, NOW)).toBe("NONE");
+    expect(requestState("not a time", NOW)).toBe("NONE");
+    expect(requestState("2027-03-01T08:00:00.000Z", NOW)).toBe("RUNNING");
+    expect(requestState("2027-03-01T07:59:59.000Z", NOW)).toBe("NOT_FINISHED");
+  });
+
+  it("lists every request of the call and the application that has no answer", () => {
+    const call = aCall({
+      readAskedAt: "2027-03-01T08:30:00.000Z",
+      fetchAskedAt: "2027-03-01T06:00:00.000Z",
+      fetchWaitsFor: ["file-guide", "file-unknown"],
+    });
+    const requests = openRequests(
+      call,
+      {
+        refreshAskedAt: "2027-03-01T08:55:00.000Z",
+        draftAskedAt: null,
+        reviewAskedAt: "2027-02-28T08:55:00.000Z",
+      },
+      NOW,
+    );
+    expect(requests.map((each) => [each.kind, each.state])).toEqual([
+      ["READING", "RUNNING"],
+      ["FETCH", "NOT_FINISHED"],
+      ["REFRESH", "RUNNING"],
+      ["REVIEW", "NOT_FINISHED"],
+    ]);
+    expect(requests[1]?.waitsFor).toEqual([
+      "Guide for applicants",
+      "file-unknown",
+    ]);
+    expect(anyRunning(requests)).toBe(true);
+    expect(anyRunning(requests.filter((each) => each.kind === "FETCH"))).toBe(
+      false,
+    );
+    expect(openRequests(null, null, NOW)).toEqual([]);
+  });
+});
+
+describe("syncCallInput", () => {
+  it("carries the call's version, deadline, default day and items", () => {
+    let ids = 0;
+    const call = aCall({
+      version: 4,
+      dates: [date("d1")],
+      conditions: [condition("1", { changedIn: 3 })],
+      requirements: [requirement("1", { mandatory: false, changedIn: 4 })],
+    });
+    expect(
+      syncCallInput(
+        call,
+        { cutOff: null },
+        {
+          now: NOW,
+          newId: () => `row-${++ids}`,
+        },
+      ),
+    ).toEqual({
+      callVersion: 4,
+      cutOff: {
+        dateId: "d1",
+        at: "2027-05-14T15:00:00.000Z",
+        timeKnown: true,
+        timeZone: "Europe/Vienna",
+      },
+      decideBy: "2027-04-23T00:00:00.000Z",
+      requirements: [
+        {
+          id: "requirement-1",
+          rowId: "row-1",
+          mandatory: false,
+          gone: false,
+          changedIn: 4,
+        },
+      ],
+      conditions: [{ id: "condition-1", gone: false, changedIn: 3 }],
+    });
+  });
+
+  it("names no deadline and no day for a call without one", () => {
+    const input = syncCallInput(
+      aCall(),
+      { cutOff: null },
+      {
+        now: NOW,
+        newId: () => "row",
+      },
+    );
+    expect(input).toEqual({ callVersion: 1, requirements: [], conditions: [] });
+  });
+});
+
+describe("the applicant", () => {
+  const { actions, reducer, utils } = GrantApplication;
+  const people = [
+    {
+      name: "Mira Kovač",
+      address: " 0x00000000000000000000000000000000000000a1 ",
+      mayDecide: true,
+    },
+    { name: "Jan Novak", address: null, mayDecide: false },
+  ];
+
+  function application(
+    id: string,
+    callId: string,
+    companyId: string,
+    createdAt: string,
+  ): ApplicationDocument {
+    const created = utils.createDocument();
+    const tied = reducer(
+      created,
+      actions.setCall({
+        callId,
+        companyId,
+        role: "ALONE",
+        people: peopleWithAddress(people),
+      }),
+    );
+    return {
+      ...tied,
+      header: { ...tied.header, id, createdAtUtcIso: createdAt },
+    };
+  }
+
+  const applications = [
+    application("a-old", "call-1", "company-1", "2027-01-01T00:00:00.000Z"),
+    application("a-new", "call-1", "company-2", "2027-02-01T00:00:00.000Z"),
+    application("a-other", "call-2", "company-1", "2027-03-01T00:00:00.000Z"),
+  ];
+
+  it("copies only the people whose signature can be matched", () => {
+    expect(peopleWithAddress(people)).toEqual([
+      {
+        address: "0x00000000000000000000000000000000000000a1",
+        name: "Mira Kovač",
+        mayDecide: true,
+      },
+    ]);
+  });
+
+  it("finds the applications of a call, the newest first", () => {
+    expect(
+      applicationsOfCall(applications, "call-1").map((each) => each.header.id),
+    ).toEqual(["a-new", "a-old"]);
+  });
+
+  it("finds the application of a call and a company", () => {
+    expect(applicationFor(applications, "call-1", "company-1")?.header.id).toBe(
+      "a-old",
+    );
+    expect(applicationFor(applications, "call-2", "company-2")).toBeUndefined();
+  });
+
+  it("opens on the application asked for, else on the newest of the call", () => {
+    expect(pickApplication(applications, "call-1", "a-old")?.header.id).toBe(
+      "a-old",
+    );
+    expect(pickApplication(applications, "call-1", null)?.header.id).toBe(
+      "a-new",
+    );
+    expect(pickApplication(applications, "call-1", "a-other")?.header.id).toBe(
+      "a-new",
+    );
+    expect(pickApplication(applications, "call-9", null)).toBeUndefined();
+  });
+
+  it("builds what setCall is told, with the next deadline and the default day", () => {
+    expect(
+      setCallInput({
+        callId: "call-1",
+        call: aCall({ dates: [date("d1")] }),
+        companyId: "company-1",
+        role: "LEAD",
+        people,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      callId: "call-1",
+      companyId: "company-1",
+      role: "LEAD",
+      people: [{ name: "Mira Kovač" }],
+      cutOff: { dateId: "d1" },
+      decideBy: "2027-04-23T00:00:00.000Z",
+    });
+    const noDeadline = setCallInput({
+      callId: "call-1",
+      call: aCall(),
+      companyId: "company-1",
+      role: "ALONE",
+      people,
+      now: NOW,
+    });
+    expect(Object.keys(noDeadline)).not.toContain("cutOff");
+    expect(Object.keys(noDeadline)).not.toContain("decideBy");
+  });
+
+  it("names the new document after the call and the company", () => {
+    expect(applicationName(aCall(), "Tidewater Labs")).toBe(
+      "Open Tools Round 3 · Tidewater Labs",
+    );
+    expect(applicationName(aCall({ title: " " }), "Tidewater Labs")).toBe(
+      "Call without a title · Tidewater Labs",
+    );
+  });
+
+  describe("startApplication", () => {
+    const input = {
+      name: "Open Tools Round 3 · Tidewater Labs",
+      setCall: {
+        callId: "call-1",
+        companyId: "company-1",
+        role: "ALONE" as const,
+        people: peopleWithAddress(people),
+      },
+    };
+
+    it("creates the document, then ties it to the call", async () => {
+      const done: string[] = [];
+      const result = await startApplication(
+        {
+          createApplication: (name) => {
+            done.push(`create ${name}`);
+            return Promise.resolve({ ok: true, id: "a-1" });
+          },
+          setCall: (id, given) => {
+            done.push(`setCall ${id} ${given.callId}`);
+            return Promise.resolve(null);
+          },
+        },
+        input,
+      );
+      expect(result).toEqual({ ok: true, applicationId: "a-1" });
+      expect(done).toEqual([
+        "create Open Tools Round 3 · Tidewater Labs",
+        "setCall a-1 call-1",
+      ]);
+    });
+
+    it("stops when the document can't be created", async () => {
+      let tied = false;
+      const result = await startApplication(
+        {
+          createApplication: () =>
+            Promise.resolve({ ok: false, message: "No connection." }),
+          setCall: () => {
+            tied = true;
+            return Promise.resolve(null);
+          },
+        },
+        input,
+      );
+      expect(result).toEqual({
+        ok: false,
+        message: "No connection.",
+        applicationId: null,
+      });
+      expect(tied).toBe(false);
+    });
+
+    it("says which document exists when setCall is refused", async () => {
+      const result = await startApplication(
+        {
+          createApplication: () => Promise.resolve({ ok: true, id: "a-1" }),
+          setCall: () => Promise.resolve("Nobody may decide."),
+        },
+        input,
+      );
+      expect(result).toEqual({
+        ok: false,
+        message: "Nobody may decide.",
+        applicationId: "a-1",
+      });
+    });
+  });
+});
+
+describe("exclusionsFor", () => {
+  const call = aCall({
+    conditions: [
+      condition("1", { group: "pilot-2027" }),
+      condition("2", {
+        test: {
+          fact: "EARLIER_AWARD",
+          op: "NONE_OF",
+          values: ["Open Tools"],
+          year: null,
+        },
+      }),
+    ],
+  });
+  const company = {
+    facts: [],
+    awards: [{ id: "award-1", programme: "Open Tools", project: "Tide maps" }],
+  };
+  const ruledOut = [
+    {
+      callId: "call-1",
+      companyId: "company-1",
+      kind: "SAME_GROUP" as const,
+      conditionId: null,
+      conditionNumber: null,
+      group: "pilot-2027",
+      otherCallId: "call-2",
+      otherApplicationId: "a-other",
+      awardIds: [],
+      factIds: [],
+    },
+  ];
+  const ask = (changes: {
+    companyId?: string;
+    stage?: Stage;
+    awards?: typeof company.awards;
+  }) =>
+    exclusionsFor({
+      callId: "call-1",
+      call,
+      company: { ...company, awards: changes.awards ?? company.awards },
+      role: "ALONE",
+      ruledOut,
+      companyId: changes.companyId ?? "company-1",
+      stageOf: () => changes.stage,
+    });
+
+  it("says we already apply to a call of the same group, and to which", () => {
+    const [group] = ask({});
+    expect(group).toMatchObject({
+      kind: "SAME_GROUP",
+      applicationId: "a-other",
+    });
+    expect(group.text).toContain("pilot-2027");
+  });
+
+  it("names the past award a condition forbids", () => {
+    const award = ask({}).find((each) => each.kind === "PAST_AWARD");
+    expect(award?.conditionId).toBe("condition-2");
+    expect(award?.text).toBe(
+      "Condition 2 rules out a company that won this before: Open Tools (Tide maps).",
+    );
+  });
+
+  it("drops the group exclusion once the other application is no longer applying", () => {
+    expect(ask({ stage: "WITHDRAWN" }).map((each) => each.kind)).toEqual([
+      "PAST_AWARD",
+    ]);
+    expect(ask({ stage: "NO_GO", awards: [] })).toEqual([]);
+  });
+
+  it("looks only at the rows of the company we apply as", () => {
+    expect(ask({ companyId: "company-2", awards: [] })).toEqual([]);
+  });
+});
+
+describe("readCallState", () => {
+  it("is null for an answer that is not a call", () => {
+    expect(readCallState(null)).toBeNull();
+    expect(readCallState("call")).toBeNull();
+    expect(readCallState([])).toBeNull();
+  });
+
+  it("fills every list, so the screen never meets a missing one", () => {
+    const call = readCallState({});
+    expect(call).toMatchObject({
+      title: null,
+      status: "UPCOMING",
+      reading: "NOT_READ",
+      version: 0,
+      aiRule: null,
+      dates: [],
+      files: [],
+      conditions: [],
+      requirements: [],
+      criteria: [],
+      fits: [],
+      changes: [],
+      setByPerson: [],
+    });
+  });
+
+  it("never lets a fit score through", () => {
+    const call = readCallState({
+      fits: [
+        {
+          companyId: "company-1",
+          fits: true,
+          score: 87,
+          because: "Same field.",
+          callVersion: 2,
+        },
+        { fits: true, score: 12 },
+      ],
+    });
+    expect(call?.fits).toEqual([
+      {
+        companyId: "company-1",
+        fits: true,
+        because: "Same field.",
+        callVersion: 2,
+      },
+    ]);
+    expect(JSON.stringify(call)).not.toContain("score");
+  });
+
+  it("drops an item without an id and keeps the rest as sent", () => {
+    const call = readCallState({
+      aiRule: {
+        rule: "DISCLOSE",
+        source: { fileId: "f", page: 3, words: "Say so." },
+      },
+      dates: [
+        {
+          id: "d1",
+          kind: "CUT_OFF",
+          at: NOW,
+          timeKnown: true,
+          timeZone: "Europe/Vienna",
+        },
+        { kind: "OPENS" },
+      ],
+      conditions: [
+        { number: "1" },
+        {
+          id: "c1",
+          number: "1",
+          text: "Registered",
+          appliesTo: "LEAD",
+          checkedBy: "DOCUMENT",
+          test: { fact: "COUNTRY", op: "ONE_OF", values: ["SI"] },
+          source: { fileId: "f", words: "Must be registered." },
+          changedIn: 2,
+        },
+      ],
+      requirements: [
+        {
+          id: "r1",
+          number: "1",
+          text: "CV",
+          kind: "DOCUMENT",
+          mandatory: true,
+          formats: ["PDF"],
+          limitUnit: "PAGES",
+          limit: 2,
+        },
+      ],
+      criteria: [{ id: "k1", number: "A", name: "Impact", maxPoints: 30 }],
+      changes: [{ id: "h1", at: NOW, what: "Opened." }],
+      pastAwards: [
+        {
+          id: "p1",
+          company: "Harbour Works",
+          url: "https://northwind.example/awards",
+          amount: 50000,
+        },
+      ],
+    });
+    expect(call?.aiRule).toEqual({
+      rule: "DISCLOSE",
+      source: { fileId: "f", page: 3, words: "Say so." },
+    });
+    expect(call?.dates).toHaveLength(1);
+    expect(call?.conditions).toHaveLength(1);
+    expect(call?.conditions[0]).toMatchObject({
+      appliesTo: "LEAD",
+      checkedBy: "DOCUMENT",
+      test: { fact: "COUNTRY", op: "ONE_OF", values: ["SI"], year: null },
+      source: { fileId: "f", page: null, words: "Must be registered." },
+      corrected: false,
+      gone: false,
+      changedIn: 2,
+    });
+    expect(call?.requirements[0]).toMatchObject({
+      limit: 2,
+      limitUnit: "PAGES",
+    });
+    expect(call?.criteria[0]).toMatchObject({ name: "Impact", maxPoints: 30 });
+    expect(call?.changes[0]).toMatchObject({ what: "Opened.", before: null });
+    expect(call?.pastAwards[0]).toMatchObject({ company: "Harbour Works" });
+  });
+
+  it("shows an item whose quote is missing as having no words", () => {
+    const call = readCallState({
+      conditions: [{ id: "c1", number: "1", text: "Registered" }],
+    });
+    expect(call?.conditions[0]?.source).toEqual({
+      fileId: "",
+      page: null,
+      words: "",
+    });
+  });
+});
+
+describe("words", () => {
+  it("fills a sentence and leaves an unknown name as it is", () => {
+    expect(
+      fill("{name} {number}: {missing}", { name: "Condition", number: 4 }),
+    ).toBe("Condition 4: {missing}");
+  });
+
+  it("writes a moment as the day and time where we are", () => {
+    expect(ourDay("2027-03-01T23:30:00.000Z")).toBe("2 Mar 2027");
+    expect(ourMoment("2027-03-01T23:30:00.000Z")).toBe("2 Mar 2027, 00:30");
+    expect(ourDay(null)).toBe("");
+    expect(ourMoment("never")).toBe("");
+  });
+
+  it("never moves a stored day to another zone", () => {
+    expect(storedDay("2027-11-01T00:00:00.000Z")).toBe("1 Nov 2027");
+  });
+
+  it("writes an amount with its currency, euros by default", () => {
+    expect(money(70000, "EUR")).toBe("€70,000");
+    expect(money(70000.5, null)).toBe("€70,000.50");
+    expect(money(1200, "chf")).toContain("CHF");
+    expect(money(1200, "not a code")).toBe("1,200 NOT A CODE");
+  });
+});
+
+describe("a page of a file", () => {
+  const page =
+    "4.2 Eligibility\nApplicants must be registered\n  in the region for two years.";
+
+  it("marks the quoted words whatever white space lies between them", () => {
+    expect(markQuote(page, "registered in the region")).toEqual({
+      before: "4.2 Eligibility\nApplicants must be ",
+      marked: "registered\n  in the region",
+      after: " for two years.",
+    });
+  });
+
+  it("marks nothing when the words are not there, or there are none", () => {
+    expect(markQuote(page, "registered abroad")).toBeNull();
+    expect(markQuote(page, "  ")).toBeNull();
+  });
+
+  it("takes words with signs a pattern would misread", () => {
+    expect(markQuote("Costs (max. 70%) are paid.", "(max. 70%)")?.marked).toBe(
+      "(max. 70%)",
+    );
+  });
+
+  it("says whether the words are on the page by the reading job's rule", () => {
+    expect(isOnPage(page, "registered in the region")).toBe(true);
+    expect(isOnPage(page, "registered abroad")).toBe(false);
+  });
+});

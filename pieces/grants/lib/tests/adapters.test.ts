@@ -1,0 +1,830 @@
+import { describe, expect, it } from "vitest";
+import { erasurePort } from "../adapters/erasure-http.js";
+import { mailOutbox } from "../adapters/mail-outbox.js";
+import { modelPort } from "../adapters/model-http.js";
+import { pagesPort } from "../adapters/pages.js";
+import { undosPort } from "../adapters/undos.js";
+import { vaultPort } from "../adapters/vault-graphql.js";
+import {
+  MAX_FILE_BYTES,
+  MAX_PAGE_BYTES,
+  multipart,
+  webPort,
+} from "../adapters/web.js";
+import { problemWith } from "../auth.js";
+import { CONNECTION, net } from "./net.js";
+
+const completion = (over: object = {}) =>
+  JSON.stringify({
+    model: "main-model-1-2027",
+    choices: [{ message: { role: "assistant", content: '{"ok":true}' } }],
+    usage: { prompt_tokens: 1000, completion_tokens: 200 },
+    ...over,
+  });
+
+describe("the model adapter", () => {
+  it("sends our instructions and the data as text, with the key, and no tools", async () => {
+    const { fetch, sent } = net({ body: completion() });
+    const answer = await modelPort(CONNECTION, fetch).complete({
+      which: "MAIN",
+      system: "Our instructions.",
+      user: "The data.",
+    });
+    expect(sent).toEqual([
+      {
+        url: "https://models.example/v1/chat/completions",
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer test-key",
+        },
+        body: JSON.stringify({
+          model: "main-model-1",
+          messages: [
+            { role: "system", content: "Our instructions." },
+            { role: "user", content: "The data." },
+          ],
+        }),
+      },
+    ]);
+    expect(Object.keys(JSON.parse(sent[0].body ?? "{}") as object)).toEqual([
+      "model",
+      "messages",
+    ]);
+    expect(answer).toEqual({
+      text: '{"ok":true}',
+      model: "main-model-1-2027",
+      // 1000 tokens in at 2 euros a million, 200 out at 10.
+      costEur: 0.004,
+    });
+  });
+
+  it("asks the reviewer model at its own price, or the main price when it has none", async () => {
+    const own = net({ body: completion({ model: null }) });
+    const port = modelPort(
+      {
+        ...CONNECTION,
+        reviewerPriceInEurPerMillion: 4,
+        reviewerPriceOutEurPerMillion: 20,
+        maxOutputTokens: 8000,
+      },
+      own.fetch,
+    );
+    expect(port.name("REVIEWER")).toBe("review-model-1");
+    expect(port.name("MAIN")).toBe("main-model-1");
+    const answer = await port.complete({
+      which: "REVIEWER",
+      system: "s",
+      user: "u",
+    });
+    expect(answer).toMatchObject({ model: "review-model-1", costEur: 0.008 });
+    expect(JSON.parse(own.sent[0].body ?? "{}")).toMatchObject({
+      model: "review-model-1",
+      max_tokens: 8000,
+    });
+
+    const shared = net({ body: completion() });
+    const cost = (
+      await modelPort(CONNECTION, shared.fetch).complete({
+        which: "REVIEWER",
+        system: "s",
+        user: "u",
+      })
+    ).costEur;
+    expect(cost).toBe(0.004);
+  });
+
+  it("counts a token for every three characters when the provider counts none", async () => {
+    const { fetch } = net({ body: completion({ usage: null }) });
+    const answer = await modelPort(CONNECTION, fetch).complete({
+      which: "MAIN",
+      system: "x".repeat(2000),
+      user: "y".repeat(1000),
+    });
+    // 1000 tokens in, and 4 out for the 11 characters of the answer.
+    expect(answer.costEur).toBeCloseTo((1000 * 2 + 4 * 10) / 1_000_000, 12);
+  });
+
+  it("throws on a refusal, without repeating the body, and on an answer of another shape", async () => {
+    const refused = net({ status: 429, body: "You sent: The data." });
+    await expect(
+      modelPort(CONNECTION, refused.fetch).complete({
+        which: "MAIN",
+        system: "s",
+        user: "The data.",
+      }),
+    ).rejects.toThrow(/^The model endpoint answered 429\.$/);
+    const odd = net({ body: '{"choices": []}' });
+    await expect(
+      modelPort(CONNECTION, odd.fetch).complete({
+        which: "MAIN",
+        system: "s",
+        user: "u",
+      }),
+    ).rejects.toThrow();
+  });
+});
+
+describe("the connection", () => {
+  it("accepts a full connection", () => {
+    expect(problemWith(CONNECTION)).toBeNull();
+    expect(
+      problemWith({
+        ...CONNECTION,
+        vaultUrl: "https://vault.example/graphql",
+        maxOutputTokens: 4000,
+        reviewerPriceInEurPerMillion: 0,
+      }),
+    ).toBeNull();
+    expect(problemWith({ ...CONNECTION, vaultUrl: "  " })).toBeNull();
+    expect(
+      problemWith({
+        ...CONNECTION,
+        mailFrom: "grants@northwind.example",
+        appUrl: "https://grants.northwind.example",
+        erasureUrl: "https://switchboard.northwind.example/graphql",
+        erasureKey: "admin-key",
+      }),
+    ).toBeNull();
+    expect(
+      problemWith({
+        ...CONNECTION,
+        mailFrom: " ",
+        appUrl: "",
+        erasureUrl: " ",
+      }),
+    ).toBeNull();
+  });
+
+  it.each([
+    [
+      { modelEndpoint: "models.example" },
+      "The model endpoint must be a web address that starts with http or https.",
+    ],
+    [
+      { modelEndpoint: "ftp://models.example" },
+      "The model endpoint must be a web address that starts with http or https.",
+    ],
+    [{ modelName: " " }, "Name the main model."],
+    [{ reviewerModelName: "" }, "Name the reviewer model."],
+    [
+      { reviewerModelName: " main-model-1 " },
+      "The reviewer must be a different model from the main one.",
+    ],
+    [{ priceOutEurPerMillion: -1 }, "A price can't be negative."],
+    [
+      { reviewerPriceInEurPerMillion: Number.NaN },
+      "A price can't be negative.",
+    ],
+    [
+      { maxOutputTokens: 0 },
+      "The most output tokens must be a whole number above zero.",
+    ],
+    [
+      { maxOutputTokens: 1.5 },
+      "The most output tokens must be a whole number above zero.",
+    ],
+    [
+      { vaultUrl: "vault.example" },
+      "The vault address must start with http or https.",
+    ],
+    [
+      { mailFrom: "Grants <grants@northwind.example>" },
+      "The sender must be a plain email address, such as grants@company.example.",
+    ],
+    [
+      { mailFrom: "grants" },
+      "The sender must be a plain email address, such as grants@company.example.",
+    ],
+    [
+      { appUrl: "grants.northwind.example" },
+      "The app's address must start with http or https.",
+    ],
+    [
+      { erasureUrl: "switchboard", erasureKey: "k" },
+      "The erasure address must start with http or https.",
+    ],
+    [
+      { erasureUrl: "https://switchboard.northwind.example/graphql" },
+      "Give an admin's key with the erasure address. The server lets only an admin erase.",
+    ],
+  ])("refuses %j", (over, problem) => {
+    expect(problemWith({ ...CONNECTION, ...over })).toBe(problem);
+  });
+});
+
+describe("the vault adapter", () => {
+  const node = (id: string, over: object = {}) => ({
+    documentId: id,
+    title: `Note ${id}`,
+    content: `Text of ${id}`,
+    topics: ["product"],
+    ...over,
+  });
+
+  it("searches with a query, the key as a bearer token, and no mutation", async () => {
+    const { fetch, sent } = net({
+      body: JSON.stringify({
+        data: {
+          knowledgeGraphFullSearch: [
+            node("n1"),
+            node("n2", { title: null, content: null, topics: null }),
+          ],
+        },
+      }),
+    });
+    const port = vaultPort(
+      { url: "https://vault.example/graphql", key: "vault-key" },
+      fetch,
+    );
+    expect(await port.search("vault", "Northwind Tools", 8)).toEqual([
+      { id: "n1", title: "Note n1", topics: ["product"], text: "Text of n1" },
+      { id: "n2", title: "", topics: [], text: "" },
+    ]);
+    expect(sent[0]).toMatchObject({
+      url: "https://vault.example/graphql",
+      method: "POST",
+      headers: { Authorization: "Bearer vault-key" },
+    });
+    const body = JSON.parse(sent[0].body ?? "{}") as {
+      query: string;
+      variables: object;
+    };
+    expect(body.variables).toEqual({
+      driveId: "vault",
+      query: "Northwind Tools",
+      limit: 8,
+    });
+    expect(body.query).toMatch(/^query /);
+    expect(body.query).not.toContain("mutation");
+  });
+
+  it("reads notes by id in batches of 25, and leaves out a missing one", async () => {
+    const ids = Array.from({ length: 27 }, (_, n) => `n${n}`);
+    const { fetch, sent } = net(
+      {
+        body: JSON.stringify({
+          data: Object.fromEntries(
+            ids
+              .slice(0, 25)
+              .map((id, i) => [`n${i}`, i === 3 ? null : node(id)]),
+          ),
+        }),
+      },
+      { body: JSON.stringify({ data: { n0: node("n25"), n1: node("n26") } }) },
+    );
+    const notes = await vaultPort(
+      { url: "https://vault.example/graphql" },
+      fetch,
+    ).notes("vault", ids);
+    expect(notes).toHaveLength(26);
+    expect(notes.map((note) => note.id)).not.toContain("n3");
+    expect(sent).toHaveLength(2);
+    expect(sent[0].headers).toEqual({ "Content-Type": "application/json" });
+    const body = JSON.parse(sent[1].body ?? "{}") as {
+      query: string;
+      variables: object;
+    };
+    expect(body.variables).toEqual({ driveId: "vault", n0: "n25", n1: "n26" });
+    expect(body.query).toContain(
+      "n1: knowledgeGraphNodeByDocumentId(driveId: $driveId, documentId: $n1)",
+    );
+    expect(body.query).not.toContain("mutation");
+  });
+
+  it("finds nothing without a vault address or without words, and asks nobody", async () => {
+    const { fetch, sent } = net();
+    const none = vaultPort({ url: " ", key: null }, fetch);
+    expect(await none.search("vault", "words", 5)).toEqual([]);
+    expect(await none.notes("vault", ["n1"])).toEqual([]);
+    expect(
+      await vaultPort({ url: "https://vault.example/graphql" }, fetch).search(
+        "vault",
+        "  ",
+        5,
+      ),
+    ).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it("throws when the vault refuses", async () => {
+    const port = (answer: Parameters<typeof net>[0]) =>
+      vaultPort({ url: "https://vault.example/graphql" }, net(answer).fetch);
+    await expect(
+      port({ status: 401 }).search("vault", "words", 5),
+    ).rejects.toThrow("The knowledge vault answered 401.");
+    await expect(
+      port({ body: '{"errors":[{"message":"Forbidden"}]}' }).notes("vault", [
+        "n1",
+      ]),
+    ).rejects.toThrow("The knowledge vault refused the query: Forbidden");
+    await expect(port({ body: "{}" }).notes("vault", ["n1"])).rejects.toThrow(
+      "no data",
+    );
+  });
+});
+
+describe("the pages adapter", () => {
+  it("reads each page through the grants subgraph, and says the text is for a model", async () => {
+    const asked: unknown[] = [];
+    const port = pagesPort({
+      query: (request) => {
+        asked.push(request);
+        const page = (request.variables as { page: number }).page;
+        return Promise.resolve({
+          data: { grantsPage: page === 2 ? null : { text: `Page ${page}` } },
+        });
+      },
+    });
+    expect(await port.read("call", "guide", 3)).toEqual([
+      "Page 1",
+      "",
+      "Page 3",
+    ]);
+    expect(asked).toHaveLength(3);
+    expect(asked[0]).toMatchObject({
+      subgraph: "grants",
+      variables: { documentId: "call", fileId: "guide", page: 1 },
+    });
+    expect((asked[0] as { query: string }).query).toContain("forModel: true");
+    expect(await port.read("evidence", null, 0)).toEqual([]);
+  });
+
+  it("throws when the subgraph refuses a page", async () => {
+    const port = pagesPort({
+      query: () =>
+        Promise.resolve({
+          errors: [{ message: "An AI model may not read this file." }],
+        }),
+    });
+    await expect(port.read("cv", null, 1)).rejects.toThrow(
+      "Page 1 of cv can't be read: An AI model may not read this file.",
+    );
+  });
+});
+
+describe("the web adapter", () => {
+  const PUBLIC = "93.184.216.34";
+  const deps = (
+    fetch: ReturnType<typeof net>["fetch"],
+    hosts: Record<string, string[]> = {},
+  ) => {
+    const looked: string[] = [];
+    const port = webPort({
+      fetch,
+      lookup: (host) => {
+        looked.push(host);
+        // As the real lookup does, an address given as numbers resolves to itself.
+        const literal = /^[\d.]+$|:/.test(host) ? [host] : [PUBLIC];
+        return Promise.resolve(hosts[host] ?? literal);
+      },
+      isPrivateAddress: (address) =>
+        address.startsWith("10.") ||
+        address === "127.0.0.1" ||
+        address === "::1",
+      decode: (bytes) => new TextDecoder().decode(bytes),
+      readHtml: (html, baseUrl) => ({
+        text: html.replace(/<[^>]+>/g, " ").trim(),
+        links: [{ href: `${baseUrl}#seen`, text: "base" }],
+      }),
+    });
+    return { port, looked };
+  };
+
+  it("reads a page into its text and links", async () => {
+    const { fetch, sent } = net({
+      body: "<p>Open calls</p>",
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+    const { port, looked } = deps(fetch);
+    expect(await port.page("https://northwind.example/calls")).toEqual({
+      status: 200,
+      text: "Open calls",
+      links: [{ href: "https://northwind.example/calls#seen", text: "base" }],
+    });
+    expect(looked).toEqual(["northwind.example"]);
+    expect(sent[0]).toMatchObject({
+      method: "GET",
+      headers: { Accept: "text/html", "User-Agent": "grants-watch/1.0" },
+    });
+  });
+
+  it("follows a redirect, checks the new host, and reads links against the last address", async () => {
+    const { fetch, sent } = net(
+      { status: 302, headers: { Location: "https://funds.example/calls/" } },
+      { status: 301, headers: { location: "/en/calls" } },
+      { body: "<p>Calls</p>" },
+    );
+    const { port, looked } = deps(fetch);
+    const page = await port.page("https://northwind.example/calls");
+    expect(sent.map((each) => each.url)).toEqual([
+      "https://northwind.example/calls",
+      "https://funds.example/calls/",
+      "https://funds.example/en/calls",
+    ]);
+    expect(looked).toEqual([
+      "northwind.example",
+      "funds.example",
+      "funds.example",
+    ]);
+    expect(page.links[0].href).toBe("https://funds.example/en/calls#seen");
+  });
+
+  it("refuses an address that points inward, at first or after a redirect", async () => {
+    const inward = deps(net().fetch, { "intranet.example": ["10.0.0.5"] });
+    await expect(
+      inward.port.page("http://intranet.example/admin"),
+    ).rejects.toThrow("points into a private network");
+    await expect(inward.port.page("http://127.0.0.1:8080/")).rejects.toThrow(
+      "points into a private network",
+    );
+
+    const { fetch, sent } = net({
+      status: 302,
+      headers: { location: "http://[::1]/secrets" },
+    });
+    const redirected = deps(fetch);
+    await expect(
+      redirected.port.page("https://northwind.example/calls"),
+    ).rejects.toThrow("points into a private network");
+    expect(sent).toHaveLength(1);
+    expect(redirected.looked).toEqual(["northwind.example", "::1"]);
+  });
+
+  it("refuses what isn't a web address, a host that isn't found, and endless redirects", async () => {
+    const { port } = deps(net().fetch, { "nowhere.example": [] });
+    await expect(port.page("file:///etc/passwd")).rejects.toThrow(
+      "Only http and https addresses are fetched.",
+    );
+    await expect(port.page("not an address")).rejects.toThrow();
+    await expect(port.page("https://nowhere.example/")).rejects.toThrow(
+      "couldn't be found",
+    );
+    const loop = net(
+      ...Array.from({ length: 7 }, () => ({
+        status: 302,
+        headers: { location: "/again" },
+      })),
+    );
+    await expect(
+      deps(loop.fetch).port.page("https://northwind.example/"),
+    ).rejects.toThrow("redirects too many times");
+    expect(loop.sent).toHaveLength(6);
+  });
+
+  it("gives the status of a page that isn't served, without its body", async () => {
+    const { fetch } = net(
+      { status: 403, body: "<p>Forbidden</p>" },
+      { status: 302 },
+    );
+    const { port } = deps(fetch);
+    expect(await port.page("https://northwind.example/calls")).toEqual({
+      status: 403,
+      text: "",
+      links: [],
+    });
+    // A redirect without a place to go is an answer like any other.
+    expect(await port.page("https://northwind.example/calls")).toEqual({
+      status: 302,
+      text: "",
+      links: [],
+    });
+  });
+
+  it("refuses an answer that is too large, declared or not", async () => {
+    const declared = net({
+      body: "x",
+      headers: { "content-length": String(MAX_PAGE_BYTES + 1) },
+    });
+    await expect(
+      deps(declared.fetch).port.page("https://northwind.example/"),
+    ).rejects.toThrow("too large");
+    const silent = net({ body: new Uint8Array(MAX_PAGE_BYTES + 1) });
+    await expect(
+      deps(silent.fetch).port.page("https://northwind.example/"),
+    ).rejects.toThrow("too large");
+  });
+
+  it("throws when the request itself fails", async () => {
+    const { fetch } = net(new Error("socket hang up"));
+    await expect(
+      deps(fetch).port.page("https://northwind.example/"),
+    ).rejects.toThrow("socket hang up");
+  });
+
+  it("posts a form in parts, each with its content type and no file name", async () => {
+    const { fetch, sent } = net({ body: '{"results":[]}' });
+    const answer = await deps(fetch).port.request({
+      url: "https://api.example/search?text=***",
+      method: "POST",
+      headers: { "X-Extra": "1" },
+      form: [
+        { name: "query", value: '{"a":1}', contentType: "application/json" },
+        { name: "languages", value: '["en"]', contentType: "application/json" },
+      ],
+    });
+    expect(answer).toEqual({ status: 200, text: '{"results":[]}' });
+    const boundary =
+      /boundary=(.+)$/.exec(sent[0].headers["Content-Type"])?.[1] ?? "";
+    expect(boundary).not.toBe("");
+    expect(sent[0]).toMatchObject({
+      method: "POST",
+      headers: { "X-Extra": "1", "User-Agent": "grants-watch/1.0" },
+    });
+    expect(sent[0].body).toBe(
+      [
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="query"',
+        "Content-Type: application/json",
+        "",
+        '{"a":1}',
+        `--${boundary}`,
+        'Content-Disposition: form-data; name="languages"',
+        "Content-Type: application/json",
+        "",
+        '["en"]',
+        `--${boundary}--`,
+        "",
+      ].join("\r\n"),
+    );
+    expect(multipart([], "b")).toBe("--b--\r\n");
+  });
+
+  it("doesn't follow a redirect of a POST, and gets by default", async () => {
+    const { fetch, sent } = net(
+      { status: 307, headers: { location: "https://elsewhere.example/" } },
+      { body: "plain" },
+    );
+    const { port } = deps(fetch);
+    expect(
+      await port.request({ url: "https://api.example/search", method: "POST" }),
+    ).toEqual({ status: 307, text: "" });
+    expect(await port.request({ url: "https://api.example/status" })).toEqual({
+      status: 200,
+      text: "plain",
+    });
+    expect(sent[1]).toMatchObject({ method: "GET" });
+    expect(sent[1].body).toBeUndefined();
+  });
+});
+
+describe("the web adapter reads a file", () => {
+  const port = (
+    fetch: ReturnType<typeof net>["fetch"],
+    address = "93.184.216.34",
+  ) =>
+    webPort({
+      fetch,
+      lookup: () => Promise.resolve([address]),
+      isPrivateAddress: (each) => each.startsWith("10."),
+      decode: (bytes) => new TextDecoder().decode(bytes),
+      readHtml: (html) => ({ text: html, links: [] }),
+    });
+
+  it("gives the bytes as they came, after a redirect too", async () => {
+    const bytes = Uint8Array.from([80, 75, 3, 4, 0, 255]);
+    const { fetch, sent } = net(
+      { status: 302, headers: { location: "https://files.example/list.zip" } },
+      { body: bytes },
+    );
+    expect(await port(fetch).file("https://data.example/list.zip")).toEqual({
+      status: 200,
+      bytes,
+    });
+    expect(sent[1]).toMatchObject({
+      url: "https://files.example/list.zip",
+      method: "GET",
+    });
+  });
+
+  it("gives the status and no bytes when the server refuses", async () => {
+    const { fetch } = net({ status: 404, body: "Not here." });
+    expect(await port(fetch).file("https://data.example/list.zip")).toEqual({
+      status: 404,
+      bytes: new Uint8Array(0),
+    });
+  });
+
+  it("refuses a private address and a file that is too large", async () => {
+    await expect(
+      port(net().fetch, "10.0.0.5").file("https://inside.example/list.zip"),
+    ).rejects.toThrow("private network");
+    const { fetch } = net({
+      body: "x",
+      headers: { "content-length": String(MAX_FILE_BYTES + 1) },
+    });
+    await expect(
+      port(fetch).file("https://data.example/list.zip"),
+    ).rejects.toThrow("The answer is too large.");
+    // A file may be far larger than a page.
+    expect(MAX_FILE_BYTES).toBeGreaterThan(MAX_PAGE_BYTES);
+  });
+});
+
+describe("the mail outbox", () => {
+  const mail = { to: ["alice@northwind.example"], subject: "S", text: "T" };
+
+  it("keeps a mail as the mail step takes it, and sends nothing", async () => {
+    const outbox = mailOutbox({ mailFrom: "grants@northwind.example" });
+    await outbox.port.send(mail);
+    await outbox.port.send({ ...mail, subject: "Second" });
+    expect(outbox.mails).toEqual([
+      {
+        from: "grants@northwind.example",
+        to: mail.to,
+        subject: "S",
+        body: "T",
+      },
+      {
+        from: "grants@northwind.example",
+        to: mail.to,
+        subject: "Second",
+        body: "T",
+      },
+    ]);
+  });
+
+  it("adds the app's address as the one link", async () => {
+    const outbox = mailOutbox({
+      mailFrom: "grants@northwind.example",
+      appUrl: " https://grants.northwind.example ",
+    });
+    await outbox.port.send(mail);
+    expect(outbox.mails[0].body).toBe(
+      "T\n\nOpen Grant Management: https://grants.northwind.example",
+    );
+  });
+
+  it("refuses without a sender", async () => {
+    for (const mailFrom of [undefined, null, "  "]) {
+      const outbox = mailOutbox({ mailFrom });
+      await expect(outbox.port.send(mail)).rejects.toThrow(
+        "The reminder can't be sent: the connection names no sender. Set the reminder's sender in the grants connection.",
+      );
+      expect(outbox.mails).toEqual([]);
+    }
+  });
+});
+
+describe("the erasure adapter", () => {
+  const server = {
+    url: "https://switchboard.northwind.example/graphql",
+    key: "admin-key",
+  };
+  const asked = (body: object | string, status = 200) =>
+    net({
+      status,
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+
+  it("asks the server to erase one deleted document, as an admin", async () => {
+    const { fetch, sent } = asked({
+      data: { requestErasure: { requestId: "r1", status: "PENDING" } },
+    });
+    await erasurePort(server, fetch).request("evidence-1");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      url: server.url,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer admin-key",
+      },
+    });
+    const body = JSON.parse(sent[0].body ?? "{}") as {
+      query: string;
+      variables: object;
+    };
+    expect(body.query).toContain("requestErasure(ids: $ids)");
+    expect(body.variables).toEqual({ ids: ["evidence-1"] });
+  });
+
+  it.each([
+    [{ url: undefined, key: "k" }],
+    [{ url: "https://switchboard.northwind.example/graphql", key: " " }],
+    [{ url: null, key: null }],
+  ])("asks nobody without an address and a key: %j", async (given) => {
+    const { fetch, sent } = net();
+    await expect(erasurePort(given, fetch).request("e")).rejects.toThrow(
+      "The connection has no erasure address and key, so an admin must ask the server to erase the document.",
+    );
+    expect(sent).toEqual([]);
+  });
+
+  it("says so when the server refuses or answers something else", async () => {
+    await expect(
+      erasurePort(server, asked("Forbidden", 403).fetch).request("e"),
+    ).rejects.toThrow(
+      "The server answered 403 when asked to erase a document.",
+    );
+    await expect(
+      erasurePort(
+        server,
+        asked({ errors: [{ message: "Only an admin may erase." }] }).fetch,
+      ).request("e"),
+    ).rejects.toThrow(
+      "The server refused to erase a document: Only an admin may erase.",
+    );
+    for (const odd of [{ data: {} }, { data: null }, { data: "?" }, {}]) {
+      await expect(
+        erasurePort(server, asked(odd).fetch).request("e"),
+      ).rejects.toThrow(
+        "The server's answer to the erasure request can't be read.",
+      );
+    }
+    await expect(
+      erasurePort(server, net(new Error("fetch failed")).fetch).request("e"),
+    ).rejects.toThrow("fetch failed");
+  });
+});
+
+describe("the undos adapter", () => {
+  const reactor = (result: {
+    data?: unknown;
+    errors?: { message: string }[];
+  }) => {
+    const asked: unknown[] = [];
+    return {
+      asked,
+      client: {
+        query: (request: unknown) => {
+          asked.push(request);
+          return Promise.resolve(result);
+        },
+      } as Parameters<typeof undosPort>[0],
+    };
+  };
+  const item = (over: object) => ({
+    key: "UNDO:application-1:12",
+    kind: "UNDO",
+    what: "CONFIRM_ROW",
+    documentId: "application-1",
+    documentType: "grant-management/application",
+    at: "2027-02-27T09:30:00.000Z",
+    by: "0x00000000000000000000000000000000000000b2",
+    ...over,
+  });
+
+  it("reads what was taken back in a drive from the list the Now screen shows", async () => {
+    const { client, asked } = reactor({
+      data: {
+        grantsNow: {
+          items: [
+            item({}),
+            item({ kind: "QUESTION", key: "QUESTION:application-1" }),
+            item({
+              key: "UNDO:settings:odd",
+              by: null,
+              documentId: "settings",
+            }),
+            // Without what it needs, an entry is left out.
+            item({ documentId: null }),
+            item({ documentType: undefined }),
+            item({ at: null }),
+            item({ what: null }),
+          ],
+        },
+      },
+    });
+    expect(await undosPort(client).on("drive-1")).toEqual([
+      {
+        documentId: "application-1",
+        documentType: "grant-management/application",
+        actionType: "CONFIRM_ROW",
+        index: 12,
+        at: "2027-02-27T09:30:00.000Z",
+        by: "0x00000000000000000000000000000000000000b2",
+      },
+      {
+        documentId: "settings",
+        documentType: "grant-management/application",
+        actionType: "CONFIRM_ROW",
+        index: 0,
+        at: "2027-02-27T09:30:00.000Z",
+        by: null,
+      },
+    ]);
+    expect(asked).toEqual([
+      {
+        subgraph: "grants",
+        query: expect.stringContaining(
+          "grantsNow(driveId: $driveId)",
+        ) as string,
+        variables: { driveId: "drive-1" },
+      },
+    ]);
+  });
+
+  it("says so when the list can't be read", async () => {
+    await expect(
+      undosPort(reactor({ errors: [{ message: "No access." }] }).client).on(
+        "drive-1",
+      ),
+    ).rejects.toThrow(
+      "What was taken back in drive drive-1 can't be read: No access.",
+    );
+    await expect(
+      undosPort(reactor({ data: { grantsNow: null } }).client).on("drive-1"),
+    ).rejects.toThrow();
+  });
+});

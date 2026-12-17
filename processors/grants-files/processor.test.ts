@@ -1,0 +1,1091 @@
+import { createHash } from "node:crypto";
+import type { IRelationalDb } from "@powerhousedao/shared/processors";
+import {
+  createTestRelationalDb,
+  operationsWithContext,
+  testOperation,
+} from "@powerhousedao/shared/processors/testing";
+import type { Action, OperationWithContext } from "document-model";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GrantCall } from "../../document-models/grant-call/index.js";
+import { GrantEvidence } from "../../document-models/grant-evidence/index.js";
+import {
+  CALLS_DRIVE_SLUG,
+  grantsFilesFactoryBuilder,
+  hostPorts,
+} from "./factory.js";
+import {
+  CALL_TYPE,
+  EVIDENCE_TYPE,
+  GrantsFiles,
+  type GrantsFilesPorts,
+} from "./processor.js";
+import { isPrivateAddress, safeFetch } from "./safe-fetch.js";
+import type { DB } from "./schema.js";
+import { EVIDENCE_FILE_ID, fetchCallFile, PENDING_WAITS_MS } from "./work.js";
+
+const callsDrive = "drive-calls";
+const NOW = "2027-03-01T09:00:05.000Z";
+const GUIDE_URL = "https://northwind.example/calls/open-tools-3/guide.pdf";
+
+let db: IRelationalDb | undefined;
+
+afterEach(async () => {
+  await db?.destroy();
+  db = undefined;
+  vi.restoreAllMocks();
+});
+
+const bytesOf = (text: string) => new TextEncoder().encode(text);
+const refOf = (bytes: Uint8Array) =>
+  `attachment://v1:${createHash("sha256").update(bytes).digest("hex")}`;
+
+type AnyDocument = { header: { id: string }; state: unknown };
+
+/** A host in memory: a web, an attachment store and documents that take actions. */
+function createWorld() {
+  const web = new Map<string, () => Response | Promise<Response>>();
+  const hosts = new Map<string, string[]>([
+    ["northwind.example", ["93.184.216.34"]],
+  ]);
+  const store = new Map<string, { bytes: Uint8Array; mimeType: string }>();
+  const pending = new Map<string, number>();
+  const calls = new Map<string, ReturnType<typeof newCall>>();
+  const evidence = new Map<string, ReturnType<typeof newEvidence>>();
+  const sent: { documentId: string; action: Action }[] = [];
+  const fetched: string[] = [];
+  const waited: number[] = [];
+  let failDispatch = false;
+
+  const ports: GrantsFilesPorts = {
+    fetch: (url) => {
+      fetched.push(url);
+      const answer = web.get(url);
+      if (answer === undefined) return Promise.reject(new Error("no route"));
+      return Promise.resolve(answer());
+    },
+    lookup: (host) => {
+      const found = hosts.get(host);
+      return found === undefined
+        ? Promise.reject(new Error("ENOTFOUND"))
+        : Promise.resolve(found);
+    },
+    storeAttachment: ({ bytes, mimeType }) => {
+      const ref = refOf(bytes);
+      store.set(ref, { bytes, mimeType: mimeType ?? "" });
+      return Promise.resolve(ref);
+    },
+    readAttachment: ({ ref }) => {
+      const left = pending.get(ref) ?? 0;
+      if (left > 0) {
+        pending.set(ref, left - 1);
+        return Promise.reject(
+          Object.assign(new Error("still uploading"), {
+            name: "AttachmentPending",
+          }),
+        );
+      }
+      const held = store.get(ref);
+      if (held === undefined) {
+        return Promise.reject(
+          Object.assign(new Error("missing"), { name: "AttachmentNotFound" }),
+        );
+      }
+      return Promise.resolve({ bytes: held.bytes, mimeType: held.mimeType });
+    },
+    dispatch: (documentId, actions) => {
+      if (failDispatch) return Promise.reject(new Error("the reactor is down"));
+      for (const action of actions) {
+        sent.push({ documentId, action });
+        const call = calls.get(documentId);
+        if (call) {
+          calls.set(documentId, GrantCall.reducer(call, action));
+        }
+        const file = evidence.get(documentId);
+        if (file) {
+          evidence.set(documentId, GrantEvidence.reducer(file, action));
+        }
+      }
+      return Promise.resolve();
+    },
+    // A stand-in reader: a form feed ends a page, and a file that starts with SCAN has no text.
+    readFileText: (bytes, hint) => {
+      const text = new TextDecoder().decode(bytes);
+      if (text.startsWith("THROW")) return Promise.reject(new Error("boom"));
+      return Promise.resolve(
+        text.startsWith("SCAN")
+          ? {
+              kind: "PDF" as const,
+              pages: [],
+              problem: `${hint.name} is a scan without text.`,
+            }
+          : { kind: "PDF" as const, pages: text.split("\f"), problem: null },
+      );
+    },
+    now: () => NOW,
+    wait: (ms) => {
+      waited.push(ms);
+      return Promise.resolve();
+    },
+  };
+
+  return {
+    web,
+    hosts,
+    store,
+    pending,
+    calls,
+    evidence,
+    sent,
+    fetched,
+    waited,
+    ports,
+    failDispatch: (value: boolean) => {
+      failDispatch = value;
+    },
+    pdf: (url: string, text: string) =>
+      web.set(
+        url,
+        () =>
+          new Response(bytesOf(text), {
+            headers: { "content-type": "application/pdf; charset=binary" },
+          }),
+      ),
+  };
+}
+
+function newCall() {
+  return GrantCall.utils.createDocument();
+}
+function newEvidence() {
+  return GrantEvidence.utils.createDocument();
+}
+
+async function createProcessor(world = createWorld()) {
+  db = createTestRelationalDb();
+  const namespace = GrantsFiles.getNamespace(callsDrive);
+  const store = await db.createNamespace<DB>(namespace);
+  const processor = new GrantsFiles(namespace, {}, store, callsDrive);
+  processor.ports = world.ports;
+  await processor.initAndUpgrade();
+  return { processor, store, world };
+}
+
+/** The document's operations from `from` on, each with the state the document has now. */
+function delivery(document: AnyDocument, from = 0): OperationWithContext[] {
+  return operationsWithContext(document as never)
+    .filter(
+      (entry) =>
+        entry.context.scope === "global" && entry.operation.index >= from,
+    )
+    .map((entry) => ({
+      ...entry,
+      context: {
+        ...entry.context,
+        resultingState: JSON.stringify(document.state),
+      },
+    }));
+}
+
+const guide = {
+  id: "file-guide",
+  name: "Guide for applicants",
+  url: GUIDE_URL,
+};
+
+function callWithGuide(world: ReturnType<typeof createWorld>) {
+  const document = GrantCall.reducer(
+    newCall(),
+    GrantCall.actions.addCallFile(guide),
+  );
+  world.calls.set(document.header.id, document);
+  return document;
+}
+
+const pagesOf = (store: IRelationalDb<DB>, documentId: string) =>
+  store
+    .selectFrom("pages")
+    .select(["file_id", "page", "text"])
+    .where("document_id", "=", documentId)
+    .orderBy("file_id")
+    .orderBy("page")
+    .execute();
+
+const fileOf = (world: ReturnType<typeof createWorld>, callId: string) =>
+  world.calls.get(callId)?.state.global.files[0];
+
+describe("GrantsFiles: a call's files", () => {
+  it("fetches a file from its link, stores the copy, splits it into pages and reports", async () => {
+    const { processor, store, world } = await createProcessor();
+    world.pdf(GUIDE_URL, "Who may apply\fWhat to send");
+    const call = callWithGuide(world);
+
+    await processor.onOperations(delivery(call));
+
+    const copy = refOf(bytesOf("Who may apply\fWhat to send"));
+    expect(world.store.get(copy)?.mimeType).toBe("application/pdf");
+    expect(await pagesOf(store, call.header.id)).toEqual([
+      { file_id: "file-guide", page: 1, text: "Who may apply" },
+      { file_id: "file-guide", page: 2, text: "What to send" },
+    ]);
+    expect(world.sent.map((each) => each.action.type)).toEqual([
+      "SET_FILE_COPY",
+    ]);
+    expect(fileOf(world, call.header.id)).toMatchObject({
+      copy,
+      copiedAt: NOW,
+      pages: 2,
+      problem: null,
+    });
+    expect(processor.lastFailure).toBeNull();
+  });
+
+  it("changes nothing when the same operation arrives twice, or when its own report comes back", async () => {
+    const { processor, store, world } = await createProcessor();
+    world.pdf(GUIDE_URL, "Who may apply\fWhat to send");
+    const call = callWithGuide(world);
+    const batch = delivery(call);
+
+    await processor.onOperations(batch);
+    const before = {
+      pages: await pagesOf(store, call.header.id),
+      files: await store.selectFrom("files").selectAll().execute(),
+    };
+    await processor.onOperations(batch);
+    // The call now holds SET_FILE_COPY as well, which the processor receives too.
+    await processor.onOperations(
+      delivery(world.calls.get(call.header.id) as AnyDocument),
+    );
+
+    expect(world.fetched).toEqual([GUIDE_URL]);
+    expect(world.sent).toHaveLength(1);
+    expect({
+      pages: await pagesOf(store, call.header.id),
+      files: await store.selectFrom("files").selectAll().execute(),
+    }).toEqual(before);
+  });
+
+  it("records why a fetch failed on the call's file, and doesn't try again by itself", async () => {
+    const { processor, store, world } = await createProcessor();
+    world.web.set(GUIDE_URL, () => new Response("gone", { status: 404 }));
+    const call = callWithGuide(world);
+
+    await expect(
+      processor.onOperations(delivery(call)),
+    ).resolves.toBeUndefined();
+    await processor.onOperations(delivery(call));
+
+    expect(fileOf(world, call.header.id)).toMatchObject({
+      copy: null,
+      pages: null,
+      problem: "The server answered with an error (404).",
+    });
+    expect(world.fetched).toHaveLength(1);
+    expect(await pagesOf(store, call.header.id)).toEqual([]);
+    expect(
+      await store.selectFrom("files").select(["ref", "problem"]).execute(),
+    ).toEqual([
+      { ref: null, problem: "The server answered with an error (404)." },
+    ]);
+  });
+
+  it("refuses a link to a private or loopback address, and never asks it", async () => {
+    const { processor, world } = await createProcessor();
+    world.hosts.set("intranet.northwind.example", ["10.0.0.5"]);
+    const links = [
+      "http://127.0.0.1:8080/admin",
+      "http://[::1]/",
+      "http://localhost/guide.pdf",
+      "https://intranet.northwind.example/guide.pdf",
+      "http://169.254.169.254/latest/meta-data/",
+    ];
+    let call = newCall();
+    links.forEach((url, index) => {
+      call = GrantCall.reducer(
+        call,
+        GrantCall.actions.addCallFile({ id: `file-${index}`, name: "f", url }),
+      );
+    });
+    world.calls.set(call.header.id, call);
+
+    for (const entry of delivery(call)) {
+      await processor.onOperations([
+        {
+          ...entry,
+          context: {
+            ...entry.context,
+            resultingState: JSON.stringify(
+              world.calls.get(call.header.id)?.state,
+            ),
+          },
+        },
+      ]);
+    }
+
+    expect(world.fetched).toEqual([]);
+    expect(
+      world.calls
+        .get(call.header.id)
+        ?.state.global.files.map((file) => file.problem),
+    ).toEqual(
+      links.map(
+        () => "The link points to a private address, so it wasn't fetched.",
+      ),
+    );
+  });
+
+  it("refuses a redirect that leads to a private address", async () => {
+    const { processor, world } = await createProcessor();
+    world.web.set(
+      GUIDE_URL,
+      () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "http://192.168.1.10/secret" },
+        }),
+    );
+    const call = callWithGuide(world);
+
+    await processor.onOperations(delivery(call));
+
+    expect(world.fetched).toEqual([GUIDE_URL]);
+    expect(fileOf(world, call.header.id)?.problem).toBe(
+      "The link points to a private address, so it wasn't fetched.",
+    );
+  });
+
+  it("keeps the copy and records the problem when the file can't be read", async () => {
+    const { processor, store, world } = await createProcessor();
+    world.pdf(GUIDE_URL, "SCAN of a paper guide");
+    const call = callWithGuide(world);
+
+    await processor.onOperations(delivery(call));
+
+    expect(fileOf(world, call.header.id)).toMatchObject({
+      copy: refOf(bytesOf("SCAN of a paper guide")),
+      pages: 0,
+      // The link's file name stands in for a name without an extension.
+      problem: "guide.pdf is a scan without text.",
+    });
+    expect(await pagesOf(store, call.header.id)).toEqual([]);
+  });
+
+  it("reads a copy a person uploaded, waiting while the upload finishes", async () => {
+    const { processor, store, world } = await createProcessor();
+    const bytes = bytesOf("Page one\fPage two\fPage three");
+    const copy = refOf(bytes) as `attachment://v1:${string}`;
+    world.store.set(copy, { bytes, mimeType: "application/pdf" });
+    world.pending.set(copy, 2);
+    const call = GrantCall.reducer(
+      newCall(),
+      GrantCall.actions.addCallFile({ id: "file-1", name: "rules.pdf", copy }),
+    );
+    world.calls.set(call.header.id, call);
+
+    await processor.onOperations(delivery(call));
+
+    expect(world.waited).toEqual(PENDING_WAITS_MS.slice(0, 2));
+    expect(world.fetched).toEqual([]);
+    expect(await pagesOf(store, call.header.id)).toHaveLength(3);
+    expect(fileOf(world, call.header.id)).toMatchObject({
+      copy,
+      pages: 3,
+      problem: null,
+    });
+  });
+
+  it("says so when an upload never finishes, or the copy is missing", async () => {
+    const { processor, world } = await createProcessor();
+    const stuck = refOf(bytesOf("stuck")) as `attachment://v1:${string}`;
+    const missing = refOf(bytesOf("missing")) as `attachment://v1:${string}`;
+    world.store.set(stuck, { bytes: bytesOf("stuck"), mimeType: "" });
+    world.pending.set(stuck, 99);
+    let call = GrantCall.reducer(
+      newCall(),
+      GrantCall.actions.addCallFile({ id: "a", name: "a.pdf", copy: stuck }),
+    );
+    world.calls.set(call.header.id, call);
+    await processor.onOperations(delivery(call));
+    call = GrantCall.reducer(
+      world.calls.get(call.header.id) as typeof call,
+      GrantCall.actions.addCallFile({ id: "b", name: "b.pdf", copy: missing }),
+    );
+    world.calls.set(call.header.id, call);
+    await processor.onOperations(delivery(call).slice(-1));
+
+    expect(world.waited).toEqual(PENDING_WAITS_MS);
+    expect(
+      world.calls
+        .get(call.header.id)
+        ?.state.global.files.map((file) => file.problem),
+    ).toEqual([
+      "The upload didn't finish, so the file couldn't be read. Add it again.",
+      "The file couldn't be found in storage.",
+    ]);
+  });
+
+  it("fetches the files again when asked, and a failed fetch keeps the pages of the copy we hold", async () => {
+    const { processor, store, world } = await createProcessor();
+    world.pdf(GUIDE_URL, "First edition");
+    let call = callWithGuide(world);
+    await processor.onOperations(delivery(call));
+
+    // A new edition is out.
+    world.pdf(GUIDE_URL, "Second edition\fWith an annex");
+    call = GrantCall.reducer(
+      world.calls.get(call.header.id) as typeof call,
+      GrantCall.actions.requestFetch({ at: "2027-03-02T06:00:00.000Z" }),
+    );
+    world.calls.set(call.header.id, call);
+    const asked = delivery(call).slice(-1);
+    await processor.onOperations(asked);
+    await processor.onOperations(asked);
+
+    expect(world.fetched).toHaveLength(2);
+    expect(await pagesOf(store, call.header.id)).toEqual([
+      { file_id: "file-guide", page: 1, text: "Second edition" },
+      { file_id: "file-guide", page: 2, text: "With an annex" },
+    ]);
+    const after = world.calls.get(call.header.id) as typeof call;
+    expect(after.state.global.fetchAskedAt).toBeNull();
+    expect(after.state.global.files[0].pages).toBe(2);
+
+    // The next day the server is down.
+    world.web.set(GUIDE_URL, () => new Response("", { status: 503 }));
+    const again = GrantCall.reducer(
+      after,
+      GrantCall.actions.requestFetch({ at: "2027-03-03T06:00:00.000Z" }),
+    );
+    world.calls.set(call.header.id, again);
+    await processor.onOperations(delivery(again).slice(-1));
+
+    const last = world.calls.get(call.header.id) as typeof call;
+    expect(last.state.global.files[0]).toMatchObject({
+      copy: refOf(bytesOf("Second edition\fWith an annex")),
+      problem: "The server answered with an error (503).",
+    });
+    expect(last.state.global.fetchWaitsFor).toEqual([]);
+    expect(await pagesOf(store, call.header.id)).toHaveLength(2);
+
+    // An old request, delivered again with today's state, is not answered twice.
+    const stale = delivery(last).filter(
+      (entry) => entry.operation.action.type === "REQUEST_FETCH",
+    );
+    await processor.onOperations(stale);
+    expect(world.fetched).toHaveLength(3);
+  });
+
+  it("builds the pages again from the stored copy without fetching or reporting", async () => {
+    const { processor, store, world } = await createProcessor();
+    world.pdf(GUIDE_URL, "Who may apply\fWhat to send");
+    const call = callWithGuide(world);
+    await processor.onOperations(delivery(call));
+    const done = world.calls.get(call.header.id) as AnyDocument;
+
+    // An admin's rebuild empties the tables and delivers everything again.
+    await processor.clear();
+    await processor.onOperations(delivery(done));
+
+    expect(world.fetched).toHaveLength(1);
+    expect(world.sent).toHaveLength(1);
+    expect(await pagesOf(store, call.header.id)).toHaveLength(2);
+  });
+
+  it("never throws when the result can't be reported", async () => {
+    const { processor, store, world } = await createProcessor();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    world.pdf(GUIDE_URL, "Who may apply");
+    world.failDispatch(true);
+    const call = callWithGuide(world);
+
+    await expect(
+      processor.onOperations(delivery(call)),
+    ).resolves.toBeUndefined();
+
+    expect(error).toHaveBeenCalledOnce();
+    // The pages are kept, so a later request has less to do.
+    expect(await pagesOf(store, call.header.id)).toHaveLength(1);
+  });
+
+  it("never throws on a state it can't read, and handles the rest", async () => {
+    const { processor, world } = await createProcessor();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    world.pdf(GUIDE_URL, "Who may apply");
+    const call = callWithGuide(world);
+    const [good] = delivery(call);
+    const broken = {
+      ...good,
+      context: { ...good.context, resultingState: "{not json" },
+    };
+    const refused = {
+      ...good,
+      operation: {
+        ...good.operation,
+        action: { ...good.operation.action, input: { id: "no-such-file" } },
+      },
+    };
+    const empty = {
+      ...good,
+      context: { ...good.context, resultingState: "null" },
+    };
+    const other = testOperation({
+      documentId: call.header.id,
+      documentType: CALL_TYPE,
+      type: "SET_CALL_DETAILS",
+    });
+
+    await expect(
+      processor.onOperations([broken, refused, empty, other, good]),
+    ).resolves.toBeUndefined();
+
+    expect(processor.lastFailure).toContain(call.header.id);
+    expect(error).toHaveBeenCalledOnce();
+    expect(world.sent).toHaveLength(1);
+  });
+
+  it("only deletes pages while it has no ports", async () => {
+    const { processor, world } = await createProcessor();
+    processor.ports = null;
+    world.pdf(GUIDE_URL, "Who may apply");
+
+    await processor.onOperations(delivery(callWithGuide(world)));
+
+    expect(world.fetched).toEqual([]);
+  });
+});
+
+describe("GrantsFiles: evidence", () => {
+  function evidenceWith(
+    world: ReturnType<typeof createWorld>,
+    text: string,
+    name = "register-extract.pdf",
+  ) {
+    const bytes = bytesOf(text);
+    const ref = refOf(bytes) as `attachment://v1:${string}`;
+    world.store.set(ref, { bytes, mimeType: "application/pdf" });
+    const file = { ref, name, mimeType: "application/pdf" };
+    return { ref, file };
+  }
+
+  const setFile = (
+    file: { ref: `attachment://v1:${string}`; name: string; mimeType: string },
+    at = "2027-03-01T08:00:00.000Z",
+  ) =>
+    GrantEvidence.actions.setFile({
+      file,
+      kind: "REGISTER_EXTRACT",
+      confidential: true,
+      personal: false,
+      at,
+    });
+
+  it("splits an evidence file into pages when a reading is asked for, once", async () => {
+    const { processor, store, world } = await createProcessor();
+    const { file } = evidenceWith(world, "Registered 2019\fTwo directors");
+    let document = GrantEvidence.reducer(newEvidence(), setFile(file));
+    document = GrantEvidence.reducer(
+      document,
+      GrantEvidence.actions.requestFileReading({
+        at: "2027-03-01T08:00:01.000Z",
+      }),
+    );
+    world.evidence.set(document.header.id, document);
+    const batch = delivery(document);
+
+    await processor.onOperations(batch);
+    await processor.onOperations(batch);
+    await processor.onOperations(
+      delivery(world.evidence.get(document.header.id) as AnyDocument),
+    );
+
+    expect(await pagesOf(store, document.header.id)).toEqual([
+      { file_id: EVIDENCE_FILE_ID, page: 1, text: "Registered 2019" },
+      { file_id: EVIDENCE_FILE_ID, page: 2, text: "Two directors" },
+    ]);
+    expect(world.sent.map((each) => each.action.type)).toEqual([
+      "SET_FILE_TEXT",
+    ]);
+    expect(world.evidence.get(document.header.id)?.state.global).toMatchObject({
+      pages: 2,
+      problem: null,
+      readAskedAt: null,
+    });
+  });
+
+  it("records why an evidence file couldn't be read", async () => {
+    const { processor, store, world } = await createProcessor();
+    const { file } = evidenceWith(world, "SCAN", "certificate.pdf");
+    let document = GrantEvidence.reducer(newEvidence(), setFile(file));
+    document = GrantEvidence.reducer(
+      document,
+      GrantEvidence.actions.requestFileReading({
+        at: "2027-03-01T08:00:01.000Z",
+      }),
+    );
+    world.evidence.set(document.header.id, document);
+
+    await processor.onOperations(delivery(document));
+
+    expect(world.evidence.get(document.header.id)?.state.global).toMatchObject({
+      pages: 0,
+      problem: "certificate.pdf is a scan without text.",
+      readAskedAt: null,
+    });
+    expect(await pagesOf(store, document.header.id)).toEqual([]);
+    expect(
+      await store.selectFrom("files").select(["pages", "problem"]).execute(),
+    ).toEqual([
+      { pages: 0, problem: "certificate.pdf is a scan without text." },
+    ]);
+  });
+
+  it("records a reader that throws as a problem", async () => {
+    const { processor, world } = await createProcessor();
+    const { file } = evidenceWith(world, "THROW");
+    let document = GrantEvidence.reducer(newEvidence(), setFile(file));
+    document = GrantEvidence.reducer(
+      document,
+      GrantEvidence.actions.requestFileReading({
+        at: "2027-03-01T08:00:01.000Z",
+      }),
+    );
+    world.evidence.set(document.header.id, document);
+
+    await processor.onOperations(delivery(document));
+
+    expect(world.evidence.get(document.header.id)?.state.global.problem).toBe(
+      "The file couldn't be read: boom",
+    );
+  });
+
+  it("deletes the old file's pages when a different file replaces it", async () => {
+    const { processor, store, world } = await createProcessor();
+    const first = evidenceWith(world, "Old extract");
+    const second = evidenceWith(world, "New extract\fSecond page");
+    let document = GrantEvidence.reducer(newEvidence(), setFile(first.file));
+    document = GrantEvidence.reducer(
+      document,
+      GrantEvidence.actions.requestFileReading({
+        at: "2027-03-01T08:00:01.000Z",
+      }),
+    );
+    world.evidence.set(document.header.id, document);
+    await processor.onOperations(delivery(document));
+    expect(await pagesOf(store, document.header.id)).toHaveLength(1);
+
+    document = GrantEvidence.reducer(
+      world.evidence.get(document.header.id) as typeof document,
+      setFile(second.file, "2027-03-05T08:00:00.000Z"),
+    );
+    world.evidence.set(document.header.id, document);
+    await processor.onOperations(delivery(document).slice(-1));
+
+    expect(await pagesOf(store, document.header.id)).toEqual([]);
+    expect(await store.selectFrom("files").selectAll().execute()).toEqual([]);
+  });
+
+  it("builds an evidence file's pages again without reporting", async () => {
+    const { processor, store, world } = await createProcessor();
+    const { file } = evidenceWith(world, "Registered 2019");
+    let document = GrantEvidence.reducer(newEvidence(), setFile(file));
+    document = GrantEvidence.reducer(
+      document,
+      GrantEvidence.actions.requestFileReading({
+        at: "2027-03-01T08:00:01.000Z",
+      }),
+    );
+    world.evidence.set(document.header.id, document);
+    await processor.onOperations(delivery(document));
+    const done = world.evidence.get(document.header.id) as AnyDocument;
+
+    await processor.clear();
+    await processor.onOperations(delivery(done));
+
+    expect(world.sent).toHaveLength(1);
+    expect(await pagesOf(store, document.header.id)).toHaveLength(1);
+  });
+
+  it("deletes a deleted document's pages", async () => {
+    const { processor, store, world } = await createProcessor();
+    const { file } = evidenceWith(world, "Curriculum vitae", "cv.pdf");
+    let document = GrantEvidence.reducer(newEvidence(), setFile(file));
+    document = GrantEvidence.reducer(
+      document,
+      GrantEvidence.actions.requestFileReading({
+        at: "2027-03-01T08:00:01.000Z",
+      }),
+    );
+    world.evidence.set(document.header.id, document);
+    world.pdf(GUIDE_URL, "Who may apply");
+    const call = callWithGuide(world);
+    await processor.onOperations([...delivery(document), ...delivery(call)]);
+
+    await processor.onOperations([
+      testOperation({
+        documentId: document.header.id,
+        documentType: EVIDENCE_TYPE,
+        type: "DELETE_DOCUMENT",
+        scope: "document",
+      }),
+    ]);
+
+    expect(await pagesOf(store, document.header.id)).toEqual([]);
+    expect(
+      await store.selectFrom("files").select("document_id").execute(),
+    ).toEqual([{ document_id: call.header.id }]);
+    expect(await pagesOf(store, call.header.id)).toHaveLength(1);
+  });
+
+  it("drops the pages when the Grant calls drive is deleted", async () => {
+    const { processor, store, world } = await createProcessor();
+    world.pdf(GUIDE_URL, "Who may apply");
+    await processor.onOperations(delivery(callWithGuide(world)));
+
+    await processor.onOperations([
+      testOperation({
+        documentId: callsDrive,
+        documentType: "powerhouse/document-drive",
+        type: "DELETE_DOCUMENT",
+        scope: "document",
+      }),
+      ...delivery(callWithGuide(world)),
+    ]);
+
+    await expect(
+      store.selectFrom("pages").selectAll().execute(),
+    ).rejects.toThrow();
+    expect(world.fetched).toHaveLength(1);
+  });
+});
+
+describe("safeFetch", () => {
+  const ports = (
+    answers: Record<string, () => Response | Promise<Response>>,
+  ) => ({
+    fetch: (url: string, init: { signal: AbortSignal }) => {
+      if (!(url in answers)) return Promise.reject(new Error("no route"));
+      const answer = answers[url];
+      return Promise.race([
+        Promise.resolve(answer()),
+        new Promise<Response>((_, reject) => {
+          init.signal.addEventListener("abort", () =>
+            reject(new Error("aborted")),
+          );
+        }),
+      ]);
+    },
+    lookup: (host: string) =>
+      host === "nowhere.example"
+        ? Promise.reject(new Error("ENOTFOUND"))
+        : Promise.resolve(host === "empty.example" ? [] : ["93.184.216.34"]),
+  });
+
+  it.each([
+    [
+      "ftp://northwind.example/guide.pdf",
+      "The link isn't a web address, so it wasn't fetched.",
+    ],
+    ["not a link", "The link isn't a web address, so it wasn't fetched."],
+    [
+      "https://user:secret@northwind.example/",
+      "The link carries a user name or a password, so it wasn't fetched.",
+    ],
+    ["https://nowhere.example/", "The server in the link couldn't be found."],
+    ["https://empty.example/", "The server in the link couldn't be found."],
+    [
+      "https://northwind.example/unknown",
+      "The file couldn't be fetched: no route",
+    ],
+  ])("refuses %s", async (link, problem) => {
+    expect(await safeFetch(link, ports({}))).toEqual({ ok: false, problem });
+  });
+
+  it("stops at the size limit, whether the server declares the size or not", async () => {
+    const big = new Uint8Array(2048);
+    const answers = {
+      "https://northwind.example/declared": () =>
+        new Response(big, { headers: { "content-length": "2048" } }),
+      "https://northwind.example/streamed": () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              controller.enqueue(new Uint8Array(600));
+            },
+          }),
+        ),
+    };
+    for (const link of Object.keys(answers)) {
+      expect(await safeFetch(link, ports(answers), { maxBytes: 1024 })).toEqual(
+        {
+          ok: false,
+          problem: "The file is larger than 0 MB, so it wasn't fetched.",
+        },
+      );
+    }
+  });
+
+  it("gives up when the server doesn't answer in time", async () => {
+    const result = await safeFetch(
+      "https://northwind.example/slow",
+      ports({
+        "https://northwind.example/slow": () => new Promise<Response>(() => {}),
+      }),
+      { timeoutMs: 20 },
+    );
+    expect(result).toEqual({
+      ok: false,
+      problem: "The server didn't answer within 0 seconds.",
+    });
+  });
+
+  it("follows redirects to public addresses, up to a limit", async () => {
+    const hop = (to: string) => () =>
+      new Response(null, { status: 301, headers: { location: to } });
+    const answers = {
+      "https://northwind.example/a": hop("/b"),
+      "https://northwind.example/b": hop("https://northwind.example/c"),
+      "https://northwind.example/c": () => new Response("the file"),
+      "https://northwind.example/loop": hop("/loop"),
+      "https://northwind.example/nowhere": () =>
+        new Response(null, { status: 302 }),
+      "https://northwind.example/bad": hop("http://[bad"),
+      "https://northwind.example/empty": () => new Response(null),
+    };
+
+    const found = await safeFetch(
+      "https://northwind.example/a",
+      ports(answers),
+    );
+    expect(found).toMatchObject({
+      ok: true,
+      url: "https://northwind.example/c",
+      mimeType: "text/plain",
+    });
+    expect(
+      await safeFetch("https://northwind.example/loop", ports(answers), {
+        maxRedirects: 2,
+      }),
+    ).toEqual({
+      ok: false,
+      problem: "The link redirects too many times, so it wasn't fetched.",
+    });
+    expect(
+      await safeFetch("https://northwind.example/nowhere", ports(answers)),
+    ).toEqual({
+      ok: false,
+      problem: "The server answered with a redirect that leads nowhere (302).",
+    });
+    expect(
+      await safeFetch("https://northwind.example/bad", ports(answers)),
+    ).toEqual({
+      ok: false,
+      problem: "The server redirected to something that isn't a link.",
+    });
+    expect(
+      await safeFetch("https://northwind.example/empty", ports(answers)),
+    ).toEqual({ ok: false, problem: "The server sent an empty file." });
+  });
+
+  it.each([
+    "0.0.0.0",
+    "10.1.2.3",
+    "100.64.0.1",
+    "127.0.0.1",
+    "169.254.169.254",
+    "172.16.0.1",
+    "172.31.255.255",
+    "192.168.0.1",
+    "192.0.0.8",
+    "192.0.2.1",
+    "198.18.0.1",
+    "198.51.100.7",
+    "203.0.113.9",
+    "224.0.0.1",
+    "255.255.255.255",
+    "::",
+    "::1",
+    "[::1]",
+    "::ffff:127.0.0.1",
+    "::ffff:10.0.0.1",
+    "::192.168.1.1",
+    "64:ff9b::a00:1",
+    "fc00::1",
+    "fd12:3456::1",
+    "fe80::1%eth0",
+    "ff02::1",
+    "2001:db8::1",
+    "not-an-address",
+    "1:2:3",
+    "1::2::3",
+    "::ffff:999.0.0.1",
+    "gggg::1",
+    "1:2:3:4:5:6:7:8:9",
+  ])("treats %s as private", (address) => {
+    expect(isPrivateAddress(address)).toBe(true);
+  });
+
+  it.each([
+    "93.184.216.34",
+    "8.8.8.8",
+    "172.32.0.1",
+    "100.128.0.1",
+    "2606:4700:4700::1111",
+    "::ffff:8.8.8.8",
+    "64:ff9b::808:808",
+    "2001:4860:4860:0:0:0:0:8888",
+  ])("treats %s as public", (address) => {
+    expect(isPrivateAddress(address)).toBe(false);
+  });
+});
+
+describe("fetchCallFile", () => {
+  it("reports that a file couldn't be stored, and says when nothing could record a failure", async () => {
+    const world = createWorld();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    world.pdf(GUIDE_URL, "Who may apply");
+    const call = callWithGuide(world);
+    const saved: unknown[] = [];
+    const ports = {
+      ...world.ports,
+      storeAttachment: () => Promise.reject(new Error("the disk is full")),
+      savePages: (record: unknown) => {
+        saved.push(record);
+        return Promise.resolve();
+      },
+    };
+
+    const stored = await fetchCallFile(ports, {
+      callId: call.header.id,
+      file: guide,
+      askedAt: NOW,
+    });
+    expect(stored).toEqual({
+      ref: null,
+      pages: 0,
+      problem: "The file couldn't be stored: the disk is full",
+      reported: true,
+    });
+    expect(saved).toHaveLength(1);
+
+    world.failDispatch(true);
+    const lost = await fetchCallFile(
+      { ...ports, savePages: () => Promise.reject(new Error("no table")) },
+      { callId: call.header.id, file: guide, askedAt: NOW },
+    );
+    expect(lost.reported).toBe(false);
+    expect(error).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a result off the document when asked, and reports pages that couldn't be kept", async () => {
+    const world = createWorld();
+    world.pdf(GUIDE_URL, "Who may apply");
+    world.web.set(
+      "https://northwind.example/missing",
+      () => new Response("", { status: 410 }),
+    );
+    const call = callWithGuide(world);
+    const base = { callId: call.header.id, askedAt: NOW };
+
+    const quiet = await fetchCallFile(
+      { ...world.ports, savePages: () => Promise.resolve() },
+      { ...base, file: guide, report: false },
+    );
+    const quietFailure = await fetchCallFile(
+      { ...world.ports, savePages: () => Promise.resolve() },
+      {
+        ...base,
+        file: { ...guide, url: "https://northwind.example/missing" },
+        report: false,
+      },
+    );
+    expect(quiet).toMatchObject({ pages: 1, reported: false });
+    expect(quietFailure).toMatchObject({ pages: 0, reported: false });
+    expect(world.sent).toEqual([]);
+
+    const unkept = await fetchCallFile(
+      {
+        ...world.ports,
+        savePages: () => Promise.reject(new Error("no table")),
+      },
+      { ...base, file: guide },
+    );
+    expect(unkept).toMatchObject({
+      pages: 0,
+      problem: "The file's pages couldn't be kept: no table",
+      reported: true,
+    });
+  });
+});
+
+describe("grantsFilesFactoryBuilder", () => {
+  it("builds the processor for the Grant calls drive only, with the host's ports", async () => {
+    db = createTestRelationalDb();
+    const factory = await grantsFilesFactoryBuilder({
+      relationalDb: db,
+      attachments: {},
+      dispatch: {},
+    } as never);
+    const header = (slug: string) => ({ id: `id-${slug}`, slug }) as never;
+
+    expect(await factory(header("northwind-grants"), "switchboard")).toEqual(
+      [],
+    );
+    const records = await factory(header(CALLS_DRIVE_SLUG), "switchboard");
+
+    expect(records).toHaveLength(1);
+    expect(records[0].processor).toBeInstanceOf(GrantsFiles);
+    expect((records[0].processor as GrantsFiles).ports).not.toBeNull();
+    expect(records[0].filter.documentType).toEqual([CALL_TYPE, EVIDENCE_TYPE]);
+  });
+
+  it("stores, reads and writes through the host", async () => {
+    const upload = vi.fn(() => Promise.resolve({ ref: "attachment://v1:abc" }));
+    const downloadBlob = vi.fn(() =>
+      Promise.resolve({
+        blob: new Blob([bytesOf("stored")], { type: "application/pdf" }),
+      }),
+    );
+    const execute = vi.fn(() => Promise.resolve({ id: "job", status: "ok" }));
+    const ports = hostPorts({
+      attachments: { upload, downloadBlob },
+      dispatch: { execute },
+    } as never);
+
+    expect(
+      await ports.storeAttachment({
+        documentId: "call-1",
+        bytes: bytesOf("fetched"),
+        name: "guide.pdf",
+        mimeType: null,
+      }),
+    ).toBe("attachment://v1:abc");
+    expect(upload).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileName: "guide.pdf",
+        mimeType: "application/octet-stream",
+        documentId: "call-1",
+      }),
+    );
+    const read = await ports.readAttachment({
+      documentId: "call-1",
+      ref: "attachment://v1:abc",
+    });
+    expect(new TextDecoder().decode(read.bytes)).toBe("stored");
+    expect(read.mimeType).toBe("application/pdf");
+    downloadBlob.mockResolvedValueOnce({ blob: new Blob([bytesOf("x")]) });
+    expect(
+      (await ports.readAttachment({ documentId: "c", ref: "r" })).mimeType,
+    ).toBeNull();
+
+    const action = GrantEvidence.actions.setFileText({ pages: 1 });
+    await ports.dispatch("evidence-1", [action]);
+    expect(execute).toHaveBeenCalledWith("evidence-1", "main", [action]);
+
+    // The machine's own name for itself: answered from its hosts file, not the network.
+    const own = await ports.lookup("localhost");
+    expect(own.length).toBeGreaterThan(0);
+    expect(own.every(isPrivateAddress)).toBe(true);
+    expect(Date.parse(ports.now())).not.toBeNaN();
+    await ports.wait(1);
+  });
+});

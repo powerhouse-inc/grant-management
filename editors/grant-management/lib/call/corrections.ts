@@ -1,0 +1,526 @@
+/**
+ * A person's corrections to our reading of a call: what the forms hold,
+ * and the inputs of `correctDetails`, `correctDate`, `addDate`,
+ * `correctItem` and `addItem` they turn into. A correction names only the
+ * fields that changed, because a field a person set is left alone by every
+ * later reading.
+ */
+import { inZone } from "../../kit/rules/zones.js";
+import { strings } from "../../ui/strings.js";
+import type { GrantCall } from "document-models/grant-call";
+import { isDayString } from "../dates.js";
+import type {
+  CallDate,
+  CallState,
+  CallStatus,
+  Condition,
+  Criterion,
+  DateKind,
+  FactTest,
+  ItemKind,
+  Requirement,
+} from "./types.js";
+
+export type Built<T> = { ok: true; value: T } | { ok: false; message: string };
+
+const built = <T>(value: T): Built<T> => ({ ok: true, value });
+const refuse = (message: string): Built<never> => ({ ok: false, message });
+
+const text = strings.call;
+
+/** Whether the runtime knows a time zone by this name. */
+export function isTimeZone(zone: string): boolean {
+  if (zone.trim() === "") return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The moment a clock in `zone` shows `day` and `time`. Null when either is
+ * not a day or a time.
+ */
+export function instantInZone(
+  day: string,
+  time: string,
+  zone: string,
+): string | null {
+  if (!isDayString(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
+  if (!isTimeZone(zone)) return null;
+  const wanted = Date.parse(`${day}T${time}:00Z`);
+  let instant = wanted;
+  // Correct by the zone's offset, twice for a day on which the offset changes.
+  for (let pass = 0; pass < 2; pass += 1) {
+    const seen = inZone(instant, zone);
+    instant -= Date.parse(`${seen.day}T${seen.time}:00Z`) - wanted;
+  }
+  return new Date(instant).toISOString();
+}
+
+export type DateForm = {
+  kind: DateKind;
+  /** YYYY-MM-DD, as the funder's calendar shows it. */
+  day: string;
+  timeKnown: boolean;
+  /** HH:MM on the funder's clock. Ignored when the time is not known. */
+  time: string;
+  timeZone: string;
+  gone: boolean;
+};
+
+type DateFields = Pick<CallDate, "kind" | "at" | "timeKnown" | "timeZone">;
+
+/** The form for a date the call holds, or an empty one for a new date. */
+export function dateFormOf(date: CallDate | null, zone: string): DateForm {
+  if (date === null) {
+    return {
+      kind: "CUT_OFF",
+      day: "",
+      timeKnown: false,
+      time: "",
+      timeZone: zone,
+      gone: false,
+    };
+  }
+  const shown = date.timeKnown ? inZone(date.at, date.timeZone) : null;
+  return {
+    kind: date.kind,
+    day: shown?.day ?? date.at.slice(0, 10),
+    timeKnown: date.timeKnown,
+    time: shown?.time ?? "",
+    timeZone: date.timeZone,
+    gone: date.gone,
+  };
+}
+
+/** A date as the call stores it. A day without a time is stored as midnight UTC. */
+export function dateFields(form: DateForm): Built<DateFields> {
+  if (!isDayString(form.day)) return refuse(text.formDayNeeded);
+  const zone = form.timeZone.trim();
+  if (!isTimeZone(zone)) return refuse(text.formZoneNeeded);
+  if (!form.timeKnown) {
+    return built({
+      kind: form.kind,
+      at: `${form.day}T00:00:00.000Z`,
+      timeKnown: false,
+      timeZone: zone,
+    });
+  }
+  const at = instantInZone(form.day, form.time, zone);
+  if (at === null) return refuse(text.formTimeNeeded);
+  return built({ kind: form.kind, at, timeKnown: true, timeZone: zone });
+}
+
+type CallActions = (typeof GrantCall)["actions"];
+
+/** The inputs of the call's own operations, so a correction is checked against the model. */
+export type DateCorrection = Parameters<CallActions["correctDate"]>[0];
+export type NewDate = Parameters<CallActions["addDate"]>[0];
+export type DetailsCorrection = Parameters<CallActions["correctDetails"]>[0];
+export type NewItem = Parameters<CallActions["addItem"]>[0];
+export type ItemCorrection = Parameters<CallActions["correctItem"]>[0];
+
+/** The changed fields of a date. Null when the form changes nothing. */
+export function dateCorrection(
+  held: CallDate,
+  form: DateForm,
+): Built<DateCorrection | null> {
+  const fields = dateFields(form);
+  if (!fields.ok) return fields;
+  const next = fields.value;
+  const correction: DateCorrection = { id: held.id };
+  if (next.kind !== held.kind) correction.kind = next.kind;
+  if (Date.parse(next.at) !== Date.parse(held.at)) correction.at = next.at;
+  if (next.timeKnown !== held.timeKnown) correction.timeKnown = next.timeKnown;
+  if (next.timeZone !== held.timeZone) correction.timeZone = next.timeZone;
+  if (form.gone !== held.gone) correction.gone = form.gone;
+  return built(Object.keys(correction).length === 1 ? null : correction);
+}
+
+const NUMBER = /^\d+(\.\d+)?$/;
+const WHOLE = /^\d+$/;
+
+/** A number from a form field: null when empty, undefined when it is no number. */
+function numberOf(value: string, pattern = NUMBER): number | null | undefined {
+  const trimmed = value.trim().replace(",", ".");
+  if (trimmed === "") return null;
+  return pattern.test(trimmed) ? Number(trimmed) : undefined;
+}
+
+const textOrNull = (value: string) =>
+  value.trim() === "" ? null : value.trim();
+const listOf = (value: string) =>
+  value
+    .split(/[,\n]/)
+    .map((each) => each.trim())
+    .filter((each) => each !== "");
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((each, index) => each === b[index]);
+
+export type DetailsForm = {
+  title: string;
+  funder: string;
+  programme: string;
+  url: string;
+  summary: string;
+  /** Language codes, separated by commas. */
+  languages: string;
+  status: CallStatus;
+  rolling: boolean;
+  amountMin: string;
+  amountMax: string;
+  currency: string;
+  fundingRate: string;
+  threshold: string;
+};
+
+type Details = Pick<
+  CallState,
+  | "title"
+  | "funder"
+  | "programme"
+  | "url"
+  | "summary"
+  | "languages"
+  | "status"
+  | "rolling"
+  | "amountMin"
+  | "amountMax"
+  | "currency"
+  | "fundingRate"
+  | "threshold"
+>;
+
+const shown = (value: string | number | null | undefined) =>
+  value == null ? "" : String(value);
+
+export function detailsFormOf(call: Details): DetailsForm {
+  return {
+    title: shown(call.title),
+    funder: shown(call.funder),
+    programme: shown(call.programme),
+    url: shown(call.url),
+    summary: shown(call.summary),
+    languages: call.languages.join(", "),
+    status: call.status,
+    rolling: call.rolling,
+    amountMin: shown(call.amountMin),
+    amountMax: shown(call.amountMax),
+    currency: shown(call.currency),
+    fundingRate: shown(call.fundingRate),
+    threshold: shown(call.threshold),
+  };
+}
+
+function isWebLink(value: string): boolean {
+  try {
+    return ["http:", "https:"].includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+}
+
+/** The details a form changes. An emptied field becomes null, which empties it on the call. */
+export function detailsCorrection(
+  held: Details,
+  form: DetailsForm,
+): Built<DetailsCorrection | null> {
+  const correction: DetailsCorrection = {};
+
+  for (const field of ["title", "funder", "programme", "summary"] as const) {
+    const next = textOrNull(form[field]);
+    if (next !== (held[field] ?? null)) correction[field] = next;
+  }
+
+  const url = textOrNull(form.url);
+  if (url !== null && !isWebLink(url)) return refuse(text.formLinkNeeded);
+  if (url !== (held.url ?? null)) correction.url = url;
+
+  const currency = textOrNull(form.currency)?.toUpperCase() ?? null;
+  if (currency !== null && !/^[A-Z]{3}$/.test(currency)) {
+    return refuse(text.formCurrencyNeeded);
+  }
+  if (currency !== (held.currency ?? null)) correction.currency = currency;
+
+  const amountMin = numberOf(form.amountMin);
+  const amountMax = numberOf(form.amountMax);
+  if (amountMin === undefined || amountMax === undefined) {
+    return refuse(text.formAmountNeeded);
+  }
+  if (amountMin !== null && amountMax !== null && amountMin > amountMax) {
+    return refuse(text.formRangeWrong);
+  }
+  if (amountMin !== (held.amountMin ?? null)) correction.amountMin = amountMin;
+  if (amountMax !== (held.amountMax ?? null)) correction.amountMax = amountMax;
+
+  const fundingRate = numberOf(form.fundingRate);
+  if (
+    fundingRate === undefined ||
+    (fundingRate !== null && fundingRate > 100)
+  ) {
+    return refuse(text.formRateNeeded);
+  }
+  if (fundingRate !== (held.fundingRate ?? null)) {
+    correction.fundingRate = fundingRate;
+  }
+
+  const threshold = numberOf(form.threshold);
+  if (threshold === undefined) return refuse(text.formNumberNeeded);
+  if (threshold !== (held.threshold ?? null)) correction.threshold = threshold;
+
+  const languages = listOf(form.languages);
+  if (!sameList(languages, held.languages)) correction.languages = languages;
+  if (form.status !== held.status) correction.status = form.status;
+  if (form.rolling !== held.rolling) correction.rolling = form.rolling;
+
+  return built(Object.keys(correction).length === 0 ? null : correction);
+}
+
+export type ItemForm = {
+  itemKind: ItemKind;
+  number: string;
+  /** The wording of a condition or a required item, or the name of a criterion. */
+  text: string;
+  quoteFileId: string;
+  quotePage: string;
+  quoteWords: string;
+  gone: boolean;
+  appliesTo: Condition["appliesTo"];
+  checkedBy: Condition["checkedBy"];
+  group: string;
+  /** Empty when code can't decide the condition. */
+  testFact: FactTest["fact"] | "";
+  testOp: FactTest["op"];
+  /** The values to compare with, separated by commas. */
+  testValues: string;
+  testYear: string;
+  kind: Requirement["kind"];
+  mandatory: boolean;
+  limit: string;
+  limitUnit: NonNullable<Requirement["limitUnit"]> | "";
+  copies: string;
+  maxAgeDays: string;
+  /** File formats, separated by commas. */
+  formats: string;
+  maxPoints: string;
+  threshold: string;
+};
+
+type AnyItem = Condition | Requirement | Criterion;
+
+/** The form for an item the call holds, or an empty one for a new item of a kind. */
+export function itemFormOf(
+  itemKind: ItemKind,
+  item: AnyItem | null,
+  firstFileId: string,
+): ItemForm {
+  const condition =
+    itemKind === "CONDITION" ? (item as Condition | null) : null;
+  const requirement =
+    itemKind === "REQUIREMENT" ? (item as Requirement | null) : null;
+  const criterion =
+    itemKind === "CRITERION" ? (item as Criterion | null) : null;
+  return {
+    itemKind,
+    number: item?.number ?? "",
+    text: criterion?.name ?? condition?.text ?? requirement?.text ?? "",
+    quoteFileId: item?.source.fileId || firstFileId,
+    quotePage: shown(item?.source.page),
+    quoteWords: item?.source.words ?? "",
+    gone: item?.gone ?? false,
+    appliesTo: condition?.appliesTo ?? "EVERYONE",
+    checkedBy: condition?.checkedBy ?? "DOCUMENT",
+    group: condition?.group ?? "",
+    testFact: condition?.test?.fact ?? "",
+    testOp: condition?.test?.op ?? "ONE_OF",
+    testValues: condition?.test?.values.join(", ") ?? "",
+    testYear: shown(condition?.test?.year),
+    kind: requirement?.kind ?? "ANSWER",
+    mandatory: requirement?.mandatory ?? true,
+    limit: shown(requirement?.limit),
+    limitUnit: requirement?.limitUnit ?? "",
+    copies: shown(requirement?.copies),
+    maxAgeDays: shown(requirement?.maxAgeDays),
+    formats: requirement?.formats.join(", ") ?? "",
+    maxPoints: shown(criterion?.maxPoints),
+    threshold: shown(criterion?.threshold),
+  };
+}
+
+type QuoteGiven = { fileId: string; page: number | null; words: string };
+type TestGiven = {
+  fact: FactTest["fact"];
+  op: FactTest["op"];
+  values: string[];
+  year: number | null;
+};
+
+type Parsed = {
+  number: string;
+  text: string;
+  source: QuoteGiven;
+  test: TestGiven | null;
+  limit: number | null;
+  copies: number | null;
+  maxAgeDays: number | null;
+  maxPoints: number | null;
+  threshold: number | null;
+};
+
+/** Reads and checks what every kind of item shares, and the numbers of each. */
+function parse(form: ItemForm): Built<Parsed> {
+  const number = form.number.trim();
+  if (number === "") return refuse(text.formItemNumberNeeded);
+  const wording = form.text.trim();
+  if (wording === "") return refuse(text.formItemTextNeeded);
+  const words = form.quoteWords.trim();
+  // The reducer refuses an item without quoted words. Say so before sending.
+  if (words === "" || form.quoteFileId === "") {
+    return refuse(text.formQuoteNeeded);
+  }
+  const page = numberOf(form.quotePage, WHOLE);
+  if (page === undefined || page === 0) return refuse(text.formPageNeeded);
+
+  const whole = {
+    limit: numberOf(form.limit, WHOLE),
+    copies: numberOf(form.copies, WHOLE),
+    maxAgeDays: numberOf(form.maxAgeDays, WHOLE),
+    testYear: numberOf(form.testYear, WHOLE),
+  };
+  const maxPoints = numberOf(form.maxPoints);
+  const threshold = numberOf(form.threshold);
+  if (
+    Object.values(whole).includes(undefined) ||
+    maxPoints === undefined ||
+    threshold === undefined
+  ) {
+    return refuse(text.formNumberNeeded);
+  }
+
+  let test: TestGiven | null = null;
+  if (form.itemKind === "CONDITION" && form.testFact !== "") {
+    const values = listOf(form.testValues);
+    const wanted = form.testOp === "BETWEEN" ? 2 : 1;
+    const listed = form.testOp === "ONE_OF" || form.testOp === "NONE_OF";
+    if (listed ? values.length === 0 : values.length !== wanted) {
+      return refuse(text.formTestValuesNeeded);
+    }
+    test = {
+      fact: form.testFact,
+      op: form.testOp,
+      values,
+      year: whole.testYear ?? null,
+    };
+  }
+
+  return built({
+    number,
+    text: wording,
+    source: { fileId: form.quoteFileId, page, words },
+    test,
+    limit: whole.limit ?? null,
+    copies: whole.copies ?? null,
+    maxAgeDays: whole.maxAgeDays ?? null,
+    maxPoints,
+    threshold,
+  });
+}
+
+function conditionOf(form: ItemForm, parsed: Parsed) {
+  return {
+    number: parsed.number,
+    text: parsed.text,
+    appliesTo: form.appliesTo,
+    test: parsed.test,
+    checkedBy: form.checkedBy,
+    group: textOrNull(form.group),
+    source: parsed.source,
+  };
+}
+
+function requirementOf(form: ItemForm, parsed: Parsed) {
+  return {
+    number: parsed.number,
+    text: parsed.text,
+    kind: form.kind,
+    mandatory: form.mandatory,
+    formFileId: null as string | null,
+    limit: parsed.limit,
+    // A unit without a limit says nothing, so it is left out.
+    limitUnit:
+      parsed.limit === null || form.limitUnit === "" ? null : form.limitUnit,
+    copies: parsed.copies,
+    maxAgeDays: parsed.maxAgeDays,
+    formats: listOf(form.formats),
+    source: parsed.source,
+  };
+}
+
+function criterionOf(parsed: Parsed) {
+  return {
+    number: parsed.number,
+    name: parsed.text,
+    maxPoints: parsed.maxPoints,
+    threshold: parsed.threshold,
+    source: parsed.source,
+  };
+}
+
+/** The input of `addItem` for an item a person adds. */
+export function newItem(form: ItemForm, id: string): Built<NewItem> {
+  const parsed = parse(form);
+  if (!parsed.ok) return parsed;
+  if (form.itemKind === "CONDITION") {
+    return built({ condition: { id, ...conditionOf(form, parsed.value) } });
+  }
+  if (form.itemKind === "REQUIREMENT") {
+    return built({ requirement: { id, ...requirementOf(form, parsed.value) } });
+  }
+  return built({ criterion: { id, ...criterionOf(parsed.value) } });
+}
+
+function sameField(a: unknown, b: unknown): boolean {
+  if (a == null || b == null) return a == null && b == null;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((each, i) => sameField(each, b[i]));
+  }
+  if (typeof a === "object" && typeof b === "object") {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    return [...keys].every((key) =>
+      sameField(Reflect.get(a, key), Reflect.get(b, key)),
+    );
+  }
+  return a === b;
+}
+
+/**
+ * The input of `correctItem`: the item's id and only the fields the form
+ * changed. Null when nothing changed.
+ */
+export function itemCorrection(
+  held: AnyItem,
+  form: ItemForm,
+): Built<ItemCorrection | null> {
+  const parsed = parse(form);
+  if (!parsed.ok) return parsed;
+  const next: Record<string, unknown> =
+    form.itemKind === "CONDITION"
+      ? conditionOf(form, parsed.value)
+      : form.itemKind === "REQUIREMENT"
+        ? {
+            ...requirementOf(form, parsed.value),
+            // The form doesn't edit which funder form an item belongs in.
+            formFileId: (held as Requirement).formFileId ?? null,
+          }
+        : criterionOf(parsed.value);
+  const changed: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(next)) {
+    if (!sameField(Reflect.get(held, field), value)) changed[field] = value;
+  }
+  if (form.gone !== held.gone) changed.gone = form.gone;
+  if (Object.keys(changed).length === 0) return built(null);
+  return built({ ...(changed as Partial<ItemCorrection>), id: held.id });
+}

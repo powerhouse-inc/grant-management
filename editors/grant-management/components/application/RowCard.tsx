@@ -1,0 +1,604 @@
+import { useState } from "react";
+import { generateId } from "document-model";
+import { GrantApplication } from "document-models/grant-application";
+import {
+  CircleCheck,
+  CircleMinus,
+  FilePenLine,
+  GraduationCap,
+  LockKeyhole,
+  Paperclip,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
+import { lessonsForKind } from "../../lib/application/after.js";
+import type { AskedItem } from "../../lib/application/call.js";
+import { answerLength, rowNeed } from "../../lib/application/rows.js";
+import type { StatementDraft } from "../../lib/application/rows.js";
+import { sameAnswer, toWriteInput } from "../../lib/application/rows.js";
+import { rowCanChange } from "../../lib/application/stages.js";
+import { fill } from "../../lib/application/text.js";
+import type { Finding, Statement } from "../../lib/application/types.js";
+import { formatDay, formatDayHere } from "../../lib/dates.js";
+import {
+  Button,
+  EvidenceKindBadge,
+  MakerBadge,
+  RequirementKindBadge,
+  RowStateBadge,
+} from "../../ui/components.js";
+import { strings } from "../../ui/strings.js";
+import { isEvidenceKind, sourceKinds } from "../../ui/vocabulary.js";
+import type { ScreenContext } from "./context.js";
+import { FindingLine } from "./FindingLine.js";
+import { evidenceTitle, itemLabel, itemText } from "./labels.js";
+import {
+  CallWords,
+  LaptopOnly,
+  PasteReminder,
+  Problem,
+  WhyOff,
+} from "./parts.js";
+
+const t = strings.application;
+
+function limitsLine(item: AskedItem): string {
+  const parts: string[] = [];
+  if (item.limit !== null && item.limitUnit !== null) {
+    parts.push(
+      fill(t.rowLimit, {
+        limit: item.limit,
+        unit: t.units[item.limitUnit],
+      }),
+    );
+  }
+  if (item.copies !== null) {
+    parts.push(fill(t.rowCopies, { copies: item.copies }));
+  }
+  if (item.maxAgeDays !== null) {
+    parts.push(fill(t.rowMaxAge, { days: item.maxAgeDays }));
+  }
+  if (item.formats.length > 0) {
+    parts.push(fill(t.rowFormats, { formats: item.formats.join(", ") }));
+  }
+  if (item.dueAt !== null) {
+    parts.push(fill(t.rowDue, { day: formatDayHere(item.dueAt) }));
+  }
+  return parts.join(" · ");
+}
+
+function sourcesLine(statement: Statement): string {
+  return statement.sources
+    .map((source) => {
+      const parts: string[] = [sourceKinds[source.kind]];
+      if (source.page != null) {
+        parts.push(`${strings.common.pageLabel} ${source.page}`);
+      }
+      if (source.quote) parts.push(`“${source.quote}”`);
+      return parts.join(", ");
+    })
+    .join(" · ");
+}
+
+export function RowCard({
+  ctx,
+  item,
+  findings,
+  isTheQuestion,
+  onChangeItem,
+}: {
+  ctx: ScreenContext;
+  item: AskedItem;
+  findings: readonly Finding[];
+  /** True for the one row whose question is shown now. */
+  isTheQuestion: boolean;
+  /** Opens the dialog that changes or removes an extra item. */
+  onChangeItem: (item: AskedItem) => void;
+}) {
+  const { state, run } = ctx;
+  const row = item.row;
+  const [editing, setEditing] = useState(false);
+  const [answer, setAnswer] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const off = rowCanChange(state, row);
+  const need = rowNeed(state, row, { aiOffered: ctx.aiOffered });
+  const hasContent = row.statements.length > 0 || row.evidenceIds.length > 0;
+  const confirmed = row.state === "CONFIRMED";
+  const unconfirmed = row.state === "DRAFTED" || row.state === "ASKED";
+  const length = answerLength(row.statements, item.limitUnit);
+  const over =
+    item.limit !== null && length.used !== null && length.used > item.limit;
+  const lessons = lessonsForKind(ctx.lessons, item.kind).filter(
+    (each) => each.applicationId !== ctx.applicationId,
+  );
+  const owner = ctx.people.find((each) => each.id === row.ownerId);
+  const limits = limitsLine(item);
+  const whyLocked =
+    off === "ROW_NOT_IN_REQUEST"
+      ? t.why.rowNotInRequest
+      : off === "STAGE"
+        ? t.whyStage.row
+        : "";
+
+  async function send(
+    action: Parameters<typeof run>[0],
+    after?: () => void,
+  ): Promise<void> {
+    setProblem(null);
+    const result = await run(action);
+    if (result.ok) after?.();
+    else setProblem(result.message);
+  }
+
+  function saveAnswer() {
+    void send(
+      GrantApplication.actions.answerQuestion({
+        rowId: row.id,
+        answer: answer.trim(),
+      }),
+      () => setAnswer(""),
+    );
+  }
+
+  return (
+    <article
+      id={`gm-app-row-${row.id}`}
+      tabIndex={-1}
+      className={
+        "gm-req-row gm-app-row" + (unconfirmed ? " gm-unconfirmed" : "")
+      }
+      data-confirmed={confirmed ? "true" : "false"}
+      data-state={row.state}
+    >
+      <div className="gm-between gm-app-row-head">
+        <div className="gm-row gm-wrap-row">
+          {item.kind !== null && <RequirementKindBadge value={item.kind} />}
+          {item.number !== null ? (
+            <span className="gm-num" aria-label={itemLabel(item)}>
+              {item.number}
+            </span>
+          ) : (
+            <strong>{itemLabel(item)}</strong>
+          )}
+          <span className="gm-note">
+            {row.mandatory ? t.rowMandatory : t.rowOptional}
+          </span>
+        </div>
+        <RowStateBadge value={row.state} />
+      </div>
+      <h3>{itemText(item)}</h3>
+      {item.gone && <p className="gm-note">{t.rowGone}</p>}
+      {limits !== "" && <p className="gm-note">{limits}</p>}
+
+      {item.source !== null && (
+        <details className="gm-app-details">
+          <summary>{t.rowFunderWords}</summary>
+          <CallWords call={ctx.call} quote={item.source} />
+        </details>
+      )}
+
+      {lessons.length > 0 && need !== "NOTHING" && (
+        <details className="gm-app-details">
+          <summary>
+            <GraduationCap size={14} aria-hidden />{" "}
+            {fill(t.rowLessons, { count: lessons.length })}
+          </summary>
+          <ul className="gm-app-list">
+            {lessons.map((lesson) => (
+              <li key={lesson.id}>{lesson.text}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {row.state === "ASKED" && row.question != null ? (
+        isTheQuestion ? (
+          <div className="gm-question-box">
+            <div className="gm-between">
+              <strong>{t.questionHeading}</strong>
+              <MakerBadge value="MODEL" />
+            </div>
+            <p className="gm-question-prompt">{row.question}</p>
+            {ctx.aiRule === "BANNED" && <PasteReminder />}
+            <label>
+              {t.answerLabel}
+              <textarea
+                rows={3}
+                value={answer}
+                placeholder={t.answerPlaceholder}
+                onChange={(event) => setAnswer(event.target.value)}
+              />
+            </label>
+            <div className="gm-actions">
+              <Button
+                kind="primary"
+                disabled={answer.trim() === "" || ctx.busy}
+                onClick={saveAnswer}
+              >
+                {t.saveAnswer}
+              </Button>
+            </div>
+          </div>
+        ) : off === null ? (
+          <p className="gm-note">{t.questionWaits}</p>
+        ) : (
+          <div className="gm-question-box">
+            <strong>{t.questionHeading}</strong>
+            <p className="gm-question-prompt">{row.question}</p>
+          </div>
+        )
+      ) : (
+        row.question != null &&
+        row.answer != null && (
+          <dl className="gm-app-qa">
+            <dt>{t.questionAsked}</dt>
+            <dd>{row.question}</dd>
+            <dt>{t.questionAnswered}</dt>
+            <dd>{row.answer}</dd>
+          </dl>
+        )
+      )}
+
+      {editing ? (
+        <RowEditor ctx={ctx} item={item} close={() => setEditing(false)} />
+      ) : (
+        <>
+          {row.statements.length > 0 && (
+            <ol className="gm-app-statements">
+              {row.statements.map((statement) => (
+                <li key={statement.id} data-maker={statement.madeBy}>
+                  <p className="gm-req-content">{statement.text}</p>
+                  <div className="gm-row gm-wrap-row">
+                    {statement.madeBy === "MODEL" && (
+                      <>
+                        <MakerBadge value="MODEL" />
+                        {statement.edited && (
+                          <span className="gm-note">{t.statementEdited}</span>
+                        )}
+                      </>
+                    )}
+                    {statement.sources.length > 0 && (
+                      <span className="gm-note">
+                        {t.statementSource} {sourcesLine(statement)}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+          {row.statements.length > 0 && (
+            <p
+              className={"gm-note" + (over ? " gm-app-over" : "")}
+              role={over ? "alert" : undefined}
+            >
+              {fill(t.rowLength, {
+                characters: length.characters,
+                words: length.words,
+              })}
+              {over && item.limit !== null && item.limitUnit !== null
+                ? ` ${fill(t.rowOverLimit, {
+                    limit: item.limit,
+                    unit: t.units[item.limitUnit],
+                  })}`
+                : ""}
+            </p>
+          )}
+          {row.evidenceIds.length > 0 && (
+            <ul className="gm-app-files">
+              {row.evidenceIds.map((evidenceId) => {
+                const entry = ctx.evidence.find(
+                  (each) => each.id === evidenceId,
+                );
+                const kind = entry?.state.kind;
+                return (
+                  <li key={evidenceId} className="gm-row gm-wrap-row">
+                    <Paperclip size={14} aria-hidden />
+                    <span>{evidenceTitle(entry)}</span>
+                    {kind != null && isEvidenceKind(kind) && (
+                      <EvidenceKindBadge value={kind} />
+                    )}
+                    {entry?.state.personal === true && (
+                      <span className="gm-badge" data-tone="slate">
+                        <LockKeyhole size={14} aria-hidden />
+                        {t.evidencePersonal}
+                      </span>
+                    )}
+                    {entry?.state.validUntil != null && (
+                      <span className="gm-note">
+                        {fill(t.evidenceExpires, {
+                          day: formatDay(entry.state.validUntil),
+                        })}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {!hasContent && row.state === "OPEN" && (
+            <p className="gm-note">
+              {need === "DRAFT_AGAIN" ? t.rowAnsweredNoDraft : t.rowEmpty}
+            </p>
+          )}
+        </>
+      )}
+
+      {findings.length > 0 && (
+        <div className="gm-stack-sm">
+          {findings.map((finding) => (
+            <FindingLine key={finding.id} ctx={ctx} finding={finding} />
+          ))}
+        </div>
+      )}
+
+      <Problem message={problem} />
+
+      {!editing && (
+        <div className="gm-actions gm-app-row-actions">
+          {off === null && row.state !== "NOT_NEEDED" && (
+            <LaptopOnly note={t.useLaptopWrite}>
+              <Button disabled={ctx.busy} onClick={() => setEditing(true)}>
+                <FilePenLine size={15} aria-hidden />
+                {hasContent ? t.editItem : t.rowWrite}
+              </Button>
+            </LaptopOnly>
+          )}
+          {off === null && !row.mandatory && row.state !== "NOT_NEEDED" && (
+            <Button
+              disabled={ctx.busy}
+              onClick={() =>
+                void send(GrantApplication.actions.skipRow({ rowId: row.id }))
+              }
+            >
+              <CircleMinus size={15} aria-hidden />
+              {t.rowSkip}
+            </Button>
+          )}
+          {off === null && (confirmed || row.state === "NOT_NEEDED") && (
+            <Button
+              disabled={ctx.busy}
+              onClick={() =>
+                void send(GrantApplication.actions.reopenRow({ rowId: row.id }))
+              }
+            >
+              <RotateCcw size={15} aria-hidden />
+              {t.rowReopen}
+            </Button>
+          )}
+          {item.extraItem !== null && (
+            <Button disabled={ctx.busy} onClick={() => onChangeItem(item)}>
+              {t.extraChange}
+            </Button>
+          )}
+          {off === null && need === "CONFIRM" && (
+            <Button
+              kind="primary"
+              disabled={ctx.busy}
+              onClick={() =>
+                void send(
+                  GrantApplication.actions.confirmRow({ rowId: row.id }),
+                )
+              }
+            >
+              <CircleCheck size={15} aria-hidden />
+              {t.confirmRow}
+            </Button>
+          )}
+        </div>
+      )}
+      {!confirmed && row.state !== "NOT_NEEDED" && <WhyOff text={whyLocked} />}
+
+      <label className="gm-app-owner">
+        <span className="gm-note">{t.rowOwner}</span>
+        <select
+          value={owner?.id ?? ""}
+          disabled={ctx.busy}
+          onChange={(event) => {
+            if (event.target.value === "") return;
+            void send(
+              GrantApplication.actions.assignRow({
+                rowId: row.id,
+                ownerId: event.target.value,
+              }),
+            );
+          }}
+        >
+          <option value="" disabled>
+            {t.rowOwnerNobody}
+          </option>
+          {ctx.people.map((person) => (
+            <option key={person.id} value={person.id}>
+              {person.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    </article>
+  );
+}
+
+type Draft = StatementDraft & { key: string };
+
+/** Writing a row: its statements one by one, and the files that prove it. */
+function RowEditor({
+  ctx,
+  item,
+  close,
+}: {
+  ctx: ScreenContext;
+  item: AskedItem;
+  close: () => void;
+}) {
+  const row = item.row;
+  const [drafts, setDrafts] = useState<Draft[]>(() =>
+    row.statements.length > 0
+      ? row.statements.map((each) => ({
+          key: each.id,
+          id: each.id,
+          text: each.text,
+        }))
+      : [{ key: generateId(), id: null, text: "" }],
+  );
+  const [evidenceIds, setEvidenceIds] = useState<string[]>(() => [
+    ...row.evidenceIds,
+  ]);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const offered = [
+    ...ctx.companyEvidence,
+    // A file attached earlier stays in the list even when it now lives elsewhere, so it can be taken off.
+    ...row.evidenceIds
+      .filter((id) => !ctx.companyEvidence.some((each) => each.id === id))
+      .map(
+        (id) =>
+          ctx.evidence.find((each) => each.id === id) ?? { id, state: null },
+      ),
+  ];
+  const preview = answerLength(drafts, item.limitUnit);
+  const over =
+    item.limit !== null && preview.used !== null && preview.used > item.limit;
+
+  function toggle(id: string, on: boolean) {
+    setEvidenceIds((before) =>
+      on ? [...before, id] : before.filter((each) => each !== id),
+    );
+  }
+
+  async function save() {
+    setProblem(null);
+    if (sameAnswer(row, drafts, evidenceIds)) {
+      close();
+      return;
+    }
+    const result = await ctx.run(
+      GrantApplication.actions.writeRow(
+        toWriteInput(row, drafts, evidenceIds, {
+          now: new Date().toISOString(),
+          newId: generateId,
+        }),
+      ),
+    );
+    if (result.ok) close();
+    else setProblem(result.message);
+  }
+
+  return (
+    <div className="gm-stack-sm gm-app-editor">
+      {ctx.aiRule === "BANNED" && <PasteReminder />}
+      {row.state === "CONFIRMED" && (
+        <p className="gm-note">{t.rowEditUnconfirms}</p>
+      )}
+      {drafts.map((draft, index) => {
+        const stored = row.statements.find((each) => each.id === draft.id);
+        return (
+          <div key={draft.key} className="gm-stack-sm">
+            <label>
+              <span className="gm-row gm-wrap-row">
+                {fill(t.statementLabel, { number: index + 1 })}
+                {stored?.madeBy === "MODEL" && <MakerBadge value="MODEL" />}
+              </span>
+              <textarea
+                rows={4}
+                value={draft.text}
+                onChange={(event) =>
+                  setDrafts((before) =>
+                    before.map((each) =>
+                      each.key === draft.key
+                        ? { ...each, text: event.target.value }
+                        : each,
+                    ),
+                  )
+                }
+              />
+            </label>
+            {stored?.madeBy === "MODEL" && (
+              <p className="gm-note">{t.statementStaysMarked}</p>
+            )}
+            {drafts.length > 1 && (
+              <div className="gm-actions">
+                <Button
+                  kind="quiet"
+                  onClick={() =>
+                    setDrafts((before) =>
+                      before.filter((each) => each.key !== draft.key),
+                    )
+                  }
+                >
+                  <Trash2 size={15} aria-hidden />
+                  {t.statementRemove}
+                </Button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div className="gm-actions">
+        <Button
+          onClick={() =>
+            setDrafts((before) => [
+              ...before,
+              { key: generateId(), id: null, text: "" },
+            ])
+          }
+        >
+          <Plus size={15} aria-hidden />
+          {t.statementAdd}
+        </Button>
+      </div>
+      <p className={"gm-note" + (over ? " gm-app-over" : "")}>
+        {fill(t.rowLength, {
+          characters: preview.characters,
+          words: preview.words,
+        })}
+        {over && item.limit !== null && item.limitUnit !== null
+          ? ` ${fill(t.rowOverLimit, {
+              limit: item.limit,
+              unit: t.units[item.limitUnit],
+            })}`
+          : ""}
+      </p>
+
+      <fieldset className="gm-fieldset">
+        <legend>{t.evidenceAttach}</legend>
+        {offered.length === 0 && <p className="gm-note">{t.evidenceNone}</p>}
+        {offered.map((entry) => (
+          <label key={entry.id} className="gm-check">
+            <input
+              type="checkbox"
+              checked={evidenceIds.includes(entry.id)}
+              onChange={(event) => toggle(entry.id, event.target.checked)}
+            />
+            <span>
+              {entry.state === null
+                ? t.evidenceGone
+                : evidenceTitle({ id: entry.id, state: entry.state })}
+              {entry.state?.validUntil != null && (
+                <span className="gm-note">
+                  {" "}
+                  {fill(t.evidenceExpires, {
+                    day: formatDay(entry.state.validUntil),
+                  })}
+                </span>
+              )}
+              {entry.state?.personal === true && (
+                <span className="gm-note"> · {t.evidencePersonal}</span>
+              )}
+            </span>
+          </label>
+        ))}
+        <p className="gm-note">{t.evidenceUploadNote}</p>
+      </fieldset>
+
+      <Problem message={problem} />
+      <div className="gm-actions">
+        <Button onClick={close}>{strings.common.cancel}</Button>
+        <Button kind="primary" disabled={ctx.busy} onClick={() => void save()}>
+          {ctx.busy ? strings.common.saving : t.saveEdit}
+        </Button>
+      </div>
+    </div>
+  );
+}

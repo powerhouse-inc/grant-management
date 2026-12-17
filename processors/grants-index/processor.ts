@@ -1,0 +1,425 @@
+/**
+ * The index of calls: one row per call, why a call is ruled out for a
+ * company, one row per source, and every undo on an application, evidence
+ * or the settings.
+ *
+ * There is one copy. Powerhouse makes a processor for every drive and each
+ * receives the documents of all drives, so the factory builds this one only
+ * for the Grant calls drive and it writes one namespace. It still sees the
+ * companies and applications of every company drive.
+ *
+ * It never throws. An error would stop the processor until an admin
+ * restarts it, and every row here is written again from the document's
+ * state the next time the document changes.
+ */
+import {
+  deletedDocumentId,
+  RelationalDbProcessor,
+} from "@powerhousedao/shared/processors";
+import type { OperationWithContext } from "document-model";
+import {
+  callRow,
+  groupsOf,
+  ruledOut,
+  sourceRow,
+  undoOf,
+  type IndexCallState,
+  type IndexSourceState,
+  type OtherApplication,
+} from "../../editors/grant-management/kit/index/index.js";
+import type {
+  RuleAward,
+  RuleCondition,
+  RuleFact,
+  RuleStage,
+} from "../../editors/grant-management/kit/rules/types.js";
+import { up } from "./migrations.js";
+import type { DB } from "./schema.js";
+
+export const CALL_TYPE = "grant-management/call";
+export const SOURCE_TYPE = "grant-management/source";
+export const COMPANY_TYPE = "grant-management/company";
+export const APPLICATION_TYPE = "grant-management/application";
+export const EVIDENCE_TYPE = "grant-management/evidence";
+export const SETTINGS_TYPE = "grant-management/settings";
+
+/** The documents whose undos the Now screen reports. */
+const UNDO_WATCHED: readonly string[] = [
+  APPLICATION_TYPE,
+  EVIDENCE_TYPE,
+  SETTINGS_TYPE,
+];
+
+const NAMESPACE = "GrantsIndex";
+
+type Latest = { documentType: string; state: string; at: string };
+
+type CompanyState = { facts: RuleFact[]; awards: RuleAward[] };
+
+type ApplicationState = {
+  companyId?: string | null;
+  callId?: string | null;
+  stage: RuleStage;
+};
+
+/** The shared state of a document, from the JSON a processor receives. */
+function globalOf<State>(resultingState: string): State | null {
+  const parsed = JSON.parse(resultingState) as { global?: State } | null;
+  return parsed?.global ?? null;
+}
+
+function list<Item>(json: string): Item[] {
+  return JSON.parse(json) as Item[];
+}
+
+export class GrantsIndex extends RelationalDbProcessor<DB> {
+  /** One namespace for all drives, so the rows exist once. */
+  static override getNamespace(_driveId: string): string {
+    return NAMESPACE;
+  }
+
+  /** What went wrong last, for a test or a log reader. Empty when all is well. */
+  lastFailure: string | null = null;
+
+  async onOperations(operations: OperationWithContext[]): Promise<void> {
+    try {
+      await this.apply(operations);
+    } catch (error) {
+      this.fail("a batch of operations", error);
+    }
+  }
+
+  private async apply(operations: OperationWithContext[]): Promise<void> {
+    const latest = new Map<string, Latest>();
+    const calls = new Set<string>();
+    const companies = new Set<string>();
+
+    for (const { operation, context } of operations) {
+      const deleted = deletedDocumentId({ operation, context });
+      if (deleted !== undefined) {
+        // The Grant calls drive is gone, and the index with it.
+        if (deleted === this._driveId) {
+          await this.dropNamespace();
+          return;
+        }
+        latest.delete(deleted);
+        calls.delete(deleted);
+        companies.delete(deleted);
+        await this.forget(deleted, companies);
+        continue;
+      }
+      if (context.scope !== "global") continue;
+
+      const undo = undoOf(operation.action);
+      if (undo !== null && UNDO_WATCHED.includes(context.documentType)) {
+        await this.relationalDb
+          .insertInto("undos")
+          .values({
+            document_id: context.documentId,
+            scope: context.scope,
+            op_index: operation.index,
+            document_type: context.documentType,
+            action_type: undo.actionType,
+            target: undo.target,
+            by_address: undo.by,
+            at: operation.timestampUtcMs,
+          })
+          .onConflict((oc) => oc.doNothing())
+          .execute();
+      }
+
+      // A replay can leave the state out. The next live operation brings it.
+      if (!context.resultingState) continue;
+      latest.set(context.documentId, {
+        documentType: context.documentType,
+        state: context.resultingState,
+        at: operation.timestampUtcMs,
+      });
+    }
+
+    for (const [documentId, entry] of latest) {
+      try {
+        await this.write(documentId, entry, calls, companies);
+      } catch (error) {
+        this.fail(`document ${documentId}`, error);
+      }
+    }
+
+    await this.ruleOut(calls, companies);
+  }
+
+  /** Writes one document's row from its state. */
+  private async write(
+    documentId: string,
+    entry: Latest,
+    calls: Set<string>,
+    companies: Set<string>,
+  ): Promise<void> {
+    if (entry.documentType === CALL_TYPE) {
+      const state = globalOf<IndexCallState>(entry.state);
+      if (state === null) return;
+      const row = callRow(state);
+      const values = {
+        title: row.title,
+        funder: row.funder,
+        programme: row.programme,
+        url: row.url,
+        summary: row.summary,
+        status: row.status,
+        rolling: row.rolling,
+        ai_rule: row.aiRule,
+        reading: row.reading,
+        amount_min: row.amountMin,
+        amount_max: row.amountMax,
+        currency: row.currency,
+        funding_rate: row.fundingRate,
+        version: row.version,
+        source_id: row.sourceId,
+        external_id: row.externalId,
+        cut_offs: JSON.stringify(row.cutOffs),
+        conditions: JSON.stringify(row.conditions),
+        updated_at: entry.at,
+      };
+      await this.relationalDb
+        .insertInto("calls")
+        .values({ document_id: documentId, ...values })
+        .onConflict((oc) => oc.column("document_id").doUpdateSet(values))
+        .execute();
+      calls.add(documentId);
+      return;
+    }
+
+    if (entry.documentType === SOURCE_TYPE) {
+      const state = globalOf<IndexSourceState>(entry.state);
+      if (state === null) return;
+      const row = sourceRow(state);
+      const values = {
+        title: row.title,
+        url: row.url,
+        reader: row.reader,
+        gives: row.gives,
+        active: row.active,
+        last_check_at: row.lastCheckAt,
+        last_good_at: row.lastGoodAt,
+        last_good_count: row.lastGoodCount,
+        problem: row.problem,
+        failed: row.failed,
+        updated_at: entry.at,
+      };
+      await this.relationalDb
+        .insertInto("sources")
+        .values({ document_id: documentId, ...values })
+        .onConflict((oc) => oc.column("document_id").doUpdateSet(values))
+        .execute();
+      return;
+    }
+
+    if (entry.documentType === COMPANY_TYPE) {
+      const state = globalOf<CompanyState>(entry.state);
+      if (state === null) return;
+      const values = {
+        facts: JSON.stringify(
+          state.facts.map((fact) => ({
+            id: fact.id,
+            key: fact.key,
+            value: fact.value,
+            year: fact.year ?? null,
+            confirmedBy: fact.confirmedBy ?? null,
+          })),
+        ),
+        awards: JSON.stringify(
+          state.awards.map((award) => ({
+            id: award.id,
+            programme: award.programme,
+            project: award.project,
+          })),
+        ),
+      };
+      await this.relationalDb
+        .insertInto("companies")
+        .values({ document_id: documentId, ...values })
+        .onConflict((oc) => oc.column("document_id").doUpdateSet(values))
+        .execute();
+      companies.add(documentId);
+      return;
+    }
+
+    if (entry.documentType === APPLICATION_TYPE) {
+      const state = globalOf<ApplicationState>(entry.state);
+      if (state === null) return;
+      const before = await this.relationalDb
+        .selectFrom("applications")
+        .select("company_id")
+        .where("document_id", "=", documentId)
+        .executeTakeFirst();
+      const values = {
+        company_id: state.companyId ?? null,
+        call_id: state.callId ?? null,
+        stage: state.stage,
+      };
+      await this.relationalDb
+        .insertInto("applications")
+        .values({ document_id: documentId, ...values })
+        .onConflict((oc) => oc.column("document_id").doUpdateSet(values))
+        .execute();
+      // An application can rule other calls of its group out, for the company it had and the one it has.
+      if (before?.company_id) companies.add(before.company_id);
+      if (values.company_id) companies.add(values.company_id);
+    }
+  }
+
+  /** Removes what a deleted document left, and notes whose exclusions changed. */
+  private async forget(
+    documentId: string,
+    companies: Set<string>,
+  ): Promise<void> {
+    const application = await this.relationalDb
+      .selectFrom("applications")
+      .select("company_id")
+      .where("document_id", "=", documentId)
+      .executeTakeFirst();
+    if (application?.company_id) companies.add(application.company_id);
+    await this.deleteDocumentRows(documentId);
+    // `deleteDocumentRows` only knows the call's column. A deleted company's reasons go here.
+    await this.relationalDb
+      .deleteFrom("ruled_out")
+      .where("company_id", "=", documentId)
+      .execute();
+  }
+
+  /**
+   * Works out again why calls are ruled out: every call for a company that
+   * changed, and every company for a call that changed.
+   */
+  private async ruleOut(
+    calls: Set<string>,
+    companies: Set<string>,
+  ): Promise<void> {
+    if (calls.size === 0 && companies.size === 0) return;
+    const db = this.relationalDb;
+
+    const allCalls = (
+      await db
+        .selectFrom("calls")
+        .select(["document_id", "conditions"])
+        .execute()
+    ).map((row) => ({
+      id: row.document_id,
+      conditions: list<RuleCondition>(row.conditions),
+    }));
+    const groups = new Map(
+      allCalls.map((call) => [call.id, groupsOf(call.conditions)]),
+    );
+    const allCompanies = await db.selectFrom("companies").selectAll().execute();
+    const applications = await db
+      .selectFrom("applications")
+      .selectAll()
+      .execute();
+    // A changed call can change its groups, and through an application to it
+    // what else its company may apply to.
+    for (const application of applications) {
+      if (
+        application.call_id !== null &&
+        application.company_id !== null &&
+        calls.has(application.call_id)
+      ) {
+        companies.add(application.company_id);
+      }
+    }
+
+    for (const company of allCompanies) {
+      const wholeCompany = companies.has(company.document_id);
+      const todo = wholeCompany
+        ? allCalls
+        : allCalls.filter((call) => calls.has(call.id));
+      if (todo.length === 0) continue;
+
+      const facts = list<RuleFact>(company.facts);
+      const awards = list<RuleAward>(company.awards);
+      const others: OtherApplication[] = applications.flatMap((application) =>
+        application.company_id === company.document_id &&
+        application.call_id !== null
+          ? [
+              {
+                applicationId: application.document_id,
+                callId: application.call_id,
+                groups: groups.get(application.call_id) ?? [],
+                stage: application.stage as RuleStage,
+              },
+            ]
+          : [],
+      );
+
+      try {
+        await this.replaceReasons(company.document_id, todo, {
+          facts,
+          awards,
+          others,
+        });
+      } catch (error) {
+        this.fail(`the calls ruled out for ${company.document_id}`, error);
+      }
+    }
+  }
+
+  private async replaceReasons(
+    companyId: string,
+    calls: { id: string; conditions: RuleCondition[] }[],
+    company: {
+      facts: RuleFact[];
+      awards: RuleAward[];
+      others: OtherApplication[];
+    },
+  ): Promise<void> {
+    const rows = calls.flatMap((call) =>
+      // A call with nothing code can decide rules nothing out.
+      call.conditions.length === 0
+        ? []
+        : ruledOut({ call, company, others: company.others }).map((reason) => ({
+            document_id: call.id,
+            company_id: companyId,
+            kind: reason.kind,
+            ref: reason.ref,
+            condition_id: reason.conditionId,
+            condition_number: reason.conditionNumber,
+            group_name: reason.group,
+            other_call_id: reason.otherCallId,
+            other_application_id: reason.otherApplicationId,
+            award_ids: JSON.stringify(reason.awardIds),
+            fact_ids: JSON.stringify(reason.factIds),
+          })),
+    );
+    await this.relationalDb.transaction().execute(async (trx) => {
+      await trx
+        .deleteFrom("ruled_out")
+        .where("company_id", "=", companyId)
+        .where(
+          "document_id",
+          "in",
+          calls.map((call) => call.id),
+        )
+        .execute();
+      // In parts, so one statement never carries thousands of values.
+      for (let at = 0; at < rows.length; at += 200) {
+        await trx
+          .insertInto("ruled_out")
+          .values(rows.slice(at, at + 200))
+          .onConflict((oc) => oc.doNothing())
+          .execute();
+      }
+    });
+  }
+
+  private fail(what: string, error: unknown): void {
+    this.lastFailure = `${what}: ${error instanceof Error ? error.message : String(error)}`;
+    console.error(`[grants-index] Could not index ${this.lastFailure}`);
+  }
+
+  onDisconnect(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  override async initAndUpgrade(): Promise<void> {
+    await up(this.relationalDb);
+  }
+}

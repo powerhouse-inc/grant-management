@@ -1,0 +1,598 @@
+import { OverviewTotals, OverviewFocus } from "../../ui/overview.js";
+import { countOpen } from "../../lib/calls/applications.js";
+import { SetupProgress } from "../SetupProgress.js";
+import { useMemo, useRef, useState } from "react";
+import { usePHToast } from "@powerhousedao/reactor-browser";
+import type { DocumentOf } from "document-model";
+import { GrantApplication } from "document-models/grant-application";
+import {
+  Award,
+  CalendarClock,
+  CalendarX2,
+  ChevronRight,
+  CircleCheck,
+  Clock3,
+  Euro,
+  FileClock,
+  History,
+  MessageCircleQuestion,
+  MessageSquareWarning,
+  OctagonAlert,
+  RefreshCw,
+  Sparkles,
+  WifiOff,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { deadlineInfo } from "../../lib/calls/deadline-info.js";
+import type { DriveCompanyEntry } from "../../lib/companies.js";
+import { formatDay, formatDayTime, formatDayHere } from "../../lib/dates.js";
+import type {
+  GrantsNowData,
+  GrantsNowItem,
+  GrantsNowKind,
+} from "../../lib/grants-types.js";
+import { arrangeNow } from "../../lib/now/arrange.js";
+import { leadsTo, type LeadsContext } from "../../lib/now/leads-to.js";
+import {
+  daysText,
+  describeNow,
+  sectionTitle,
+  watchText,
+  type NowWordsContext,
+} from "../../lib/now/wording.js";
+import type { Route } from "../../lib/routes.js";
+import type { SettingsPerson } from "../../lib/settings.js";
+import type { GrantsQueryState } from "../../lib/use-grants.js";
+import {
+  Button,
+  Callout,
+  DeadlineDisplay,
+  MakerBadge,
+  Panel,
+  SourceProblemBadge,
+} from "../../ui/components.js";
+import { strings } from "../../ui/strings.js";
+import { sourceProblems } from "../../ui/vocabulary.js";
+import type { SourceProblem, Tone } from "../../ui/vocabulary.js";
+import { ServerNotice, type Actor } from "../calls/ServerNotice.js";
+import { dispatchTo } from "./dispatch.js";
+import { ReasonDialog } from "./ReasonDialog.js";
+
+type ApplicationDocument = DocumentOf<typeof GrantApplication>;
+
+const KIND_LOOK: Record<GrantsNowKind, readonly [Tone, LucideIcon]> = {
+  FUNDER_REQUEST: ["purple", MessageSquareWarning],
+  DECISION_OVERDUE: ["red", OctagonAlert],
+  DEADLINE: ["amber", CalendarClock],
+  PROPOSED_RESULT: ["amber", Award],
+  MISSED_TO_EXPLAIN: ["red", CalendarX2],
+  EVIDENCE_EXPIRING: ["amber", FileClock],
+  ERASURE_NEEDED: ["amber", Clock3],
+  REVIEW_STOPPED: ["amber", RefreshCw],
+  CONTRACT_DATE_NEEDED: ["amber", Clock3],
+  QUESTION: ["blue", MessageCircleQuestion],
+  SUGGESTION: ["purple", Sparkles],
+  SOURCE_FAILED: ["red", WifiOff],
+  WATCH_NOT_RUN: ["amber", Clock3],
+  AI_LIMIT_REACHED: ["amber", Euro],
+  REQUEST_NOT_FINISHED: ["amber", RefreshCw],
+  UNDO: ["purple", History],
+};
+
+/** Kinds whose date is a deadline with a time zone, shown in both zones. */
+const ZONED: readonly GrantsNowKind[] = [
+  "FUNDER_REQUEST",
+  "MISSED_TO_EXPLAIN",
+  "QUESTION",
+];
+
+const fill = (text: string, values: Record<string, string>): string =>
+  text.replace(/\{(\w+)\}/g, (whole, key: string) => values[key] ?? whole);
+
+const sameAddress = (a: string | null | undefined, b: string | undefined) =>
+  a != null && b !== undefined && a.toLowerCase() === b.toLowerCase();
+
+type NowScreenProps = {
+  query: GrantsQueryState<GrantsNowData>;
+  applications: readonly ApplicationDocument[];
+  companies: readonly DriveCompanyEntry[];
+  people: readonly SettingsPerson[];
+  /** False when the settings have suggestions turned off. */
+  suggesting: boolean;
+  /** The signed-in person's address. */
+  address: string | undefined;
+  actor: Actor;
+  go: (route: Route) => void;
+};
+
+type Asking =
+  | { kind: "TURN_DOWN"; item: GrantsNowItem }
+  | { kind: "EXPLAIN"; item: GrantsNowItem };
+
+/**
+ * Now: the one thing to do first, then the rest. Overdue decisions stay at
+ * the top and failed sources stay in view. The list is the subgraph's
+ * `grantsNow`, which the daily reminder reads too.
+ */
+export function NowScreen({
+  query,
+  applications,
+  companies,
+  people,
+  suggesting,
+  address,
+  actor,
+  go,
+}: NowScreenProps) {
+  const overview = useRef<HTMLDivElement>(null);
+  const toast = usePHToast();
+  const [asking, setAsking] = useState<Asking>();
+
+  const layout = useMemo(
+    () => (query.data ? arrangeNow(query.data.grantsNow.items) : undefined),
+    [query.data],
+  );
+  const now = query.data?.grantsNow.now ?? "";
+
+  const wordsContext = useMemo<NowWordsContext>(
+    () => ({
+      personName: (who) =>
+        people.find((person) => sameAddress(person.address, who))?.name ?? null,
+      companyName: (id) =>
+        companies.find((entry) => entry.company.header.id === id)
+          ?.displayName ?? null,
+    }),
+    [people, companies],
+  );
+
+  const leadsContext = useMemo<LeadsContext>(
+    () => ({
+      application: (id) => {
+        const found = applications.find((each) => each.header.id === id);
+        return found ? { ...found.state.global, id } : undefined;
+      },
+      companyOfEvidence: (evidenceId) =>
+        companies.find((entry) =>
+          entry.evidence.some((file) => file.header.id === evidenceId),
+        )?.company.header.id ?? null,
+    }),
+    [applications, companies],
+  );
+
+  /** Whether the signed-in person may decide on an application, and who may. */
+  function decidersOf(applicationId: string | null) {
+    const list =
+      applications.find((each) => each.header.id === applicationId)?.state
+        .global.people ?? [];
+    return {
+      mine: list.some(
+        (person) => person.mayDecide && sameAddress(person.address, address),
+      ),
+      names: list.filter((person) => person.mayDecide).map((p) => p.name),
+    };
+  }
+
+  function lockOf(ask: Asking): string | undefined {
+    if (!actor.signedIn) return strings.server.signIn;
+    if (ask.kind !== "TURN_DOWN") return undefined;
+    const { mine, names } = decidersOf(ask.item.applicationId);
+    if (mine) return undefined;
+    return names.length > 0
+      ? `${strings.errors.deciderOnly} (${names.join(", ")})`
+      : strings.errors.deciderOnly;
+  }
+
+  async function save(ask: Asking, reason: string): Promise<string | null> {
+    const applicationId = ask.item.applicationId;
+    if (applicationId === null) return strings.errors.notSaved;
+    const action =
+      ask.kind === "TURN_DOWN"
+        ? GrantApplication.actions.decide({
+            go: false,
+            reason,
+            at: new Date().toISOString(),
+          })
+        : GrantApplication.actions.explainMissed({ why: reason });
+    const refusal = await dispatchTo(applicationId, [action], actor.signedIn);
+    if (refusal === null) {
+      toast?.(
+        ask.kind === "TURN_DOWN"
+          ? strings.now.turnDownDone
+          : strings.now.explainMissedDone,
+        { type: "success" },
+      );
+      query.reload();
+    }
+    return refusal;
+  }
+
+  function renderDates(item: GrantsNowItem) {
+    if (!item.dueAt) return null;
+    const zoned =
+      ZONED.includes(item.kind) ||
+      (item.kind === "DEADLINE" && item.what === "CUT_OFF");
+    if (zoned) {
+      const info = deadlineInfo(
+        { at: item.dueAt, timeKnown: item.timeKnown, timeZone: item.timeZone },
+        { now },
+      );
+      return info ? <DeadlineDisplay deadline={info} compact /> : null;
+    }
+    const days = daysText(item.daysLeft);
+    const late = item.daysLeft !== null && item.daysLeft < 0;
+    const label =
+      item.kind === "EVIDENCE_EXPIRING"
+        ? formatDay(item.dueAt)
+        : fill(strings.now.decisionDue, { day: formatDay(item.dueAt) });
+    return (
+      <div className="gm-row gm-wrap-row">
+        <span className="gm-note">{label}</span>
+        {days && (
+          <span className="gm-badge" data-tone={late ? "red" : "amber"}>
+            <Clock3 size={14} aria-hidden />
+            {days}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  const needsDrive = query.problem?.kind === "NO_CALLS_DRIVE";
+  const needsCompany =
+    !query.problem && !!layout && !layout.first && companies.length === 0;
+  const setup = needsDrive || needsCompany;
+
+  function renderItem(item: GrantsNowItem, first = false) {
+    const words = describeNow(item, wordsContext);
+    const route = leadsTo(item, leadsContext);
+    const [tone, Icon] = KIND_LOOK[item.kind];
+    const company =
+      item.companyId === null ? null : wordsContext.companyName(item.companyId);
+    const Heading = first ? "h2" : "h3";
+    const problem =
+      item.kind === "SOURCE_FAILED" &&
+      item.what !== null &&
+      Object.hasOwn(sourceProblems, item.what)
+        ? (item.what as SourceProblem)
+        : null;
+
+    const body = (
+      <>
+        <div className="gm-between">
+          <div className="gm-row gm-wrap-row">
+            <span className="gm-badge" data-tone={tone}>
+              <Icon size={14} aria-hidden />
+              {first
+                ? `${strings.now.oneThingFirst} · ${words.label}`
+                : words.label}
+            </span>
+            {problem && <SourceProblemBadge value={problem} />}
+          </div>
+          {company && (
+            <span className="gm-note">
+              {fill(strings.now.forCompany, { company })}
+            </span>
+          )}
+        </div>
+        <Heading tabIndex={-1} data-now-kind={item.kind}>
+          {words.title}
+        </Heading>
+        {words.text &&
+          (words.byModel ? (
+            <div className="gm-list-item gm-unconfirmed gm-stack-sm">
+              <div className="gm-row gm-wrap-row">
+                <MakerBadge value="MODEL" />
+                <span className="gm-note">{strings.now.byModel}</span>
+              </div>
+              <p>{words.text}</p>
+            </div>
+          ) : (
+            <p>{words.text}</p>
+          ))}
+        {renderDates(item)}
+        {item.kind === "UNDO" && (
+          <p className="gm-note">{strings.now.noUndoHere}</p>
+        )}
+        {item.kind === "DECISION_OVERDUE" && first && (
+          <p className="gm-note">{strings.now.overduePinnedNote}</p>
+        )}
+        <div className="gm-actions">
+          {item.kind === "SUGGESTION" && item.applicationId !== null && (
+            <Button onClick={() => setAsking({ kind: "TURN_DOWN", item })}>
+              {strings.now.turnDownAction}
+            </Button>
+          )}
+          {item.kind === "MISSED_TO_EXPLAIN" && item.applicationId !== null && (
+            <Button onClick={() => setAsking({ kind: "EXPLAIN", item })}>
+              {strings.now.explainMissedTitle}
+            </Button>
+          )}
+          {route && (
+            <Button
+              kind={
+                first || item.kind === "DECISION_OVERDUE"
+                  ? "primary"
+                  : "secondary"
+              }
+              onClick={() => go(route)}
+            >
+              {words.action}
+              <ChevronRight size={16} aria-hidden />
+            </Button>
+          )}
+        </div>
+      </>
+    );
+
+    if (first) {
+      return (
+        <Panel
+          key={item.key}
+          className={
+            "gm-stack-sm gm-now-first" +
+            (item.kind === "DECISION_OVERDUE" ? " gm-now-overdue" : "")
+          }
+        >
+          {body}
+        </Panel>
+      );
+    }
+    return (
+      <article
+        key={item.key}
+        className={
+          "gm-list-item gm-stack-sm" +
+          (item.kind === "DECISION_OVERDUE" ? " gm-now-overdue" : "")
+        }
+      >
+        {body}
+      </article>
+    );
+  }
+
+  const items = query.data?.grantsNow.items ?? [];
+  function shortcut(kind: GrantsNowKind) {
+    return {
+      count: items
+        .filter((item) => item.kind === kind)
+        .reduce(
+          (sum, item) => sum + (kind === "QUESTION" ? (item.count ?? 1) : 1),
+          0,
+        ),
+      open: () => {
+        const el = overview.current?.querySelector<HTMLElement>(
+          `.gm-now [data-now-kind="${kind}"]`,
+        );
+        el?.focus({ preventScroll: true });
+        el?.scrollIntoView({ block: "center" });
+      },
+    };
+  }
+  const dates = items
+    .filter(
+      (item) =>
+        item.dueAt &&
+        (item.daysLeft ?? 0) >= 0 &&
+        ["FUNDER_REQUEST", "DEADLINE", "EVIDENCE_EXPIRING"].includes(item.kind),
+    )
+    .sort((a, b) => Date.parse(a.dueAt!) - Date.parse(b.dueAt!))
+    .flatMap((item) => {
+      const route = leadsTo(item, leadsContext);
+      if (!route) return [];
+      const words = describeNow(item, wordsContext);
+      const when =
+        item.timeKnown === false ||
+        item.kind === "EVIDENCE_EXPIRING" ||
+        item.what === "DECIDE_BY"
+          ? formatDay(item.dueAt)
+          : formatDayTime(item.dueAt) + " " + strings.now.localZone;
+      return [
+        {
+          id: item.key,
+          title: words.title,
+          kind: words.label,
+          when,
+          open: () => go(route),
+        },
+      ];
+    });
+  const asked = asking?.item;
+  const askedTitle = asked ? describeNow(asked, wordsContext).title : "";
+
+  return (
+    <div ref={overview} className="gm-stack gm-now gm-overview">
+      <div className="gm-between ds-title">
+        <div>
+          <h1 tabIndex={-1}>{strings.now.title}</h1>
+          <p className="gm-note">
+            {setup
+              ? strings.firstRun.title
+              : now
+                ? formatDayHere(now)
+                : strings.now.subtitle}
+          </p>
+        </div>
+      </div>
+
+      {setup && (
+        <SetupProgress
+          current={needsDrive ? "calls" : "company"}
+          hasCompany={companies.length > 0}
+        />
+      )}
+      {query.problem && (
+        <ServerNotice
+          problem={query.problem}
+          actor={actor}
+          onRetry={query.reload}
+        />
+      )}
+      {query.problem && layout && (
+        <p className="gm-note">{strings.now.showingOlder}</p>
+      )}
+      {!layout && query.loading && (
+        <p className="gm-note" role="status">
+          {strings.now.loading}
+        </p>
+      )}
+
+      {layout && (
+        <>
+          {!setup && !query.problem && (
+            <OverviewTotals
+              applications={{
+                count: countOpen(
+                  applications.map((a) => ({
+                    id: a.header.id,
+                    stage: a.state.global.stage,
+                  })),
+                ),
+                open: () => go({ screen: "applications" }),
+              }}
+              overdue={shortcut("DECISION_OVERDUE")}
+              requests={shortcut("FUNDER_REQUEST")}
+              questions={shortcut("QUESTION")}
+            />
+          )}
+          {layout.first ? (
+            <OverviewFocus dates={dates}>
+              {renderItem(layout.first, true)}
+            </OverviewFocus>
+          ) : needsCompany ? (
+            <Panel className="gm-stack">
+              <h2>{strings.firstRun.companyTitle}</h2>
+              <p>{strings.firstRun.companyNote}</p>
+              <div>
+                <Button
+                  kind="primary"
+                  onClick={() => go({ screen: "company", companyId: null })}
+                >
+                  {strings.firstRun.companyAction}
+                  <ChevronRight size={16} aria-hidden />
+                </Button>
+              </div>
+            </Panel>
+          ) : (
+            !query.problem &&
+            layout.count === 0 && (
+              <Callout
+                tone="green"
+                icon={<CircleCheck size={18} aria-hidden />}
+                title={strings.now.nothingFirstTitle}
+              >
+                {strings.now.nothingFirstBody}
+              </Callout>
+            )
+          )}
+
+          {layout.overdue.length > 0 && (
+            <section className="gm-stack-sm">
+              <h2>{strings.now.overdueHeading}</h2>
+              {layout.overdue.map((item) => renderItem(item))}
+            </section>
+          )}
+
+          {layout.watchNotRun && (
+            <Callout
+              tone="amber"
+              role="status"
+              icon={<Clock3 size={18} aria-hidden />}
+              title={strings.now.kinds.WATCH_NOT_RUN}
+              action={
+                <Button onClick={() => go({ screen: "settings" })}>
+                  {strings.now.openSettingsAction}
+                </Button>
+              }
+            >
+              {watchText(layout.watchNotRun)}
+            </Callout>
+          )}
+
+          {layout.aiLimit && (
+            <Callout
+              tone="amber"
+              icon={<Euro size={18} aria-hidden />}
+              title={strings.now.aiLimitTitle}
+              action={
+                <Button onClick={() => go({ screen: "settings" })}>
+                  {strings.now.openSettingsAction}
+                </Button>
+              }
+            >
+              {strings.now.aiLimitNote}
+            </Callout>
+          )}
+
+          {layout.sections.map((section) => (
+            <section key={section.kind} className="gm-stack-sm">
+              <h2>{sectionTitle(section.kind)}</h2>
+              {section.kind === "SUGGESTION" && (
+                <p className="gm-note">{strings.now.suggestionsLimitNote}</p>
+              )}
+              {section.items.map((item) => renderItem(item))}
+            </section>
+          ))}
+
+          {!setup && !suggesting && (
+            <p className="gm-note">{strings.now.suggestionsOff}</p>
+          )}
+
+          {layout.failedSources.length > 0 ? (
+            <Panel className="gm-stack gm-now-sources">
+              <div className="gm-between">
+                <div className="gm-row">
+                  <WifiOff size={18} aria-hidden />
+                  <h2>{strings.now.failedSources}</h2>
+                </div>
+                <Button kind="quiet" onClick={() => go({ screen: "settings" })}>
+                  {strings.now.openSettingsAction}
+                </Button>
+              </div>
+              <p className="gm-note">{strings.now.failedSourcesNote}</p>
+              {layout.failedSources.map((item) => renderItem(item))}
+            </Panel>
+          ) : (
+            !setup &&
+            !query.problem && (
+              <div className="gm-between">
+                <span className="gm-note">{strings.now.noFailedSources}</span>
+                <Button kind="quiet" onClick={() => go({ screen: "settings" })}>
+                  {strings.now.openSettingsAction}
+                </Button>
+              </div>
+            )
+          )}
+        </>
+      )}
+
+      {asking && (
+        <ReasonDialog
+          title={
+            asking.kind === "TURN_DOWN"
+              ? strings.now.turnDownTitle
+              : strings.now.explainMissedTitle
+          }
+          about={askedTitle}
+          prompt={
+            asking.kind === "TURN_DOWN"
+              ? strings.now.turnDownPrompt
+              : strings.now.explainMissedPrompt
+          }
+          note={
+            asking.kind === "TURN_DOWN"
+              ? strings.now.turnDownNote
+              : strings.now.explainMissedNote
+          }
+          action={
+            asking.kind === "TURN_DOWN"
+              ? strings.now.turnDownAction
+              : strings.now.explainMissedAction
+          }
+          locked={lockOf(asking)}
+          save={(reason) => save(asking, reason)}
+          close={() => setAsking(undefined)}
+        />
+      )}
+    </div>
+  );
+}

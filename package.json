@@ -1,7 +1,10 @@
 {
-  "name": "grant-management",
-  "version": "1.0.0",
+  "name": "@powerhousedao/grant-management",
+  "version": "0.0.1",
   "license": "AGPL-3.0-only",
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
     "/dist"
   ],
@@ -80,7 +83,8 @@
     "connect": "ph-cli run connect",
     "build": "ph-cli build",
     "vetra": "ph-cli run vetra",
-    "mcp": "ph-cli mcp"
+    "mcp": "ph-cli mcp",
+    "design": "node design-system/build.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.15",
@@ -93,7 +97,9 @@
     "@powerhousedao/document-engineering": "1.40.5",
     "@powerhousedao/host-core": "6.3.0-dev.27",
     "@powerhousedao/ph-cli": "6.3.0-dev.27",
+    "@powerhousedao/pieces-framework": "6.3.0-dev.27",
     "@powerhousedao/reactor": "6.3.0-dev.27",
+    "@powerhousedao/reactor-api": "6.3.0-dev.27",
     "@powerhousedao/reactor-browser": "6.3.0-dev.27",
     "@powerhousedao/shared": "6.3.0-dev.27",
     "@powerhousedao/switchboard": "6.3.0-dev.27",
@@ -110,6 +116,7 @@
     "document-model": "6.3.0-dev.27",
     "graphql": "16.12.0",
     "graphql-tag": "2.12.6",
+    "kysely": "0.28.16",
     "oxfmt": "0.68.0",
     "oxlint": "1.83.0",
     "oxlint-tsgolint": "7.0.2001",
@@ -124,11 +131,13 @@
   },
   "peerDependencies": {
     "@powerhousedao/connect-core": "6.3.0-dev.27",
+    "@powerhousedao/reactor-api": "6.3.0-dev.27",
     "@powerhousedao/reactor-browser": "6.3.0-dev.27",
     "@tanstack/react-router": "^1.170.41",
     "document-model": "6.3.0-dev.27",
     "graphql": "^16",
     "graphql-tag": "^2",
+    "kysely": "^0.28",
     "react": "^19",
     "react-dom": "^19",
     "zod": "^4"
@@ -159,5 +168,12 @@
     "keccak",
     "protobufjs",
     "utf-8-validate"
-  ]
+  ],
+  "description": "Grant management for Powerhouse teams: watch funding calls, judge whether a company can win them, and build an application ready to submit.",
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "lucide-react": "1.92.0",
+    "node-html-parser": "^9.0.22",
+    "unpdf": "^3.1.0"
+  }
 }

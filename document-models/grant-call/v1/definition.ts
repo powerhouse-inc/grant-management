@@ -1,0 +1,439 @@
+/**
+ * Version 1 of the Grant Call document model: its metadata, state types
+ * and initial state. One per call a funder publishes.
+ */
+import { defineDocumentModel, ph } from "document-model";
+
+export const CallStatus = ph.enum("CallStatus", {
+  values: ["UPCOMING", "OPEN", "CLOSED", "CANCELLED"],
+});
+
+export const AiRuleKind = ph.enum("AiRuleKind", {
+  description: "What the funder says about AI in an application.",
+  values: ["NOT_STATED", "ALLOWED", "DISCLOSE", "BANNED"],
+});
+
+export const DateKind = ph.enum("DateKind", {
+  values: ["OPENS", "CUT_OFF", "RESULT"],
+});
+
+export const AppliesTo = ph.enum("AppliesTo", {
+  values: ["EVERYONE", "LEAD", "PARTNER"],
+});
+
+export const TestedFact = ph.enum("TestedFact", {
+  values: [
+    "COUNTRY",
+    "REGION",
+    "LEGAL_FORM",
+    "REGISTERED_ON",
+    "MAIN_ACTIVITY",
+    "SIZE",
+    "EMPLOYEES",
+    "TURNOVER",
+    "SHARE_CAPITAL",
+    "RESEARCH_STAFF",
+    "EARLIER_AWARD",
+  ],
+});
+
+export const TestOp = ph.enum("TestOp", {
+  values: ["ONE_OF", "NONE_OF", "AT_LEAST", "AT_MOST", "BETWEEN"],
+});
+
+export const CheckedBy = ph.enum("CheckedBy", {
+  description: "How the funder checks a condition.",
+  values: ["REGISTER", "DECLARATION", "DOCUMENT", "FUNDER_RECORDS"],
+});
+
+export const RequirementKind = ph.enum("RequirementKind", {
+  values: ["ANSWER", "DOCUMENT", "DECLARATION", "BUDGET"],
+});
+
+export const LimitUnit = ph.enum("LimitUnit", {
+  values: ["CHARACTERS", "WORDS", "PAGES"],
+});
+
+export const ReadingState = ph.enum("ReadingState", {
+  values: ["NOT_READ", "READ", "FAILED"],
+});
+
+const quoteFields = {
+  fileId: ph.OID({
+    required: true,
+    description: "The file of the call the words are in.",
+  }),
+  page: ph.Int(),
+  words: ph.String({
+    required: true,
+    description: "The funder's exact words.",
+  }),
+};
+
+export const Quote = ph.object("Quote", { fields: quoteFields });
+export const QuoteInput = ph.input("QuoteInput", { fields: quoteFields });
+
+export const AiRule = ph.object("AiRule", {
+  fields: {
+    rule: ph.ref(AiRuleKind, { required: true }),
+    source: ph.ref(Quote),
+  },
+});
+export const AiRuleInput = ph.input("AiRuleInput", {
+  fields: {
+    rule: ph.ref(AiRuleKind, { required: true }),
+    source: ph.ref(QuoteInput),
+  },
+});
+
+export const CallDate = ph.object("CallDate", {
+  fields: {
+    id: ph.OID({ required: true }),
+    kind: ph.ref(DateKind, { required: true }),
+    at: ph.DateTime({ required: true }),
+    timeKnown: ph.Boolean({
+      required: true,
+      description: "False when the call gives a day without a time of day.",
+    }),
+    timeZone: ph.String({
+      required: true,
+      description: "The funder's time zone, such as Europe/Vienna.",
+    }),
+    source: ph.ref(Quote),
+    corrected: ph.Boolean({
+      required: true,
+      description: "A person fixed it. Jobs leave it as it is.",
+    }),
+    gone: ph.Boolean({
+      required: true,
+      description: "The call no longer gives this date.",
+    }),
+  },
+});
+
+export const CallFile = ph.object("CallFile", {
+  fields: {
+    id: ph.OID({ required: true }),
+    name: ph.String({ required: true }),
+    url: ph.URL(),
+    copy: ph.AttachmentRef(),
+    copiedAt: ph.DateTime(),
+    pages: ph.Int({ description: "How many pages have text." }),
+    problem: ph.String({
+      description: "Why the file couldn't be fetched or read.",
+    }),
+  },
+});
+
+const factTestFields = {
+  fact: ph.ref(TestedFact, { required: true }),
+  year: ph.Int(),
+  op: ph.ref(TestOp, { required: true }),
+  values: ph.list(ph.String({ required: true }), { required: true }),
+};
+
+export const FactTest = ph.object("FactTest", { fields: factTestFields });
+export const FactTestInput = ph.input("FactTestInput", {
+  fields: factTestFields,
+});
+
+/** What every numbered item carries besides its own content. */
+const itemMarks = {
+  corrected: ph.Boolean({
+    required: true,
+    description: "A person fixed or added it. A new reading keeps it.",
+  }),
+  gone: ph.Boolean({
+    required: true,
+    description: "Dropped by a later version of the call.",
+  }),
+  changedIn: ph.Int({
+    required: true,
+    description: "The call version that last changed it.",
+  }),
+};
+
+export const Condition = ph.object("Condition", {
+  fields: {
+    id: ph.OID({ required: true }),
+    number: ph.String({
+      required: true,
+      description: 'As printed, such as "4.2.5".',
+    }),
+    text: ph.String({ required: true }),
+    appliesTo: ph.ref(AppliesTo, { required: true }),
+    test: ph.ref(FactTest, {
+      description: "Present when code can decide the condition.",
+    }),
+    checkedBy: ph.ref(CheckedBy, { required: true }),
+    group: ph.String({
+      description: "Calls in one group exclude each other.",
+    }),
+    source: ph.ref(Quote, { required: true }),
+    ...itemMarks,
+  },
+});
+export const ConditionInput = ph.input("ConditionInput", {
+  fields: {
+    id: ph.OID({ required: true }),
+    number: ph.String({ required: true }),
+    text: ph.String({ required: true }),
+    appliesTo: ph.ref(AppliesTo, { required: true }),
+    test: ph.ref(FactTestInput),
+    checkedBy: ph.ref(CheckedBy, { required: true }),
+    group: ph.String(),
+    source: ph.ref(QuoteInput, { required: true }),
+  },
+});
+
+export const Requirement = ph.object("Requirement", {
+  fields: {
+    id: ph.OID({ required: true }),
+    number: ph.String({ required: true }),
+    text: ph.String({ required: true }),
+    kind: ph.ref(RequirementKind, { required: true }),
+    mandatory: ph.Boolean({ required: true }),
+    formFileId: ph.OID({
+      description: "The funder's own form this belongs in.",
+    }),
+    limit: ph.Int(),
+    limitUnit: ph.ref(LimitUnit),
+    copies: ph.Int({ description: "Such as three offers." }),
+    maxAgeDays: ph.Int(),
+    formats: ph.list(ph.String({ required: true }), { required: true }),
+    source: ph.ref(Quote, { required: true }),
+    ...itemMarks,
+  },
+});
+export const RequirementInput = ph.input("RequirementInput", {
+  fields: {
+    id: ph.OID({ required: true }),
+    number: ph.String({ required: true }),
+    text: ph.String({ required: true }),
+    kind: ph.ref(RequirementKind, { required: true }),
+    mandatory: ph.Boolean({ required: true }),
+    formFileId: ph.OID(),
+    limit: ph.Int(),
+    limitUnit: ph.ref(LimitUnit),
+    copies: ph.Int(),
+    maxAgeDays: ph.Int(),
+    formats: ph.list(ph.String({ required: true }), { required: true }),
+    source: ph.ref(QuoteInput, { required: true }),
+  },
+});
+
+export const Criterion = ph.object("Criterion", {
+  fields: {
+    id: ph.OID({ required: true }),
+    number: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    maxPoints: ph.Float(),
+    threshold: ph.Float(),
+    source: ph.ref(Quote, { required: true }),
+    ...itemMarks,
+  },
+});
+export const CriterionInput = ph.input("CriterionInput", {
+  fields: {
+    id: ph.OID({ required: true }),
+    number: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    maxPoints: ph.Float(),
+    threshold: ph.Float(),
+    source: ph.ref(QuoteInput, { required: true }),
+  },
+});
+
+export const Fit = ph.object("Fit", {
+  fields: {
+    companyId: ph.PHID({ required: true }),
+    fits: ph.Boolean({ required: true }),
+    score: ph.Int({
+      required: true,
+      description:
+        "Only orders the suggestions. Never shown, because it would read as a chance of winning.",
+    }),
+    because: ph.String({ required: true }),
+    callVersion: ph.Int({ required: true }),
+  },
+});
+
+const pastAwardFields = {
+  id: ph.OID({ required: true }),
+  company: ph.String({ required: true }),
+  project: ph.String(),
+  amount: ph.Money(),
+  year: ph.Int(),
+  url: ph.URL({ required: true }),
+  page: ph.Int(),
+};
+
+export const PastAward = ph.object("PastAward", { fields: pastAwardFields });
+export const PastAwardInput = ph.input("PastAwardInput", {
+  fields: pastAwardFields,
+});
+
+export const CallChange = ph.object("CallChange", {
+  fields: {
+    id: ph.OID({ required: true }),
+    at: ph.DateTime({ required: true }),
+    what: ph.String({ required: true }),
+    before: ph.String(),
+    after: ph.String(),
+  },
+});
+
+/**
+ * The details a job reads and a person corrects. A name goes in
+ * `setByPerson` once a person set the field, beside `aiRule`.
+ */
+export const DETAIL_FIELDS = [
+  "externalId",
+  "sourceId",
+  "title",
+  "funder",
+  "programme",
+  "url",
+  "summary",
+  "languages",
+  "status",
+  "rolling",
+  "amountMin",
+  "amountMax",
+  "currency",
+  "fundingRate",
+  "threshold",
+] as const;
+
+/** The details that always hold a value, so nobody can empty them. */
+export const REQUIRED_DETAIL_FIELDS: readonly string[] = [
+  "languages",
+  "status",
+  "rolling",
+];
+
+export const GrantCallState = ph.object("GrantCallState", {
+  fields: {
+    externalId: ph.String({
+      description: "The source's id of the call. Prevents duplicates.",
+    }),
+    sourceId: ph.PHID({ description: "The source the call was found in." }),
+    title: ph.String(),
+    funder: ph.String(),
+    programme: ph.String({ description: "Recognises a reopened call." }),
+    url: ph.URL(),
+    summary: ph.String({ description: "What ranking uses." }),
+    languages: ph.list(ph.String({ required: true }), { required: true }),
+    status: ph.ref(CallStatus, { required: true }),
+    rolling: ph.Boolean({
+      required: true,
+      description: "Open all year, with no deadline.",
+    }),
+    amountMin: ph.Money(),
+    amountMax: ph.Money(),
+    currency: ph.Currency(),
+    fundingRate: ph.Percentage({
+      description:
+        "The share of eligible costs the funder pays, as a percentage: 70 means 70%.",
+    }),
+    aiRule: ph.ref(AiRule),
+    dates: ph.list(ph.ref(CallDate, { required: true }), { required: true }),
+    files: ph.list(ph.ref(CallFile, { required: true }), { required: true }),
+    fetchAskedAt: ph.DateTime({
+      description:
+        "When the files were last asked to be fetched again. Emptied once every file the fetch waits for has answered.",
+    }),
+    fetchWaitsFor: ph.list(ph.OID({ required: true }), {
+      required: true,
+      description:
+        "The files a requested fetch has not heard from yet. Empty when no fetch is running.",
+    }),
+    conditions: ph.list(ph.ref(Condition, { required: true }), {
+      required: true,
+    }),
+    requirements: ph.list(ph.ref(Requirement, { required: true }), {
+      required: true,
+    }),
+    criteria: ph.list(ph.ref(Criterion, { required: true }), {
+      required: true,
+    }),
+    threshold: ph.Float({ description: "The points needed to pass." }),
+    reading: ph.ref(ReadingState, { required: true }),
+    readAskedAt: ph.DateTime({
+      description:
+        "When a reading was last asked for. Emptied when a reading answers that request.",
+    }),
+    readWith: ph.String({ description: "The model that read the call." }),
+    version: ph.Int({
+      required: true,
+      description:
+        "Goes up only when dates, the AI rule or numbered items change.",
+    }),
+    fits: ph.list(ph.ref(Fit, { required: true }), {
+      required: true,
+      description: "One per company.",
+    }),
+    pastAwards: ph.list(ph.ref(PastAward, { required: true }), {
+      required: true,
+      description: "At most 50, closest first.",
+    }),
+    changes: ph.list(ph.ref(CallChange, { required: true }), {
+      required: true,
+    }),
+    setByPerson: ph.list(ph.String({ required: true }), {
+      required: true,
+      description: "Names of fields a person set. Jobs leave them alone.",
+    }),
+  },
+});
+
+export const grantCallModel = defineDocumentModel({
+  id: "grant-management/call",
+  name: "Grant Call",
+  description:
+    "One funder's call for applications: its dates, files, rule on AI, and the numbered conditions, required items and criteria read from it.",
+  extension: "",
+  version: 1,
+  author: {
+    name: "Powerhouse",
+    website: "https://www.powerhouse.io/",
+  },
+  scopes: {
+    global: {
+      schema: GrantCallState,
+      initialValue: {
+        externalId: null,
+        sourceId: null,
+        title: null,
+        funder: null,
+        programme: null,
+        url: null,
+        summary: null,
+        languages: [],
+        status: "UPCOMING",
+        rolling: false,
+        amountMin: null,
+        amountMax: null,
+        currency: null,
+        fundingRate: null,
+        aiRule: null,
+        dates: [],
+        files: [],
+        fetchAskedAt: null,
+        fetchWaitsFor: [],
+        conditions: [],
+        requirements: [],
+        criteria: [],
+        threshold: null,
+        reading: "NOT_READ",
+        readAskedAt: null,
+        readWith: null,
+        version: 0,
+        fits: [],
+        pastAwards: [],
+        changes: [],
+        setByPerson: [],
+      },
+    },
+  },
+});

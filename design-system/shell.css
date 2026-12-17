@@ -1,0 +1,314 @@
+/* Simulated Connect window and responsive Grant Management shell. */
+.ds-page:has(.ds-app) .ds-wrap {
+  width: min(96%, 1640px);
+}
+.ds-page:has(.ds-app) .ds-preview {
+  padding: 14px 0;
+}
+.ds-page:has(.ds-app) .ds-header nav a {
+  min-height: 60px;
+}
+.ds-app {
+  display: flex;
+  isolation: isolate;
+  border: 1px solid var(--gm-line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--gm-surface);
+  height: max(680px, calc(100dvh - 160px));
+  box-shadow: var(--gm-shadow);
+  --gm-icon: 17px;
+}
+.ds-page.ds-wide {
+  padding: 0;
+}
+.ds-wide > .ds-header,
+.ds-wide .ds-caption,
+.ds-wide .ds-preview {
+  display: none;
+}
+.ds-page.ds-wide .ds-wrap {
+  width: 100%;
+}
+.ds-wide .ds-app {
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+}
+.gs-rail,
+.gs-side,
+.gs-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.gs-rail {
+  width: 60px;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 10px 0 6px;
+  gap: 8px;
+  overflow-y: auto;
+  background: var(--gm-surface);
+  border-right: 1px solid var(--gm-line);
+  --gm-icon: 22px;
+}
+.gs-rail > div {
+  flex: 1;
+}
+.gs-rail > button,
+.gs-brand button,
+.gs-bar button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 6px;
+  color: var(--gm-muted);
+  padding: 4px 8px;
+}
+.gs-rail > button {
+  width: 100%;
+  min-height: 48px;
+  position: relative;
+  border-radius: 0;
+  padding: 4px;
+}
+.gs-rail > button:hover,
+.gs-rail > button[aria-current],
+.gs-brand button:hover,
+.gs-bar button:hover,
+.gs-side .gm-nav:hover,
+.gs-launch:hover {
+  background: var(--gm-soft);
+  color: var(--gm-text);
+}
+.gs-rail > button[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset: 5px auto 5px 0;
+  width: 4px;
+  border-radius: 0 6px 6px 0;
+  background: var(--gm-brand);
+}
+.gs-rail > button:nth-last-of-type(3) {
+  border-top: 1px solid var(--gm-line);
+}
+.gs-avatar,
+.gs-atelier {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-weight: 620;
+  font-size: var(--gm-caption);
+  color: var(--gm-purple-ink);
+  background: var(--gm-purple-bg);
+}
+.gs-atelier {
+  border-radius: 5px;
+  background: #232426;
+  color: #fafafa;
+  width: 32px;
+  height: 32px;
+  --gm-icon: 20px;
+}
+.gs-avatar::before {
+  content: attr(data-initials);
+}
+.gs-side {
+  background: color-mix(in srgb, var(--gm-soft) 80%, var(--gm-surface));
+  width: 220px;
+  padding: 0 8px 8px;
+  border-right: 1px solid var(--gm-line);
+  flex-shrink: 0;
+  overflow-y: auto;
+}
+.gs-brand {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 0 6px;
+  min-height: 56px;
+  margin-bottom: 4px;
+}
+.gs-brand strong {
+  letter-spacing: -0.02em;
+  font-weight: 650;
+  font-size: var(--gm-lead);
+}
+.gs-brand button {
+  margin-left: auto;
+}
+.gs-side nav,
+.gs-foot {
+  display: grid;
+  gap: 2px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gs-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--gm-line);
+}
+.gs-side nav {
+  margin-bottom: 20px;
+}
+.grant-management .gs-side .gm-nav {
+  --gm-icon: 16px;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 10px;
+  color: var(--gm-muted);
+  min-height: 36px;
+  font-weight: 490;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.grant-management .gs-side .gm-nav[aria-current],
+.grant-management .gs-side .gm-nav:hover {
+  background: color-mix(in srgb, var(--gm-text) 8%, transparent);
+  color: var(--gm-text);
+}
+.gs-side small {
+  margin-left: auto;
+  font-size: var(--gm-caption);
+  font-weight: 500;
+  color: var(--gm-muted);
+  font-variant-numeric: tabular-nums;
+}
+.gs-side small::before {
+  content: attr(data-count);
+}
+.gs-collapsed .gs-side {
+  width: 58px;
+}
+.gs-collapsed .gs-side :is(strong, img, small, span) {
+  display: none;
+}
+.gs-collapsed .gs-brand,
+.grant-management .gs-collapsed .gm-nav {
+  justify-content: center;
+  padding: 0;
+}
+.gs-collapsed .gs-brand button {
+  margin: 0;
+}
+.grant-management .gs-launch {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px;
+  border-radius: 8px;
+}
+.gs-launch > svg {
+  margin-left: auto;
+}
+.gs-body {
+  flex: 1;
+  container: body / inline-size;
+}
+.gs-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  min-height: 56px;
+  align-items: center;
+  padding: 0 14px 0 20px;
+  border-bottom: 1px solid var(--gm-line);
+  --gm-icon: 16px;
+  font-size: var(--gm-small);
+  color: var(--gm-text);
+}
+.gs-crumb {
+  font-size: var(--gm-body);
+  font-weight: 540;
+}
+.gs-bar-company {
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gs-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+}
+.gs-bar .gs-create {
+  background: var(--gm-primary);
+  color: var(--gm-on-primary);
+  font-weight: 550;
+  padding: 6px 12px;
+}
+.gs-bar .gs-create:hover {
+  background: var(--gm-hover);
+  color: var(--gm-on-primary);
+}
+.gs-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  container: work / inline-size;
+  overscroll-behavior: contain;
+}
+.gs-scroll .ds-content {
+  padding: 24px clamp(16px, 4cqw, 48px) 48px;
+  max-width: 1120px;
+  margin: auto;
+}
+.gs-drawer {
+  display: flex;
+  height: min(68dvh, 620px);
+}
+.gs-drawer .gs-side {
+  flex: 1;
+  padding-top: 8px;
+  border: 0;
+}
+@container body (max-width: 640px) {
+  .gs-bar {
+    display: flex;
+    justify-content: space-between;
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .gs-bar-company {
+    display: none;
+  }
+  .gs-bar .gs-create span {
+    display: none;
+  }
+  .gs-bar button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 1100px) {
+  .gs-side {
+    width: 184px;
+  }
+  .gs-rail {
+    width: 52px;
+  }
+}
+@media (max-width: 760px) {
+  .ds-app {
+    height: max(560px, calc(100dvh - 190px));
+  }
+  .gs-drawer .gs-side .gm-nav {
+    min-height: 44px;
+  }
+  .gs-drawer .gs-rail > button {
+    min-height: 44px;
+  }
+  .gs-bar button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

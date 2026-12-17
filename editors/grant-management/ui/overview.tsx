@@ -1,0 +1,102 @@
+import {
+  CalendarDays,
+  ChevronRight,
+  ClockAlert,
+  FolderKanban,
+  Mail,
+  MessageCircleQuestion,
+} from "lucide-react";
+import type { ReactNode } from "react";
+import { strings } from "./strings.js";
+
+type Shortcut = { count: number; open: () => void };
+type Upcoming = {
+  id: string;
+  title: string;
+  when: string;
+  kind: string;
+  open: () => void;
+};
+const t = strings.now;
+
+export function OverviewTotals({
+  applications,
+  overdue,
+  requests,
+  questions,
+}: {
+  applications: Shortcut;
+  overdue: Shortcut;
+  requests: Shortcut;
+  questions: Shortcut;
+}) {
+  const tiles: (Shortcut & {
+    label: string;
+    icon: typeof Mail;
+    urgent?: boolean;
+  })[] = [
+    { label: t.activeApplications, icon: FolderKanban, ...applications },
+    { label: t.overdueHeading, icon: ClockAlert, ...overdue, urgent: true },
+    { label: t.funderRequests, icon: Mail, ...requests },
+    { label: t.questions, icon: MessageCircleQuestion, ...questions },
+  ];
+  return (
+    <div className="gm-totals">
+      {tiles.map(({ label, icon: Icon, count, open, urgent }) => {
+        const body = (
+          <>
+            <span className="gm-row">
+              <Icon size={16} aria-hidden />
+              {label}
+            </span>
+            <strong data-urgent={urgent && count > 0}>{count}</strong>
+            {count > 0 && (
+              <ChevronRight className="gm-total-arrow" size={16} aria-hidden />
+            )}
+          </>
+        );
+        return count > 0 ? (
+          <button type="button" className="gm-total" key={label} onClick={open}>
+            {body}
+          </button>
+        ) : (
+          <div className="gm-total" key={label}>
+            {body}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Keep the priority task first in both reading and keyboard order. */
+export function OverviewFocus({
+  dates,
+  children,
+}: {
+  dates: Upcoming[];
+  children: ReactNode;
+}) {
+  if (!dates.length) return <>{children}</>;
+  return (
+    <div className="gm-focus-grid">
+      {children}
+      <section className="gm-agenda">
+        <h2 className="gm-row">
+          <CalendarDays size={18} aria-hidden />
+          {t.comingUp}
+        </h2>
+        {dates.slice(0, 3).map((date) => (
+          <button type="button" key={date.id} onClick={date.open}>
+            <span>
+              <span className="gm-agenda-date">{date.when}</span>{" "}
+              <span className="gm-note"> · {date.kind}</span>
+            </span>
+            <strong>{date.title}</strong>
+            <ChevronRight size={16} aria-hidden />
+          </button>
+        ))}
+      </section>
+    </div>
+  );
+}

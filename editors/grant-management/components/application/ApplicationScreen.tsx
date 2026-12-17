@@ -1,0 +1,687 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  useDispatch,
+  useDocumentsInSelectedDrive,
+  useNodesInSelectedDrive,
+  useRenownAuth,
+} from "@powerhousedao/reactor-browser";
+import { GrantApplication } from "document-models/grant-application";
+import { GrantCompany } from "document-models/grant-company";
+import { GrantEvidence } from "document-models/grant-evidence";
+import { GrantSettings } from "document-models/grant-settings";
+import {
+  ArrowLeft,
+  ArrowRight,
+  FileText,
+  Handshake,
+  Mail,
+  RefreshCw,
+  ShieldOff,
+  TriangleAlert,
+} from "lucide-react";
+import { checkApplication } from "../../kit/rules/index.js";
+import { openRequests } from "../../lib/application/after.js";
+import {
+  aiOffered,
+  banNotCopied,
+  hasAiText,
+  shownAiRule,
+} from "../../lib/application/ai.js";
+import { askedItems, readCall } from "../../lib/application/call.js";
+import { checkInput } from "../../lib/application/checks.js";
+import type { EvidenceEntry } from "../../lib/application/checks.js";
+import {
+  deadlineInfo,
+  deadlinePassed,
+} from "../../lib/application/deadline.js";
+import { nextThing } from "../../lib/application/rows.js";
+import type { NextThing } from "../../lib/application/rows.js";
+import {
+  actorOf,
+  allowed,
+  deciderNames,
+  stageSteps,
+  stepDay,
+} from "../../lib/application/stages.js";
+import { fill } from "../../lib/application/text.js";
+import type { ApplicationDocument } from "../../lib/application/types.js";
+import { groupDriveCompanies } from "../../lib/companies.js";
+import {
+  formatDay,
+  formatDayHere,
+  formatDayTime,
+  requestState,
+} from "../../lib/dates.js";
+import {
+  GRANTS_CALL_QUERY,
+  GRANTS_LESSONS_QUERY,
+} from "../../lib/grants-types.js";
+import type {
+  GrantsCallData,
+  GrantsLessonsData,
+} from "../../lib/grants-types.js";
+import { useGrantsQuery } from "../../lib/use-grants.js";
+import {
+  AiRuleBanner,
+  Button,
+  Callout,
+  DeadlineDisplay,
+  Panel,
+  RoleBadge,
+  StageBadge,
+  StageTracker,
+} from "../../ui/components.js";
+import { strings } from "../../ui/strings.js";
+import { AfterPanel } from "./AfterPanel.js";
+import { BriefPanel } from "./BriefPanel.js";
+import type { EarlierBrief } from "./BriefPanel.js";
+import { BudgetPanel } from "./BudgetPanel.js";
+import { ChecksPanel } from "./ChecksPanel.js";
+import type { ScreenContext } from "./context.js";
+import { signerName } from "./labels.js";
+import { PackagePanel } from "./PackagePanel.js";
+import { CallWords, Problem, jumpTo } from "./parts.js";
+import { RowsSection } from "./RowsSection.js";
+import { usePackages } from "./use-packages.js";
+import { useRun } from "./use-run.js";
+
+const t = strings.application;
+
+/** How often the clock of the screen moves, for days left and "didn't finish". */
+const CLOCK_MS = 60_000;
+/** How often the call is asked for again, so a change to it shows without a reload. */
+const CALL_REFRESH_MS = 120_000;
+
+type Props = {
+  driveId: string;
+  applicationId: string;
+  onOpenCall: (callId: string, applicationId: string) => void;
+  onBack: () => void;
+};
+
+/**
+ * One application: its stages, the brief, a row for each thing to send,
+ * the budget, the checks, the package and what came after. The application
+ * is read from the company's drive, and its call from the server.
+ */
+export function ApplicationScreen(props: {
+  driveId: string;
+  applicationId: string;
+  onOpenCall: (callId: string, applicationId: string) => void;
+  onBack: () => void;
+}) {
+  const documents = useDocumentsInSelectedDrive();
+  const found = (documents ?? [])
+    .filter(GrantApplication.utils.isDocumentOfType)
+    .find((each) => each.header.id === props.applicationId);
+
+  if (found === undefined) {
+    return (
+      <div className="gm-stack">
+        <div className="ds-title">
+          <h1 tabIndex={-1}>{t.title}</h1>
+        </div>
+        <Panel className="gm-stack-sm">
+          <p className="gm-note" role="status">
+            {documents === undefined ? t.loading : t.notInDrive}
+          </p>
+          <div className="gm-actions">
+            <Button onClick={props.onBack}>
+              <ArrowLeft size={15} aria-hidden />
+              {strings.common.back}
+            </Button>
+          </div>
+        </Panel>
+      </div>
+    );
+  }
+  return <ApplicationView key={found.header.id} {...props} document={found} />;
+}
+
+function ApplicationView({
+  driveId,
+  applicationId,
+  onOpenCall,
+  onBack,
+  document,
+}: Props & { document: ApplicationDocument }) {
+  const [live] = useDispatch(document);
+  const state = (live ?? document).state.global;
+  const documents = useDocumentsInSelectedDrive();
+  const nodes = useNodesInSelectedDrive();
+  const auth = useRenownAuth();
+  const signedIn = Boolean(auth.address);
+  const { run, busy } = useRun(applicationId, signedIn);
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), CLOCK_MS);
+    return () => clearInterval(timer);
+  }, []);
+  const now = useMemo(() => new Date(nowMs).toISOString(), [nowMs]);
+
+  const callId = state.callId ?? null;
+  const callQuery = useGrantsQuery<GrantsCallData>(
+    GRANTS_CALL_QUERY,
+    { driveId, callId: callId ?? "" },
+    { skip: callId === null, refreshMs: CALL_REFRESH_MS },
+  );
+  const served = callQuery.data?.grantsCall ?? null;
+  const call = useMemo(
+    () => (served === null ? null : readCall(served.id, served.state)),
+    [served],
+  );
+
+  const funder = call?.funder ?? null;
+  const lessonsQuery = useGrantsQuery<GrantsLessonsData>(
+    GRANTS_LESSONS_QUERY,
+    { driveId, funder: funder ?? "" },
+    { skip: funder === null },
+  );
+  const lessons = useMemo(
+    () => lessonsQuery.data?.grantsLessons ?? [],
+    [lessonsQuery.data],
+  );
+
+  const drive = useMemo(() => {
+    const all = documents ?? [];
+    const evidenceDocs = all.filter(GrantEvidence.utils.isDocumentOfType);
+    const companies = groupDriveCompanies(
+      nodes ?? [],
+      all.filter(GrantCompany.utils.isDocumentOfType),
+      evidenceDocs,
+    );
+    const entry = (each: (typeof evidenceDocs)[number]): EvidenceEntry => ({
+      id: each.header.id,
+      state: each.state.global,
+    });
+    const ours = companies.find(
+      (each) => each.company.header.id === state.companyId,
+    );
+    const earlierBriefs: EarlierBrief[] = all
+      .filter(GrantApplication.utils.isDocumentOfType)
+      .flatMap((each) => {
+        const brief = each.state.global.brief;
+        return each.header.id === applicationId || brief == null
+          ? []
+          : [{ applicationId: each.header.id, brief }];
+      });
+    return {
+      evidence: evidenceDocs.map(entry),
+      companyEvidence: (ours?.evidence ?? []).map(entry),
+      companyName: ours?.displayName ?? null,
+      company:
+        ours === undefined
+          ? null
+          : {
+              signers: ours.company.state.global.signers,
+              awards: ours.company.state.global.awards,
+            },
+      people:
+        all.find(GrantSettings.utils.isDocumentOfType)?.state.global.people ??
+        [],
+      earlierBriefs,
+    };
+  }, [documents, nodes, state.companyId, applicationId]);
+
+  const actor = actorOf(state.people, auth.address);
+  const may = useMemo(() => allowed(state, actor), [state, actor]);
+  const aiRule = shownAiRule(state, call);
+  const offered = aiOffered(state, call);
+  const items = useMemo(() => askedItems(state, call), [state, call]);
+  const liveFindings = useMemo(
+    () =>
+      call === null
+        ? null
+        : checkApplication(
+            checkInput(state, call, drive.evidence, drive.company, now),
+          ),
+    [state, call, drive.evidence, drive.company, now],
+  );
+
+  const ctx: ScreenContext = {
+    driveId,
+    applicationId,
+    state,
+    call,
+    items,
+    evidence: drive.evidence,
+    companyEvidence: drive.companyEvidence,
+    company: drive.company,
+    people: drive.people,
+    actor,
+    signedIn,
+    allowed: may,
+    aiRule,
+    aiOffered: offered,
+    liveFindings,
+    lessons,
+    now,
+    run,
+    busy,
+  };
+  const packages = usePackages(ctx);
+
+  const stage = state.stage;
+  const started = stage !== "CONSIDERING" && stage !== "NO_GO";
+  // The call's own title first, as the Applications list does: the document
+  // is named after the file or the link until the call has been read.
+  const title = call?.title?.trim() || document.header.name.trim() || t.title;
+  const steps = stageSteps(state, document.header.createdAtUtcIso).map(
+    (each) => ({
+      stage: each.stage,
+      date:
+        each.at !== null
+          ? formatDay(stepDay(each.at))
+          : each.due !== null
+            ? fill(t.stageDue, { day: formatDay(stepDay(each.due)) })
+            : undefined,
+    }),
+  );
+  const decision =
+    state.result == null
+      ? undefined
+      : state.result.funded
+        ? ("funded" as const)
+        : ("not_funded" as const);
+  const showRows = started || state.rows.length > 0;
+  const showChecks =
+    stage === "PREPARING" ||
+    stage === "ANSWERING" ||
+    stage === "MISSED" ||
+    state.findings.length > 0;
+  const showAfter =
+    stage === "SUBMITTED" ||
+    stage === "ANSWERING" ||
+    stage === "DECIDED" ||
+    state.requests.length > 0 ||
+    state.lessons.length > 0;
+
+  return (
+    <div className="gm-stack gm-application">
+      <header className="gm-stack-sm">
+        <div className="gm-between">
+          <Button kind="quiet" onClick={onBack}>
+            <ArrowLeft size={15} aria-hidden />
+            {strings.common.back}
+          </Button>
+          {callId !== null && (
+            <Button onClick={() => onOpenCall(callId, applicationId)}>
+              <FileText size={15} aria-hidden />
+              {t.openCall}
+            </Button>
+          )}
+        </div>
+        <div className="ds-title">
+          <h1 tabIndex={-1}>{title}</h1>
+          <p className="gm-note">
+            {[call?.funder, call?.programme, drive.companyName]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </div>
+        <div className="gm-row gm-wrap-row">
+          <StageBadge value={stage} role={state.role} decision={decision} />
+          <RoleBadge value={state.role} />
+          {state.role === "PARTNER" && state.leadName != null && (
+            <span className="gm-note">
+              {t.partnerLeadNote}: {state.leadName}
+            </span>
+          )}
+        </div>
+      </header>
+
+      <div className="gm-stack-sm">
+        <StageTracker
+          steps={steps}
+          current={stage}
+          role={state.role}
+          decision={decision}
+        />
+        {(stage === "CONSIDERING" || stage === "PREPARING") && (
+          <DeadlineDisplay deadline={deadlineInfo(state.cutOff, now)} />
+        )}
+      </div>
+
+      {!signedIn && (
+        <Callout tone="amber" icon={<TriangleAlert size={18} aria-hidden />}>
+          {strings.common.signInNotice}
+        </Callout>
+      )}
+      {actor === "NOT_LISTED" && (
+        <Callout tone="amber" icon={<TriangleAlert size={18} aria-hidden />}>
+          {t.notListed}
+        </Callout>
+      )}
+
+      <CallNotice
+        callId={callId}
+        loading={callQuery.loading}
+        problem={callQuery.problem?.message ?? null}
+        missing={!callQuery.loading && callId !== null && served === null}
+        unreadable={served !== null && call === null}
+        reload={callQuery.reload}
+      />
+
+      <section className="gm-stack-sm" aria-label={t.aiHeading}>
+        <AiRuleBanner rule={aiRule} />
+        {call?.aiRule?.source != null && (
+          <details className="gm-app-details">
+            <summary>{t.aiFunderWords}</summary>
+            <CallWords call={call} quote={call.aiRule.source} />
+          </details>
+        )}
+        <p className="gm-note">
+          {fill(t.aiWhoMayChange, {
+            names: deciderNames(state.people).join(", ") || t.why.nobody,
+          })}
+        </p>
+        {banNotCopied(state, call) && <ApplyBan ctx={ctx} />}
+      </section>
+
+      <Waiting ctx={ctx} />
+
+      {state.role === "PARTNER" && started && (
+        <Callout tone="slate" icon={<Handshake size={18} aria-hidden />}>
+          {fill(t.partnerNote, {
+            lead: state.leadName ?? t.partnerLeadUnknown,
+          })}
+        </Callout>
+      )}
+      {stage === "PREPARING" && deadlinePassed(state.cutOff, now) && (
+        <Callout
+          tone="red"
+          role="alert"
+          icon={<TriangleAlert size={18} aria-hidden />}
+        >
+          {t.deadlinePassed}
+        </Callout>
+      )}
+      {stage === "NO_GO" && state.decision != null && (
+        <Callout tone="slate" title={t.noGoTitle}>
+          {fill(t.decisionBy, {
+            reason: state.decision.reason,
+            by: signerName(state.people, state.decision.by),
+            at: formatDayTime(state.decision.at),
+          })}
+        </Callout>
+      )}
+      {stage === "MISSED" && (
+        <Callout tone="red" title={t.missedTitle}>
+          {state.missedWhy ?? t.missedNoReason}
+        </Callout>
+      )}
+      {stage === "WITHDRAWN" && (
+        <Callout tone="slate" title={t.withdrawnTitle}>
+          {fill(t.withdrawnOn, { day: formatDayHere(state.closedOn) })}
+        </Callout>
+      )}
+      {openRequests(state).map((request) => (
+        <Callout
+          key={request.id}
+          tone="amber"
+          icon={<Mail size={18} aria-hidden />}
+          title={t.requestOpenTitle}
+          action={
+            <Button onClick={() => jumpTo("gm-app-after")}>
+              {t.goThere}
+              <ArrowRight size={15} aria-hidden />
+            </Button>
+          }
+        >
+          <DeadlineDisplay
+            compact
+            deadline={deadlineInfo(
+              {
+                at: request.dueAt,
+                timeKnown: true,
+                timeZone: request.timeZone,
+              },
+              now,
+            )}
+          />
+        </Callout>
+      ))}
+
+      <NextStep
+        next={nextThing(state, items, { aiOffered: offered })}
+        openCall={
+          callId === null ? null : () => onOpenCall(callId, applicationId)
+        }
+      />
+
+      <BriefPanel ctx={ctx} earlierBriefs={drive.earlierBriefs} />
+      {showRows && <RowsSection ctx={ctx} />}
+      {showRows && <BudgetPanel ctx={ctx} />}
+      {showChecks && <ChecksPanel ctx={ctx} packages={packages} />}
+      {(started || state.packages.length > 0) && (
+        <PackagePanel ctx={ctx} packages={packages} />
+      )}
+      {showAfter && <AfterPanel ctx={ctx} />}
+    </div>
+  );
+}
+
+/** Says when the call isn't there to read: still loading, a problem, or gone. */
+function CallNotice({
+  callId,
+  loading,
+  problem,
+  missing,
+  unreadable,
+  reload,
+}: {
+  callId: string | null;
+  loading: boolean;
+  problem: string | null;
+  missing: boolean;
+  unreadable: boolean;
+  reload: () => void;
+}) {
+  if (callId === null) {
+    return <Callout tone="amber">{t.callNone}</Callout>;
+  }
+  if (problem !== null) {
+    return (
+      <Callout
+        tone="red"
+        role="alert"
+        title={t.callProblem}
+        action={<Button onClick={reload}>{strings.common.tryAgain}</Button>}
+      >
+        {problem}
+      </Callout>
+    );
+  }
+  if (missing || unreadable) {
+    return (
+      <Callout
+        tone="amber"
+        action={<Button onClick={reload}>{strings.common.tryAgain}</Button>}
+      >
+        {t.callMissing}
+      </Callout>
+    );
+  }
+  if (loading) {
+    return (
+      <p className="gm-note" role="status">
+        {t.callLoading}
+      </p>
+    );
+  }
+  return null;
+}
+
+/** The funder bans AI in the call and the application has not taken the ban over yet. */
+function ApplyBan({ ctx }: { ctx: ScreenContext }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  async function apply() {
+    setProblem(null);
+    const sent = await ctx.run(
+      GrantApplication.actions.setAiRule({ rule: "BANNED" }),
+    );
+    if (!sent.ok) setProblem(sent.message);
+  }
+  return (
+    <>
+      <Callout
+        tone="red"
+        role="alert"
+        icon={<ShieldOff size={18} aria-hidden />}
+        title={t.banNotCopiedTitle}
+        action={
+          <Button
+            kind="danger"
+            disabled={ctx.busy}
+            onClick={() => void apply()}
+          >
+            {t.banApply}
+          </Button>
+        }
+      >
+        {hasAiText(ctx.state) ? t.banNotCopiedRemoves : t.banNotCopiedBody}
+      </Callout>
+      <Problem message={problem} />
+    </>
+  );
+}
+
+/** A refresh that runs, one that didn't finish, and a call that changed since the rows were matched. */
+function Waiting({ ctx }: { ctx: ScreenContext }) {
+  const { state, call } = ctx;
+  const [problem, setProblem] = useState<string | null>(null);
+  const refreshing = requestState(state.refreshAskedAt, Date.parse(ctx.now));
+  const open =
+    state.stage === "CONSIDERING" ||
+    state.stage === "PREPARING" ||
+    state.stage === "SUBMITTED" ||
+    state.stage === "ANSWERING";
+  const changed = call !== null && call.version > state.callVersion;
+
+  async function refresh() {
+    setProblem(null);
+    const sent = await ctx.run(
+      GrantApplication.actions.requestRefresh({
+        at: new Date().toISOString(),
+      }),
+    );
+    if (!sent.ok) setProblem(sent.message);
+  }
+
+  const again = (label: string) => (
+    <Button disabled={ctx.busy} onClick={() => void refresh()}>
+      <RefreshCw size={15} aria-hidden />
+      {label}
+    </Button>
+  );
+
+  return (
+    <>
+      {refreshing === "WAITING" && (
+        <Callout
+          tone="blue"
+          role="status"
+          icon={<RefreshCw size={18} aria-hidden />}
+        >
+          {t.refreshWorking}
+        </Callout>
+      )}
+      {refreshing === "LATE" && (
+        <Callout
+          tone="amber"
+          icon={<RefreshCw size={18} aria-hidden />}
+          action={open ? again(strings.common.tryAgain) : undefined}
+        >
+          {t.refreshDidNotFinish}
+        </Callout>
+      )}
+      {refreshing === "NONE" && changed && open && (
+        <Callout
+          tone="amber"
+          icon={<TriangleAlert size={18} aria-hidden />}
+          title={t.callChangedTitle}
+          action={again(t.callMatchAgain)}
+        >
+          {fill(t.callChanged, {
+            ours: state.callVersion,
+            theirs: call.version,
+          })}
+        </Callout>
+      )}
+      <Problem message={problem} />
+    </>
+  );
+}
+
+const NEXT_TEXT: Record<NextThing["kind"], string> = {
+  DECIDE: t.next.decide,
+  WRITE_BRIEF: t.next.writeBrief,
+  CONFIRM_BRIEF: t.next.confirmBrief,
+  ANSWER_QUESTION: t.next.answerQuestion,
+  WRITE_ROW: t.next.writeRow,
+  CONFIRM_ROW: t.next.confirmRow,
+  FIX_BLOCKER: t.next.fixBlocker,
+  BUILD_PACKAGE: t.next.buildPackage,
+  RECORD_SUBMISSION: t.next.recordSubmission,
+  ANSWER_REQUEST: t.next.answerRequest,
+  CONFIRM_PROPOSED_RESULT: t.next.proposedResult,
+  WAIT_FOR_RESULT: t.next.waitForResult,
+  SET_KEEP_FILES: t.next.keepFiles,
+  NOTHING: "",
+};
+
+/** Where on the screen the next thing is. Null when there is nowhere to go. */
+function placeOf(next: NextThing): string | null {
+  switch (next.kind) {
+    case "WRITE_BRIEF":
+    case "CONFIRM_BRIEF":
+      return "gm-app-brief";
+    case "ANSWER_QUESTION":
+    case "WRITE_ROW":
+    case "CONFIRM_ROW":
+      return `gm-app-row-${next.rowId}`;
+    case "FIX_BLOCKER":
+      return next.rowId === null ? "gm-app-checks" : `gm-app-row-${next.rowId}`;
+    case "BUILD_PACKAGE":
+    case "RECORD_SUBMISSION":
+      return "gm-app-package";
+    case "ANSWER_REQUEST":
+    case "CONFIRM_PROPOSED_RESULT":
+    case "SET_KEEP_FILES":
+      return "gm-app-after";
+    case "DECIDE":
+    case "WAIT_FOR_RESULT":
+    case "NOTHING":
+      return null;
+  }
+}
+
+/** The one thing that waits for a person, with a way to get to it. */
+function NextStep({
+  next,
+  openCall,
+}: {
+  next: NextThing;
+  openCall: (() => void) | null;
+}) {
+  if (next.kind === "NOTHING") return null;
+  const place = placeOf(next);
+  const action =
+    next.kind === "DECIDE" && openCall !== null ? (
+      <Button kind="primary" onClick={openCall}>
+        {t.openCall}
+        <ArrowRight size={15} aria-hidden />
+      </Button>
+    ) : place !== null ? (
+      <Button kind="primary" onClick={() => jumpTo(place)}>
+        {t.goThere}
+        <ArrowRight size={15} aria-hidden />
+      </Button>
+    ) : undefined;
+  return (
+    <Callout tone="blue" title={t.next.heading} action={action}>
+      {NEXT_TEXT[next.kind]}
+    </Callout>
+  );
+}

@@ -1,0 +1,172 @@
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { ShieldAlert } from "lucide-react";
+import type { CompanyAward } from "../lib/companies.js";
+import { dayPart, isDayString, toMidnightUtc } from "../lib/dates.js";
+import { Button, Callout, Dialog } from "../ui/components.js";
+import { strings } from "../ui/strings.js";
+
+export type AwardFormValues = {
+  programme: string;
+  project: string;
+  awardedOn: string;
+  amount?: number;
+  currency?: string;
+  quote?: string;
+};
+
+type AwardDialogProps = {
+  existing?: CompanyAward;
+  externalError?: string;
+  onSave: (values: AwardFormValues) => void;
+  onClose: () => void;
+};
+
+/** Add or edit a past grant award for a company. */
+export function AwardDialog({
+  existing,
+  externalError,
+  onSave,
+  onClose,
+}: AwardDialogProps) {
+  const [programme, setProgramme] = useState(existing?.programme ?? "");
+  const [project, setProject] = useState(existing?.project ?? "");
+  const [awardedDay, setAwardedDay] = useState(
+    existing ? dayPart(existing.awardedOn) : "",
+  );
+  const [amountText, setAmountText] = useState(
+    existing?.amount != null ? String(existing.amount) : "",
+  );
+  const [currency, setCurrency] = useState(existing?.currency ?? "EUR");
+  const [quote, setQuote] = useState(existing?.source.quote ?? "");
+  const [formError, setFormError] = useState<string>();
+
+  const error = formError ?? externalError;
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setFormError(undefined);
+
+    const trimmedProgramme = programme.trim();
+    const trimmedProject = project.trim();
+    if (!trimmedProgramme || !trimmedProject || !isDayString(awardedDay)) {
+      setFormError(strings.company.awardRequired);
+      return;
+    }
+
+    let parsedAmount: number | undefined;
+    if (amountText.trim()) {
+      const n = Number(amountText);
+      if (!Number.isFinite(n) || n < 0) {
+        setFormError(strings.company.awardInvalidAmount);
+        return;
+      }
+      parsedAmount = n;
+    }
+
+    onSave({
+      programme: trimmedProgramme,
+      project: trimmedProject,
+      awardedOn: toMidnightUtc(awardedDay),
+      amount: parsedAmount,
+      currency: currency.trim() || undefined,
+      quote: quote.trim() || undefined,
+    });
+  }
+
+  return (
+    <Dialog
+      title={
+        existing
+          ? strings.company.editAwardTitle
+          : strings.company.addAwardTitle
+      }
+      close={onClose}
+    >
+      <form className="gm-stack" onSubmit={handleSubmit}>
+        {error && (
+          <Callout
+            tone="red"
+            role="alert"
+            icon={<ShieldAlert size={18} aria-hidden />}
+          >
+            {error}
+          </Callout>
+        )}
+
+        <label>
+          {strings.company.awardProgrammeLabel}
+          <input
+            type="text"
+            required
+            value={programme}
+            placeholder={strings.company.awardProgrammePlaceholder}
+            onChange={(e) => setProgramme(e.target.value)}
+          />
+        </label>
+
+        <label>
+          {strings.company.awardProjectLabel}
+          <input
+            type="text"
+            required
+            value={project}
+            placeholder={strings.company.awardProjectPlaceholder}
+            onChange={(e) => setProject(e.target.value)}
+          />
+        </label>
+
+        <label>
+          {strings.company.awardDateLabel}
+          <input
+            type="date"
+            required
+            value={awardedDay}
+            onChange={(e) => setAwardedDay(e.target.value)}
+          />
+        </label>
+
+        <div className="gm-grid-two">
+          <label>
+            {strings.company.awardAmountLabel}
+            <input
+              type="number"
+              min={0}
+              step="any"
+              inputMode="decimal"
+              value={amountText}
+              onChange={(e) => setAmountText(e.target.value)}
+            />
+          </label>
+
+          <label>
+            {strings.company.awardCurrencyLabel}
+            <input
+              type="text"
+              value={currency}
+              placeholder={strings.company.awardCurrencyPlaceholder}
+              onChange={(e) => setCurrency(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <label>
+          {strings.company.factQuoteLabel}
+          <textarea
+            rows={2}
+            value={quote}
+            placeholder={strings.company.factQuotePlaceholder}
+            onChange={(e) => setQuote(e.target.value)}
+          />
+        </label>
+
+        <div className="gm-actions">
+          <Button onClick={onClose}>{strings.common.cancel}</Button>
+          <Button type="submit" kind="primary">
+            {strings.common.save}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

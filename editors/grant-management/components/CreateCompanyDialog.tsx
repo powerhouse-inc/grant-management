@@ -1,0 +1,136 @@
+import { useState } from "react";
+import type { FormEvent } from "react";
+import {
+  addDocument,
+  addFolder,
+  dispatchActions,
+  usePHToast,
+  useRenownAuth,
+} from "@powerhousedao/reactor-browser";
+import { generateId } from "document-model";
+import { GrantCompany } from "document-models/grant-company";
+import { ShieldAlert } from "lucide-react";
+import { formatDispatchErrors } from "../lib/errors.js";
+import { Button, Callout, Dialog } from "../ui/components.js";
+import { strings } from "../ui/strings.js";
+
+type CreateCompanyDialogProps = {
+  driveId: string;
+  onCreated: (companyDocumentId: string) => void;
+  onClose: () => void;
+};
+
+/**
+ * Creates a company folder, a `grant-management/company` document inside it,
+ * and sets the company's initial NAME fact.
+ */
+export function CreateCompanyDialog({
+  driveId,
+  onCreated,
+  onClose,
+}: CreateCompanyDialogProps) {
+  const auth = useRenownAuth();
+  const toast = usePHToast();
+  const signedIn = Boolean(auth.address);
+
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(undefined);
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError(strings.company.companyNameRequired);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const folder = await addFolder(driveId, trimmed);
+      const companyNode = await addDocument(
+        driveId,
+        trimmed,
+        GrantCompany.documentModel.global.id,
+        folder.id,
+      );
+
+      let rejectedError: string | undefined;
+      await dispatchActions(
+        GrantCompany.actions.setFact({
+          id: generateId(),
+          key: "NAME",
+          value: trimmed,
+          source: {
+            kind: "PERSON",
+            seenAt: new Date().toISOString(),
+          },
+        }),
+        companyNode.id,
+        (errors) => {
+          rejectedError = formatDispatchErrors(errors, { signedIn });
+          setError(rejectedError);
+          toast?.(rejectedError, { type: "error" });
+        },
+        (_doc, { rejected }) => {
+          if (rejected.length === 0) {
+            toast?.(strings.settings.savedToast, { type: "success" });
+          }
+        },
+      );
+
+      if (!rejectedError) {
+        onCreated(companyNode.id);
+        onClose();
+      }
+    } catch (err) {
+      const message = formatDispatchErrors(
+        [err instanceof Error ? err : new Error(String(err))],
+        { signedIn },
+      );
+      setError(message);
+      toast?.(message, { type: "error" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog title={strings.company.createCompanyTitle} close={onClose}>
+      <form className="gm-stack" onSubmit={(e) => void handleSubmit(e)}>
+        {error && (
+          <Callout
+            tone="red"
+            role="alert"
+            icon={<ShieldAlert size={18} aria-hidden />}
+          >
+            {error}
+          </Callout>
+        )}
+
+        <p className="gm-note">{strings.company.createCompanyNote}</p>
+
+        <label>
+          {strings.company.companyNameLabel}
+          <input
+            type="text"
+            required
+            value={name}
+            placeholder={strings.company.companyNamePlaceholder}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+
+        <div className="gm-actions">
+          <Button onClick={onClose} disabled={saving}>
+            {strings.common.cancel}
+          </Button>
+          <Button type="submit" kind="primary" disabled={saving}>
+            {saving ? strings.common.saving : strings.company.createCompany}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

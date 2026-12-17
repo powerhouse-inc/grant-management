@@ -10,7 +10,12 @@ export default defineConfig({
       include: [
         "document-models/**/src/reducers/**",
         "document-models/**/v*/modules/**",
+        // The kit decides what is allowed and what a model may see, so it is held to the reducers' threshold.
+        "editors/grant-management/kit/**/*.ts",
+        // The jobs: every route to a model and every write a job makes.
+        "pieces/grants/lib/**/*.ts",
       ],
+      exclude: ["**/tests/**", "**/*.test.ts", "**/logo.ts"],
       thresholds: {
         lines: 95,
         branches: 95,
