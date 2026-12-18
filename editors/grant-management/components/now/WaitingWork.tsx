@@ -31,6 +31,7 @@ const STOPPED_TITLE: Record<JobRequestKind, string> = {
   ...strings.call.requestBlocked,
   FACTS: t.factsBlocked,
   FILE_READING: t.fileReadingBlocked,
+  WRITE_BACK: t.writeBackBlocked,
 };
 
 /** The requests a reason stops, each with a way to open it. */

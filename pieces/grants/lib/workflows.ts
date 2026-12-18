@@ -312,6 +312,16 @@ export const WORKFLOWS: PlannedWorkflow[] = [
     action: "review",
     prop: "applicationId",
   }),
+  onOperation({
+    key: "write-back",
+    name: "Grants: give back to the vault",
+    description:
+      "Sends what a person approved to give back to the knowledge vault after the funder's decision.",
+    documentType: TYPES.application,
+    operation: "APPROVE_WRITE_BACK",
+    action: "write-back",
+    prop: "applicationId",
+  }),
   {
     key: "remind",
     name: "Grants: remind",

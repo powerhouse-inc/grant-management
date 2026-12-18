@@ -132,6 +132,9 @@ const WHO: Record<DocumentType, Record<string, string>> = {
     SET_KEEP_FILES_UNTIL: "P",
     SET_LESSON: "P",
     REMOVE_LESSON: "P",
+    APPROVE_WRITE_BACK: "P",
+    RECORD_WRITE_BACK_SENT: "J",
+    RECORD_WRITE_BACK_FAILED: "J",
   },
   [TYPES.source]: {
     SET_SOURCE: "P",

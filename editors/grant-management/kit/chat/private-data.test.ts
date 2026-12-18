@@ -194,6 +194,63 @@ describe("hidePrivate", () => {
     expect(text).toContain('"id":"s-2","withheld"');
   });
 
+  it("withholds an answer given back to the vault whose row rests on a private file", () => {
+    const part = (fromId: string, text: string) => ({
+      kind: "ROW",
+      fromId,
+      heading: "1 Describe the work",
+      text,
+      byAi: false,
+    });
+    const view = {
+      id: "application-1",
+      documentType: "grant-management/application",
+      state: {
+        global: {
+          rows: [
+            {
+              id: "row-open",
+              statements: [
+                { id: "s-1", text: "We employ 12 people.", sources: [] },
+              ],
+            },
+            {
+              id: "row-secret",
+              statements: [
+                {
+                  id: "s-2",
+                  text: "Revenue was 2.4M.",
+                  sources: [
+                    { kind: "EVIDENCE", documentId: "ev-secret", seenAt: SEEN },
+                  ],
+                },
+              ],
+            },
+            "odd",
+          ],
+          writeBack: {
+            title: "Grant application: Harbour Grid Call",
+            parts: [
+              part("row-open", "We employ 12 people."),
+              part("row-secret", "Revenue was 2.4M."),
+              { kind: "LESSON", fromId: "lesson-1", text: "Ask early." },
+            ],
+          },
+        },
+      },
+    };
+    const text = JSON.stringify(hidePrivate(view, PRIVACY));
+    expect(text).toContain("12 people");
+    expect(text).toContain("Ask early");
+    expect(text).not.toContain("2.4M");
+    // A write-back without parts, and an application without one, pass as they are.
+    const bare = {
+      ...view,
+      state: { global: { rows: "none", writeBack: { title: "x" } } },
+    };
+    expect(hidePrivate(bare, PRIVACY)).toEqual(bare);
+  });
+
   it("takes the quote off a private source that stands alone", () => {
     expect(
       hidePrivate(
@@ -327,6 +384,34 @@ describe("hidePrivateHistory", () => {
       PRIVACY,
     );
     expect(JSON.stringify(out)).not.toContain("2.4M");
+  });
+
+  it("withholds the answers an approval gave back, which carry no sources", () => {
+    const out = JSON.stringify(
+      hidePrivateHistory(
+        {
+          documentId: "application-1",
+          kind: "application",
+          history: [
+            {
+              change: "APPROVE_WRITE_BACK",
+              details: {
+                title: "Grant application: Harbour Grid Call",
+                parts: [
+                  { kind: "ROW", fromId: "row-1", text: "Revenue was 2.4M." },
+                  { kind: "LESSON", fromId: "lesson-1", text: "Ask early." },
+                ],
+              },
+            },
+            { change: "APPROVE_WRITE_BACK", details: "odd" },
+          ],
+        },
+        PRIVACY,
+      ),
+    );
+    expect(out).not.toContain("2.4M");
+    expect(out).toContain("Ask early");
+    expect(out).toContain("Harbour Grid Call");
   });
 
   it("passes a value that is not a history through the record rules", () => {

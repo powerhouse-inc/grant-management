@@ -450,6 +450,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
             blocking={blocking}
             scan={scan}
             suggesting={settings.suggesting}
+            hasVault={settings.vaultDriveId != null}
             address={auth.address}
             actor={actor}
             go={go}

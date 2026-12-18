@@ -1888,6 +1888,9 @@ export async function seedWorkflows(options) {
     log(
       `[grants-workflows] Clean up reports deleted personal files for an admin to erase. To let it ask the server instead, set "Erasure address"${s.erasureUrl !== "" ? ` (${s.erasureUrl})` : ""} and "Erasure key" together in the "${GRANTS_CONNECTION_NAME}" connection in Workflow Studio: the connection is refused with the address and no key.`,
     );
+    log(
+      `[grants-workflows] Give back to the vault sends nothing until "Vault intake: address" and "Vault intake: key" are set together in the "${GRANTS_CONNECTION_NAME}" connection in Workflow Studio: the vault's address and a key that may add sources to it.`,
+    );
   }
   // A check stores each connection's status on it, so Grant Management's top
   // bar can say what still has to be filled in instead of "ready". A

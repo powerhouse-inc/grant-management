@@ -202,6 +202,49 @@ describe("Draft", () => {
     ]);
   });
 
+  it("tells the model which application a write-back note came from and how it fared", async () => {
+    const w = asked();
+    w.act(
+      "settings",
+      asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
+      asAlice(SETTINGS.approveTopic({ topic: "grants" })),
+    );
+    const source =
+      "Grant application: Harbour Batteries 2026 by Northwind Storage d.o.o., not funded, decided 2026-06-30";
+    w.notes = [
+      {
+        id: "n-back",
+        title: "Reviewers wanted measured savings",
+        topics: ["grants"],
+        text: "The reviewers asked for savings measured over a full year.",
+        from: source,
+      },
+    ];
+    let seen = "";
+    w.reply((request) => {
+      seen = request.user;
+      return JSON.stringify({
+        statements: [
+          {
+            text: "We measure the savings over a full year.",
+            from: "note:n-back",
+            page: 1,
+            words: "savings measured over a full year",
+          },
+        ],
+        files: [],
+      });
+    }, answerB);
+    await draft(w.ports, "application");
+    expect(seen).toContain(
+      `label="Reviewers wanted measured savings (from ${source})"`,
+    );
+    expect(rowOf(w, ROWS.A).statements[0].sources[0]).toMatchObject({
+      kind: "VAULT",
+      documentId: "n-back",
+    });
+  });
+
   it("asks one question when the material doesn't answer, the model's or its own", async () => {
     const w = asked().reply(
       {

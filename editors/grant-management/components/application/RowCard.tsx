@@ -1,4 +1,5 @@
 import { vaultNoteLabel } from "../../lib/vault-notes.js";
+import { VaultCitationName } from "../vault/VaultLink.js";
 import { useVaultNotes } from "../data/useVaultNotes.js";
 import { useState } from "react";
 import { generateId } from "document-model";
@@ -125,33 +126,49 @@ function StatementSources({
           .join(" · ")}
       </summary>
       <div className="gm-stack-sm">
-        {citations.map((each, index) => (
-          <figure key={index} className="gm-citation">
-            <figcaption className="gm-between gm-citation-head">
-              <span className="gm-row gm-wrap-row">
-                <Quote size={14} aria-hidden />
-                <strong>{sourceKinds[each.kind]}</strong>
-                {each.name !== null && <span>{each.name}</span>}
-                {each.page !== null && (
-                  <span className="gm-note">
-                    {strings.common.pageLabel} {each.page}
-                  </span>
-                )}
-              </span>
-              <span className="gm-row gm-wrap-row gm-citation-meta">
-                <span className="gm-note">
-                  {strings.common.seenOn} {formatDayHere(each.seenAt)}
+        {citations.map((each, index) => {
+          const vaultId = statement.sources[index]?.documentId;
+          const note =
+            each.kind === "VAULT" && vaultId
+              ? vaultNotes.get(vaultId)
+              : undefined;
+          return (
+            <figure key={index} className="gm-citation">
+              <figcaption className="gm-between gm-citation-head">
+                <span className="gm-row gm-wrap-row">
+                  <Quote size={14} aria-hidden />
+                  <strong>{sourceKinds[each.kind]}</strong>
+                  {note !== undefined && vaultId ? (
+                    <VaultCitationName documentId={vaultId} note={note} />
+                  ) : (
+                    each.name !== null && <span>{each.name}</span>
+                  )}
+                  {each.page !== null && (
+                    <span className="gm-note">
+                      {strings.common.pageLabel} {each.page}
+                    </span>
+                  )}
                 </span>
-                {each.url !== null && (
-                  <a href={each.url} target="_blank" rel="noreferrer noopener">
-                    <ExternalLink size={14} aria-hidden /> {t.statementOpenLink}
-                  </a>
-                )}
-              </span>
-            </figcaption>
-            {each.quote !== null && <blockquote>“{each.quote}”</blockquote>}
-          </figure>
-        ))}
+                <span className="gm-row gm-wrap-row gm-citation-meta">
+                  <span className="gm-note">
+                    {strings.common.seenOn} {formatDayHere(each.seenAt)}
+                  </span>
+                  {each.url !== null && (
+                    <a
+                      href={each.url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      <ExternalLink size={14} aria-hidden />{" "}
+                      {t.statementOpenLink}
+                    </a>
+                  )}
+                </span>
+              </figcaption>
+              {each.quote !== null && <blockquote>“{each.quote}”</blockquote>}
+            </figure>
+          );
+        })}
       </div>
     </details>
   );

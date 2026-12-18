@@ -251,6 +251,7 @@ describe("the ports of a step", () => {
       "refresh",
       "undos",
       "vault",
+      "vaultIntake",
       "web",
       "writer",
     ]);
@@ -265,6 +266,50 @@ describe("the ports of a step", () => {
     );
     expect(ports.ids.next()).not.toBe(ports.ids.next());
     expect(await ports.writer.execute("company-1", [])).toEqual([]);
+    // Without an intake address and key, nothing goes to the vault.
+    expect(
+      await ports.vaultIntake.add({
+        driveId: "vault",
+        title: "t",
+        content: "c",
+        description: "d",
+        author: null,
+        publishedAt: "2027-03-01T06:00:00.000Z",
+      }),
+    ).toMatchObject({ ok: false, why: "NOT_SET_UP" });
+  });
+
+  it("sends a write-back to the intake the connection names", async () => {
+    const { fetch, sent } = net(
+      { status: 200, body: JSON.stringify({ id: "folder-1" }) },
+      {
+        status: 201,
+        body: JSON.stringify({ id: "source-1", readBack: "confirmed" }),
+      },
+    );
+    const step = context({
+      vaultIntakeUrl: "https://switchboard.northwind.example",
+      vaultIntakeKey: "intake-key",
+    });
+    const ports = portsFor(step, {
+      fetch,
+      lookup: () => Promise.resolve(["93.184.216.34"]),
+    });
+    expect(
+      await ports.vaultIntake.add({
+        driveId: "vault",
+        title: "t",
+        content: "c",
+        description: "d",
+        author: null,
+        publishedAt: "2027-03-01T06:00:00.000Z",
+      }),
+    ).toEqual({ ok: true, sourceId: "source-1", confirmed: true });
+    expect(sent.map((each) => each.url)).toEqual([
+      "https://switchboard.northwind.example/api/@powerhousedao/knowledge-note/sources/folders",
+      "https://switchboard.northwind.example/api/@powerhousedao/knowledge-note/sources",
+    ]);
+    expect(sent[1].headers.Authorization).toBe("Bearer intake-key");
   });
 
   it("reads a web page with the kit's own HTML reader, in the page's charset", async () => {

@@ -7,6 +7,15 @@ import { pagesPort } from "../adapters/pages.js";
 import { undosPort } from "../adapters/undos.js";
 import { searchVariants, vaultPort } from "../adapters/vault-graphql.js";
 import {
+  FOLDER_NAME,
+  FOLDER_PATH,
+  INTAKE_METHOD,
+  INTAKE_PATH,
+  INTAKE_TOOL,
+  SOURCE_TYPE,
+  vaultIntakePort,
+} from "../adapters/vault-intake-http.js";
+import {
   MAX_FILE_BYTES,
   MAX_PAGE_BYTES,
   multipart,
@@ -333,6 +342,13 @@ describe("the connection", () => {
         erasureUrl: " ",
       }),
     ).toBeNull();
+    expect(
+      problemWith({
+        ...CONNECTION,
+        vaultIntakeUrl: "https://switchboard.northwind.example",
+        vaultIntakeKey: "intake-key",
+      }),
+    ).toBeNull();
   });
 
   it.each([
@@ -386,6 +402,18 @@ describe("the connection", () => {
     [
       { erasureUrl: "https://switchboard.northwind.example/graphql" },
       "Give an admin's key with the erasure address. The server lets only an admin erase.",
+    ],
+    [
+      { vaultIntakeUrl: "switchboard", vaultIntakeKey: "k" },
+      "The vault intake address must start with http or https.",
+    ],
+    [
+      { vaultIntakeUrl: "https://switchboard.northwind.example" },
+      "Give the vault intake address and its key together, or leave both empty.",
+    ],
+    [
+      { vaultIntakeKey: "intake-key" },
+      "Give the vault intake address and its key together, or leave both empty.",
     ],
     [{ modelKey: "  " }, MODEL_KEY_MISSING],
     [{ modelKey: PLACEHOLDER_MODEL_KEY }, MODEL_KEY_MISSING],
@@ -610,6 +638,44 @@ describe("the vault adapter", () => {
       "n1: knowledgeGraphNodeByDocumentId(driveId: $driveId, documentId: $n1)",
     );
     expect(body.query).not.toContain("mutation");
+  });
+
+  it("reads the source each note was derived from, such as a write-back", async () => {
+    const { fetch, sent } = net({
+      body: JSON.stringify({
+        data: {
+          n0: node("from-back"),
+          l0: [
+            { linkType: "RELATES_TO", targetTitle: "Another note" },
+            {
+              linkType: "DERIVED_FROM",
+              targetTitle:
+                " Grant application: Open Tools Round 3 by Northwind Labs, funded, decided 2026-05-04 ",
+            },
+          ],
+          n1: node("plain"),
+          l1: [{ linkType: "DERIVED_FROM", targetTitle: "  " }],
+          n2: node("no-links"),
+          l2: null,
+        },
+      }),
+    });
+    const notes = await vaultPort(
+      { url: "https://vault.example/graphql" },
+      fetch,
+    ).notes("vault", ["from-back", "plain", "no-links"]);
+    expect(notes.map((note) => [note.id, note.from])).toEqual([
+      [
+        "from-back",
+        "Grant application: Open Tools Round 3 by Northwind Labs, funded, decided 2026-05-04",
+      ],
+      ["plain", null],
+      ["no-links", null],
+    ]);
+    const body = JSON.parse(sent[0].body ?? "{}") as { query: string };
+    expect(body.query).toContain(
+      "l2: knowledgeGraphForwardLinks(driveId: $driveId, documentId: $n2) { linkType targetTitle }",
+    );
   });
 
   it("finds nothing without a vault address or without words, and asks nobody", async () => {
@@ -1169,6 +1235,181 @@ describe("the erasure adapter", () => {
     await expect(
       erasurePort(server, net(new Error("fetch failed")).fetch).request("e"),
     ).rejects.toThrow("fetch failed");
+  });
+});
+
+describe("the vault intake adapter", () => {
+  const access = {
+    url: "https://switchboard.northwind.example/graphql",
+    key: "intake-key",
+  };
+  const source = {
+    driveId: "vault-drive",
+    title: "Grant application: Storage pilots, funded",
+    content: "Outcome: funded",
+    description: "What a person approved to give back.",
+    author: "Northwind Energy",
+    publishedAt: "2027-03-01T06:00:00.000Z",
+  };
+  const folderMade = {
+    status: 200,
+    body: JSON.stringify({ id: "folder-1", name: FOLDER_NAME, created: true }),
+  };
+  // The folder first, then the source.
+  const answered = (status: number, body: object | string) =>
+    net(folderMade, {
+      status,
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+
+  it("adds one source through the vault's own route, with the key", async () => {
+    const { fetch, sent } = answered(201, {
+      id: "source-1",
+      readBack: "confirmed",
+      status: "EXTRACTING",
+    });
+    expect(await vaultIntakePort(access, fetch).add(source)).toEqual({
+      ok: true,
+      sourceId: "source-1",
+      confirmed: true,
+    });
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toMatchObject({
+      url: `https://switchboard.northwind.example${FOLDER_PATH}`,
+      method: "POST",
+    });
+    expect(JSON.parse(sent[0].body ?? "{}")).toEqual({
+      drive: "vault-drive",
+      name: "Grant applications",
+    });
+    expect(sent[1]).toMatchObject({
+      url: `https://switchboard.northwind.example${INTAKE_PATH}`,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer intake-key",
+      },
+    });
+    // Queued, so the vault's own pipeline makes the notes; never notes from here.
+    expect(JSON.parse(sent[1].body ?? "{}")).toEqual({
+      drive: "vault-drive",
+      title: source.title,
+      content: source.content,
+      sourceType: SOURCE_TYPE,
+      description: source.description,
+      author: "Northwind Energy",
+      publishedAt: "2027-03-01T06:00:00.000Z",
+      method: INTAKE_METHOD,
+      tool: INTAKE_TOOL,
+      queue: true,
+      parentFolder: "folder-1",
+    });
+    expect(SOURCE_TYPE).toBe("DOCUMENTATION");
+    expect(INTAKE_TOOL).toBe("@powerhousedao/grant-management");
+  });
+
+  it.each([
+    ["refused", { status: 400, body: '{"error":"FOLDER_UNRESOLVED"}' }],
+    ["unreadable", { status: 200, body: "not json" }],
+    ["unreachable", new Error("fetch failed")],
+  ] as const)(
+    "still sends the source, without a folder, when the folder is %s",
+    async (_, folder) => {
+      const { fetch, sent } = net(folder, {
+        status: 201,
+        body: JSON.stringify({ id: "source-3", readBack: "confirmed" }),
+      });
+      expect(
+        await vaultIntakePort(access, fetch).add({ ...source, author: null }),
+      ).toEqual({ ok: true, sourceId: "source-3", confirmed: true });
+      const body = JSON.parse(sent[1]?.body ?? "{}") as Record<string, unknown>;
+      expect(body).not.toHaveProperty("parentFolder");
+      expect(body).not.toHaveProperty("author");
+      expect(body.queue).toBe(true);
+    },
+  );
+
+  it("takes a source the vault wrote but couldn't read back, with its id", async () => {
+    const { fetch } = answered(201, {
+      id: "source-2",
+      readBack: "unconfirmed",
+    });
+    expect(await vaultIntakePort(access, fetch).add(source)).toEqual({
+      ok: true,
+      sourceId: "source-2",
+      confirmed: false,
+    });
+  });
+
+  it.each([
+    [
+      400,
+      { error: "title is required", code: "BAD_REQUEST" },
+      "REFUSED",
+      "title is required",
+    ],
+    [
+      401,
+      { error: "A verified bearer is required" },
+      "NO_ACCESS",
+      "A verified bearer is required",
+    ],
+    [
+      403,
+      { error: "No write access to vault-drive" },
+      "NO_ACCESS",
+      "No write access to vault-drive",
+    ],
+    [
+      502,
+      { error: "Creating the source failed" },
+      "FAILED",
+      "Creating the source failed",
+    ],
+    [500, "Internal", "FAILED", null],
+  ] as const)(
+    "says why the vault answered %i",
+    async (status, body, why, message) => {
+      const { fetch } = answered(status, body);
+      expect(await vaultIntakePort(access, fetch).add(source)).toEqual({
+        ok: false,
+        why,
+        status,
+        message,
+      });
+    },
+  );
+
+  it("says so when the answer names no source", async () => {
+    const { fetch } = answered(201, "not json");
+    expect(await vaultIntakePort(access, fetch).add(source)).toMatchObject({
+      ok: false,
+      why: "FAILED",
+      status: 201,
+    });
+  });
+
+  it("says the vault couldn't be reached when the request fails", async () => {
+    const { fetch } = net(new Error("fetch failed"), new Error("fetch failed"));
+    expect(await vaultIntakePort(access, fetch).add(source)).toEqual({
+      ok: false,
+      why: "UNREACHABLE",
+      status: null,
+      message: null,
+    });
+  });
+
+  it.each([
+    [{ url: "https://switchboard.northwind.example", key: " " }],
+    [{ url: "switchboard", key: "k" }],
+    [{ url: null, key: null }],
+  ])("asks nobody without an address and a key: %j", async (given) => {
+    const { fetch, sent } = net();
+    expect(await vaultIntakePort(given, fetch).add(source)).toMatchObject({
+      ok: false,
+      why: "NOT_SET_UP",
+    });
+    expect(sent).toEqual([]);
   });
 });
 

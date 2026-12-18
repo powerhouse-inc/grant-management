@@ -57,7 +57,11 @@ A grant a company has received. A past award can rule a call out.
 _Avoid_: Win, funding
 
 **Knowledge vault**:
-The team's shared notes, read and never changed. AI reads a note only when every one of its topics is approved.
+The team's shared notes. The jobs read it, and add to it only a write-back a person approved. AI reads a note only when every one of its topics is approved.
+
+**Write-back**:
+What a decided application gives back to the vault as one source, once a person approves it: confirmed answers, the confirmed brief, the decision and the lessons, never files, the budget or anything private. Its title says how the application fared.
+_Avoid_: Export, sync
 
 **Approved topic**:
 A vault topic a decider has opened to AI.

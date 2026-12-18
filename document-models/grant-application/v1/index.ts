@@ -8,6 +8,7 @@ import { grantApplicationAfter } from "./modules/after.js";
 import { grantApplicationBrief } from "./modules/brief.js";
 import { grantApplicationBudget } from "./modules/budget.js";
 import { grantApplicationChecking } from "./modules/checking.js";
+import { grantApplicationGiveBack } from "./modules/give-back.js";
 import { grantApplicationJudging } from "./modules/judging.js";
 import { grantApplicationRows } from "./modules/rows.js";
 import { grantApplicationSending } from "./modules/sending.js";
@@ -23,5 +24,6 @@ export const grantApplicationV1 = grantApplicationModel.version({
     grantApplicationChecking,
     grantApplicationSending,
     grantApplicationAfter,
+    grantApplicationGiveBack,
   ],
 });

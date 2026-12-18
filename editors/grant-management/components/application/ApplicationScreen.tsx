@@ -89,6 +89,7 @@ import {
   useEditorRecord,
 } from "../data/driveData.js";
 import { AfterPanel } from "./AfterPanel.js";
+import { WriteBackPanel } from "./WriteBackPanel.js";
 import { ApplicationSections } from "./ApplicationSections.js";
 import { AiUses } from "./AiUses.js";
 import { BriefPanel } from "./BriefPanel.js";
@@ -110,6 +111,8 @@ const t = strings.application;
 const CLOCK_MS = 60_000;
 /** How often the call is asked for again, so a change to it shows without a reload. */
 const CALL_REFRESH_MS = 120_000;
+/** The settings keep nothing from models until they are read. */
+const NOTHING_KEPT: readonly never[] = [];
 
 type Props = {
   driveId: string;
@@ -229,6 +232,8 @@ function ApplicationView({
     const ours = companies.find(
       (each) => each.company.header.id === state.companyId,
     );
+    const settings =
+      all.find(GrantSettings.utils.isDocumentOfType)?.state.global ?? null;
     const earlierBriefs: EarlierBrief[] = all
       .filter(GrantApplication.utils.isDocumentOfType)
       .flatMap((each) => {
@@ -251,9 +256,10 @@ function ApplicationView({
                 primaryFactForKey(ours.company.state.global.facts, "SIZE")
                   ?.value ?? null,
             },
-      people:
-        all.find(GrantSettings.utils.isDocumentOfType)?.state.global.people ??
-        [],
+      people: settings?.people ?? [],
+      // A write-back goes only to the vault the settings name (ADR 0043).
+      hasVault: settings?.vaultDriveId != null,
+      keptFromModels: settings?.keptFromModels ?? NOTHING_KEPT,
       earlierBriefs,
     };
   }, [documents, nodes, state.companyId, applicationId]);
@@ -554,6 +560,14 @@ function ApplicationView({
           {showChecks && <ChecksPanel ctx={ctx} packages={packages} />}
           {showPackage && <PackagePanel ctx={ctx} packages={packages} />}
           {showAfter && <AfterPanel ctx={ctx} />}
+          {stage === "DECIDED" || state.writeBack != null ? (
+            <WriteBackPanel
+              ctx={ctx}
+              hasVault={drive.hasVault}
+              companyName={drive.companyName}
+              keptFromModels={drive.keptFromModels}
+            />
+          ) : null}
           {showLessonsOnly && <AfterPanel ctx={ctx} lessonsOnly />}
           {(stage === "CONSIDERING" || stage === "NO_GO") && (
             <DeleteApplication ctx={ctx} title={title} onDeleted={onBack} />

@@ -18,6 +18,7 @@ import { grantsSuggestAction } from "../actions/suggest.js";
 import { grantsWatchOpenCallsAction } from "../actions/watch-open-calls.js";
 import { grantsWatchSourceAction } from "../actions/watch-source.js";
 import { grantsWatchSourcesAction } from "../actions/watch-sources.js";
+import { grantsWriteBackAction } from "../actions/write-back.js";
 import { grantsAuth } from "../auth.js";
 import { TYPES } from "../documents.js";
 import { portsFor, type StepContext, type WiredPorts } from "../wire.js";
@@ -102,6 +103,7 @@ describe("the grants piece", () => {
       "draft",
       "review",
       "results",
+      "write-back",
       "remind",
       "clean-up",
     ]);
@@ -150,6 +152,8 @@ describe("the grants piece", () => {
       results: ["write", 600, 3],
       "clean-up": ["write", 600, 3],
       remind: ["write", 600, 3],
+      // Asks no model, but a second try could give the vault the same source twice.
+      "write-back": ["write", 300, 1],
     });
   });
 
@@ -283,6 +287,18 @@ describe("the actions run their jobs on the step's ports", () => {
       asked: ["call"],
       failed: [],
     });
+  });
+
+  it("write-back", async () => {
+    const w = scene();
+    wired(w);
+    const context = createMockActionContext<typeof grantsWriteBackAction.props>(
+      { propsValue: { applicationId: "application" } },
+    );
+    expect(await grantsWriteBackAction.run(step(context))).toEqual({
+      skipped: "NOT_ASKED",
+    });
+    expect(w.intake).toEqual([]);
   });
 
   it("refresh-application, draft and review", async () => {

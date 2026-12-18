@@ -94,6 +94,7 @@ The [Grant Management icon](app-icon.svg) is a 512 &times; 512 tile with 68-unit
 - **Confirmed vs unconfirmed.** Every unconfirmed reading, proposed fact, AI draft and unconfirmed result uses the dashed warm style (`.gm-unconfirmed`). Confirmed records sit on a solid border and clean surface.
 - **Deadlines.** Show both the funder's time zone and our time zone (`Funder time` and `Our time`). When a call gives only a date, show `time not given`. When a call is rolling, show `no deadline`.
 - **AI rules and permanence.** When a funder bans AI, hide AI drafting and AI review actions and show a reminder beside every text field. An AI-written statement stays marked `Written by AI` even after a person edits it.
+- **Vault links.** A vault note or source is a link with the book icon that opens the vault app in this window (Connect's navigation), never a new tab; a modified click is the browser's. Without a vault its title stays plain text.
 - **Sources and limits.** Failed or empty sources stay visible on Now and Settings with when they last worked; they never show as "no new calls". Show the monthly AI spend in euros (starting cap €100), not percentages.
 - **Privacy defaults.** New evidence files default to `Confidential`. Selecting `Not confidential` opens an explicit confirmation step before accepting the change.
 - **No undo.** Never render undo buttons or call `write.undo`. Record reasons for decisions, turned-down suggestions, missed grants and dismissed findings. If an operation is undone outside Grant Management in revision history, flag it on Now.

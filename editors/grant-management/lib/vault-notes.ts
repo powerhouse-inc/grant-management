@@ -10,6 +10,8 @@ export type VaultNoteName = {
   title: string;
   /** The title of the vault source the note was derived from, when there is one. */
   from: string | null;
+  /** That source's id, so it can be opened. */
+  fromId: string | null;
 };
 
 /** One query for the notes `ids`, each with its title and its DERIVED_FROM link. */
@@ -17,7 +19,7 @@ export function vaultNotesQuery(ids: readonly string[]): string {
   const parts = ids.map(
     (_, index) =>
       `n${index}: knowledgeGraphNodeByDocumentId(driveId: $driveId, documentId: $id${index}) { title }
-  l${index}: knowledgeGraphForwardLinks(driveId: $driveId, documentId: $id${index}) { linkType targetTitle }`,
+  l${index}: knowledgeGraphForwardLinks(driveId: $driveId, documentId: $id${index}) { linkType targetDocumentId targetTitle }`,
   );
   const variables = ids.map((_, index) => `$id${index}: String!`).join(", ");
   return `query GrantsVaultNotes($driveId: ID!, ${variables}) {\n  ${parts.join("\n  ")}\n}`;
@@ -50,14 +52,21 @@ export function vaultNoteNames(
     const title = text(node?.title);
     if (title === null) return;
     const links = Array.isArray(data[`l${index}`])
-      ? (data[`l${index}`] as { linkType?: unknown; targetTitle?: unknown }[])
+      ? (data[`l${index}`] as {
+          linkType?: unknown;
+          targetDocumentId?: unknown;
+          targetTitle?: unknown;
+        }[])
       : [];
-    const from =
-      links
-        .filter((link) => link.linkType === "DERIVED_FROM")
-        .map((link) => text(link.targetTitle))
-        .find((each) => each !== null) ?? null;
-    names.set(id, { title, from });
+    const source = links.find(
+      (link) =>
+        link.linkType === "DERIVED_FROM" && text(link.targetTitle) !== null,
+    );
+    names.set(id, {
+      title,
+      from: text(source?.targetTitle),
+      fromId: text(source?.targetDocumentId),
+    });
   });
   return names;
 }

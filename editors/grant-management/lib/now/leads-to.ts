@@ -86,6 +86,7 @@ export function leadsTo(
     case "FUNDER_REQUEST":
     case "PROPOSED_RESULT":
     case "REVIEW_STOPPED":
+    case "WRITE_BACK_FAILED":
     case "CONTRACT_DATE_NEEDED":
     case "QUESTION":
       return onApplication(item);
@@ -106,7 +107,11 @@ export function leadsTo(
     case "REQUEST_NOT_FINISHED":
       // Checking the conditions again is asked for on the call.
       if (item.what === "REFRESH") return onCall(item) ?? onApplication(item);
-      if (item.what === "DRAFT" || item.what === "REVIEW")
+      if (
+        item.what === "DRAFT" ||
+        item.what === "REVIEW" ||
+        item.what === "WRITE_BACK"
+      )
         return onApplication(item);
       return onDocument(item, context);
     case "SOURCE_FAILED":

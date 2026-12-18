@@ -235,7 +235,11 @@ async function load(
         settings,
       );
       if (!allowed.allowed) return { refused: `${key}: ${allowed.why}` };
-      blocks.push({ key, label: note.title, pages: [note.text], firstPage: 1 });
+      // A note's source says where it came from: a write-back's title says
+      // which application it was and how the funder decided (ADR 0043).
+      const label =
+        note.from == null ? note.title : `${note.title} (from ${note.from})`;
+      blocks.push({ key, label, pages: [note.text], firstPage: 1 });
     } else if (each.kind === "CALL_FILE") {
       if (settings.keptFromModels.some((k) => k.documentId === each.callId)) {
         return { refused: `${key}: KEPT_FROM_MODELS` };

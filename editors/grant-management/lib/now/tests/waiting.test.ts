@@ -206,6 +206,67 @@ describe("the requests Now shows itself", () => {
   });
 });
 
+describe("a write-back waiting to be sent", () => {
+  const decided = application("app-1", {
+    stage: "DECIDED",
+    writeBackAskedAt: minutesAgo(3),
+  });
+
+  it("shows on a decided application, and opens the application", () => {
+    const [waiting] = waitingRequests(
+      { calls: [call("call-1")], applications: [decided] },
+      NOTHING_BLOCKS,
+      NOW,
+    );
+    expect(waiting).toMatchObject({
+      key: "app-1:WRITE_BACK",
+      kind: "WRITE_BACK",
+      state: "RUNNING",
+      title: "Harbour Fund call-1",
+      block: null,
+    });
+    expect(routeOf(waiting)).toStrictEqual({
+      screen: "application",
+      applicationId: "app-1",
+    });
+  });
+
+  it("is left out when the drive has no vault, since no job sends it", () => {
+    expect(
+      waitingRequests(
+        { calls: [], applications: [decided], hasVault: false },
+        NOTHING_BLOCKS,
+        NOW,
+      ),
+    ).toEqual([]);
+  });
+
+  it("says when its workflow is missing, and needs no model", () => {
+    const missing: Blocking = {
+      ...NOTHING_BLOCKS,
+      runtime: "RUNNING",
+      items: [
+        item("JOBS_NOT_SET_UP", { text: "Grants: give back to the vault" }),
+        item("AI_NOT_WORKING", { what: "KEY_REFUSED" }),
+      ],
+    };
+    const [waiting] = waitingRequests(
+      { calls: [], applications: [decided] },
+      missing,
+      NOW,
+    );
+    expect(waiting.block).toMatchObject({
+      kind: "ITEM",
+      item: { kind: "JOBS_NOT_SET_UP" },
+    });
+    const refused: Blocking = { ...missing, items: [missing.items[1]] };
+    expect(
+      waitingRequests({ calls: [], applications: [decided] }, refused, NOW)[0]
+        .block,
+    ).toBeNull();
+  });
+});
+
 describe("the requests asked on the Company screen", () => {
   it("shows a company's facts and an evidence file's reading, hiding a personal file's title", () => {
     const waiting = waitingRequests(

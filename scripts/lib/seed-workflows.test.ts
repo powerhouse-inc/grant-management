@@ -1302,13 +1302,13 @@ describe("seedWorkflows", () => {
     );
   });
 
-  it("creates three connections and publishes all 10 workflows, switched on, in order", async () => {
+  it("creates three connections and publishes all 11 workflows, switched on, in order", async () => {
     const { executed, secrets, doc } = fakeSwitchboard();
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("created");
     expect(result.createdWorkflows).toEqual(WORKFLOWS.map((plan) => plan.key));
-    expect(Object.keys(result.workflows ?? {})).toHaveLength(10);
+    expect(Object.keys(result.workflows ?? {})).toHaveLength(11);
 
     expect(secrets).toEqual([
       {
@@ -2061,7 +2061,7 @@ describe("seedWorkflows", () => {
     );
     const result = await seedWorkflows({ ...base(), env: OPEN });
     expect(result.outcome).toBe("created");
-    expect(result.createdWorkflows).toHaveLength(10);
+    expect(result.createdWorkflows).toHaveLength(11);
     expect(result.grantsConnectionId).toBe("conn-grants");
     expect(secrets).toEqual([]);
     expect(executed.some((e) => e.id.startsWith("conn-"))).toBe(false);
@@ -2156,7 +2156,7 @@ describe("seedWorkflows", () => {
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("created");
-    expect(result.createdWorkflows).toHaveLength(9);
+    expect(result.createdWorkflows).toHaveLength(10);
     expect(result.workflows?.remind).toBeUndefined();
     expect(JSON.stringify(executed)).not.toContain("Grants: remind");
     expect(logText(log)).toContain(PIECES.smtp);

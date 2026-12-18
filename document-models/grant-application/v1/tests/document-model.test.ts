@@ -88,6 +88,8 @@ describe("Grant Application v1", () => {
       draftAskedAt: null,
       reviewAskedAt: null,
       reviewStopped: null,
+      writeBack: null,
+      writeBackAskedAt: null,
     });
   });
 });
@@ -427,6 +429,15 @@ const personOnly: [string, AnyAction][] = [
   ["setKeepFilesUntil", actions.setKeepFilesUntil({ date: at(30) })],
   ["setLesson", actions.setLesson({ id: "lesson-1", text: "Start earlier." })],
   ["removeLesson", actions.removeLesson({ id: "lesson-1" })],
+  [
+    "approveWriteBack",
+    actions.approveWriteBack({
+      title: "Earlier call: funded",
+      header: "Outcome: funded",
+      parts: [{ kind: "DECISION", heading: "Decision", text: "Funded." }],
+      at: at(31),
+    }),
+  ],
 ];
 
 /** Operations only a person who may decide does. */
@@ -463,6 +474,8 @@ const forJobs = [
   "finishReview",
   "logAiUse",
   "proposeResult",
+  "recordWriteBackSent",
+  "recordWriteBackFailed",
 ];
 
 const platform = [
@@ -487,7 +500,7 @@ describe("Only a person can make a person's decision", () => {
       (name) => !platform.includes(name),
     );
     expect([...sorted].sort()).toStrictEqual(declared.sort());
-    expect(declared).toHaveLength(51);
+    expect(declared).toHaveLength(54);
   });
 
   describe.each([...personOnly, ...deciderOnly])("%s", (_name, action) => {

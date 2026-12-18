@@ -205,6 +205,7 @@ export const strings = {
     seenOn: "Seen",
     pageLabel: "Page",
     vaultFrom: "from",
+    opensInVault: "opens in the vault",
     funderTime: "Funder time",
     bothTime: "Funder time and ours",
     timeZone: "Time zone",
@@ -243,6 +244,25 @@ export const strings = {
     expiresToday: "Expires today",
     expiredYesterday: "Expired yesterday",
     expiredDaysAgo: "Expired {n} days ago",
+  },
+  // What the knowledge vault made of what we gave it, and links that open it.
+  vault: {
+    heading: "In the vault",
+    opensHere:
+      "Opens in the vault app in this window. Back brings you here again.",
+    sourceKind: "Source",
+    notesOne: "The vault made one note from it.",
+    notesMany: "The vault made {count} notes from it.",
+    notesSome:
+      "The vault made {count} notes from it. The first {shown} are here; the source shows them all.",
+    noNotesYet:
+      "No notes yet. The vault makes them once its pipeline has read the source.",
+    reading: "Looking for the notes the vault made…",
+    unreadable:
+      "The vault didn't answer, so its notes can't be listed. The source still opens.",
+    checkAgain: "Check again",
+    inVault: "In the vault",
+    inVaultOf: "Open what {title} gave back, in the vault",
   },
   // The words of each value in the domain's lists. ui/vocabulary.ts gives each its tone and icon.
   vocabulary: {
@@ -665,6 +685,14 @@ export const strings = {
       NotFunded: "Files are kept longer only after a funded result.",
       LessonNotFound:
         "That lesson is no longer there. Reload to see the latest.",
+      PartNotAllowed:
+        "A part can't go back to the vault as it is. Reload to see what may go.",
+      NothingIncluded: "Keep at least one part, or don't give anything back.",
+      NothingApproved: "Nothing has been approved to give back yet.",
+      WriteBackSent:
+        "This was already sent to the vault, so it stays as it is.",
+      WriteBackChanged:
+        "A person approved what goes back again, so this send no longer counts.",
       DateNotFound:
         "That date is no longer on the call. Reload to see the latest.",
       NoFile: "There is no file for this yet. Add the file first.",
@@ -766,6 +794,7 @@ export const strings = {
     lastNoGo: "Last time, on {day}, we said no: “{reason}”",
     factsBlocked: "The company's facts can't be found right now",
     fileReadingBlocked: "The file can't be read right now",
+    writeBackBlocked: "The write-back can't be sent right now",
     sourceIssues: "Source issues",
     settingsLink: "Manage sources",
     quickAction: {
@@ -775,6 +804,7 @@ export const strings = {
       EVIDENCE_EXPIRING: "Update file",
       ERASURE_NEEDED: "Check erasure",
       REVIEW_STOPPED: "Open review",
+      WRITE_BACK_FAILED: "Open to retry",
       READING_FAILED: "Open call",
       REQUEST_NOT_FINISHED: "Open to retry",
       QUESTION: "Answer",
@@ -794,6 +824,7 @@ export const strings = {
       DRAFT: "Draft answers",
       FILE_READING: "Read evidence",
       FETCH: "Fetch files",
+      WRITE_BACK: "Give back to the vault",
     },
     activeApplications: "Open applications",
     questions: "Open questions",
@@ -875,6 +906,7 @@ export const strings = {
       ERASURE_NEEDED: "Admin erasure needed",
       CONTRACT_DATE_NEEDED: "Contract date needed",
       REVIEW_STOPPED: "Review stopped",
+      WRITE_BACK_FAILED: "Write-back failed",
       READING_FAILED: "Reading failed",
       QUESTION: "Question for you",
       SUGGESTION: "Suggested call",
@@ -940,6 +972,8 @@ export const strings = {
         FACTS: "Looking for company facts didn't finish. Try again.",
         READING: "Reading the call didn't finish. Try again.",
         FETCH: "Fetching the call's files didn't finish. Try again.",
+        WRITE_BACK:
+          "Sending the write-back to the vault didn't finish. Approve it again.",
       },
       notFinishedOther: "A request didn't finish. Try again.",
       askedAt: "Asked {at}.",
@@ -2512,6 +2546,66 @@ export const strings = {
     lessonAboutAll: "The whole application",
     lessonAboutItem: "Item: {item}",
     lessonAboutCriterion: "Criterion: {criterion}",
+    writeBack: {
+      heading: "Give back to the vault",
+      intro:
+        "What we learned goes to the knowledge vault as one source, and the vault turns it into notes. Nothing is sent until a person approves it. The next application that asks for similar things can then cite it, with how this one fared.",
+      never:
+        "Never sent: the files themselves, the budget, answers that rest on personal or confidential files, and anything kept from models.",
+      headerLabel: "Always sent first",
+      headerNote:
+        "These lines name the call, the funder, the company and the outcome, so every note made from it says how the application fared.",
+      partsLabel: "Parts to send",
+      partsCount: "Parts to send: {count} of {total}.",
+      include: "Send this part",
+      leftOut: "Left out",
+      leftOutNote: "This part won't be sent.",
+      kinds: {
+        BRIEF: "Brief",
+        ROW: "Answer",
+        DECISION: "Funder's decision",
+        LESSON: "Lesson",
+      },
+      withheld: "Not shown, because these can't be sent:",
+      withheldWhy: {
+        BUDGET: "a budget item",
+        KEPT_TEXT: "one that quotes text kept from models",
+        PRIVATE_SOURCE: "one that rests on a private or kept file",
+        UNKNOWN_ITEM: "one for an item the call no longer names",
+      },
+      blocked: {
+        KEPT_DOCUMENT:
+          "This application is kept from models, so nothing of it goes to the vault.",
+        KEPT_TEXT:
+          "The call's title or the company's name quotes text kept from models, so nothing of this application goes to the vault.",
+      },
+      nothingToSend: "There is nothing to send yet.",
+      nothingChosen: "Keep at least one part, or don't give anything back.",
+      loading: "The call is still loading.",
+      approve: "Approve and send",
+      approveAgain: "Approve again and send",
+      approving: "Approving…",
+      approvedNote:
+        "Approving sends exactly the parts above. Once the vault has it, it can't change.",
+      waiting: "Waiting to be sent",
+      waitingBody:
+        "Approved by {who} on {when}. The vault usually takes it within a minute.",
+      slow: "Sending is taking longer than usual",
+      notFinished: "Sending didn't finish",
+      notFinishedBody:
+        "Approved by {who} on {when}, but it wasn't sent. Approve it again to send it.",
+      failed: "Not sent",
+      failedBody: "On {when}: {problem}",
+      notSent: "Not sent yet",
+      notSentBody:
+        "Approved by {who} on {when}, but nothing sent it. Approve it again to send it.",
+      sent: "Sent to the vault on {day} by {who}",
+      sentBody:
+        "The vault keeps it as a source and makes notes of it. It can't change any more.",
+      sentWhat: "What was sent",
+      approvedWhat: "What will be sent",
+      someone: "a person no longer listed",
+    },
   },
   company: {
     title: "Company",

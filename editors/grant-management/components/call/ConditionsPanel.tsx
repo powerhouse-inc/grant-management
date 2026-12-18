@@ -1,4 +1,4 @@
-import { vaultNoteLabel } from "../../lib/vault-notes.js";
+import { VaultCitationName } from "../vault/VaultLink.js";
 import { useVaultNotes } from "../data/useVaultNotes.js";
 import {
   BookOpenText,
@@ -80,9 +80,7 @@ function SourceRow({
   const name =
     source.kind === "EVIDENCE" && source.documentId
       ? evidenceName(source.documentId)
-      : note
-        ? vaultNoteLabel(note, strings.common.vaultFrom)
-        : undefined;
+      : undefined;
   return (
     <figure className="gm-citation">
       <figcaption className="gm-between gm-citation-head">
@@ -90,6 +88,9 @@ function SourceRow({
           <Quote size={14} aria-hidden />
           <strong>{sourceKinds[source.kind]}</strong>
           {name && <span>{name}</span>}
+          {note && source.documentId && (
+            <VaultCitationName documentId={source.documentId} note={note} />
+          )}
           {source.page != null && (
             <span className="gm-note">
               {strings.common.pageLabel} {source.page}

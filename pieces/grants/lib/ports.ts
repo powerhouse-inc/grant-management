@@ -73,6 +73,11 @@ export type VaultNote = {
   title: string;
   topics: string[];
   text: string;
+  /**
+   * The title of the vault source the note was derived from, when read by id.
+   * A write-back's title says how that application fared (ADR 0043).
+   */
+  from?: string | null;
 };
 
 /** Reads the knowledge vault over GraphQL. It has no way to change it. */
@@ -81,6 +86,56 @@ export interface VaultPort {
   search(driveId: string, words: string, limit: number): Promise<VaultNote[]>;
   /** The notes with these ids, as the vault holds them now. A missing one is left out. */
   notes(driveId: string, ids: string[]): Promise<VaultNote[]>;
+}
+
+/** A new source for the knowledge vault: the vault drive, a title and the text. */
+export type NewVaultSource = {
+  driveId: string;
+  title: string;
+  content: string;
+  /** What it covers and why it is in the vault: the vault never leaves a source without one. */
+  description: string;
+  /** Who wrote it: the company we applied as, when known. */
+  author: string | null;
+  /** When it was written: the day a person approved it. */
+  publishedAt: string;
+};
+
+/** Why the vault's intake didn't take a source. */
+export type IntakeRefusal =
+  /** The connection names no intake address and key. */
+  | "NOT_SET_UP"
+  /** The vault refused the source as it was (400). Nothing was written. */
+  | "REFUSED"
+  /** The vault refused the jobs' access (401 or 403). */
+  | "NO_ACCESS"
+  /** The vault couldn't be reached at all. */
+  | "UNREACHABLE"
+  /** Any other answer, such as a 502 after the vault rolled the source back. */
+  | "FAILED";
+
+export type IntakeAnswer =
+  | {
+      ok: true;
+      sourceId: string;
+      /** False when the vault wrote the source but couldn't read it back yet. */
+      confirmed: boolean;
+    }
+  | {
+      ok: false;
+      why: IntakeRefusal;
+      status: number | null;
+      /** The vault's own words, for a refusal it explains. */
+      message: string | null;
+    };
+
+/**
+ * Adds a source to the knowledge vault through the vault's own intake, so
+ * the vault's pipeline makes notes of it. Only the Give back job uses it,
+ * and it can do nothing else to the vault: no note, link or other write.
+ */
+export interface VaultIntakePort {
+  add(source: NewVaultSource): Promise<IntakeAnswer>;
 }
 
 export type WebLink = { href: string; text: string };
@@ -250,6 +305,7 @@ export type Ports = {
   writer: WriterPort;
   pages: PagesPort;
   vault: VaultPort;
+  vaultIntake: VaultIntakePort;
   web: WebPort;
   model: ModelPort;
   clock: ClockPort;

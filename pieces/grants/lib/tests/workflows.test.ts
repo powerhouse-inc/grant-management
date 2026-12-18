@@ -43,6 +43,7 @@ describe("the workflows of the jobs", () => {
       "refresh-on-request",
       "draft",
       "review",
+      "write-back",
       "remind",
     ]);
   });
@@ -112,6 +113,13 @@ describe("the workflows of the jobs", () => {
         TYPES.application,
         "REQUEST_REVIEW",
         "review",
+        { applicationId: "{{trigger.payload.documentId}}" },
+      ],
+      [
+        "write-back",
+        TYPES.application,
+        "APPROVE_WRITE_BACK",
+        "write-back",
         { applicationId: "{{trigger.payload.documentId}}" },
       ],
     ]);
@@ -290,6 +298,7 @@ describe("the workflows of the jobs", () => {
       ["QUEUE", undefined],
       ["PARALLEL", 4],
       ["PARALLEL", 4],
+      ["QUEUE", undefined],
       ["QUEUE", undefined],
       ["QUEUE", undefined],
       ["QUEUE", undefined],

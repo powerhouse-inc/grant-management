@@ -26,7 +26,11 @@ export type WaitingCall = Pick<
 export type WaitingApplication = Pick<
   ApplicationState,
   "callId" | "stage" | "refreshAskedAt" | "draftAskedAt" | "reviewAskedAt"
-> & { id: string };
+> & {
+  id: string;
+  /** Set while an approved write-back waits to be sent to the vault. */
+  writeBackAskedAt?: string | null;
+};
 
 /** A company, for the facts a person asked Find facts for. */
 export type WaitingCompany = {
@@ -50,6 +54,11 @@ export type WaitingInput = {
   applications: readonly WaitingApplication[];
   companies?: readonly WaitingCompany[];
   evidence?: readonly WaitingEvidence[];
+  /**
+   * Whether the drive's settings name a knowledge vault. Without one, no job
+   * sends a write-back, so none is shown as waiting. Left out, it has one.
+   */
+  hasVault?: boolean;
 };
 
 export type Waiting = {
@@ -73,7 +82,8 @@ export type Waiting = {
  * Every unanswered request Now shows itself: any that something stops, and
  * the rest while within their hour. Stopped ones come first, then the
  * oldest. Requests on closed applications are left out, as the server
- * leaves them out: no job answers them.
+ * leaves them out: no job answers them. A write-back is the exception: it
+ * is asked for once the application is decided, and its own job answers.
  */
 export function waitingRequests(
   input: WaitingInput,
@@ -123,18 +133,23 @@ export function waitingRequests(
     );
   }
   for (const application of input.applications) {
-    if (!OPEN_STAGES.includes(application.stage)) continue;
     const callId = application.callId ?? null;
-    add(
-      openRequests(null, application, now),
-      {
-        callId,
-        applicationId: application.id,
-        companyId: null,
-        title: callId === null ? null : (titles.get(callId) ?? null),
-      },
-      application.id,
-    );
+    const about = {
+      callId,
+      applicationId: application.id,
+      companyId: null,
+      title: callId === null ? null : (titles.get(callId) ?? null),
+    };
+    // A write-back is sent after the application closed, by its own job.
+    if (input.hasVault !== false) {
+      add(
+        asked("WRITE_BACK", application.writeBackAskedAt),
+        about,
+        application.id,
+      );
+    }
+    if (!OPEN_STAGES.includes(application.stage)) continue;
+    add(openRequests(null, application, now), about, application.id);
   }
   for (const company of input.companies ?? []) {
     add(
@@ -229,7 +244,10 @@ export function routeOf(request: Waiting): Route | null {
     return request.companyId === null
       ? null
       : { screen: "company", companyId: request.companyId };
-  const onApplication = request.kind === "DRAFT" || request.kind === "REVIEW";
+  const onApplication =
+    request.kind === "DRAFT" ||
+    request.kind === "REVIEW" ||
+    request.kind === "WRITE_BACK";
   if (onApplication && request.applicationId !== null)
     return { screen: "application", applicationId: request.applicationId };
   if (request.callId !== null)

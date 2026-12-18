@@ -370,6 +370,70 @@ export const Lesson = ph.object("Lesson", {
   },
 });
 
+export const WriteBackPartKind = ph.enum("WriteBackPartKind", {
+  description:
+    "What a part of a write-back holds: the confirmed brief, a confirmed row's answer, the funder's decision, or a lesson.",
+  values: ["BRIEF", "ROW", "DECISION", "LESSON"],
+});
+
+export const WriteBackPart = ph.object("WriteBackPart", {
+  description:
+    "One part of what goes back to the knowledge vault, exactly as a person approved it.",
+  fields: {
+    kind: ph.ref(WriteBackPartKind, { required: true }),
+    fromId: ph.OID({
+      description:
+        "The row or the lesson it came from. Empty for the brief and the decision.",
+    }),
+    heading: ph.String({ required: true }),
+    text: ph.String({ required: true }),
+    byAi: ph.Boolean({
+      required: true,
+      description:
+        "An AI model wrote some of it. Set by the operation from the row's statements, never from the input.",
+    }),
+  },
+});
+
+export const WriteBackFailure = ph.object("WriteBackFailure", {
+  description: "Why the last send to the vault failed, in the job's words.",
+  fields: {
+    problem: ph.String({ required: true }),
+    at: ph.DateTime({ required: true }),
+  },
+});
+
+export const WriteBack = ph.object("WriteBack", {
+  description:
+    "What a person approved to give back to the knowledge vault after the result, and what became of it.",
+  fields: {
+    title: ph.String({
+      required: true,
+      description:
+        "The vault source's title. It says how the application fared.",
+    }),
+    header: ph.String({
+      required: true,
+      description:
+        "The first lines of the source: the call, the funder, the company, the outcome and the decision day.",
+    }),
+    parts: ph.list(ph.ref(WriteBackPart, { required: true }), {
+      required: true,
+    }),
+    approvedBy: ph.EthereumAddress({ required: true }),
+    approvedAt: ph.DateTime({ required: true }),
+    sourceId: ph.String({
+      description: "The id of the source the vault made of it. Set once sent.",
+    }),
+    sentAt: ph.DateTime({
+      description: "When the vault took it. Once set, nothing here changes.",
+    }),
+    failed: ph.ref(WriteBackFailure, {
+      description: "The last send that failed. Emptied when approved again.",
+    }),
+  },
+});
+
 export const ChangedByCall = ph.object("ChangedByCall", {
   description:
     "An item of the call that a newer version added or changed after we had matched an earlier one.",
@@ -474,6 +538,14 @@ export const GrantApplicationStateRoot = ph.object("GrantApplicationState", {
       description:
         "Why the last review ended without findings. Emptied when a review is asked for again, and when one is stored.",
     }),
+    writeBack: ph.ref(WriteBack, {
+      description:
+        "What goes back to the knowledge vault once a person approves it. Null until then, and on an application kept before this was added.",
+    }),
+    writeBackAskedAt: ph.DateTime({
+      description:
+        "Shows that an approved write-back waits to be sent. Emptied when it is sent or fails.",
+    }),
   },
 });
 
@@ -530,6 +602,8 @@ export const grantApplicationModel = defineDocumentModel({
         draftAskedAt: null,
         reviewAskedAt: null,
         reviewStopped: null,
+        writeBack: null,
+        writeBackAskedAt: null,
       },
     },
   },

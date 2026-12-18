@@ -52,6 +52,21 @@ const toNote = (node: GraphNode): VaultNote => ({
 
 const eligible = (node: GraphNode): boolean => isVaultNote(node);
 
+const Link = z.object({
+  linkType: z.string().nullish(),
+  targetTitle: z.string().nullish(),
+});
+
+/** The title of the source a note was derived from, or null when it names none. */
+function derivedFrom(links: unknown): string | null {
+  const parsed = z.array(Link).safeParse(links);
+  if (!parsed.success) return null;
+  const title = parsed.data
+    .find((link) => link.linkType === "DERIVED_FROM")
+    ?.targetTitle?.trim();
+  return title === undefined || title === "" ? null : title;
+}
+
 const readNodes = (value: unknown): GraphNode[] => {
   const nodes = z.array(Node).nullish().parse(value);
   return (nodes ?? []).filter(eligible);
@@ -287,12 +302,7 @@ function withoutLegalSuffix(raw: readonly string[]): string[] {
     for (const suffix of LEGAL_SUFFIX_SEQUENCES) {
       if (suffix.length > end) continue;
       const tail = raw.slice(end - suffix.length, end);
-      if (
-        tail.every(
-          (word, at) =>
-            word.toLowerCase() === suffix[at],
-        )
-      ) {
+      if (tail.every((word, at) => word.toLowerCase() === suffix[at])) {
         end -= suffix.length;
         changed = true;
         break;
@@ -533,21 +543,23 @@ ${fields}
       const notes: VaultNote[] = [];
       for (let start = 0; start < ids.length; start += BATCH) {
         const batch = ids.slice(start, start + BATCH);
-        // One alias per note, so a batch is one request.
+        // Two aliases per note, the note and its links, so a batch is one request.
         const data = await ask(
           `query GrantsVaultNotes($driveId: ID!, ${batch.map((_, i) => `$n${i}: String!`).join(", ")}) {
-${batch.map((_, i) => `  n${i}: knowledgeGraphNodeByDocumentId(driveId: $driveId, documentId: $n${i}) { ${FIELDS} }`).join("\n")}
+${batch.map((_, i) => `  n${i}: knowledgeGraphNodeByDocumentId(driveId: $driveId, documentId: $n${i}) { ${FIELDS} }\n  l${i}: knowledgeGraphForwardLinks(driveId: $driveId, documentId: $n${i}) { linkType targetTitle }`).join("\n")}
 }`,
           {
             driveId,
             ...Object.fromEntries(batch.map((id, i) => [`n${i}`, id])),
           },
         );
-        for (const node of Object.values(data)) {
-          if (node == null) continue;
+        batch.forEach((_, i) => {
+          const node = data[`n${i}`];
+          if (node == null) return;
           const parsed = Node.parse(node);
-          if (eligible(parsed)) notes.push(toNote(parsed));
-        }
+          if (!eligible(parsed)) return;
+          notes.push({ ...toNote(parsed), from: derivedFrom(data[`l${i}`]) });
+        });
       }
       return notes;
     },

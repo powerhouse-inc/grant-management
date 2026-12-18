@@ -16,16 +16,10 @@
  * conversation is kept, so Back finds it as it was.
  */
 import {
-  extractDriveSlugFromPath,
-  extractNodeSlugFromPath,
-  getNodeTarget,
-  getTargetHref,
   isFileNodeKind,
   isPlainClick,
-  makeDriveSlug,
   openTarget,
   useDrives,
-  type PHNavigationTarget,
 } from "@powerhousedao/reactor-browser";
 import type { UseReactorChatResult } from "@powerhousedao/reactor-browser/ai";
 import { useEffect, useMemo } from "react";
@@ -35,6 +29,7 @@ import {
   type CitationSource,
   type CitedDocument,
 } from "../../kit/chat/index.js";
+import { documentHref, inAppTarget } from "../vault/links.js";
 
 type Drive = NonNullable<ReturnType<typeof useDrives>>[number];
 
@@ -70,13 +65,7 @@ export function useCitedChat(
       hrefFor: ({ documentId, driveId }: CitedDocument) => {
         const ref = driveId ?? vaultDriveId;
         if (!ref || (vaultLocked && ref === vaultDriveId)) return undefined;
-        const drive = driveFor(ref);
-        const entry = entryIn(drive, documentId);
-        const target: PHNavigationTarget = (drive && entry && getNodeTarget(entry, drive)) || {
-          driveSlug: drive ? makeDriveSlug(drive) : ref,
-          nodeSlug: documentId,
-        };
-        return new URL(getTargetHref(target), window.location.origin).href;
+        return documentHref(drives, ref, documentId);
       },
     };
   }, [drives, vaultDriveId, vaultLocked]);
@@ -85,28 +74,6 @@ export function useCitedChat(
     [chat.messages, chat.isStreaming, source],
   );
   return useMemo(() => ({ ...chat, messages }), [chat, messages]);
-}
-
-/** Where a link in this Connect opens, as a drive and an entry; undefined for any other link. */
-function inAppTarget(anchor: HTMLAnchorElement): PHNavigationTarget | undefined {
-  let url: URL;
-  try {
-    url = new URL(anchor.href);
-  } catch {
-    return undefined;
-  }
-  if (url.origin !== window.location.origin) return undefined;
-  const driveSlug = extractDriveSlugFromPath(url.pathname);
-  const nodeSlug = extractNodeSlugFromPath(url.pathname);
-  if (!driveSlug || !nodeSlug) return undefined;
-  try {
-    return {
-      driveSlug: decodeURIComponent(driveSlug),
-      nodeSlug: decodeURIComponent(nodeSlug),
-    };
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -119,7 +86,9 @@ export function useCitationClicks(element: HTMLElement): void {
       if (!isPlainClick(event) || !(event.target instanceof Element)) return;
       const anchor = event.target.closest("a[href]");
       const target =
-        anchor instanceof HTMLAnchorElement ? inAppTarget(anchor) : undefined;
+        anchor instanceof HTMLAnchorElement
+          ? inAppTarget(anchor.href)
+          : undefined;
       if (!target) return;
       event.preventDefault();
       openTarget(target);

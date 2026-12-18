@@ -22,6 +22,7 @@ export const GrantsNowKind = ph.enum("GrantsNowKind", {
     "CONTRACT_DATE_NEEDED",
     "REVIEW_STOPPED",
     "READING_FAILED",
+    "WRITE_BACK_FAILED",
     "SUGGESTION",
     "SOURCE_FAILED",
     "WATCH_NOT_RUN",

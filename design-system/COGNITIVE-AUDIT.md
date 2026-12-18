@@ -60,6 +60,16 @@ A single table fits many rows but leaves little room for the reason behind a sug
 - Keep the next dates, unfinished requests and source problems visible alongside the work. Label each unfinished operation and link back to its record. Source problems share one link to Settings.
 - Check keyboard focus after selecting a count. On phones check that every action remains reachable without horizontal scrolling.
 
+## What the vault made of a write-back
+
+After a person sends an application back to the vault, the question is whether the vault kept it and what it learned. Three layouts were compared:
+
+- **A line in the Sent callout** ("Open the source", "4 notes"): least weight, but the notes hide behind a click and the callout mixes two answers.
+- **The source with its notes hanging from one rule (chosen):** the source is the anchor, the rule shows the notes come from it (as the vault's `DERIVED_FROM` links do), and each note keeps its one-line description. It reads the same on a phone.
+- **A grid of note cards with type chips and a count:** the most visual, but cards on cards inside a panel, and the note types are the vault's words, not the team's.
+
+Every vault title is a link in link green with the vault's book icon, the one shown beside the vault in Settings. It opens the vault app in this window, which a note under the heading says, so nobody looks for a new tab; Back returns. "No notes yet" says the vault's pipeline makes them, with **Check again**, rather than an empty list that reads as lost work. A cited note on a row or a condition links the note and the source it came from in the same way, and a decided application on Applications carries an "In the vault" link.
+
 ## Six Minds mapping by screen
 
 | Screen      | Attention and orientation                                         | Familiar terms and conventions                       | Decision and reassurance                                                                 |

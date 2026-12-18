@@ -20,6 +20,7 @@ import {
   FileClock,
   FileWarning,
   History,
+  LibraryBig,
   MessageCircleQuestion,
   MessageSquareWarning,
   OctagonAlert,
@@ -92,6 +93,7 @@ const KIND_LOOK: Record<GrantsNowKind, readonly [Tone, LucideIcon]> = {
   EVIDENCE_EXPIRING: ["amber", FileClock],
   ERASURE_NEEDED: ["amber", Clock3],
   REVIEW_STOPPED: ["amber", RefreshCw],
+  WRITE_BACK_FAILED: ["red", LibraryBig],
   READING_FAILED: ["red", FileWarning],
   CONTRACT_DATE_NEEDED: ["amber", Clock3],
   QUESTION: ["blue", MessageCircleQuestion],
@@ -132,6 +134,8 @@ type NowScreenProps = {
   people: readonly SettingsPerson[];
   /** False when the settings have suggestions turned off. */
   suggesting: boolean;
+  /** Whether the settings name a knowledge vault, which a write-back goes to. */
+  hasVault?: boolean;
   /** The signed-in person's address. */
   address: string | undefined;
   actor: Actor;
@@ -156,6 +160,7 @@ export function NowScreen({
   companies,
   people,
   suggesting,
+  hasVault = true,
   address,
   actor,
   go,
@@ -195,11 +200,12 @@ export function NowScreen({
                   companyId: entry.company.header.id,
                 })),
               ),
+              hasVault,
             },
             blocking,
             now,
           ),
-    [calls, applicationStates, companies, blocking, now],
+    [calls, applicationStates, companies, hasVault, blocking, now],
   );
   const layout = useMemo(
     () =>

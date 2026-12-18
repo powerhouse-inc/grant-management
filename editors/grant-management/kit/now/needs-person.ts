@@ -24,6 +24,7 @@ export const NOW_KINDS = [
   "CONTRACT_DATE_NEEDED",
   "REVIEW_STOPPED",
   "READING_FAILED",
+  "WRITE_BACK_FAILED",
   "SUGGESTION",
   "SOURCE_FAILED",
   "WATCH_NOT_RUN",
@@ -115,6 +116,12 @@ export type NowApplication = {
   refreshAskedAt?: string | null;
   draftAskedAt?: string | null;
   reviewAskedAt?: string | null;
+  /** What a person approved to give back to the vault, and how its send went. */
+  writeBack?: {
+    sentAt?: string | null;
+    failed?: { problem: string; at: string } | null;
+  } | null;
+  writeBackAskedAt?: string | null;
 };
 
 export type NowEvidence = {
@@ -134,6 +141,8 @@ export type NowSettings = {
   spending: { month: string; eur: number }[];
   /** Set when the model service refused a job: the key, the credit or the model name. */
   modelProblem?: { why: string; status: number; at: string } | null;
+  /** The knowledge vault the drive reads and gives back to. Without one, nothing is given back. */
+  vaultDriveId?: string | null;
 };
 
 export type NowSource = {
@@ -290,6 +299,8 @@ export function needsPerson(input: NowInput): NowItem[] {
   }
 
   const usedByOpen = new Set<string>();
+  // A drive without a vault gives nothing back, so no write-back waits there.
+  const hasVault = input.settings.some((each) => each.vaultDriveId != null);
 
   for (const application of input.applications) {
     const about = ofApplication(application);
@@ -451,6 +462,24 @@ export function needsPerson(input: NowInput): NowItem[] {
       : [];
     for (const [what, at] of waits) {
       addLate(what, at, application.id, about);
+    }
+    // A write-back is sent after the application closed, by its own job.
+    const writeBack = application.writeBack ?? null;
+    if (hasVault && writeBack !== null && writeBack.sentAt == null) {
+      addLate(
+        "WRITE_BACK",
+        application.writeBackAskedAt,
+        application.id,
+        about,
+      );
+      const failed = writeBack.failed ?? null;
+      if (failed !== null && application.writeBackAskedAt == null) {
+        add("WRITE_BACK_FAILED", application.id, [failed.at], {
+          ...about,
+          text: failed.problem,
+          at: failed.at,
+        });
+      }
     }
   }
 

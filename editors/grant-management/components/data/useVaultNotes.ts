@@ -34,19 +34,26 @@ async function ask(driveId: string, ids: string[]): Promise<void> {
  * with the person's own access. A note not read yet, or not readable, is
  * missing, so the citation keeps its plain label.
  */
-export function useVaultNotes(
-  ids: readonly (string | null | undefined)[],
-): ReadonlyMap<string, VaultNoteName> {
+/** The vault named in Settings, or null. */
+export function useVaultDriveId(): string | null {
   const documents = useDriveDocuments();
-  const driveId = useMemo(() => {
+  return useMemo(() => {
     const settings = documents?.find(
       (doc) => doc.header.documentType === SETTINGS_TYPE,
     );
     const state = settings?.state as
       { global?: { vaultDriveId?: unknown } } | undefined;
     const vaultDriveId = state?.global?.vaultDriveId;
-    return typeof vaultDriveId === "string" ? vaultDriveId : null;
+    return typeof vaultDriveId === "string" && vaultDriveId !== ""
+      ? vaultDriveId
+      : null;
   }, [documents]);
+}
+
+export function useVaultNotes(
+  ids: readonly (string | null | undefined)[],
+): ReadonlyMap<string, VaultNoteName> {
+  const driveId = useVaultDriveId();
   // Keyed by the ids themselves, so a new array of the same ids asks nothing.
   const key = [...new Set(ids.filter((id): id is string => Boolean(id)))]
     .sort()

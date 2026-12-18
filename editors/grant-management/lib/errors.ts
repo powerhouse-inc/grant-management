@@ -120,6 +120,20 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
   [{ name: "NothingProposed" }, /^No result is proposed/],
   [{ name: "NotFunded" }, /^Files are kept longer only after a funded result/],
   [{ name: "LessonNotFound" }, /^No lesson has id /],
+  [
+    { name: "PartNotAllowed" },
+    /^(A brief or decision part names no id|Only a confirmed brief goes back to the vault|Only the answer of a confirmed row goes back to the vault|Only a lesson of this application goes back to the vault|A part is included twice)/,
+  ],
+  [
+    { name: "NothingIncluded" },
+    /^Include at least one part, or don't give anything back/,
+  ],
+  [{ name: "NothingApproved" }, /^No write-back has been approved/],
+  [{ name: "WriteBackSent" }, /^The write-back was sent to the vault/],
+  [
+    { name: "WriteBackChanged" },
+    /^A person approved the write-back again after this send began/,
+  ],
   [{ name: "DateNotFound" }, /^No date of the call has id /],
   [
     { name: "NoFile" },

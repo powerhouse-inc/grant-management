@@ -14,6 +14,9 @@
  * - Settings keep their kept-from-models items, people's emails and the
  *   names of erased files out;
  * - a company's English, which only ranking reads, is withheld whole;
+ * - an answer given back to the vault (ADR 0043) is withheld when its row
+ *   rests on a private source, since it copies the row's words without
+ *   their sources; in a history, every answer it gave back is;
  * - a record kept from models is withheld whole, and its history's details;
  * - a vault document is read only when it is a note approved or in review (ADR 0027) whose topics
  *   are all approved and that nobody kept from models;
@@ -254,7 +257,54 @@ function recordView(
     global.english != null
   )
     cleaned = { ...global, english: { withheld: PRIVATE_NOTE } };
+  if (
+    view.documentType === "grant-management/application" &&
+    isObject(global.writeBack)
+  )
+    cleaned = {
+      ...global,
+      writeBack: writeBackView(global, global.writeBack, privacy, kept),
+    };
   return { ...others, state: walk({ ...state, global: cleaned }) };
+}
+
+/** A write-back with the answers withheld whose rows rest on a private source. */
+function writeBackView(
+  global: Record<string, unknown>,
+  writeBack: Record<string, unknown>,
+  privacy: ChatPrivacy,
+  kept: Set<string>,
+): Record<string, unknown> {
+  const rows = Array.isArray(global.rows) ? global.rows.filter(isObject) : [];
+  const closed = new Set(
+    rows
+      .filter(
+        (row) =>
+          Array.isArray(row.statements) &&
+          row.statements.some(
+            (statement: unknown) =>
+              isObject(statement) && restsOnPrivate(statement, privacy, kept),
+          ),
+      )
+      .map((row) => row.id),
+  );
+  return withheldAnswers(writeBack, (part) => closed.has(part.fromId));
+}
+
+/** The value with the text of each answer part that `closed` names withheld. */
+function withheldAnswers(
+  value: Record<string, unknown>,
+  closed: (part: Record<string, unknown>) => boolean,
+): Record<string, unknown> {
+  if (!Array.isArray(value.parts)) return value;
+  return {
+    ...value,
+    parts: value.parts.map((part: unknown) =>
+      isObject(part) && part.kind === "ROW" && closed(part)
+        ? { ...part, text: PRIVATE_NOTE }
+        : part,
+    ),
+  };
 }
 
 /** Settings without the kept items' texts, people's emails and erased files' names. */
@@ -339,9 +389,14 @@ export function hidePrivateHistory(
           (value.kind === "settings" &&
             typeof row.change === "string" &&
             PRIVATE_SETTINGS_CHANGES.has(row.change));
+        // An approval copies rows' words without their sources.
+        const details =
+          row.change === "APPROVE_WRITE_BACK" && isObject(row.details)
+            ? withheldAnswers(row.details, () => true)
+            : row.details;
         return {
           ...row,
-          details: hidden ? PRIVATE_NOTE : hidePrivate(row.details, privacy),
+          details: hidden ? PRIVATE_NOTE : hidePrivate(details, privacy),
         };
       })
     : undefined;

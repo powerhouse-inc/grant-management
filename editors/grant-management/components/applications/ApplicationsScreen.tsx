@@ -20,6 +20,7 @@ import { useGrantsQuery } from "../../lib/use-grants.js";
 import { daysBetween } from "../../kit/rules/zones.js";
 import { Panel, RoleBadge, StageBadge } from "../../ui/components.js";
 import { ListDeadlineDisplay } from "../calls/ListDeadlineDisplay.js";
+import { VaultLink } from "../vault/VaultLink.js";
 import { strings } from "../../ui/strings.js";
 import { applicationStages } from "../../ui/vocabulary.js";
 
@@ -182,6 +183,18 @@ export function ApplicationsScreen({
                     {application.role !== "ALONE" && (
                       <RoleBadge value={application.role} />
                     )}
+                    {application.writeBack?.sentAt != null &&
+                      application.writeBack.sourceId != null && (
+                        <VaultLink
+                          documentId={application.writeBack.sourceId}
+                          label={strings.vault.inVaultOf.replace(
+                            "{title}",
+                            title,
+                          )}
+                        >
+                          {strings.vault.inVault}
+                        </VaultLink>
+                      )}
                     {suggestion !== null && (
                       <span
                         className="gm-badge gm-badge-dashed"

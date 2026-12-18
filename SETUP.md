@@ -54,7 +54,7 @@ Use this to try the app quickly with no account or wallet.
    `grant-management` drive automatically.
 
 4. The `grants-workflows` Switchboard plugin creates the three workflow
-   connections and the 10 workflows from `pieces/grants/lib/workflows.ts` in
+   connections and the 11 workflows from `pieces/grants/lib/workflows.ts` in
    the Workflows drive, switched on, with local defaults for what `.env`
    leaves out (the app at `http://localhost:2179`, a mail relay on
    `127.0.0.1:1025`). Remind is skipped when the
@@ -128,9 +128,10 @@ This is the recommended local setup when testing the real permission model.
      model endpoint, model names (the reviewer must be a different model)
      and prices come filled in. The two **Vault on another server** fields
      stay empty when the vault runs on this Switchboard. The rest:
-     reminder sender, app address, and an optional erasure address with its
-     key. The address and the key go in together: the connection is refused
-     with an address and no key, so the seed never writes the address.
+     reminder sender, app address, an optional erasure address with its
+     key, and an optional vault intake address with its key. Each address
+     and its key go in together: the connection is refused with an address
+     and no key, so the seed never writes either address.
    - **Reactor connection**: `@powerhousedao/reactor#reactor`, auth type
      `REACTOR`, endpoint `local`.
    - **SMTP connection**: mail server host, port, TLS, optional email and
@@ -437,6 +438,15 @@ The knowledge vault is optional. It is provided by
   as no notes, not as a failure. Only a vault on another Switchboard needs
   `GRANTS_VAULT_URL` (or the connection's **Vault on another server:
   address**) and a read key.
+- After the funder's result, a person may give a decided application back
+  to the vault (ADR 0043). The `write-back` job adds it as one source
+  through the vault's REST intake, so it needs the connection's **Vault
+  intake: address** (the vault's Switchboard, such as
+  `http://localhost:7179`) and **Vault intake: key**, together. Make the key
+  for an account whose only access is adding sources to the vault drive:
+  write to that drive and nothing else, not an admin and not the workflow
+  publisher. Without them the job records that the vault isn't set up, and
+  nothing is sent. A drive without a vault offers no write-back at all.
 
 ## Environment reference
 
@@ -488,7 +498,7 @@ Health and smoke checks:
   (`grant-management` for the drive a local Vetra makes).
 - **Settings → Access** shows a grant after an admin adds an address.
 - The Workflows drive contains the `Grants: …` workflows and the three
-  connections: 10 workflows, or 9 when the log says Remind was skipped or no
+  connections: 11 workflows, or 10 when the log says Remind was skipped or no
   mail host was set.
 - `Settings → Sources` shows a failed source with its last worked time
   instead of an empty list.

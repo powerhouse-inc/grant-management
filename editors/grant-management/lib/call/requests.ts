@@ -92,10 +92,12 @@ export function anyRunning(requests: readonly OpenRequest[]): boolean {
 
 /**
  * Every kind of request a job answers: the call's and the application's,
- * and those asked on the Company screen, a company's facts and an evidence
- * file's reading. Now shows them all; the Call screen only its own.
+ * those asked on the Company screen, a company's facts and an evidence
+ * file's reading, and a decided application's write-back to the vault.
+ * Now shows them all; the Call screen only its own.
  */
-export type JobRequestKind = RequestKind | "FACTS" | "FILE_READING";
+export type JobRequestKind =
+  RequestKind | "FACTS" | "FILE_READING" | "WRITE_BACK";
 
 /** The planned workflows that answer each kind of request. A fetch is the files processor's. */
 const WORKFLOWS_OF: Record<JobRequestKind, readonly string[]> = {
@@ -106,6 +108,7 @@ const WORKFLOWS_OF: Record<JobRequestKind, readonly string[]> = {
   REVIEW: ["Grants: review"],
   FACTS: ["Grants: find facts"],
   FILE_READING: ["Grants: read evidence"],
+  WRITE_BACK: ["Grants: give back to the vault"],
 };
 
 /**
@@ -121,6 +124,7 @@ export const ANSWERED_BY: Record<JobRequestKind, string | null> = {
   REVIEW: "Grants: review",
   FACTS: "Grants: find facts",
   FILE_READING: "Grants: read evidence",
+  WRITE_BACK: "Grants: give back to the vault",
 };
 
 /** Requests that need a model. Checking again runs its coded checks without one. */

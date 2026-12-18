@@ -3,7 +3,7 @@
  * can't reference a state object, so each mirrors one.
  */
 import { ph } from "document-model";
-import { SourceKind } from "./definition.js";
+import { SourceKind, WriteBackPartKind } from "./definition.js";
 
 export const CutOffInput = ph.input("CutOffInput", {
   description: "The deadline of the call that we aim for.",
@@ -70,5 +70,19 @@ export const PointsInput = ph.input("PointsInput", {
     criterionId: ph.OID({ required: true }),
     points: ph.Float(),
     comment: ph.String(),
+  },
+});
+
+export const WriteBackPartInput = ph.input("WriteBackPartInput", {
+  description:
+    "One part of a write-back, as a person approves it. Whether AI wrote it is never an input: the operation decides.",
+  fields: {
+    kind: ph.ref(WriteBackPartKind, { required: true }),
+    fromId: ph.OID({
+      description:
+        "The row or the lesson. Left out for the brief and the decision.",
+    }),
+    heading: ph.String({ required: true }),
+    text: ph.String({ required: true }),
   },
 });

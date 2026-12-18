@@ -174,3 +174,25 @@ export const NotFunded = ph.error("NotFunded", {
 export const LessonNotFound = ph.error("LessonNotFound", {
   description: "No lesson has the given id.",
 });
+
+export const NothingIncluded = ph.error("NothingIncluded", {
+  description: "A write-back must include at least one part.",
+});
+
+export const PartNotAllowed = ph.error("PartNotAllowed", {
+  description:
+    "A part of the write-back names something that can't go back to the vault: a brief or a row that isn't confirmed, a lesson that isn't there, or the same part twice.",
+});
+
+export const NothingApproved = ph.error("NothingApproved", {
+  description: "No write-back has been approved.",
+});
+
+export const WriteBackSent = ph.error("WriteBackSent", {
+  description: "The write-back was sent to the vault, so it can't change.",
+});
+
+export const WriteBackChanged = ph.error("WriteBackChanged", {
+  description:
+    "A person approved the write-back again after this send began, so the send doesn't record the newer one.",
+});

@@ -285,6 +285,9 @@ describe("The routes this file covers are all there are", () => {
       "FINISH_REVIEW",
       "LOG_AI_USE",
       "PROPOSE_RESULT",
+      // The vault's source id, and the job's own words for a failed send.
+      "RECORD_WRITE_BACK_SENT",
+      "RECORD_WRITE_BACK_FAILED",
     ];
     expect(JOB_OPERATIONS[TYPES.application].toSorted()).toEqual(
       [...modelWords, ...codeOnly].toSorted(),

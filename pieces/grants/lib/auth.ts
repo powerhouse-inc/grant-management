@@ -22,6 +22,8 @@ export type GrantsConnection = {
   maxOutputTokens?: number | null;
   vaultUrl?: string | null;
   vaultKey?: string | null;
+  vaultIntakeUrl?: string | null;
+  vaultIntakeKey?: string | null;
   mailFrom?: string | null;
   appUrl?: string | null;
   erasureUrl?: string | null;
@@ -83,6 +85,14 @@ export function problemWith(connection: GrantsConnection): string | null {
   if (vault === "" && (connection.vaultKey?.trim() ?? "") !== "") {
     return "A vault key needs the address of the vault on the other server. For the vault on this Switchboard, leave both empty.";
   }
+  const intake = connection.vaultIntakeUrl?.trim() ?? "";
+  const intakeKey = connection.vaultIntakeKey?.trim() ?? "";
+  if (intake !== "" && !isWebAddress(intake)) {
+    return "The vault intake address must start with http or https.";
+  }
+  if ((intake === "") !== (intakeKey === "")) {
+    return "Give the vault intake address and its key together, or leave both empty.";
+  }
   const from = connection.mailFrom?.trim() ?? "";
   if (from !== "" && !/^[^\s@<>]+@[^\s@<>]+$/.test(from)) {
     return "The sender must be a plain email address, such as grants@company.example.";
@@ -103,7 +113,7 @@ export function problemWith(connection: GrantsConnection): string | null {
 
 export const grantsAuth = PieceAuth.CustomAuth({
   description:
-    "The AI provider the jobs ask, the knowledge vault they read, who the daily reminder comes from, and how Clean up asks the server to erase a file. The endpoint must speak the chat completions format that most providers offer.",
+    "The AI provider the jobs ask, the knowledge vault they read and give back to, who the daily reminder comes from, and how Clean up asks the server to erase a file. The endpoint must speak the chat completions format that most providers offer.",
   required: true,
   props: {
     modelEndpoint: Property.ShortText({
@@ -167,6 +177,18 @@ export const grantsAuth = PieceAuth.CustomAuth({
       displayName: "Vault on another server: key",
       description:
         "Leave empty when the knowledge vault runs on this Switchboard. For a vault on another Switchboard, a bearer token that may read it; it is never used to write.",
+      required: false,
+    }),
+    vaultIntakeUrl: Property.ShortText({
+      displayName: "Vault intake: address",
+      description:
+        "The address of the Switchboard that holds the knowledge vault, such as https://switchboard.example. Give back sends an approved write-back to its sources intake. Left empty, nothing is given back and the application says so.",
+      required: false,
+    }),
+    vaultIntakeKey: PieceAuth.SecretText({
+      displayName: "Vault intake: key",
+      description:
+        "A bearer token of an account that may write to the vault drive and nothing else. It is used for nothing but adding a source through the vault's intake.",
       required: false,
     }),
     mailFrom: Property.ShortText({

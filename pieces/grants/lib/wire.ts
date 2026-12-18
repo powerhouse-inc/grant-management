@@ -23,6 +23,7 @@ import { pagesPort } from "./adapters/pages.js";
 import { documentsPort, writerPort } from "./adapters/reactor.js";
 import { undosPort } from "./adapters/undos.js";
 import { VAULT_SUBGRAPH, vaultPort } from "./adapters/vault-graphql.js";
+import { vaultIntakePort } from "./adapters/vault-intake-http.js";
 import { webPort } from "./adapters/web.js";
 import type { GrantsConnection } from "./auth.js";
 import {
@@ -78,6 +79,11 @@ export function portsFor(
         inHost: (query, variables) =>
           reactor.query({ subgraph: VAULT_SUBGRAPH, query, variables }),
       },
+      net.fetch,
+    ),
+    // Only an approved write-back goes this way, through the vault's own intake.
+    vaultIntake: vaultIntakePort(
+      { url: connection.vaultIntakeUrl, key: connection.vaultIntakeKey },
       net.fetch,
     ),
     web: webPort({

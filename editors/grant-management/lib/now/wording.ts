@@ -243,6 +243,12 @@ export function describeNow(
         item.text,
         actions.openApplication,
       );
+    case "WRITE_BACK_FAILED":
+      return plain(
+        now.kinds.WRITE_BACK_FAILED,
+        item.text,
+        actions.openApplication,
+      );
     case "READING_FAILED":
       return plain(
         now.kinds.READING_FAILED,

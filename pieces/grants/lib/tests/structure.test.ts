@@ -103,6 +103,30 @@ describe("who may do what in the piece", () => {
     );
   });
 
+  it("the jobs only add sources to the vault, and only Give back does", () => {
+    // One adapter knows the vault's intake, and it holds that one route.
+    expect(filesWith(/knowledge-note\/sources/)).toEqual([
+      "lib/adapters/vault-intake-http.ts",
+    ]);
+    const intake = FILES.find(
+      (file) => file.name === "lib/adapters/vault-intake-http.ts",
+    );
+    expect(intake?.code.match(/method:\s*"(\w+)"/g)).toEqual([
+      'method: "POST"',
+    ]);
+    expect(intake?.code).not.toMatch(/\bmutation\b|graphql/i);
+    // The read adapter never writes.
+    const reader = FILES.find(
+      (file) => file.name === "lib/adapters/vault-graphql.ts",
+    );
+    expect(reader?.code).not.toMatch(/\bmutation\b/);
+    expect(filesWith(/\.vaultIntake\b|vaultIntake:/).toSorted()).toEqual([
+      "lib/jobs/write-back.ts",
+      "lib/ports.ts",
+      "lib/wire.ts",
+    ]);
+  });
+
   it("nothing undoes an operation", () => {
     // Two files name the kind, and neither can write: one reads the list of
     // undos for the reminder, the other gives the kind its words in the mail.

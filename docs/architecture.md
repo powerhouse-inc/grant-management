@@ -22,7 +22,8 @@ How the Grant Management drive app keeps its state in six document models, runs 
 
   grants-files processor   fetches files, splits them into pages
   grants-index processor   lists of calls ─▶ "grants" subgraph ─▶ screens
-  Knowledge vault          read-only, over GraphQL
+  Knowledge vault          read over GraphQL; a write-back a person approved
+                           is added through its REST intake (ADR 0043)
 ```
 
 Everything runs inside Powerhouse: no second database, backend or login. There are six document types, one drive app, one piece, two processors and one subgraph.
@@ -31,8 +32,8 @@ Everything runs inside Powerhouse: no second database, backend or login. There a
 | -------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Six document models                          | `document-models/grant-*`             | Covered by reducer tests                                                                                      |
 | Rules in code                                | `editors/grant-management/kit/rules/` | Built, with tests. File readers handle PDF, DOCX, XLSX, HTML and zip. Narrow PDF table gaps may merge figures |
-| Drive app                                    | `editors/grant-management/`           | Built. Setup, Now, Calls, Call, Applications, Application, Company, Settings and the in-app chat agent      |
-| `grants` piece and its jobs                  | `pieces/grants/`                      | Built. All 11 jobs implemented. External services unverified                                                  |
+| Drive app                                    | `editors/grant-management/`           | Built. Setup, Now, Calls, Call, Applications, Application, Company, Settings and the in-app chat agent        |
+| `grants` piece and its jobs                  | `pieces/grants/`                      | Built. All 12 jobs implemented. External services unverified                                                  |
 | `grants-files` and `grants-index` processors | `processors/`                         | Read file pages and index calls and sources                                                                   |
 | `grants` subgraph                            | `subgraphs/grants/`                   | Built                                                                                                         |
 

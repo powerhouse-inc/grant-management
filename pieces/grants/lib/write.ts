@@ -47,6 +47,8 @@ export const JOB_OPERATIONS: Readonly<Record<DocumentType, readonly string[]>> =
       "FINISH_REVIEW",
       "LOG_AI_USE",
       "PROPOSE_RESULT",
+      "RECORD_WRITE_BACK_SENT",
+      "RECORD_WRITE_BACK_FAILED",
     ],
     [TYPES.source]: ["RECORD_CHECK"],
     [TYPES.settings]: [

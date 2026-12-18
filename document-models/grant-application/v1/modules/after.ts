@@ -320,7 +320,7 @@ export const grantApplicationAfter = grantApplicationModel.module("after", {
 
     undoResult: global({
       description:
-        "A decider takes back a result recorded by mistake. The application is submitted again, or answering if a request is still open. If AI was banned meanwhile, what a model wrote in the rows of open requests is removed.",
+        "A decider takes back a result recorded by mistake. The application is submitted again, or answering if a request is still open. If AI was banned meanwhile, what a model wrote in the rows of open requests is removed. A write-back not sent yet goes, since it carries the result; one the vault took stays as the record of what was sent.",
       input: ph.input({ fields: {} }),
       errors: [NotAllowed, WrongStage],
       reduce(state, _input, { action }) {
@@ -335,6 +335,10 @@ export const grantApplicationAfter = grantApplicationModel.module("after", {
         state.stage = open ? "ANSWERING" : "SUBMITTED";
         state.closedOn = null;
         state.keepFilesUntil = null;
+        if (state.writeBack != null && state.writeBack.sentAt == null) {
+          state.writeBack = null;
+          state.writeBackAskedAt = null;
+        }
         // A ban set after the decision removed nothing, because nothing could change then.
         if (state.aiRule === "BANNED") applyBan(state);
       },

@@ -27,9 +27,11 @@ import {
 import type {
   Doc,
   Drive,
+  IntakeAnswer,
   Mail,
   ModelAnswer,
   ModelRequest,
+  NewVaultSource,
   Ports,
   Rejected,
   Undo,
@@ -125,6 +127,13 @@ export class World {
   /** Every read of pages, so a test can see that a private file was never opened. */
   readonly pagesRead: string[] = [];
   notes: VaultNote[] = [];
+  /** Every source a job gave the vault's intake. */
+  readonly intake: NewVaultSource[] = [];
+  /**
+   * What the intake answers next, in order. With none left it takes the
+   * source and names it `vault-source-` and a number.
+   */
+  readonly intakeAnswers: (IntakeAnswer | Error)[] = [];
   readonly webPages = new Map<string, WebPage | Error>();
   readonly webAnswers: ((request: WebRequest) => {
     status: number;
@@ -359,6 +368,19 @@ export class World {
         Promise.resolve(this.notes.slice(0, limit)),
       notes: (_driveId, ids) =>
         Promise.resolve(this.notes.filter((note) => ids.includes(note.id))),
+    },
+    vaultIntake: {
+      add: (source) => {
+        this.intake.push(source);
+        const answer = this.intakeAnswers.shift() ?? {
+          ok: true,
+          sourceId: `vault-source-${this.intake.length}`,
+          confirmed: true,
+        };
+        return answer instanceof Error
+          ? Promise.reject(answer)
+          : Promise.resolve(answer);
+      },
     },
     web: {
       page: (url) => {

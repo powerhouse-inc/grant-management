@@ -79,6 +79,15 @@ describe("needsPerson", () => {
       applications: [
         application("reading-failed", { callId: "call-2" }),
         application("won", { stage: "DECIDED", result: { funded: true } }),
+        application("given-back", {
+          stage: "DECIDED",
+          result: { funded: false },
+          keepFilesUntil: null,
+          writeBack: {
+            sentAt: null,
+            failed: { problem: "The vault couldn't be reached.", at: NOW },
+          },
+        }),
         application("undone"),
         application("suggested", {
           suggestion: { on: day("2027-03-09"), because: "Fits." },
@@ -127,6 +136,7 @@ describe("needsPerson", () => {
           ],
           spending: [{ month: "2027-03", eur: 120 }],
           modelProblem: { why: "KEY_REFUSED", status: 401, at: NOW },
+          vaultDriveId: "vault-drive",
         },
       ],
       missingJobs: ["Grants: draft"],
@@ -973,4 +983,90 @@ it("reports a late request only while its application is open", () => {
       }),
     ).toEqual([]);
   }
+});
+
+describe("needsPerson: a write-back to the vault", () => {
+  const vault = {
+    id: "settings-1",
+    monthlyLimitEur: 100,
+    spending: [],
+    vaultDriveId: "vault-drive",
+  };
+  const asked = "2027-03-10T07:30:00.000Z";
+  const decided = (overrides: Partial<NowApplication> = {}) =>
+    application("decided", {
+      stage: "DECIDED",
+      result: { funded: false },
+      writeBack: { sentAt: null, failed: null },
+      writeBackAskedAt: asked,
+      ...overrides,
+    });
+
+  it("reports a send that didn't finish within the hour, though the application is closed", () => {
+    expect(keys({ applications: [decided()], settings: [vault] })).toEqual([
+      "REQUEST_NOT_FINISHED:decided:WRITE_BACK",
+    ]);
+    expect(
+      keys({
+        applications: [
+          decided({ writeBackAskedAt: "2027-03-10T08:30:00.000Z" }),
+        ],
+        settings: [vault],
+      }),
+    ).toEqual([]);
+  });
+
+  it("reports a failed send until a person approves again", () => {
+    const failed = decided({
+      writeBack: {
+        sentAt: null,
+        failed: { problem: "The vault couldn't be reached.", at: asked },
+      },
+      writeBackAskedAt: null,
+    });
+    const items = needsPerson({
+      ...empty,
+      applications: [failed],
+      settings: [vault],
+    });
+    expect(items).toMatchObject([
+      {
+        key: "WRITE_BACK_FAILED:decided",
+        kind: "WRITE_BACK_FAILED",
+        applicationId: "decided",
+        text: "The vault couldn't be reached.",
+        at: asked,
+      },
+    ]);
+    // Approved again: the new send waits, and the failure goes.
+    expect(
+      keys({
+        applications: [
+          { ...failed, writeBackAskedAt: "2027-03-10T08:50:00.000Z" },
+        ],
+        settings: [vault],
+      }),
+    ).toEqual([]);
+  });
+
+  it("says nothing once sent, or when the drive has no vault", () => {
+    const sent = decided({
+      writeBack: { sentAt: "2027-03-10T07:31:00.000Z", failed: null },
+      writeBackAskedAt: null,
+    });
+    expect(keys({ applications: [sent], settings: [vault] })).toEqual([]);
+    expect(
+      keys({
+        applications: [decided()],
+        settings: [{ ...vault, vaultDriveId: null }],
+      }),
+    ).toEqual([]);
+    expect(keys({ applications: [decided()] })).toEqual([]);
+  });
+
+  it("comes after a failed reading and before suggestions", () => {
+    expect(NOW_KINDS.indexOf("WRITE_BACK_FAILED")).toBe(
+      NOW_KINDS.indexOf("READING_FAILED") + 1,
+    );
+  });
 });
