@@ -51,6 +51,10 @@ import type {
 } from "./vocabulary.js";
 import { strings } from "./strings.js";
 
+/** Puts values into a "{name}" template. A value's own "$" stays as written. */
+const fillIn = (template: string, values: Record<string, string>) =>
+  template.replace(/\{(\w+)\}/g, (whole, key: string) => values[key] ?? whole);
+
 export function Badge({
   entry,
   labelOverride,
@@ -703,7 +707,11 @@ export function ApplicationRowCard({
         <div className="gm-question-box">
           <div className="gm-between">
             <strong>{strings.application.questionHeading}</strong>
-            <span className="gm-note">For {row.question.askedOf}</span>
+            <span className="gm-note">
+              {fillIn(strings.application.questionFor, {
+                name: row.question.askedOf,
+              })}
+            </span>
           </div>
           <p className="gm-question-prompt">{row.question.prompt}</p>
           <SourceCitation citation={row.question.citation} />
@@ -716,7 +724,7 @@ export function ApplicationRowCard({
           {onAnswer && (
             <div className="gm-stack-sm">
               <label>
-                Your answer
+                {strings.application.answerLabel}
                 <textarea
                   rows={3}
                   value={answer}
@@ -854,7 +862,8 @@ export function FindingCard({
       <SourceCitation citation={finding.citation} />
       {finding.state === "DISMISSED" && finding.dismissReason && (
         <p className="gm-note">
-          <strong>Dismissal reason:</strong> {finding.dismissReason}
+          <strong>{strings.application.dismissedReason}:</strong>{" "}
+          {finding.dismissReason}
         </p>
       )}
       {finding.state === "OPEN" && (onFix || onDismiss) && (

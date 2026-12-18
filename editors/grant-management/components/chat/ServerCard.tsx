@@ -42,9 +42,7 @@ function ServerHint({ url }: { url: string }) {
       {kind === "ollama" ? (
         <>
           {hint.ollamaBefore}
-          <code>
-            OLLAMA_ORIGINS="{pageOrigin()}" ollama serve
-          </code>
+          <code>OLLAMA_ORIGINS="{pageOrigin()}" ollama serve</code>
         </>
       ) : kind === "lmstudio" ? (
         hint.lmstudio
@@ -218,7 +216,7 @@ export function ServerCard({
                 value={model}
                 onChange={(event) => setModel(event.target.value)}
               >
-                {!matches.length && <option value="">No matches</option>}
+                {!matches.length && <option value="">{text.noMatches}</option>}
                 {matches.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name === item.id
