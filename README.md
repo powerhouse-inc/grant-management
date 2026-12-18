@@ -2,7 +2,7 @@
 
 A Powerhouse drive app that takes a team from "which grant?" to an application ready to submit. It watches for funding calls, shows whether a company can win one, builds the application one required item at a time, and checks it the way the funder will. A person decides, answers what only they know, and submits.
 
-This package is under construction. [The architecture](docs/architecture.md) says which parts are built.
+This package is under construction. [The architecture](docs/architecture.md) says which parts are built, and [the remaining work](docs/remaining-work.md) what is left before real use.
 
 ## What is here
 
@@ -18,6 +18,7 @@ This package is under construction. [The architecture](docs/architecture.md) say
 | Grant subgraph        | `subgraphs/grants/`                                             |
 | Vocabulary            | [CONTEXT.md](CONTEXT.md)                                        |
 | Decisions             | [docs/adr/](docs/adr/README.md)                                 |
+| Remaining work        | [docs/remaining-work.md](docs/remaining-work.md)                |
 
 The Powerhouse docs that match this project's version are installed with it. Start with `node_modules/@powerhousedao/ph-cli/dist/docs/README.md`. `AGENTS.md` points coding agents at the same docs and at this project's own rules.
 
@@ -71,6 +72,15 @@ The spec's acceptance proofs 2 to 5 have runners in `proofs/` ([README](proofs/R
 bun run build
 ph publish
 ```
+
+For a release, set `version` in `package.json`, then build with the model checks and publish only what they approved:
+
+```bash
+bun run build:release
+ph publish --require-approval
+```
+
+`bun run build:release` runs `ph build --release`, which checks every document model as a project installing the package would and writes `.ph/build/release-approval.json`. `ph publish --require-approval` refuses a package that changed after that check. Then update each Switchboard as [After an update](docs/workflows-on-a-shared-switchboard.md#after-an-update) says.
 
 `bun run build` writes the package to `dist/` and checks that its browser bundle has no deep import of `@powerhousedao/document-engineering` that Connect cannot serve (the one shared package the check covers). `ph publish` sends it to the Powerhouse registry; sign in with `ph login` first. The manifest in `powerhouse.manifest.json` lists what the package offers.
 

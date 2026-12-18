@@ -83,6 +83,7 @@
     "generate": "ph-cli generate",
     "connect": "ph-cli run connect",
     "build": "ph-cli build && node scripts/check-browser-imports.mjs",
+    "build:release": "ph-cli build --release && node scripts/check-browser-imports.mjs",
     "vetra": "ph-cli run vetra",
     "mcp": "ph-cli mcp",
     "design": "node design-system/build.mjs",
