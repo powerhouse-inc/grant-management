@@ -116,6 +116,25 @@ export const Award = ph.object("Award", {
   },
 });
 
+export const CompanyEnglish = ph.object("CompanyEnglish", {
+  description:
+    "What the company does and has done, in English, so ranking can compare it with a call in any language (ADR 0040). Ranking reads it; nothing shows it.",
+  fields: {
+    from: ph.String({
+      required: true,
+      description:
+        "The language it was in, as a two-letter code. 'en' when it was English already.",
+    }),
+    text: ph.String({ required: true }),
+    basis: ph.String({
+      required: true,
+      description:
+        "A fingerprint of the facts and projects it translates. When they change, it no longer counts.",
+    }),
+    at: ph.DateTime({ required: true }),
+  },
+});
+
 export const Signer = ph.object("Signer", {
   fields: {
     id: ph.OID({ required: true }),
@@ -155,6 +174,10 @@ export const grantCompanyModel = defineDocumentModel({
             description:
               "How the last search for facts ended. Emptied when a new one is asked for.",
           }),
+          english: ph.ref(CompanyEnglish, {
+            description:
+              "Empty until a job finds what the company does isn't in English.",
+          }),
         },
       }),
       initialValue: {
@@ -163,6 +186,7 @@ export const grantCompanyModel = defineDocumentModel({
         signers: [],
         factsAskedAt: null,
         factsOutcome: null,
+        english: null,
       },
     },
   },

@@ -41,3 +41,4 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0037. A model request tries again; a job does not](0037-a-model-request-tries-again-a-job-does-not.md)
 - [0038. A proven AI rule replaces a guessed one](0038-a-proven-ai-rule-replaces-a-guessed-one.md)
 - [0039. A company's size counts once a person confirms it](0039-a-company-size-counts-once-a-person-confirms-it.md)
+- [0040. Ranking compares calls in English](0040-ranking-compares-calls-in-english.md)

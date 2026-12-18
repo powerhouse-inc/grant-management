@@ -33,3 +33,8 @@ export const AwardNotFound = ph.error("AwardNotFound", {
 export const SignerNotFound = ph.error("SignerNotFound", {
   description: "No signer has the given id.",
 });
+
+export const EnglishWithoutBasis = ph.error("EnglishWithoutBasis", {
+  description:
+    "A translation came without the fingerprint of what it translates, or without a language code.",
+});

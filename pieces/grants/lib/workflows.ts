@@ -162,7 +162,7 @@ export const WORKFLOWS: PlannedWorkflow[] = [
     key: "morning",
     name: "Grants: morning",
     description:
-      "Every morning at 07:00 Central European time, one job after another: reads each source, has the files of calls with an open application fetched again, ranks calls and suggests applications, compares the lists of winners with our submitted applications, and deletes the personal files that are due. A job or a source that fails is reported and the rest still run.",
+      "Every morning at 07:00 Central European time, one job after another: reads each source, has the files of calls with an open application fetched again, translates what isn't in English, ranks calls and suggests applications, compares the lists of winners with our submitted applications, and deletes the personal files that are due. A job or a source that fails is reported and the rest still run.",
     trigger: {
       piece: "core",
       name: "schedule",
@@ -203,6 +203,13 @@ export const WORKFLOWS: PlannedWorkflow[] = [
         config: {},
       },
       {
+        key: "translate",
+        title: "Translate what isn't in English",
+        piece: "grants",
+        name: "translate",
+        config: {},
+      },
+      {
         key: "suggest",
         title: "Rank calls and suggest applications",
         piece: "grants",
@@ -229,7 +236,8 @@ export const WORKFLOWS: PlannedWorkflow[] = [
       { from: "sources", to: "eachSource", port: "next" },
       { from: "eachSource", to: "source", port: "each" },
       { from: "eachSource", to: "openCalls", port: "next" },
-      { from: "openCalls", to: "suggest", port: "next" },
+      { from: "openCalls", to: "translate", port: "next" },
+      { from: "translate", to: "suggest", port: "next" },
       { from: "suggest", to: "results", port: "next" },
       { from: "results", to: "cleanUp", port: "next" },
       // A job that fails still lets the next one run; the run shows which failed.
@@ -237,7 +245,8 @@ export const WORKFLOWS: PlannedWorkflow[] = [
       // One source that fails ends its own turn of the loop, not the run.
       { from: "source", to: "sourceFailed", port: "error" },
       { from: "eachSource", to: "openCalls", port: "error" },
-      { from: "openCalls", to: "suggest", port: "error" },
+      { from: "openCalls", to: "translate", port: "error" },
+      { from: "translate", to: "suggest", port: "error" },
       { from: "suggest", to: "results", port: "error" },
       { from: "results", to: "cleanUp", port: "error" },
     ],

@@ -213,6 +213,7 @@ describe("duplicateWorkflows", () => {
           "clean-up",
           "results",
           "suggest",
+          "translate",
           "watch-open-calls",
           "watch-source",
           "watch-sources",

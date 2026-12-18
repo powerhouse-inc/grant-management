@@ -552,3 +552,38 @@ describe("Grant Company v1 awards and signers", () => {
     expect(document.state.global.signers).toStrictEqual([]);
   });
 });
+
+describe("Grant Company v1: what it does, in English", () => {
+  const english = {
+    from: "sl",
+    text: "We build pilot lines for small makers",
+    basis: "0badc0de",
+    at: seenAt,
+  };
+
+  it("keeps a translation, in place of an earlier one", () => {
+    let document = utils.createDocument();
+    document = reducer(
+      document,
+      actions.setCompanyEnglish({ ...english, text: "Old", basis: "1" }),
+    );
+    document = reducer(document, actions.setCompanyEnglish(english));
+    expect(document.state.global.english).toStrictEqual(english);
+  });
+
+  it("refuses one without what it translates, or without a language", () => {
+    for (const bad of [
+      { ...english, basis: "" },
+      { ...english, from: "SL" },
+    ]) {
+      const document = reducer(
+        utils.createDocument(),
+        actions.setCompanyEnglish(bad),
+      );
+      expect(last(document)?.error).toBe(
+        "A translation needs the fingerprint of what it translates and a two-letter language.",
+      );
+      expect(document.state.global.english).toBeNull();
+    }
+  });
+});

@@ -4,6 +4,10 @@
  */
 import { ph } from "document-model";
 import { grantCallModel } from "../definition.js";
+import { EnglishWithoutBasis } from "../errors.js";
+
+/** A two- or three-letter language code, such as "sl". */
+const LANGUAGE = /^[a-z]{2,3}$/;
 
 export const grantCallRanking = grantCallModel.module("ranking", {
   description: "How well the call fits each company",
@@ -21,6 +25,9 @@ export const grantCallRanking = grantCallModel.module("ranking", {
             required: true,
             description: "The call version that was ranked.",
           }),
+          english: ph.Boolean({
+            description: "True when the call's English text was ranked too.",
+          }),
         },
       }),
       reduce(state, input) {
@@ -30,12 +37,40 @@ export const grantCallRanking = grantCallModel.module("ranking", {
           score: input.score,
           because: input.because,
           callVersion: input.callVersion,
+          english: input.english ?? null,
         };
         const index = state.fits.findIndex(
           (each) => each.companyId === input.companyId,
         );
         if (index === -1) state.fits.push(fit);
         else state.fits[index] = fit;
+      },
+    }),
+    setCallEnglish: global({
+      description:
+        "Record the call's title and summary in English, in place of an earlier translation.",
+      input: ph.input({
+        fields: {
+          from: ph.String({ required: true }),
+          title: ph.String(),
+          summary: ph.String(),
+          basis: ph.String({ required: true }),
+          at: ph.DateTime({ required: true }),
+        },
+      }),
+      errors: [EnglishWithoutBasis],
+      reduce(state, input) {
+        if (input.basis.trim() === "" || !LANGUAGE.test(input.from))
+          throw new EnglishWithoutBasis(
+            "A translation needs the fingerprint of what it translates and a two-letter language.",
+          );
+        state.english = {
+          from: input.from,
+          title: input.title ?? null,
+          summary: input.summary ?? null,
+          basis: input.basis,
+          at: input.at,
+        };
       },
     }),
   }),

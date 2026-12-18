@@ -13,6 +13,7 @@
  *   may carry the private ones; a source alone loses its quote;
  * - Settings keep their kept-from-models items, people's emails and the
  *   names of erased files out;
+ * - a company's English, which only ranking reads, is withheld whole;
  * - a record kept from models is withheld whole, and its history's details;
  * - a vault document is read only when it is a note approved or in review (ADR 0027) whose topics
  *   are all approved and that nobody kept from models;
@@ -246,6 +247,13 @@ function recordView(
     !fileReadable(view.id, global, privacy)
   )
     cleaned = privateFile(global);
+  // A company's English can keep the words of a fact since kept from models;
+  // only ranking reads it (ADR 0040).
+  if (
+    view.documentType === "grant-management/company" &&
+    global.english != null
+  )
+    cleaned = { ...global, english: { withheld: PRIVATE_NOTE } };
   return { ...others, state: walk({ ...state, global: cleaned }) };
 }
 
@@ -327,6 +335,7 @@ export function hidePrivateHistory(
         if (!isObject(row)) return row;
         const hidden =
           closed ||
+          row.change === "SET_COMPANY_ENGLISH" ||
           (value.kind === "settings" &&
             typeof row.change === "string" &&
             PRIVATE_SETTINGS_CHANGES.has(row.change));

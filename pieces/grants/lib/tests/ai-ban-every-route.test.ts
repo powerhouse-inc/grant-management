@@ -30,6 +30,8 @@
  *   write a company's facts as a model's, and a file's details. Refresh may
  *   judge a condition by code from such a fact, and its why names the value:
  *   a fact is data about the company, judged by code (ADR 0039).
+ * - Translate (jobs/translate.ts) writes a call's or a company's English.
+ *   Only code reads it, to compare words for ranking (ADR 0040).
  *
  * Jobs that write to an application and ask no model. Not routes: Remind
  * (MARK_MISSED), Results (PROPOSE_RESULT, from CORDIS) and Clean up, which
@@ -264,6 +266,7 @@ describe("The routes this file covers are all there are", () => {
       "jobs/refresh-application.ts",
       "jobs/review.ts",
       "jobs/suggest.ts",
+      "jobs/translate.ts",
       "sources/web-page.ts",
     ]);
   });

@@ -385,6 +385,30 @@ export const Fit = ph.object("Fit", {
     }),
     because: ph.String({ required: true }),
     callVersion: ph.Int({ required: true }),
+    english: ph.Boolean({
+      description:
+        "True when the call's English text was ranked too. A call whose English came later is ranked again.",
+    }),
+  },
+});
+
+export const CallEnglish = ph.object("CallEnglish", {
+  description:
+    "The call's title and summary in English, so ranking can compare a call in any language (ADR 0040).",
+  fields: {
+    from: ph.String({
+      required: true,
+      description:
+        "The language the title and summary are in, as a two-letter code. 'en' when they were English already.",
+    }),
+    title: ph.String(),
+    summary: ph.String(),
+    basis: ph.String({
+      required: true,
+      description:
+        "A fingerprint of the title and summary it translates. When they change, it no longer counts.",
+    }),
+    at: ph.DateTime({ required: true }),
   },
 });
 
@@ -527,6 +551,9 @@ export const GrantCallState = ph.object("GrantCallState", {
       required: true,
       description: "One per company.",
     }),
+    english: ph.ref(CallEnglish, {
+      description: "Empty until a job finds the call isn't in English.",
+    }),
     pastAwards: ph.list(ph.ref(PastAward, { required: true }), {
       required: true,
       description: "At most 50, closest first.",
@@ -590,6 +617,7 @@ export const grantCallModel = defineDocumentModel({
         readingBy: null,
         version: 0,
         fits: [],
+        english: null,
         pastAwards: [],
         changes: [],
         setByPerson: [],

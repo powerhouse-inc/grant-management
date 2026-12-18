@@ -242,6 +242,7 @@ describe("the workflows of the jobs", () => {
         },
       ],
       ["openCalls", "grants", "watch-open-calls", {}],
+      ["translate", "grants", "translate", {}],
       ["suggest", "grants", "suggest", {}],
       ["results", "grants", "results", {}],
       ["cleanUp", "grants", "clean-up", {}],
@@ -254,7 +255,8 @@ describe("the workflows of the jobs", () => {
       "trigger>sources",
       "sources>eachSource",
       "eachSource>openCalls",
-      "openCalls>suggest",
+      "openCalls>translate",
+      "translate>suggest",
       "suggest>results",
       "results>cleanUp",
     ]);
@@ -265,7 +267,8 @@ describe("the workflows of the jobs", () => {
       "sources>openCalls",
       "source>sourceFailed",
       "eachSource>openCalls",
-      "openCalls>suggest",
+      "openCalls>translate",
+      "translate>suggest",
       "suggest>results",
       "results>cleanUp",
     ]);
@@ -397,7 +400,7 @@ describe("the operations that publish a workflow", () => {
     const loop = actions.find((each) => each.input.key === "eachSource")?.input;
     expect(loop).not.toHaveProperty("connectionId");
     expect(loop).not.toHaveProperty("reactorConnectionId");
-    // Steps are id-2 (sources) to id-9 (cleanUp); id-5 notes a failed source.
+    // Steps are id-2 (sources) to id-10 (cleanUp); id-5 notes a failed source.
     expect(
       actions
         .filter((each) => each.type === "ADD_EDGE")
@@ -410,12 +413,14 @@ describe("the operations that publish a workflow", () => {
       ["id-6", "id-7", "next"],
       ["id-7", "id-8", "next"],
       ["id-8", "id-9", "next"],
+      ["id-9", "id-10", "next"],
       ["id-2", "id-6", "error"],
       ["id-4", "id-5", "error"],
       ["id-3", "id-6", "error"],
       ["id-6", "id-7", "error"],
       ["id-7", "id-8", "error"],
       ["id-8", "id-9", "error"],
+      ["id-9", "id-10", "error"],
     ]);
   });
 

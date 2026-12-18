@@ -61,6 +61,7 @@ import type { Doc, Ports } from "../ports.js";
 import { sendable } from "../readable.js";
 import { refreshWhere, type Refreshed } from "../refresh.js";
 import { limitReached } from "../spending.js";
+import { callEnglish, companyEnglish, companyTexts } from "../english.js";
 import { wordsOf } from "../words.js";
 import { WriteRejected, write } from "../write.js";
 
@@ -203,7 +204,9 @@ function whyNot(reason: RuledOut): string {
  */
 export function codedFit(
   call: Doc<CallState>,
-  company: Pick<CompanyState, "facts" | "awards">,
+  company: Pick<CompanyState, "facts" | "awards"> & {
+    english?: CompanyState["english"];
+  },
   others: OtherApplication[],
 ): Fit {
   const role = roleFor(call, company, others);
@@ -211,15 +214,14 @@ export function codedFit(
     return { fits: false, score: 0, because: whyNot(role.why[0]) };
   }
   const { title, summary, programme, funder, conditions } = call.state;
+  // Both sides in their own words and in English, so a call and a company
+  // in different languages share words, and two in one language still do.
   const ours = wordsOf(
-    [
-      ...company.facts
-        .filter((fact) => fact.key === "MAIN_ACTIVITY" || fact.key === "OTHER")
-        .map((fact) => fact.value),
-      ...company.awards.map((award) => award.project),
-    ].join(" "),
+    [...companyTexts(company), companyEnglish(company)].join(" "),
   );
-  const theirs = wordsOf([title, summary, programme].join(" "));
+  const theirs = wordsOf(
+    [title, summary, programme, ...callEnglish(call.state)].join(" "),
+  );
   const shared = [...theirs].filter((word) => ours.has(word)).toSorted();
   const wonHere = company.awards.some(
     (award) =>
@@ -303,12 +305,12 @@ type Team = CompanyDrive & {
 };
 
 /** Whether people can still apply: the call is open or coming, and a deadline is ahead or there is none. */
-function isLive(call: CallState, now: string): boolean {
+export function isLive(call: CallState, now: string): boolean {
   if (call.status !== "OPEN" && call.status !== "UPCOMING") return false;
   return nextCutOff(call, now)?.passed !== true;
 }
 
-function nextCutOff(call: CallState, now: string) {
+export function nextCutOff(call: CallState, now: string) {
   const live = call.dates
     .filter((date) => date.kind === "CUT_OFF" && !date.gone)
     .map(({ id, at, timeKnown, timeZone }) => ({ id, at, timeKnown, timeZone }))
@@ -399,7 +401,10 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
                 (fit) => fit.companyId === company.id,
               );
               return (
-                held === undefined || held.callVersion < call.state.version
+                held === undefined ||
+                held.callVersion < call.state.version ||
+                // Its English came after it was ranked (ADR 0040).
+                (callEnglish(call.state).length > 0 && held.english !== true)
               );
             })
             .map((call) => ({
@@ -491,6 +496,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
                     companyId: company.id,
                     ...each.fit,
                     callVersion: each.call.state.version,
+                    english: callEnglish(each.call.state).length > 0,
                   }),
                 ],
               });

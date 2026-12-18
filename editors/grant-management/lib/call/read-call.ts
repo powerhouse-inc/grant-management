@@ -208,6 +208,7 @@ function fit(value: Json): CallState["fits"][number] | null {
     fits: value.fits === true,
     because: text(value.because) ?? "",
     callVersion: number(value.callVersion) ?? 0,
+    english: value.english === true,
   };
 }
 
@@ -333,6 +334,19 @@ export function readCallState(state: unknown): CallState | null {
         : null,
     version: number(state.version) ?? 0,
     fits: objects(state.fits).map(fit).filter(present),
+    english:
+      isObject(state.english) &&
+      typeof state.english.from === "string" &&
+      typeof state.english.basis === "string" &&
+      typeof state.english.at === "string"
+        ? {
+            from: state.english.from,
+            title: text(state.english.title),
+            summary: text(state.english.summary),
+            basis: state.english.basis,
+            at: state.english.at,
+          }
+        : null,
     pastAwards: objects(state.pastAwards).map(pastAward).filter(present),
     changes: objects(state.changes).map(change).filter(present),
     setByPerson: strings(state.setByPerson),

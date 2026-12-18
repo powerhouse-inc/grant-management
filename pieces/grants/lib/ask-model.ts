@@ -38,6 +38,7 @@ export type Purpose =
   | "LIST_CALLS"
   | "READ_CALL"
   | "RANK"
+  | "TRANSLATE"
   | "JUDGE"
   | "DRAFT"
   | "REVIEW";

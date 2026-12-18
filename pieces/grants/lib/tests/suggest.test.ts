@@ -194,6 +194,7 @@ describe("Suggest, step 1: ranking", () => {
       because:
         "A model judged that the call doesn't match what the company does.",
       callVersion: 0,
+      english: false,
     });
     expect(fitOf(w, "fish")).toMatchObject({
       fits: true,

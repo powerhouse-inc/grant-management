@@ -11,6 +11,7 @@ describe("Grant Company v1", () => {
       signers: [],
       factsAskedAt: null,
       factsOutcome: null,
+      english: null,
     });
   });
 });

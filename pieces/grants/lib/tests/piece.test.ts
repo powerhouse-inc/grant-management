@@ -96,6 +96,7 @@ describe("the grants piece", () => {
       "watch-source",
       "watch-open-calls",
       "read-call",
+      "translate",
       "suggest",
       "refresh-application",
       "draft",
@@ -142,6 +143,7 @@ describe("the grants piece", () => {
       "find-facts": ["write", 900, 1],
       "read-evidence": ["write", 900, 1],
       "watch-source": ["write", 900, 1],
+      translate: ["write", 600, 1],
       // These ask no model, so trying the step again costs nothing.
       "watch-sources": ["write", 600, 3],
       "watch-open-calls": ["write", 600, 3],

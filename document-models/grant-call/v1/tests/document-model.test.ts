@@ -51,6 +51,7 @@ describe("Grant Call v1", () => {
       readingBy: null,
       version: 0,
       fits: [],
+      english: null,
       pastAwards: [],
       changes: [],
       setByPerson: [],

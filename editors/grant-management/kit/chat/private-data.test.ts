@@ -244,6 +244,35 @@ describe("hidePrivate", () => {
     expect(hidePrivate(view, PRIVACY)).toEqual(view);
   });
 
+  it("withholds a company's English, which only ranking reads", () => {
+    const view = (english: unknown) => ({
+      id: "company-1",
+      documentType: "grant-management/company",
+      state: { global: { facts: [], awards: [], english } },
+    });
+    const english = {
+      from: "sl",
+      text: "Builds pilot lines for small makers",
+      basis: "0badc0de",
+      at: SEEN,
+    };
+    const out = JSON.stringify(hidePrivate(view(english), PRIVACY));
+    expect(out).not.toContain("pilot lines");
+    expect(out).toContain(PRIVATE_NOTE);
+    expect(hidePrivate(view(null), PRIVACY)).toEqual(view(null));
+    const history = JSON.stringify(
+      hidePrivateHistory(
+        {
+          documentId: "company-1",
+          kind: "company",
+          history: [{ change: "SET_COMPANY_ENGLISH", details: english }],
+        },
+        PRIVACY,
+      ),
+    );
+    expect(history).not.toContain("pilot lines");
+  });
+
   it("reads a record whose state has no global scope as it is", () => {
     const view = {
       id: "app-1",

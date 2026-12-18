@@ -13,6 +13,7 @@ import { grantsRemindAction } from "./lib/actions/remind.js";
 import { grantsResultsAction } from "./lib/actions/results.js";
 import { grantsReviewAction } from "./lib/actions/review.js";
 import { grantsSuggestAction } from "./lib/actions/suggest.js";
+import { grantsTranslateAction } from "./lib/actions/translate.js";
 import { grantsWatchOpenCallsAction } from "./lib/actions/watch-open-calls.js";
 import { grantsWatchSourceAction } from "./lib/actions/watch-source.js";
 import { grantsWatchSourcesAction } from "./lib/actions/watch-sources.js";
@@ -22,7 +23,7 @@ import { GRANTS_LOGO } from "./lib/logo.js";
 export const grants = createPiece({
   displayName: "Grants",
   description:
-    "Run the Grant Management jobs: watch sources, read and suggest calls, keep applications current, draft and review them, find results, remind people and delete personal files that are due.",
+    "Run the Grant Management jobs: watch sources, read, translate and suggest calls, keep applications current, draft and review them, find results, remind people and delete personal files that are due.",
   auth: grantsAuth,
   minimumSupportedRelease: "0.30.0",
   logoUrl: GRANTS_LOGO,
@@ -34,6 +35,7 @@ export const grants = createPiece({
     grantsWatchSourceAction,
     grantsWatchOpenCallsAction,
     grantsReadCallAction,
+    grantsTranslateAction,
     grantsSuggestAction,
     grantsRefreshApplicationAction,
     grantsDraftAction,

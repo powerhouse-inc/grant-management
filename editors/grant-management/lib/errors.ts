@@ -147,6 +147,10 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
   [{ name: "DuplicateSize" }, /^Two funding rates are given for \S+ companies/],
   [{ name: "TooMany" }, /^A call keeps at most \S+ past awards/],
   [
+    { name: "EnglishWithoutBasis" },
+    /^A translation needs the fingerprint of what it translates/,
+  ],
+  [
     { name: "ConfirmedFactDiffers" },
     /^A person confirmed .+\. Remove that fact before/,
   ],

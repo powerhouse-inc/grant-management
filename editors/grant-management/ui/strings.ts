@@ -680,6 +680,8 @@ export const strings = {
       DuplicateSize: "Give each company size one funding rate.",
       TooMany:
         "The call holds too many past awards. Keep the most relevant ones.",
+      EnglishWithoutBasis:
+        "The translation came without what it translates. The next morning's run tries again.",
       WrongValueType:
         "That value doesn't have the form this fact needs. Check it and try again.",
       ConfirmedFactDiffers:

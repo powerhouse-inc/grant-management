@@ -67,3 +67,8 @@ export const NoSigner = ph.error("NoSigner", {
   description:
     "The action isn't signed by a person, so nobody can be named as having done it.",
 });
+
+export const EnglishWithoutBasis = ph.error("EnglishWithoutBasis", {
+  description:
+    "A translation came without the fingerprint of what it translates, or without a language code.",
+});
