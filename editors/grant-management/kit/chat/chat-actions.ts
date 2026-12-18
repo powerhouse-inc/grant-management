@@ -76,6 +76,8 @@ const PERSONS_WORDS = [
   "EXPLAIN_MISSED",
   "SET_LESSON",
   "SET_DETAILS",
+  // A budget line's category and description go to the funder in the package.
+  "SET_BUDGET_LINE",
   // A person says they read a call's file themselves; a model can't say it for them.
   "MARK_FILE_READ",
   "UNMARK_FILE_READ",
@@ -127,7 +129,6 @@ const ORDINARY = [
   "REOPEN_ROW",
   "SKIP_ROW",
   "ASSIGN_ROW",
-  "SET_BUDGET_LINE",
   "REMOVE_BUDGET_LINE",
   "SET_REQUESTED",
   "REQUEST_REVIEW",
@@ -178,7 +179,7 @@ export const ACTION_REFUSALS = {
   jobs: (type: string) =>
     `Refused: ${type} is written by a Grant Management job, never from the chat. Ask for the job instead (REQUEST_REFRESH, REQUEST_DRAFT, REQUEST_REVIEW, REQUEST_READING, REQUEST_FETCH, REQUEST_FACTS or REQUEST_FILE_READING), or tell the user what to do on the screen.`,
   words: (type: string) =>
-    `Refused: ${type} stores a person's own words, and what you write is the model's. Never write rows, answers, the brief, judgements, an evidence file's details or lessons for the user; to have rows drafted, send REQUEST_DRAFT, which the drafting job answers under the AI rules. Offer your text in the conversation for the user to write in themselves.`,
+    `Refused: ${type} stores a person's own words, and what you write is the model's. Never write rows, answers, the brief, budget lines, judgements, an evidence file's details or lessons for the user; to have rows drafted, send REQUEST_DRAFT, which the drafting job answers under the AI rules. Offer your text in the conversation for the user to write in themselves.`,
   personFact:
     "Refused: a fact from the chat is the model's. Send SET_FACT with madeBy MODEL and a source other than PERSON; the user confirms it on the company screen.",
   aiRule:
