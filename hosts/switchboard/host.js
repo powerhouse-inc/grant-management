@@ -52,7 +52,9 @@ export default {
     drives: [
       {
         // Its own slug: Connect's local default drive is "powerhouse", and
-        // Connect routes /d/<slug> to the first drive with that slug.
+        // Connect routes /d/<slug> to the first drive with that slug. Only
+        // this local drive's address: the server works for every drive whose
+        // preferred editor is "grant-management", whatever its slug (ADR 0023).
         slug: "grant-management",
         name: "Grant Management",
         icon: GRANT_MANAGEMENT_DRIVE_ICON,

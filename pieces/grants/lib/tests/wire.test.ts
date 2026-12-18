@@ -5,7 +5,13 @@ import { outside, portsFor, type StepContext } from "../wire.js";
 import { CONNECTION, net } from "./net.js";
 
 type Stored = {
-  header: { id: string; documentType: string; name: string; slug: string };
+  header: {
+    id: string;
+    documentType: string;
+    name: string;
+    slug: string;
+    meta?: { preferredEditor?: string };
+  };
   state: object;
 };
 
@@ -18,6 +24,17 @@ const stored = (id: string, documentType: string, global?: object): Stored => ({
 });
 
 const DRIVE = stored("drive-1", "powerhouse/document-drive", { nodes: [] });
+/** A drive made for the app: its header names the app's editor. */
+const BARE_DRIVE = stored("drive-2", "powerhouse/document-drive", {
+  nodes: [],
+});
+const GRANTS_DRIVE: Stored = {
+  ...BARE_DRIVE,
+  header: {
+    ...BARE_DRIVE.header,
+    meta: { preferredEditor: "grant-management" },
+  },
+};
 const COMPANY = stored("company-1", "grant-management/company", { facts: [] });
 const HEADERLESS = stored("odd", "grant-management/company");
 
@@ -49,6 +66,7 @@ function reactor(outcomes: object[] = []) {
       calls.push(["find", search]);
       const all = [
         DRIVE,
+        GRANTS_DRIVE,
         COMPANY,
         HEADERLESS,
         stored("company-2", "grant-management/company", {}),
@@ -140,10 +158,21 @@ describe("the documents port on a reactor client", () => {
     ]);
   });
 
-  it("lists drives, and finds the drive of a document", async () => {
+  it("lists drives with their preferred editor, and finds the drive of a document", async () => {
     const port = documentsPort(reactor().client);
     expect(await port.drives()).toEqual([
-      { id: "drive-1", slug: "slug-drive-1", name: "Name of drive-1" },
+      {
+        id: "drive-1",
+        slug: "slug-drive-1",
+        name: "Name of drive-1",
+        preferredEditor: null,
+      },
+      {
+        id: "drive-2",
+        slug: "slug-drive-2",
+        name: "Name of drive-2",
+        preferredEditor: "grant-management",
+      },
     ]);
     expect(await port.driveOf("company-1")).toBe("drive-1");
     expect(await port.driveOf("loose")).toBeNull();

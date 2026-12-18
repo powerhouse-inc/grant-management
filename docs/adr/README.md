@@ -24,3 +24,4 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0020. An in-app chat agent on the same tools and approval card as Power BD](0020-chat-agent.md)
 - [0021. A model on the person's own machine for the chat agent](0021-local-model-for-chat.md)
 - [0022. Findings and file problems are stored in English and said from codes](0022-findings-and-problems-said-from-codes.md)
+- [0023. A Grant Management drive is known by its preferred editor](0023-grants-drives-by-preferred-editor.md)

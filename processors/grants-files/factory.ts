@@ -4,11 +4,36 @@ import type {
   ProcessorFilter,
 } from "@powerhousedao/reactor-browser";
 import type { PHDocumentHeader } from "document-model";
+import { isGrantsDrive } from "../../editors/grant-management/kit/drive/grants-drive.js";
 import { readFileText } from "../../editors/grant-management/kit/files/index.js";
-import { GrantsFiles, type GrantsFilesPorts } from "./processor.js";
+import {
+  CALL_TYPE,
+  DRIVE_TYPE,
+  EVIDENCE_TYPE,
+  GrantsFiles,
+  type DriveReads,
+  type GrantsFilesPorts,
+} from "./processor.js";
 
-/** The slug of the single Grant Management drive. */
-export const CALLS_DRIVE_SLUG = "grant-management";
+/** Which drives hold a document: the sources of its `child` relationships. */
+export function hostDrives(
+  module: Pick<IProcessorHostModule, "read">,
+): DriveReads {
+  return {
+    holdersOf: async (documentId) => {
+      const holders: string[] = [];
+      let page = await module.read.getIncomingRelationshipEdges(
+        documentId,
+        "child",
+      );
+      for (;;) {
+        holders.push(...page.results.map((edge) => edge.sourceId));
+        if (page.next === undefined) return holders;
+        page = await page.next();
+      }
+    },
+  };
+}
 
 /** The host's network, attachment store and write path, as the work needs them. */
 export function hostPorts(
@@ -53,29 +78,31 @@ export function hostPorts(
 
 export const grantsFilesFactoryBuilder: ProcessorFactoryBuilder =
   (module: IProcessorHostModule) => async (driveHeader: PHDocumentHeader) => {
-    // One copy only. The host calls this for every drive, and every drive's
-    // processor would receive the documents of all drives, so each file
-    // would be fetched once per drive. The one built for the Grant calls
-    // drive sees the evidence of company drives too.
-    if (driveHeader.slug !== CALLS_DRIVE_SLUG) return [];
+    // One for every Grant Management drive, known by its preferred editor
+    // (ADR 0023). Any other drive gets none. Each acts only for the
+    // documents its own drive holds, so a file is fetched once.
+    if (!isGrantsDrive(driveHeader)) return [];
 
-    // One namespace for all drives (see GrantsFiles.getNamespace).
+    // This drive's own namespace (see GrantsFiles.getNamespace).
     const namespace = GrantsFiles.getNamespace(driveHeader.id);
 
     const store =
       await module.relationalDb.createNamespace<GrantsFiles>(namespace);
 
     // An omitted field matches every value. Only `documentId` honours "*".
-    // Scope "document" carries DELETE_DOCUMENT and PURGE_DOCUMENT.
+    // Scope "document" carries DELETE_DOCUMENT and PURGE_DOCUMENT, and the
+    // `child` relationships. Drives are here for the operations that add a
+    // document to this drive, so a document that waited for it is handled.
     const filter: ProcessorFilter = {
       branch: ["main"],
       documentId: ["*"],
-      documentType: ["grant-management/call", "grant-management/evidence"],
+      documentType: [CALL_TYPE, EVIDENCE_TYPE, DRIVE_TYPE],
       scope: ["global", "document"],
     };
 
     const processor = new GrantsFiles(namespace, filter, store, driveHeader.id);
     processor.ports = hostPorts(module);
+    processor.drives = hostDrives(module);
 
     // Runs the migration. Nothing in the runtime calls this, so without it
     // the first write hits a database with no tables.

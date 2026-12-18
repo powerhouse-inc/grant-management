@@ -6,7 +6,10 @@ import type { IRelationalDb } from "@powerhousedao/reactor-browser";
  * gave and which request it answered. That row is how a repeated operation
  * is recognised, and where a failure is recorded.
  *
- * Both tables have a `document_id` column, so a deleted document's pages go
+ * `pending` holds the documents whose drive isn't known yet, with the
+ * latest state seen, until this processor's drive is found to hold them.
+ *
+ * Every table has a `document_id` column, so a deleted document's rows go
  * with it.
  */
 export async function up(db: IRelationalDb<any>): Promise<void> {
@@ -36,9 +39,23 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
     .addPrimaryKeyConstraint("files_pk", ["document_id", "file_id"])
     .ifNotExists()
     .execute();
+
+  await db.schema
+    .createTable("pending")
+    .addColumn("document_id", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("document_type", "varchar(255)", (col) => col.notNull())
+    // The document's state after the latest operation seen, as JSON.
+    .addColumn("state", "text", (col) => col.notNull())
+    // The index of the operation that state follows, so an older one never replaces it.
+    .addColumn("op_index", "integer", (col) => col.notNull())
+    // When the latest operation it waits with happened.
+    .addColumn("seen_at", "varchar(32)", (col) => col.notNull())
+    .ifNotExists()
+    .execute();
 }
 
 export async function down(db: IRelationalDb<any>): Promise<void> {
+  await db.schema.dropTable("pending").ifExists().execute();
   await db.schema.dropTable("files").ifExists().execute();
   await db.schema.dropTable("pages").ifExists().execute();
 }

@@ -18,7 +18,16 @@ export interface FilesTable {
   read_at: string;
 }
 
+export interface PendingTable {
+  document_id: string;
+  document_type: string;
+  state: string;
+  op_index: number;
+  seen_at: string;
+}
+
 export interface DB {
   pages: PagesTable;
   files: FilesTable;
+  pending: PendingTable;
 }

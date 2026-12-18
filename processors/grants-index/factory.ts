@@ -4,19 +4,16 @@ import type {
   ProcessorFilter,
 } from "@powerhousedao/reactor-browser";
 import type { PHDocumentHeader } from "document-model";
+import { isGrantsDrive } from "../../editors/grant-management/kit/drive/grants-drive.js";
 import { GrantsIndex } from "./processor.js";
-
-/** The slug of the single Grant Management drive. */
-export const CALLS_DRIVE_SLUG = "grant-management";
 
 export const grantsIndexFactoryBuilder: ProcessorFactoryBuilder =
   (module: IProcessorHostModule) => async (driveHeader: PHDocumentHeader) => {
-    // One copy only. The host calls this for every drive, and every drive's
-    // processor would receive the documents of all drives. The one built for
-    // the Grant Management drive sees company drives too.
-    if (driveHeader.slug !== CALLS_DRIVE_SLUG) return [];
+    // One for every Grant Management drive, known by its preferred editor
+    // (ADR 0023). Any other drive gets none.
+    if (!isGrantsDrive(driveHeader)) return [];
 
-    // One namespace for all drives (see GrantsIndex.getNamespace).
+    // This drive's own namespace (see GrantsIndex.getNamespace).
     const namespace = GrantsIndex.getNamespace(driveHeader.id);
 
     const store =

@@ -17,9 +17,8 @@ import { deadline } from "../../../../editors/grant-management/kit/rules/deadlin
 import {
   TYPES,
   all,
-  callsDriveId,
   companyDrives,
-  read,
+  inGrantsDrives,
   type CallState,
   type CompanyDrive,
 } from "../documents.js";
@@ -52,10 +51,10 @@ export type RemindResult = {
 /** The stages in which a deadline can still be missed. */
 const BEFORE_SENDING: readonly string[] = ["CONSIDERING", "PREPARING"];
 
-/** Marks every application whose deadline has passed before it was sent. */
+/** Marks every application, in every grants drive, whose deadline has passed before it was sent. */
 async function markMissed(ports: RemindPorts, now: string): Promise<string[]> {
   const missed: string[] = [];
-  for (const application of await all(ports, TYPES.application)) {
+  for (const application of await inGrantsDrives(ports, TYPES.application)) {
     const { stage, cutOff } = application.state;
     if (!BEFORE_SENDING.includes(stage)) continue;
     const due = deadline(cutOff, { now });
@@ -75,7 +74,11 @@ async function markMissed(ports: RemindPorts, now: string): Promise<string[]> {
   return missed;
 }
 
-/** What `needsPerson` is given for one company drive: the same as the `grantsNow` query gathers. */
+/**
+ * What `needsPerson` is given for one company drive: the same as the
+ * `grantsNow` query gathers. Everything comes from that drive alone, its
+ * sources and calls too.
+ */
 export async function nowInput(
   ports: Pick<Ports, "documents" | "undos">,
   drive: CompanyDrive,
@@ -83,14 +86,15 @@ export async function nowInput(
 ): Promise<{ input: NowInput; undosUnread: boolean }> {
   const { driveId } = drive;
   const applications = await all(ports, TYPES.application, driveId);
+  const callById = new Map(
+    (await all(ports, TYPES.call, driveId)).map((call) => [call.id, call]),
+  );
   const calls: Doc<CallState>[] = [];
   for (const id of new Set(applications.map((each) => each.state.callId))) {
-    const call = id == null ? null : await read(ports, TYPES.call, id);
-    if (call !== null) calls.push(call);
+    const call = callById.get(id ?? "");
+    if (call !== undefined) calls.push(call);
   }
-  const callsDrive = await callsDriveId(ports);
-  const sources =
-    callsDrive === null ? [] : await all(ports, TYPES.source, callsDrive);
+  const sources = await all(ports, TYPES.source, driveId);
   // The settings are read again, so today's spending counts.
   const settings = await all(ports, TYPES.settings, driveId);
   let undos: NowInput["undos"] = [];

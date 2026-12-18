@@ -398,7 +398,7 @@ describe("Review stops cleanly", () => {
     w.put(
       TYPES.call,
       "bare",
-      "drive-calls",
+      "drive-company",
       CALL.setCallAiRule({ rule: "ALLOWED" }),
     )
       .put(

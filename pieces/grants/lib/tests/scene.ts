@@ -9,7 +9,6 @@ import type { Ports } from "../ports.js";
 import {
   APPLICATION,
   CALL,
-  CALLS_DRIVE,
   COMPANY,
   COMPANY_DRIVE,
   NOW,
@@ -109,7 +108,7 @@ export function withCall(
   w.put(
     TYPES.call,
     id,
-    CALLS_DRIVE,
+    COMPANY_DRIVE,
     CALL.setCallDetails({
       title: "Clean energy storage pilots",
       funder: "Northwind Fund",

@@ -18,7 +18,17 @@ export type Doc<State = unknown> = {
   state: State;
 };
 
-export type Drive = { id: string; slug: string; name: string };
+/**
+ * A drive as a job sees it. `preferredEditor` comes from the drive's header
+ * and says whether it is a Grant Management drive (ADR 0023). The slug and
+ * the name are the owner's to choose, and no job decides anything by them.
+ */
+export type Drive = {
+  id: string;
+  slug: string;
+  name: string;
+  preferredEditor: string | null;
+};
 
 /** Reads documents and drives. It never writes. */
 export interface DocumentsPort {

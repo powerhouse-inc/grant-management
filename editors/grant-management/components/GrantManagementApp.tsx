@@ -66,7 +66,7 @@ import {
   useDriveIcon,
   useDriveNodes,
   useDriveProblem,
-  useDriveSlug,
+  useDriveHeader,
   useDriveWritable,
   useRefreshDrive,
 } from "./data/driveData.js";
@@ -108,7 +108,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
   const backend = useDriveBackend();
   const writable = useDriveWritable();
   const icon = useDriveIcon();
-  const slug = useDriveSlug();
+  const driveHeader = useDriveHeader();
   const auth = useRenownAuth();
   const params = useSearchParams();
   const setParams = useSetSearchParams();
@@ -549,7 +549,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
           </>
         }
       >
-        {!atAgent && !isIndexedDrive(slug) && (
+        {!atAgent && !isIndexedDrive(driveHeader) && (
           <Callout
             tone="amber"
             role="status"

@@ -30,7 +30,7 @@ bun install
 npm run vetra
 ```
 
-This runs Vetra Studio and a Switchboard. Everything lives in the one Grant Management drive that Switchboard creates. For the full local and deployment setup, including sign-in, access grants and workflow publishing, see [SETUP.md](SETUP.md).
+This runs Vetra Studio and a Switchboard. Everything lives in the Grant Management drive that Switchboard creates; a deployment can hold several such drives, each with its own slug (ADR 0023). For the full local and deployment setup, including sign-in, access grants and workflow publishing, see [SETUP.md](SETUP.md).
 
 1. Open the created Grant Management drive.
 2. Name the first decider and enter their Ethereum address.

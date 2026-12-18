@@ -45,9 +45,7 @@ export function serverDriveFrom(
   const answer = readAnswer(status, body);
   if (answer.error !== undefined) return { problem: answer.error };
   const state = (answer.data as TreeData | undefined)?.document?.document
-    ?.state as
-    | { global?: { nodes?: unknown; icon?: unknown } }
-    | undefined;
+    ?.state as { global?: { nodes?: unknown; icon?: unknown } } | undefined;
   const nodes = state?.global?.nodes;
   if (!Array.isArray(nodes)) return { problem: strings.drive.noContents };
   const icon = state?.global?.icon;

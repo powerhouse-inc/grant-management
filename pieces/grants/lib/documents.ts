@@ -10,7 +10,8 @@ import type { GrantCompany } from "../../../document-models/grant-company/index.
 import type { GrantEvidence } from "../../../document-models/grant-evidence/index.js";
 import type { GrantSettings } from "../../../document-models/grant-settings/index.js";
 import type { GrantSource } from "../../../document-models/grant-source/index.js";
-import type { Doc, Ports } from "./ports.js";
+import { isGrantsDrive } from "../../../editors/grant-management/kit/drive/grants-drive.js";
+import type { Doc, Drive, Ports } from "./ports.js";
 
 export const TYPES = {
   company: "grant-management/company",
@@ -22,9 +23,6 @@ export const TYPES = {
 } as const;
 
 export type DocumentType = (typeof TYPES)[keyof typeof TYPES];
-
-/** The slug of the single Grant Management drive. */
-export const CALLS_DRIVE_SLUG = "grant-management";
 
 export type CompanyState = GlobalStateOf<typeof GrantCompany>;
 export type EvidenceState = GlobalStateOf<typeof GrantEvidence>;
@@ -73,19 +71,37 @@ export async function all<T extends DocumentType>(
   return found.filter((each) => each.type === type) as Doc<StateOf[T]>[];
 }
 
-/** The drive that holds sources and calls, or null when it isn't there yet. */
-export async function callsDriveId(ports: Reader): Promise<string | null> {
+/**
+ * The Grant Management drives, in a steady order: those whose preferred
+ * editor is this app's (ADR 0023). Each holds its own settings, sources,
+ * calls, companies, evidence and applications, and nothing of one is read
+ * for another. A document in any other drive is no job's business.
+ */
+export async function grantsDrives(ports: Reader): Promise<Drive[]> {
   const drives = await ports.documents.drives();
-  return drives.find((drive) => drive.slug === CALLS_DRIVE_SLUG)?.id ?? null;
+  return drives
+    .filter((drive) =>
+      isGrantsDrive({ meta: { preferredEditor: drive.preferredEditor } }),
+    )
+    .toSorted((a, b) => a.id.localeCompare(b.id));
+}
+
+/** The grants drive that holds the document, or null when it is in no grants drive. */
+export async function grantsDriveOf(
+  ports: Reader,
+  documentId: string,
+): Promise<string | null> {
+  const driveId = await ports.documents.driveOf(documentId);
+  const drives = await grantsDrives(ports);
+  return drives.some((drive) => drive.id === driveId) ? driveId : null;
 }
 
 export type CompanyDrive = { driveId: string; settings: Doc<SettingsState> };
 
-/** Every drive that holds a settings document, in a steady order. */
+/** Every grants drive that holds a settings document, in a steady order. */
 export async function companyDrives(ports: Reader): Promise<CompanyDrive[]> {
-  const drives = await ports.documents.drives();
   const found: CompanyDrive[] = [];
-  for (const drive of drives.toSorted((a, b) => a.id.localeCompare(b.id))) {
+  for (const drive of await grantsDrives(ports)) {
     const settings = (await all(ports, TYPES.settings, drive.id)).at(0);
     if (settings !== undefined) found.push({ driveId: drive.id, settings });
   }
@@ -93,28 +109,39 @@ export async function companyDrives(ports: Reader): Promise<CompanyDrive[]> {
 }
 
 /**
- * The settings that rule a document: those of its own drive. The calls drive
- * has none, so a source or a call falls under the first company drive.
+ * The settings that rule a document: those of its own grants drive, or null
+ * when that drive has none or the document is in no grants drive. Another
+ * drive's settings never rule it.
  */
 export async function settingsFor(
   ports: Reader,
   documentId: string,
 ): Promise<CompanyDrive | null> {
-  const drives = await companyDrives(ports);
   const driveId = await ports.documents.driveOf(documentId);
-  return (
-    drives.find((each) => each.driveId === driveId) ?? drives.at(0) ?? null
-  );
+  const drives = await companyDrives(ports);
+  return drives.find((each) => each.driveId === driveId) ?? null;
 }
 
 export function isOpen(application: Pick<ApplicationState, "stage">): boolean {
   return OPEN_STAGES.includes(application.stage);
 }
 
-/** Every application, in every company drive, that is still being worked on. */
+/** Every document of a type in the grants drives, drive by drive. */
+export async function inGrantsDrives<T extends DocumentType>(
+  ports: Reader,
+  type: T,
+): Promise<Doc<StateOf[T]>[]> {
+  const found: Doc<StateOf[T]>[] = [];
+  for (const drive of await grantsDrives(ports)) {
+    found.push(...(await all(ports, type, drive.id)));
+  }
+  return found;
+}
+
+/** Every application, in every grants drive, that is still being worked on. */
 export async function openApplications(
   ports: Reader,
 ): Promise<Doc<ApplicationState>[]> {
-  const applications = await all(ports, TYPES.application);
+  const applications = await inGrantsDrives(ports, TYPES.application);
   return applications.filter((each) => isOpen(each.state));
 }

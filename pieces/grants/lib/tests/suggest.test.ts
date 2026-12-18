@@ -15,7 +15,6 @@ import { PEOPLE, brokenOn, withCall, withCompany } from "./scene.js";
 import {
   APPLICATION,
   CALL,
-  CALLS_DRIVE,
   COMPANY,
   COMPANY_DRIVE,
   DAY,
@@ -44,7 +43,7 @@ function listed(
   return w.put(
     TYPES.call,
     id,
-    CALLS_DRIVE,
+    COMPANY_DRIVE,
     CALL.setCallDetails({
       title: details.title,
       summary: details.summary,
@@ -620,15 +619,97 @@ describe("Suggest, step 3: suggestions", () => {
     expect(result).toMatchObject({ suggested: 1, failed: 1 });
     expect(w.created).toHaveLength(2);
   });
+});
 
-  it("works without a drive of calls", async () => {
-    const w = team();
-    w.drives.splice(1, 1);
-    expect(await suggest(w.ports)).toMatchObject({
+describe("Suggest in each grants drive on its own", () => {
+  /**
+   * A second team in a grants drive with another slug, with its own
+   * settings, Alice as its decider, and a company like the first one.
+   */
+  const withSouth = (w: World): World =>
+    withCompany(w, "south-company")
+      .moveTo("drive-south", "south-company")
+      .drive("drive-south", { slug: "power-grants" })
+      .put(
+        TYPES.settings,
+        "settings-south",
+        "drive-south",
+        SETTINGS.setPerson({
+          id: "person-alice",
+          name: "Alice Example",
+          address: PEOPLE[0].address,
+          mayDecide: true,
+        }),
+        asAlice(SETTINGS.setSuggesting({ on: true })),
+      );
+
+  it("ranks and reads for each team only the calls of its own drive", async () => {
+    const w = listed(withSouth(team()), "north-call", STORAGE);
+    listed(w, "south-call", STORAGE)
+      .moveTo("drive-south", "south-call")
+      .reply({ calls: [] }, { calls: [] });
+    const result = await suggest(w.ports);
+    expect(result).toMatchObject({ ranked: 2, readingsAsked: 2 });
+    expect(fitOf(w, "north-call")).toBeDefined();
+    expect(fitOf(w, "north-call", "south-company")).toBeUndefined();
+    expect(fitOf(w, "south-call", "south-company")).toBeDefined();
+    expect(fitOf(w, "south-call")).toBeUndefined();
+    expect(w.call("south-call").readAskedAt).toBe(NOW);
+  });
+
+  it("suggests a call only in its own drive", async () => {
+    const w = withSouth(withCall(team())).reply({ calls: [] });
+    expect(await suggest(w.ports)).toMatchObject({ suggested: 1 });
+    const [created] = w.created;
+    expect(w.entries.get(created)?.driveId).toBe(COMPANY_DRIVE);
+    expect(w.application(created).companyId).toBe("company");
+  });
+
+  it("stops the readings only of a drive that reached its spending limit", async () => {
+    const w = listed(withSouth(team()), "north-call", STORAGE);
+    listed(w, "south-call", STORAGE)
+      .moveTo("drive-south", "south-call")
+      .reply({ calls: [] });
+    await w.ports.writer.execute("settings-south", [
+      SETTINGS.recordSpending({ month: "2027-03", eur: 100 }),
+    ]);
+    const result = await suggest(w.ports);
+    expect(result).toMatchObject({
+      readingsAsked: 1,
+      noReadings: "SPENDING_LIMIT",
+    });
+    expect(w.call("north-call").readAskedAt).toBe(NOW);
+    expect(w.call("south-call").readAskedAt).toBeNull();
+  });
+
+  it("leaves a drive that isn't a grants drive alone, even one named grant-management", async () => {
+    const w = withSouth(team())
+      .drive("drive-other", { slug: "grant-management", grants: false })
+      .moveTo("drive-other", "settings-south", "south-company");
+    listed(w, "other-call", STORAGE).moveTo("drive-other", "other-call");
+    w.put(
+      TYPES.application,
+      "other-application",
+      "drive-other",
+      APPLICATION.setCall({
+        callId: "other-call",
+        companyId: "south-company",
+        role: "ALONE",
+        people: PEOPLE,
+      }),
+    );
+    expect(await suggest(w.ports)).toEqual({
+      off: 0,
       ranked: 0,
+      refined: 0,
+      unranked: 0,
       readingsAsked: 0,
       suggested: 0,
+      failed: 0,
+      refresh: { refreshed: [], failed: [] },
     });
+    expect(w.written).toEqual([]);
+    expect(w.created).toEqual([]);
   });
 });
 

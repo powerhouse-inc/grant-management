@@ -8,56 +8,142 @@ import {
   testOperation,
 } from "@powerhousedao/shared/processors/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GRANTS_EDITOR_ID } from "../../editors/grant-management/kit/drive/grants-drive.js";
 import { GrantsFiles } from "../../processors/grants-files/processor.js";
 import type { DB as FilesDB } from "../../processors/grants-files/schema.js";
 import { GrantsIndex } from "../../processors/grants-index/processor.js";
 import type { DB as IndexDB } from "../../processors/grants-index/schema.js";
-import { CALLS_DRIVE_SLUG } from "./host.js";
 import { GrantsSubgraph } from "./index.js";
-import { grantsNow, grantsPage } from "./resolvers.js";
+import {
+  grantsCall,
+  grantsCalls,
+  grantsNow,
+  grantsPage,
+  grantsSources,
+} from "./resolvers.js";
 import { switchboardHost } from "./switchboard.js";
 
 const NOW = "2027-03-10T09:00:00.000Z";
+const DRIVE_TYPE = "powerhouse/document-drive";
+const NORTHWIND = "drive-northwind";
+const HARBOUR = "drive-harbour";
+const PLAIN = "drive-plain";
 
 let db: IRelationalDb | undefined;
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await db?.destroy();
   db = undefined;
 });
 
-const document = (id: string, documentType: string, global: unknown) => ({
-  header: { id, documentType },
+type Meta = { preferredEditor?: string };
+
+const document = (
+  id: string,
+  documentType: string,
+  global: unknown,
+  meta?: Meta,
+) => ({
+  header: { id, documentType, meta },
   state: { global },
 });
 
-/** A Switchboard in memory: its checks, its read client and the processors' tables. */
+/** A drive made for the app, or with another editor. Its slug is never "grant-management". */
+const drive = (
+  id: string,
+  files: [string, string][],
+  preferredEditor = GRANTS_EDITOR_ID,
+) =>
+  document(
+    id,
+    DRIVE_TYPE,
+    {
+      nodes: [
+        { id: `folder-${id}`, kind: "folder", name: "Evidence" },
+        ...files.map(([fileId, documentType]) => ({
+          id: fileId,
+          kind: "file",
+          documentType,
+        })),
+      ],
+    },
+    { preferredEditor },
+  );
+
+/** The files of one team: a call, a company, a source, an application, evidence and settings. */
+const team = (n: number): [string, string][] => [
+  [`call-${n}`, "grant-management/call"],
+  [`company-${n}`, "grant-management/company"],
+  [`source-${n}`, "grant-management/source"],
+  [`application-${n}`, "grant-management/application"],
+  [`evidence-${n}`, "grant-management/evidence"],
+  [`settings-${n}`, "grant-management/settings"],
+];
+
+/**
+ * A Switchboard in memory with two grants drives, Northwind and Harbour, and
+ * a drive of another app. Like the real host, every processor receives the
+ * documents of every drive.
+ */
 async function createSwitchboard() {
   db = createTestRelationalDb();
-  const indexStore = await db.createNamespace<IndexDB>(
-    GrantsIndex.getNamespace(""),
-  );
-  const index = new GrantsIndex("GrantsIndex", {}, indexStore, "drive-calls");
-  await index.initAndUpgrade();
-  const filesStore = await db.createNamespace<FilesDB>(
-    GrantsFiles.getNamespace(""),
-  );
-  const files = new GrantsFiles("GrantsFiles", {}, filesStore, "drive-calls");
-  files.ports = { now: () => NOW } as never;
-  await files.initAndUpgrade();
+  const relationalDb = db;
+  const grantsDrives = [NORTHWIND, HARBOUR];
+
+  // One processor per namespace, whether the namespace is per drive or shared.
+  const indexes = new Map<string, GrantsIndex>();
+  const files = new Map<string, GrantsFiles>();
+  for (const driveId of grantsDrives) {
+    const indexName = GrantsIndex.getNamespace(driveId);
+    if (!indexes.has(indexName)) {
+      const store = await relationalDb.createNamespace<IndexDB>(indexName);
+      const index = new GrantsIndex("GrantsIndex", {}, store, driveId);
+      await index.initAndUpgrade();
+      indexes.set(indexName, index);
+    }
+    const filesName = GrantsFiles.getNamespace(driveId);
+    if (!files.has(filesName)) {
+      const store = await relationalDb.createNamespace<FilesDB>(filesName);
+      const each = new GrantsFiles("GrantsFiles", {}, store, driveId);
+      each.ports = { now: () => NOW } as never;
+      await each.initAndUpgrade();
+      files.set(filesName, each);
+    }
+  }
+  const filesOf = (driveId: string) =>
+    files.get(GrantsFiles.getNamespace(driveId)) as GrantsFiles;
 
   const stored = new Map<string, ReturnType<typeof document>>();
   const denied = new Set<string>();
   const access = new Map<string, ReadableFilter>();
   const slugs = new Map([
-    [CALLS_DRIVE_SLUG, "drive-calls"],
-    ["northwind", "drive-northwind"],
+    ["northwind", NORTHWIND],
+    ["harbour", HARBOUR],
+    ["plain", PLAIN],
   ]);
   const deleted = new Set<string>();
   const relationships = new Map<
     string,
     Array<{ metadata?: Record<string, unknown> }>
   >();
+  const nodesOf = (each: ReturnType<typeof document>) =>
+    (each.state.global as { nodes: { id: string }[] }).nodes;
+
+  /** The drives that hold a document, one drive per page, as a paged read gives them. */
+  const parentsPage = (id: string, from: number) => {
+    const parents = [...stored.values()].filter(
+      (each) =>
+        each.header.documentType === DRIVE_TYPE &&
+        nodesOf(each).some((node) => node.id === id),
+    );
+    const results = parents.slice(from, from + 1);
+    const next =
+      from + 1 < parents.length
+        ? () => Promise.resolve(parentsPage(id, from + 1))
+        : undefined;
+    return { results, next };
+  };
 
   const read = {
     get: vi.fn((id: string) => {
@@ -71,23 +157,15 @@ async function createSwitchboard() {
         ? Promise.reject(new Error("A document was not found"))
         : Promise.resolve(ids.map((id) => stored.get(id))),
     ),
-    getIncomingRelationships: vi.fn((id: string) =>
-      Promise.resolve({
-        results: [...stored.values()].filter(
-          (each) =>
-            each.header.documentType === "powerhouse/document-drive" &&
-            (each.state.global as { nodes: { id: string }[] }).nodes.some(
-              (node) => node.id === id,
-            ),
-        ),
-      }),
+    getIncomingRelationships: vi.fn((id: string, _type: string) =>
+      Promise.resolve(parentsPage(id, 0)),
     ),
     getOutgoingRelationshipEdges: vi.fn((id: string, _type?: string) =>
       Promise.resolve({ results: relationships.get(id) ?? [] }),
     ),
   };
   const subgraph = {
-    relationalDb: db,
+    relationalDb,
     assertCanRead: vi.fn((identifier: string) =>
       denied.has(slugs.get(identifier) ?? identifier)
         ? Promise.reject(new ForbiddenError("to read the document"))
@@ -108,55 +186,84 @@ async function createSwitchboard() {
   };
   const request = { clients: { read } };
 
+  stored.set(NORTHWIND, drive(NORTHWIND, team(1)));
+  stored.set(HARBOUR, drive(HARBOUR, team(2)));
   stored.set(
-    "drive-calls",
-    document("drive-calls", "powerhouse/document-drive", { nodes: [] }),
-  );
-  stored.set(
-    "drive-northwind",
-    document("drive-northwind", "powerhouse/document-drive", {
-      nodes: [
-        { id: "folder-1", kind: "folder", name: "Evidence" },
-        {
-          id: "application-1",
-          kind: "file",
-          documentType: "grant-management/application",
-        },
-        {
-          id: "evidence-1",
-          kind: "file",
-          documentType: "grant-management/evidence",
-        },
-        {
-          id: "settings-1",
-          kind: "file",
-          documentType: "grant-management/settings",
-        },
+    PLAIN,
+    drive(
+      PLAIN,
+      [
+        ["call-9", "grant-management/call"],
+        ["evidence-9", "grant-management/evidence"],
       ],
-    }),
+      "power-bd",
+    ),
   );
+  for (const n of [1, 2]) {
+    stored.set(
+      `application-${n}`,
+      document(`application-${n}`, "grant-management/application", {
+        callId: `call-${n}`,
+        companyId: `company-${n}`,
+        stage: "CONSIDERING",
+        decideBy: "2027-03-01T00:00:00.000Z",
+      }),
+    );
+    stored.set(
+      `evidence-${n}`,
+      document(`evidence-${n}`, "grant-management/evidence", {
+        kind: "ACCOUNTS",
+        confidential: false,
+        personal: false,
+      }),
+    );
+  }
+  const callState = (title: string) => ({
+    title,
+    status: "OPEN",
+    rolling: false,
+    dates: [],
+    conditions: [
+      {
+        id: "condition-size",
+        number: "2.1",
+        appliesTo: "EVERYONE",
+        gone: false,
+        test: { fact: "SIZE", op: "AT_MOST", values: ["SMALL"] },
+      },
+    ],
+    reading: "READ",
+    version: 1,
+  });
+  for (const n of [1, 2, 9]) {
+    stored.set(
+      `call-${n}`,
+      document(`call-${n}`, "grant-management/call", callState(`Call ${n}`)),
+    );
+  }
   stored.set(
-    "application-1",
-    document("application-1", "grant-management/application", {
-      callId: "call-1",
-      companyId: "company-1",
-      stage: "CONSIDERING",
-      decideBy: "2027-03-01T00:00:00.000Z",
-    }),
-  );
-  stored.set(
-    "evidence-1",
-    document("evidence-1", "grant-management/evidence", {
+    "evidence-9",
+    document("evidence-9", "grant-management/evidence", {
       kind: "ACCOUNTS",
       confidential: false,
       personal: false,
     }),
   );
+  // Northwind keeps its accounts from models. Harbour doesn't.
   stored.set(
     "settings-1",
     document("settings-1", "grant-management/settings", {
       approvedTopics: [],
       keptFromModels: [{ documentId: "evidence-1" }],
+      monthlyLimitEur: 100,
+      spending: [],
+    }),
+  );
+  stored.set(
+    "settings-2",
+    document("settings-2", "grant-management/settings", {
+      approvedTopics: [],
+      keptFromModels: [],
       monthlyLimitEur: 100,
       spending: [],
     }),
@@ -181,50 +288,68 @@ async function createSwitchboard() {
       context: { ...entry.context, resultingState: state(global) },
     };
   };
-  await index.onOperations([
-    operation("call-1", "grant-management/call", {
-      title: "Open Tools Round 3",
-      status: "OPEN",
-      rolling: false,
-      dates: [],
-      conditions: [
-        {
-          id: "condition-size",
-          number: "2.1",
-          appliesTo: "EVERYONE",
-          gone: false,
-          test: { fact: "SIZE", op: "AT_MOST", values: ["SMALL"] },
-        },
-      ],
-      reading: "READ",
-      version: 1,
-    }),
-    operation("company-1", "grant-management/company", {
-      facts: [{ id: "fact-1", key: "SIZE", value: "LARGE" }],
-      awards: [],
-    }),
+  const operations = [
+    operation(
+      "call-1",
+      "grant-management/call",
+      callState("Open Tools Round 3"),
+    ),
+    operation(
+      "call-2",
+      "grant-management/call",
+      callState("Small Makers Fund"),
+    ),
+    operation("call-9", "grant-management/call", callState("Elsewhere Fund")),
+    ...[1, 2].map((n) =>
+      operation(`company-${n}`, "grant-management/company", {
+        facts: [{ id: "fact-1", key: "SIZE", value: "LARGE" }],
+        awards: [],
+      }),
+    ),
     operation("source-1", "grant-management/source", {
       title: "Northwind open calls",
       gives: "CALLS",
       active: true,
       problem: "EMPTY",
     }),
-    operation(
-      "application-1",
-      "grant-management/application",
-      { callId: "call-1", companyId: "company-1", stage: "CONSIDERING" },
-      "RETRACT",
+    operation("source-2", "grant-management/source", {
+      title: "Harbour Trust news",
+      gives: "CALLS",
+      active: true,
+      problem: "EMPTY",
+    }),
+    ...[1, 2].map((n) =>
+      operation(
+        `application-${n}`,
+        "grant-management/application",
+        {
+          callId: `call-${n}`,
+          companyId: `company-${n}`,
+          stage: "CONSIDERING",
+        },
+        "RETRACT",
+      ),
     ),
-  ]);
-  await files.savePages({
-    documentId: "evidence-1",
+  ];
+  for (const index of indexes.values()) {
+    await index.onOperations(operations);
+    expect(index.lastFailure).toBeNull();
+  }
+  const pages = (documentId: string, text: string) => ({
+    documentId,
     fileId: "file",
     ref: "attachment://v1:bb",
-    kind: "PDF",
-    pages: ["Turnover 2026"],
+    kind: "PDF" as const,
+    pages: [text],
     problem: null,
     askedAt: NOW,
   });
+  await filesOf(NORTHWIND).savePages(pages("evidence-1", "Turnover 2026"));
+  await filesOf(HARBOUR).savePages(
+    pages("evidence-2", "Harbour turnover 2026"),
+  );
+  // A row for a document of another app's drive, which no query may serve.
+  await filesOf(NORTHWIND).savePages(pages("evidence-9", "Not ours"));
 
   const host = () =>
     switchboardHost(subgraph as never, request as never, () => NOW);
@@ -236,36 +361,37 @@ async function createSwitchboard() {
     denied,
     access,
     deleted,
-    index,
     relationships,
   };
 }
+
+const ids = (rows: { document_id: string }[]) =>
+  rows.map((row) => row.document_id);
 
 describe("switchboardHost", () => {
   it("answers a slug with the document's id, after the server's own check", async () => {
     const { host, subgraph, denied } = await createSwitchboard();
 
-    expect(await host().assertCanRead("northwind")).toBe("drive-northwind");
+    expect(await host().assertCanRead("northwind")).toBe(NORTHWIND);
     expect(subgraph.assertCanRead).toHaveBeenCalledWith(
       "northwind",
       expect.anything(),
     );
 
-    denied.add("drive-northwind");
+    denied.add(NORTHWIND);
     await expect(host().assertCanRead("northwind")).rejects.toThrow(
       /Forbidden/,
     );
   });
 
-  it("lists a drive's documents, and reads only the ones the caller may read", async () => {
+  it("lists a grants drive's documents, and reads only the ones the caller may read", async () => {
     const { host, denied, deleted, read } = await createSwitchboard();
 
-    expect(await host().driveFiles("drive-northwind")).toEqual([
-      { id: "application-1", documentType: "grant-management/application" },
-      { id: "evidence-1", documentType: "grant-management/evidence" },
-      { id: "settings-1", documentType: "grant-management/settings" },
-    ]);
-    expect(await host().driveFiles("drive-calls")).toEqual([]);
+    expect(await host().driveFiles(NORTHWIND)).toEqual(
+      team(1).map(([id, documentType]) => ({ id, documentType })),
+    );
+    // A drive of another app lists nothing.
+    expect(await host().driveFiles(PLAIN)).toEqual([]);
 
     denied.add("evidence-1");
     const found = await host().documents(["application-1", "evidence-1"]);
@@ -291,72 +417,133 @@ describe("switchboardHost", () => {
     expect(read.get).toHaveBeenCalledTimes(2);
   });
 
-  it("narrows the index to what the caller may read in the Grant calls drive", async () => {
-    const { host, access, subgraph, stored } = await createSwitchboard();
+  it("reads the index of the drive it is asked about, narrowed to its files and the caller's filter", async () => {
+    const { host, access, subgraph } = await createSwitchboard();
+    const query = vi.spyOn(GrantsIndex, "query");
 
     const open = host();
-    expect((await open.callRows()).map((row) => row.document_id)).toEqual([
+    expect(ids(await open.callRows(NORTHWIND))).toEqual(["call-1"]);
+    expect(await open.callRows(NORTHWIND, ["call-2"])).toEqual([]);
+    expect(await open.callRows(NORTHWIND, [])).toEqual([]);
+    expect(ids(await open.ruledOutRows(NORTHWIND, ["company-1"]))).toEqual([
       "call-1",
     ]);
-    expect(await open.callRows(["call-other"])).toEqual([]);
-    expect(await open.callRows([])).toEqual([]);
-    expect(await open.ruledOutRows(["company-1"])).toHaveLength(1);
-    expect(await open.ruledOutRows(["company-1"], "call-1")).toHaveLength(1);
-    expect(await open.ruledOutRows([])).toEqual([]);
-    expect(await open.sourceRows()).toHaveLength(1);
+    expect(
+      await open.ruledOutRows(NORTHWIND, ["company-1"], "call-1"),
+    ).toHaveLength(1);
+    expect(await open.ruledOutRows(NORTHWIND, ["company-2"])).toEqual([]);
+    expect(await open.ruledOutRows(NORTHWIND, [])).toEqual([]);
+    expect(ids(await open.sourceRows(NORTHWIND))).toEqual(["source-1"]);
     // One lookup of the drive serves the whole request.
     expect(subgraph.indexAccess).toHaveBeenCalledTimes(1);
     expect(subgraph.indexAccess).toHaveBeenCalledWith(
       expect.anything(),
-      "drive-calls",
+      NORTHWIND,
     );
+    expect(query).toHaveBeenCalledWith(NORTHWIND, subgraph.relationalDb);
 
-    access.set("drive-calls", { kind: "none" });
+    access.set(NORTHWIND, { kind: "none" });
     const closed = host();
-    expect(await closed.callRows()).toEqual([]);
-    expect(await closed.ruledOutRows(["company-1"])).toEqual([]);
-    expect(await closed.sourceRows()).toEqual([]);
-
-    // A server without the Grant calls drive serves no row of the index.
-    access.delete("drive-calls");
-    stored.delete("drive-calls");
-    expect(await host().callRows()).toEqual([]);
+    expect(await closed.callRows(NORTHWIND)).toEqual([]);
+    expect(await closed.ruledOutRows(NORTHWIND, ["company-1"])).toEqual([]);
+    expect(await closed.sourceRows(NORTHWIND)).toEqual([]);
   });
 
-  it("narrows undos to what the caller may read in the company drive", async () => {
+  it("keeps two grants drives apart: calls, reasons, sources and undos", async () => {
+    const { host } = await createSwitchboard();
+    const each = host();
+
+    expect(ids(await each.callRows(HARBOUR))).toEqual(["call-2"]);
+    expect(await each.callRows(HARBOUR, ["call-1"])).toEqual([]);
+    expect(ids(await each.ruledOutRows(HARBOUR, ["company-2"]))).toEqual([
+      "call-2",
+    ]);
+    expect(await each.ruledOutRows(HARBOUR, ["company-1"])).toEqual([]);
+    expect(ids(await each.sourceRows(HARBOUR))).toEqual(["source-2"]);
+    expect(ids(await each.undoRows(HARBOUR, ["application-2"]))).toEqual([
+      "application-2",
+    ]);
+    expect(await each.undoRows(HARBOUR, ["application-1"])).toEqual([]);
+    expect(await each.undoRows(NORTHWIND, ["application-2"])).toEqual([]);
+  });
+
+  it("serves nothing of a drive that isn't a grants drive", async () => {
+    const { host, subgraph } = await createSwitchboard();
+    const each = host();
+
+    expect(await each.callRows(PLAIN)).toEqual([]);
+    expect(await each.callRows(PLAIN, ["call-9"])).toEqual([]);
+    expect(await each.sourceRows(PLAIN)).toEqual([]);
+    expect(await each.ruledOutRows(PLAIN, ["company-1"])).toEqual([]);
+    expect(await each.undoRows(PLAIN, ["call-9"])).toEqual([]);
+    expect(subgraph.indexAccess).not.toHaveBeenCalled();
+  });
+
+  it("narrows undos to what the caller may read in the drive", async () => {
     const { host, access } = await createSwitchboard();
 
-    expect(await host().undoRows("drive-northwind", ["application-1"])).toEqual(
-      [
-        expect.objectContaining({
-          document_id: "application-1",
-          action_type: "RETRACT",
-          op_index: 7,
-        }),
-      ],
-    );
-    expect(await host().undoRows("drive-northwind", [])).toEqual([]);
+    expect(await host().undoRows(NORTHWIND, ["application-1"])).toEqual([
+      expect.objectContaining({
+        document_id: "application-1",
+        action_type: "RETRACT",
+        op_index: 7,
+      }),
+    ]);
+    expect(await host().undoRows(NORTHWIND, [])).toEqual([]);
 
-    access.set("drive-northwind", { kind: "none" });
-    expect(await host().undoRows("drive-northwind", ["application-1"])).toEqual(
-      [],
-    );
+    access.set(NORTHWIND, { kind: "none" });
+    expect(await host().undoRows(NORTHWIND, ["application-1"])).toEqual([]);
   });
 
-  it("reads a page, and the settings of the drive that holds a document", async () => {
-    const { host } = await createSwitchboard();
+  it("reads a page and the settings from the grants drive that holds the document", async () => {
+    const { host, subgraph, read } = await createSwitchboard();
+    const query = vi.spyOn(GrantsFiles, "query");
 
     expect(await host().page("evidence-1", "file", 1)).toEqual({
       text: "Turnover 2026",
       pages: 1,
     });
     expect(await host().page("evidence-1", "file", 2)).toBeNull();
+    expect(query).toHaveBeenLastCalledWith(NORTHWIND, subgraph.relationalDb);
+    expect(await host().page("evidence-2", "file", 1)).toEqual({
+      text: "Harbour turnover 2026",
+      pages: 1,
+    });
+    expect(query).toHaveBeenLastCalledWith(HARBOUR, subgraph.relationalDb);
+
     expect(await host().settingsFor("evidence-1")).toEqual([
       expect.objectContaining({
         keptFromModels: [{ documentId: "evidence-1" }],
       }),
     ]);
-    expect(await host().settingsFor("call-1")).toEqual([]);
+    expect(await host().settingsFor("evidence-2")).toEqual([
+      expect.objectContaining({ keptFromModels: [] }),
+    ]);
+
+    // Another app's drive, or no drive: no settings rule it and no page is served.
+    expect(await host().settingsFor("evidence-9")).toBeNull();
+    expect(await host().page("evidence-9", "file", 1)).toBeNull();
+    expect(await host().settingsFor("evidence-loose")).toBeNull();
+    expect(await host().page("evidence-loose", "file", 1)).toBeNull();
+
+    // The model check and the page of one request look the drive up once.
+    read.getIncomingRelationships.mockClear();
+    const one = host();
+    await one.settingsFor("evidence-2");
+    await one.page("evidence-2", "file", 1);
+    expect(read.getIncomingRelationships).toHaveBeenCalledTimes(1);
+  });
+
+  it("never guesses between two grants drives that hold one document", async () => {
+    const { host, stored } = await createSwitchboard();
+    // A later page holds the second drive.
+    stored.set(
+      HARBOUR,
+      drive(HARBOUR, [...team(2), ["evidence-1", "grant-management/evidence"]]),
+    );
+
+    expect(await host().settingsFor("evidence-1")).toBeNull();
+    expect(await host().page("evidence-1", "file", 1)).toBeNull();
   });
 
   it("reads the Power BD link a migrated call keeps, when it is a web link", async () => {
@@ -388,28 +575,82 @@ describe("switchboardHost", () => {
     const { host, denied, read } = await createSwitchboard();
 
     const { items } = await grantsNow(host(), { driveId: "northwind" });
-    expect(items.map((item) => item.kind)).toEqual([
-      "DECISION_OVERDUE",
-      "SOURCE_FAILED",
-      "UNDO",
+    expect(items.map((item) => `${item.kind} ${item.documentId}`)).toEqual([
+      "DECISION_OVERDUE application-1",
+      "SOURCE_FAILED source-1",
+      "UNDO application-1",
     ]);
-    expect(items[2]).toMatchObject({
-      documentId: "application-1",
-      what: "RETRACT",
-    });
+    expect(items[2]).toMatchObject({ what: "RETRACT" });
 
     await expect(
       grantsPage(host(), { documentId: "evidence-1", page: 1, forModel: true }),
     ).rejects.toMatchObject({ extensions: { reason: "KEPT_FROM_MODELS" } });
     expect(
       await grantsPage(host(), { documentId: "evidence-1", page: 1 }),
-    ).toMatchObject({ text: "Turnover 2026" });
+    ).toMatchObject({
+      text: "Turnover 2026",
+    });
 
-    denied.add("drive-northwind");
+    denied.add(NORTHWIND);
     read.get.mockClear();
     await expect(grantsNow(host(), { driveId: "northwind" })).rejects.toThrow(
       /Forbidden/,
     );
     expect(read.get).not.toHaveBeenCalled();
+  });
+
+  it("serves each grants drive only its own, by any slug, and a drive of another app nothing", async () => {
+    const { host } = await createSwitchboard();
+
+    const harbour = await grantsNow(host(), { driveId: "harbour" });
+    expect(
+      harbour.items.map((item) => `${item.kind} ${item.documentId}`),
+    ).toEqual([
+      "DECISION_OVERDUE application-2",
+      "SOURCE_FAILED source-2",
+      "UNDO application-2",
+    ]);
+    // Northwind's settings keep its own accounts from models, not Harbour's.
+    expect(
+      await grantsPage(host(), {
+        documentId: "evidence-2",
+        page: 1,
+        forModel: true,
+      }),
+    ).toMatchObject({ text: "Harbour turnover 2026" });
+
+    for (const [slug, call] of [
+      ["northwind", "call-1"],
+      ["harbour", "call-2"],
+    ]) {
+      const ruledOut = await grantsCalls(host(), {
+        driveId: slug,
+        show: "RULED_OUT",
+      });
+      expect(ruledOut.map((each) => each.id)).toEqual([call]);
+      expect(
+        (await grantsSources(host(), { driveId: slug })).map((each) => each.id),
+      ).toEqual([call.replace("call", "source")]);
+    }
+    expect(
+      await grantsCall(host(), { driveId: "northwind", callId: "call-2" }),
+    ).toBeNull();
+    expect(
+      await grantsCall(host(), { driveId: "harbour", callId: "call-2" }),
+    ).toMatchObject({
+      id: "call-2",
+    });
+
+    expect((await grantsNow(host(), { driveId: "plain" })).items).toEqual([]);
+    expect(
+      await grantsCalls(host(), { driveId: "plain", show: "RULED_OUT" }),
+    ).toEqual([]);
+    expect(await grantsSources(host(), { driveId: "plain" })).toEqual([]);
+    expect(
+      await grantsCall(host(), { driveId: "plain", callId: "call-9" }),
+    ).toBeNull();
+    expect(
+      await grantsPage(host(), { documentId: "evidence-9", page: 1 }),
+    ).toBeNull();
   });
 });

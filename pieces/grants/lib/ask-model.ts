@@ -302,8 +302,12 @@ export async function askModel<T>(
 
   const drive = await settingsFor(ports, ask.about);
   if (drive === null) {
-    // No settings means nothing says what a model may read or spend.
-    return stop("NOT_READABLE", "No company drive has settings yet.");
+    // No settings means nothing says what a model may read or spend, and
+    // another drive's settings never stand in (ADR 0023).
+    return stop(
+      "NOT_READABLE",
+      "The document's drive has no settings, or isn't a Grant Management drive.",
+    );
   }
   const loaded = await load(ports, ask.material, drive);
   if ("refused" in loaded) return stop("NOT_READABLE", loaded.refused);

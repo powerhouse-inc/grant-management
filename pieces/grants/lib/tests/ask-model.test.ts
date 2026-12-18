@@ -5,7 +5,6 @@ import { TYPES } from "../documents.js";
 import {
   APPLICATION,
   CALL,
-  CALLS_DRIVE,
   COMPANY_DRIVE,
   EVIDENCE,
   NOW,
@@ -89,7 +88,7 @@ function withApplication(
     call?: "ALLOWED" | "DISCLOSE" | "BANNED" | "NOT_STATED";
   },
 ): World {
-  w.put(TYPES.call, "call", CALLS_DRIVE).put(
+  w.put(TYPES.call, "call", COMPANY_DRIVE).put(
     TYPES.application,
     "application",
     COMPANY_DRIVE,
@@ -480,14 +479,32 @@ describe("askModel, step 2: what a model may read", () => {
     expect(w.sent).toEqual([]);
   });
 
+  const noSettings = {
+    ok: false,
+    stopped: "NOT_READABLE",
+    why: "The document's drive has no settings, or isn't a Grant Management drive.",
+  };
+
   it("stops when no company drive has settings", async () => {
     const w = base();
     w.entries.delete("settings");
-    expect(await askModel(w.ports, ask())).toEqual({
-      ok: false,
-      stopped: "NOT_READABLE",
-      why: "No company drive has settings yet.",
-    });
+    expect(await askModel(w.ports, ask())).toEqual(noSettings);
+  });
+
+  it("never uses another grants drive's settings for a drive without its own", async () => {
+    const w = base()
+      .drive("drive-south", { slug: "power-grants" })
+      .moveTo("drive-south", "company");
+    expect(await askModel(w.ports, ask())).toEqual(noSettings);
+    expect(w.sent).toEqual([]);
+  });
+
+  it("stops for a document outside every grants drive, even one with settings", async () => {
+    const w = base()
+      .drive("drive-other", { slug: "grant-management", grants: false })
+      .moveTo("drive-other");
+    expect(await askModel(w.ports, ask())).toEqual(noSettings);
+    expect(w.sent).toEqual([]);
   });
 });
 
@@ -821,7 +838,7 @@ describe("askModel: the reviewer", () => {
 describe("askModel: work on the calls drive", () => {
   it("falls under the first company drive's settings and its limit", async () => {
     const w = base()
-      .put(TYPES.source, "source", CALLS_DRIVE)
+      .put(TYPES.source, "source", COMPANY_DRIVE)
       .reply({ items: [] });
     const asked = await askModel(
       w.ports,

@@ -19,7 +19,7 @@ import { brokenOn, scene, submit } from "./scene.js";
 import {
   APPLICATION,
   CALL,
-  CALLS_DRIVE,
+  COMPANY_DRIVE,
   COMPANY,
   NOW,
   SOURCE,
@@ -72,7 +72,7 @@ function waiting(served: Uint8Array | Error | number = zip()): World {
   w.put(
     TYPES.source,
     "cordis",
-    CALLS_DRIVE,
+    COMPANY_DRIVE,
     SOURCE.setSource({
       title: "Horizon winners",
       url: CORDIS_URL,
@@ -178,9 +178,10 @@ describe("the reader of the Horizon winners", () => {
 });
 
 describe("Results proposes a result", () => {
-  it("does nothing without the drive of calls", async () => {
+  it("does nothing without a grants drive, even with a drive named grant-management", async () => {
     const w = world();
-    w.drives.splice(1, 1);
+    w.drives.splice(0);
+    w.drive(COMPANY_DRIVE, { slug: "grant-management", grants: false });
     expect(await results(w.ports)).toMatchObject({ skipped: "NO_CALLS_DRIVE" });
   });
 
@@ -285,7 +286,7 @@ describe("Results proposes a result", () => {
     w.put(
       TYPES.source,
       "cordis",
-      CALLS_DRIVE,
+      COMPANY_DRIVE,
       SOURCE.setSource({
         title: "Horizon winners",
         url: CORDIS_URL,
@@ -365,7 +366,7 @@ describe("Results and a source that fails", () => {
       .put(
         TYPES.source,
         "calls",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({
           title: "A portal",
           reader: "EU_PORTAL",
@@ -375,7 +376,7 @@ describe("Results and a source that fails", () => {
       .put(
         TYPES.source,
         "page",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({
           title: "A page of winners",
           url: "https://fund.example/winners",
@@ -386,7 +387,7 @@ describe("Results and a source that fails", () => {
       .put(
         TYPES.source,
         "no-address",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({
           title: "No address",
           reader: "CORDIS",
@@ -396,7 +397,7 @@ describe("Results and a source that fails", () => {
       .put(
         TYPES.source,
         "by-hand",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({
           title: "Winners we note by hand",
           url: "https://fund.example/our-notes",
@@ -463,7 +464,7 @@ describe("Results keeps the closest past awards", () => {
     w.put(
       TYPES.call,
       "other-funder",
-      CALLS_DRIVE,
+      COMPANY_DRIVE,
       CALL.setCallDetails({
         externalId: TOPIC,
         funder: "Northwind Fund",
@@ -472,7 +473,7 @@ describe("Results keeps the closest past awards", () => {
     ).put(
       TYPES.call,
       "closed",
-      CALLS_DRIVE,
+      COMPANY_DRIVE,
       CALL.setCallDetails({
         externalId: TOPIC,
         funder: "European Commission",
@@ -598,5 +599,57 @@ describe("Results when the server fails", () => {
     );
     await results(w.ports);
     expect(w.application("application").proposedResult?.amount).toBe(2500000.5);
+  });
+});
+
+describe("Results in each grants drive on its own", () => {
+  it("works the same in a grants drive with another slug", async () => {
+    const w = waiting()
+      .drive("drive-south", { slug: "power-grants" })
+      .moveTo("drive-south");
+    const result = await results(w.ports);
+    expect(result).toMatchObject({
+      sources: [{ id: "cordis", winners: 4 }],
+      proposed: ["application"],
+      callsUpdated: 1,
+    });
+  });
+
+  it("uses a drive's lists of winners for that drive alone", async () => {
+    const w = waiting()
+      .drive("drive-south", { slug: "power-grants" })
+      .moveTo("drive-south", "cordis");
+    const result = await results(w.ports);
+    expect(result).toMatchObject({
+      sources: [{ id: "cordis", winners: 4 }],
+      proposed: [],
+      callsUpdated: 0,
+    });
+    expect(w.application("application").proposedResult).toBeNull();
+    expect(w.call("call").pastAwards).toEqual([]);
+  });
+
+  it("matches an application only with the call and the company of its own drive", async () => {
+    const w = waiting()
+      .drive("drive-south", { slug: "power-grants" })
+      .moveTo("drive-south", "call");
+    expect((await results(w.ports)).proposed).toEqual([]);
+  });
+
+  it("reads nothing in a drive that isn't a grants drive", async () => {
+    const w = waiting()
+      .drive("drive-other", {
+        slug: "grant-management",
+        grants: false,
+      })
+      .moveTo("drive-other");
+    expect(await results(w.ports)).toEqual({
+      sources: [],
+      proposed: [],
+      callsUpdated: 0,
+      callsLeft: 0,
+    });
+    expect(w.webRequests).toEqual([]);
+    expect(w.written).toEqual([]);
   });
 });

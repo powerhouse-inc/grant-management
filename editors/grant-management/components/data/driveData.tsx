@@ -1,3 +1,4 @@
+import type { DriveHeaderLike } from "../../kit/drive/grants-drive.js";
 import {
   ambientRenownSigner,
   useRenownAuth,
@@ -16,7 +17,10 @@ import {
   type ReactNode,
 } from "react";
 import { VIEW_ONLY } from "../../kit/access/access.js";
-import { createLiveDrive, type LiveDrive } from "../../kit/live-drive/live-drive.js";
+import {
+  createLiveDrive,
+  type LiveDrive,
+} from "../../kit/live-drive/live-drive.js";
 import {
   makeDriveWrite,
   type DriveWrite,
@@ -66,7 +70,8 @@ function homeOf(
 ): Promise<DriveHome> {
   const key = directory ?? NO_DIRECTORY;
   let byDrive = homes.get(key);
-  if (!byDrive) homes.set(key, (byDrive = new Map<string, Promise<DriveHome>>()));
+  if (!byDrive)
+    homes.set(key, (byDrive = new Map<string, Promise<DriveHome>>()));
   let home = byDrive.get(driveId);
   if (!home) byDrive.set(driveId, (home = placeDrive(directory, driveId)));
   return home;
@@ -112,7 +117,8 @@ function useKeptCurrent(backend: DriveBackend | undefined) {
     let stop = listen();
     const timer = setInterval(() => {
       if (document.visibilityState !== "visible") return;
-      if (Date.now() - lastRead >= (down ? FEED_DOWN_MS : SAFETY_NET_MS)) read();
+      if (Date.now() - lastRead >= (down ? FEED_DOWN_MS : SAFETY_NET_MS))
+        read();
     }, 15_000);
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
@@ -142,7 +148,8 @@ export function DriveDataProvider({
   const directory = useSwitchboards();
   const home = use(homeOf(directory, driveId));
   const backend = useMemo(
-    () => (home.kind === "server" ? serverBackend(home.base, driveId) : undefined),
+    () =>
+      home.kind === "server" ? serverBackend(home.base, driveId) : undefined,
     [home, driveId],
   );
   // Queries and call writes go to the server that holds this drive. Said
@@ -179,9 +186,7 @@ function useMayChange(backend: DriveBackend | undefined): boolean | undefined {
     key: string;
     may: boolean | undefined;
   }>();
-  const key = backend
-    ? `${backend.base}\n${backend.driveId}\n${me ?? ""}`
-    : "";
+  const key = backend ? `${backend.base}\n${backend.driveId}\n${me ?? ""}` : "";
   useEffect(() => {
     if (!backend) return;
     let live = true;
@@ -257,18 +262,17 @@ export function useRecordSafe(id: string | undefined): PHDocument | undefined {
 }
 
 /** The drive's slug, as its server keeps it; undefined until read. */
-export function useDriveSlug(): string | undefined {
+/** The drive's header, or undefined while the drive loads. */
+export function useDriveHeader(): DriveHeaderLike | undefined {
   const snapshot = useLiveSnapshot(useDriveBackend());
-  return snapshot?.drive?.header.slug;
+  return snapshot?.drive?.header;
 }
 
 /** The drive's icon as kept. */
 export function useDriveIcon(): string | null | undefined {
   const snapshot = useLiveSnapshot(useDriveBackend());
   return (
-    snapshot?.drive?.state as
-      | { global?: { icon?: string | null } }
-      | undefined
+    snapshot?.drive?.state as { global?: { icon?: string | null } } | undefined
   )?.global?.icon;
 }
 
@@ -283,8 +287,14 @@ function writesFor(
     writable,
     canSign: () => ambientRenownSigner() !== undefined,
     renameOnServer: (documentId, name) =>
-      renameOnServer(backend?.base ?? "", backend?.driveId ?? "", documentId, name),
-    deleteOnServer: (documentId) => deleteOnServer(backend?.base ?? "", documentId),
+      renameOnServer(
+        backend?.base ?? "",
+        backend?.driveId ?? "",
+        documentId,
+        name,
+      ),
+    deleteOnServer: (documentId) =>
+      deleteOnServer(backend?.base ?? "", documentId),
     say: {
       viewOnly: VIEW_ONLY,
       noServer: strings.drive.noServer,

@@ -8,7 +8,7 @@ import type { OperationWithContext } from "document-model";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GrantCall } from "../../document-models/grant-call/index.js";
 import { GrantSource } from "../../document-models/grant-source/index.js";
-import { CALLS_DRIVE_SLUG, grantsIndexFactoryBuilder } from "./factory.js";
+import { grantsIndexFactoryBuilder } from "./factory.js";
 import {
   APPLICATION_TYPE,
   CALL_TYPE,
@@ -187,8 +187,9 @@ const reasons = (store: IRelationalDb<DB>) =>
     .execute();
 
 describe("GrantsIndex", () => {
-  it("keeps one namespace for all drives", () => {
-    expect(GrantsIndex.getNamespace("drive-a")).toBe(
+  it("keeps one namespace per drive", () => {
+    expect(GrantsIndex.getNamespace("drive-a")).toBe("GrantsIndex_drive_a");
+    expect(GrantsIndex.getNamespace("drive-a")).not.toBe(
       GrantsIndex.getNamespace("drive-b"),
     );
   });
@@ -640,20 +641,39 @@ describe("GrantsIndex", () => {
 });
 
 describe("grantsIndexFactoryBuilder", () => {
-  it("builds the processor for the Grant calls drive only", async () => {
+  const header = (id: string, slug: string, preferredEditor?: string) =>
+    ({
+      id,
+      slug,
+      name: slug,
+      ...(preferredEditor === undefined ? {} : { meta: { preferredEditor } }),
+    }) as never;
+
+  it("builds a processor for every Grant Management drive, whatever its slug, and none for another drive", async () => {
     db = createTestRelationalDb();
     const factory = await grantsIndexFactoryBuilder({
       relationalDb: db,
     } as never);
-    const header = (slug: string) => ({ id: `id-${slug}`, slug }) as never;
 
-    expect(await factory(header("northwind-grants"), "switchboard")).toEqual(
-      [],
+    expect(
+      await factory(header("drive-x", "grant-management"), "switchboard"),
+    ).toEqual([]);
+    expect(
+      await factory(
+        header("drive-y", "notes", "powerhouse-drive-explorer"),
+        "switchboard",
+      ),
+    ).toEqual([]);
+    const records = await factory(
+      header("drive-a", "northwind-grants", "grant-management"),
+      "switchboard",
     );
-    const records = await factory(header(CALLS_DRIVE_SLUG), "switchboard");
 
     expect(records).toHaveLength(1);
     expect(records[0].processor).toBeInstanceOf(GrantsIndex);
+    expect((records[0].processor as GrantsIndex).namespace).toBe(
+      GrantsIndex.getNamespace("drive-a"),
+    );
     expect(records[0].filter.documentType).toEqual([
       CALL_TYPE,
       SOURCE_TYPE,
@@ -662,5 +682,39 @@ describe("grantsIndexFactoryBuilder", () => {
       EVIDENCE_TYPE,
       SETTINGS_TYPE,
     ]);
+  });
+
+  it("gives two Grant Management drives a namespace each, and deleting one leaves the other", async () => {
+    db = createTestRelationalDb();
+    const factory = await grantsIndexFactoryBuilder({
+      relationalDb: db,
+    } as never);
+    const [a] = await factory(
+      header("drive-a", "northwind-grants", "grant-management"),
+      "switchboard",
+    );
+    const [b] = await factory(
+      header("drive-b", "contoso-grants", "grant-management"),
+      "switchboard",
+    );
+    const first = a.processor as GrantsIndex;
+    const second = b.processor as GrantsIndex;
+    expect(first.namespace).not.toBe(second.namespace);
+
+    await first.onOperations([op("call-a", CALL_TYPE, callState())]);
+    await second.onOperations([op("call-b", CALL_TYPE, callState())]);
+    const callsOf = (driveId: string) =>
+      GrantsIndex.query(driveId, db as IRelationalDb)
+        .selectFrom("calls")
+        .select("document_id")
+        .execute();
+    expect(await callsOf("drive-a")).toEqual([{ document_id: "call-a" }]);
+    expect(await callsOf("drive-b")).toEqual([{ document_id: "call-b" }]);
+
+    await first.onOperations([gone("drive-a", "powerhouse/document-drive")]);
+
+    await expect(callsOf("drive-a")).rejects.toThrow();
+    expect(await callsOf("drive-b")).toEqual([{ document_id: "call-b" }]);
+    expect(second.lastFailure).toBeNull();
   });
 });

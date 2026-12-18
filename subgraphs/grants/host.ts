@@ -1,7 +1,9 @@
 /**
  * What the queries need from the server, as one small interface. Every
  * method answers only with what the caller of the request may read, so a
- * query can't forget the check. `switchboard.ts` builds it from a request,
+ * query can't forget the check. A method that takes a drive answers only
+ * with that drive's own documents, and a drive that isn't a Grant Management
+ * drive (ADR 0023) answers like an empty one. `switchboard.ts` builds it from a request,
  * and the tests build it over an in-memory database.
  */
 import type {
@@ -11,8 +13,6 @@ import type {
   UndosTable,
 } from "../../processors/grants-index/schema.js";
 import type { ReadSettings } from "../../editors/grant-management/kit/rules/may-read.js";
-
-export const CALLS_DRIVE_SLUG = "grant-management";
 
 export type HostDocument = {
   id: string;
@@ -29,25 +29,37 @@ export type GrantsHost = {
    * exists.
    */
   assertCanRead(identifier: string): Promise<string>;
-  /** The documents a drive lists. The caller must be able to read the drive. */
+  /** The documents a grants drive lists. The caller must be able to read the drive. */
   driveFiles(driveId: string): Promise<{ id: string; documentType: string }[]>;
   /** The documents among these ids that exist and that the caller may read. */
   documents(ids: string[]): Promise<HostDocument[]>;
-  /** Rows of calls the caller may read. With ids, only those. */
-  callRows(ids?: string[]): Promise<CallsTable[]>;
-  /** Why calls are ruled out for these companies, for calls the caller may read. */
-  ruledOutRows(companyIds: string[], callId?: string): Promise<RuledOutTable[]>;
-  sourceRows(): Promise<SourcesTable[]>;
+  /** Rows of the drive's calls the caller may read. With ids, only those. */
+  callRows(driveId: string, ids?: string[]): Promise<CallsTable[]>;
+  /** Why the drive's calls are ruled out for these companies of the drive. */
+  ruledOutRows(
+    driveId: string,
+    companyIds: string[],
+    callId?: string,
+  ): Promise<RuledOutTable[]>;
+  /** Rows of the drive's sources the caller may read. */
+  sourceRows(driveId: string): Promise<SourcesTable[]>;
   /** The undos on these documents of a drive. */
   undoRows(driveId: string, documentIds: string[]): Promise<UndosTable[]>;
-  /** One page of a file, and how many pages the file has. No check: ask `assertCanRead` first. */
+  /**
+   * One page of a file, and how many pages the file has, from the grants drive
+   * that holds the document. Null when no grants drive holds it. No check: ask
+   * `assertCanRead` first.
+   */
   page(
     documentId: string,
     fileId: string,
     page: number,
   ): Promise<{ text: string; pages: number } | null>;
-  /** The settings of every drive that holds the document. */
-  settingsFor(documentId: string): Promise<ReadSettings[]>;
+  /**
+   * The settings of the grants drive that holds the document. Null when no
+   * grants drive holds it: another drive's settings never rule it.
+   */
+  settingsFor(documentId: string): Promise<ReadSettings[] | null>;
   /** The link to the Power BD record a migrated call came from, when any. */
   powerBdUrl(documentId: string): Promise<string | null>;
 };

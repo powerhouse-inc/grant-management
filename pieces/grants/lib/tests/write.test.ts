@@ -19,7 +19,6 @@ import { scene } from "./scene.js";
 import {
   APPLICATION,
   CALL,
-  CALLS_DRIVE,
   COMPANY,
   COMPANY_DRIVE,
   DAY,
@@ -209,7 +208,7 @@ describe("the list of job operations", () => {
 
 describe("write", () => {
   it("runs a listed operation, signed by the server", async () => {
-    const w = world().put(TYPES.source, "source", CALLS_DRIVE);
+    const w = world().put(TYPES.source, "source", COMPANY_DRIVE);
     await write(w.ports, {
       do: "RUN",
       on: { id: "source", type: TYPES.source },
@@ -322,7 +321,7 @@ describe("write", () => {
   });
 
   it("throws when the document refuses a listed action", async () => {
-    const w = world().put(TYPES.call, "call", CALLS_DRIVE);
+    const w = world().put(TYPES.call, "call", COMPANY_DRIVE);
     const attempt = write(w.ports, {
       do: "RUN",
       on: { id: "call", type: TYPES.call },
@@ -342,7 +341,7 @@ describe("write", () => {
     const id = await write(w.ports, {
       do: "CREATE",
       type: TYPES.call,
-      driveId: CALLS_DRIVE,
+      driveId: COMPANY_DRIVE,
       name: "Open Tools Round 3",
     });
     expect(w.call(id).reading).toBe("NOT_READ");

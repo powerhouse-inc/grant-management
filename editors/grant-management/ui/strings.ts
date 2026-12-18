@@ -64,7 +64,7 @@ export const strings = {
     setUpFailed: "Some of the drive's setup could not be finished. Reload to try again.",
     notIndexedTitle: "The server does not work for this drive",
     notIndexedBody:
-      "Now, Calls and the daily jobs come from the server, which works only for the drive whose address is grant-management. Here you can keep companies, evidence and applications, but no call is watched, read or suggested. Open the grant-management drive, or ask an admin.",
+      "Now, Calls and the daily jobs come from the server, which works only for drives made for Grant Management. This drive was made for another app, so here you can keep companies, evidence and applications, but no call is watched, read or suggested. Make a drive for Grant Management, or ask an admin.",
   },
   access: {
     addressRequired: "Type a wallet address.",
@@ -2717,7 +2717,7 @@ export const strings = {
       keyModel: "qwen/qwen3-max",
       invented: "Fictional preview · No live AI or submissions",
       toolName: "getDocumentModels",
-      toolArgs: '{"driveId":"grant-management"}',
+      toolArgs: '{"driveId":"power-grants"}',
     },
     toolsLoadError: "The agent's tools could not load: {detail}",
     noTools: "The agent has no tools to work with.",

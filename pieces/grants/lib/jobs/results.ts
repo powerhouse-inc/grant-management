@@ -18,8 +18,7 @@ import { GrantSource } from "../../../../document-models/grant-source/index.js";
 import {
   TYPES,
   all,
-  callsDriveId,
-  read,
+  grantsDrives,
   type ApplicationState,
   type CallState,
   type CompanyState,
@@ -43,6 +42,7 @@ export const AWARDS_TIME_MS = 5 * 60_000;
 type ResultsPorts = Pick<Ports, "documents" | "writer" | "web" | "clock">;
 
 export type ResultsResult = {
+  /** The server has no Grant Management drive yet (ADR 0023). The name is older than the rule. */
   skipped?: "NO_CALLS_DRIVE";
   /** Each list of winners that was checked. */
   sources: { id: string; winners: number; problem?: Problem }[];
@@ -232,6 +232,11 @@ async function readSource(
   return { read: winners };
 }
 
+/**
+ * Reads the lists of winners of every grants drive, each drive on its own:
+ * its sources, its applications, its companies and its calls. Nothing found
+ * for one drive is used for another.
+ */
 export async function results(ports: ResultsPorts): Promise<ResultsResult> {
   const result: ResultsResult = {
     sources: [],
@@ -239,10 +244,27 @@ export async function results(ports: ResultsPorts): Promise<ResultsResult> {
     callsUpdated: 0,
     callsLeft: 0,
   };
-  const driveId = await callsDriveId(ports);
-  if (driveId === null) return { ...result, skipped: "NO_CALLS_DRIVE" };
+  const drives = await grantsDrives(ports);
+  if (drives.length === 0) return { ...result, skipped: "NO_CALLS_DRIVE" };
   const startedAt = Date.parse(ports.clock.now());
+  for (const drive of drives) {
+    await resultsIn(ports, drive.id, result, startedAt);
+  }
+  return result;
+}
 
+/** Results for one grants drive. It adds what it did to `result`. */
+async function resultsIn(
+  ports: ResultsPorts,
+  driveId: string,
+  result: ResultsResult,
+  startedAt: number,
+): Promise<void> {
+  const calls = await all(ports, TYPES.call, driveId);
+  const callById = new Map(calls.map((call) => [call.id, call]));
+  const companyById = new Map(
+    (await all(ports, TYPES.company, driveId)).map((each) => [each.id, each]),
+  );
   // The applications that wait for a decision and have no proposal yet.
   // One a person rejected holds its proposal, so it is never proposed again.
   const waiting: {
@@ -250,14 +272,14 @@ export async function results(ports: ResultsPorts): Promise<ResultsResult> {
     call: Doc<CallState>;
     company: Doc<CompanyState>;
   }[] = [];
-  for (const application of await all(ports, TYPES.application)) {
+  for (const application of await all(ports, TYPES.application, driveId)) {
     const { stage, callId, companyId } = application.state;
     if (!SENT.includes(stage) || application.state.result != null) continue;
     if (application.state.proposedResult != null) continue;
-    const call = callId == null ? null : await read(ports, TYPES.call, callId);
-    const company =
-      companyId == null ? null : await read(ports, TYPES.company, companyId);
-    if (call === null || company === null || !call.state.externalId) continue;
+    // Only a call and a company of the same drive count.
+    const call = callById.get(callId ?? "");
+    const company = companyById.get(companyId ?? "");
+    if (!call || !company || !call.state.externalId) continue;
     waiting.push({ application, call, company });
   }
   const topics = new Set(
@@ -285,7 +307,7 @@ export async function results(ports: ResultsPorts): Promise<ResultsResult> {
     projects.push(...found.projects);
     participants.push(...found.participants);
   }
-  if (projects.length === 0) return result;
+  if (projects.length === 0) return;
 
   const now = ports.clock.now();
   const byId = new Map(projects.map((project) => [project.id, project]));
@@ -318,7 +340,7 @@ export async function results(ports: ResultsPorts): Promise<ResultsResult> {
     }
   }
 
-  const open = (await all(ports, TYPES.call, driveId)).filter(
+  const open = calls.filter(
     (call) =>
       (call.state.status === "OPEN" || call.state.status === "UPCOMING") &&
       // CORDIS lists what one funder paid for. It says nothing about another's calls.
@@ -326,7 +348,7 @@ export async function results(ports: ResultsPorts): Promise<ResultsResult> {
   );
   for (const [index, call] of open.entries()) {
     if (Date.parse(ports.clock.now()) - startedAt > AWARDS_TIME_MS) {
-      result.callsLeft = open.length - index;
+      result.callsLeft += open.length - index;
       break;
     }
     const closest = closestAwards(call.state, projects);
@@ -342,5 +364,4 @@ export async function results(ports: ResultsPorts): Promise<ResultsResult> {
     });
     result.callsUpdated++;
   }
-  return result;
 }

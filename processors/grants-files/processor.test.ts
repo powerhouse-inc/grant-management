@@ -9,15 +9,14 @@ import type { Action, OperationWithContext } from "document-model";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GrantCall } from "../../document-models/grant-call/index.js";
 import { GrantEvidence } from "../../document-models/grant-evidence/index.js";
-import {
-  CALLS_DRIVE_SLUG,
-  grantsFilesFactoryBuilder,
-  hostPorts,
-} from "./factory.js";
+import { grantsFilesFactoryBuilder, hostDrives, hostPorts } from "./factory.js";
 import {
   CALL_TYPE,
+  DRIVE_TYPE,
   EVIDENCE_TYPE,
   GrantsFiles,
+  RECHECK_MS,
+  type DriveReads,
   type GrantsFilesPorts,
 } from "./processor.js";
 import { isPrivateAddress, safeFetch } from "./safe-fetch.js";
@@ -56,6 +55,19 @@ function createWorld() {
   const fetched: string[] = [];
   const waited: number[] = [];
   let failDispatch = false;
+  let now = NOW;
+  // The drives that hold each document. One not named here is in the drive under test.
+  const holders = new Map<string, string[] | Error>();
+  const asked: string[] = [];
+  const drives: DriveReads = {
+    holdersOf: (documentId) => {
+      asked.push(documentId);
+      const found = holders.get(documentId) ?? [callsDrive];
+      return found instanceof Error
+        ? Promise.reject(found)
+        : Promise.resolve(found);
+    },
+  };
 
   const ports: GrantsFilesPorts = {
     fetch: (url) => {
@@ -122,7 +134,7 @@ function createWorld() {
           : { kind: "PDF" as const, pages: text.split("\f"), problem: null },
       );
     },
-    now: () => NOW,
+    now: () => now,
     wait: (ms) => {
       waited.push(ms);
       return Promise.resolve();
@@ -140,6 +152,12 @@ function createWorld() {
     fetched,
     waited,
     ports,
+    drives,
+    holders,
+    asked,
+    setNow: (value: string) => {
+      now = value;
+    },
     failDispatch: (value: boolean) => {
       failDispatch = value;
     },
@@ -167,6 +185,7 @@ async function createProcessor(world = createWorld()) {
   const store = await db.createNamespace<DB>(namespace);
   const processor = new GrantsFiles(namespace, {}, store, callsDrive);
   processor.ports = world.ports;
+  processor.drives = world.drives;
   await processor.initAndUpgrade();
   return { processor, store, world };
 }
@@ -758,6 +777,347 @@ describe("GrantsFiles: evidence", () => {
   });
 });
 
+describe("GrantsFiles: one drive's documents", () => {
+  const otherDrive = "drive-other";
+  const LATER = new Date(Date.parse(NOW) + RECHECK_MS).toISOString();
+
+  /** A drive operation, as the host delivers it. */
+  const driveOp = (
+    driveId: string,
+    type: string,
+    input: unknown,
+    scope = "global",
+  ) =>
+    testOperation({
+      documentId: driveId,
+      documentType: DRIVE_TYPE,
+      type,
+      input,
+      scope,
+    });
+
+  const pendingOf = (store: IRelationalDb<DB>) =>
+    store.selectFrom("pending").select("document_id").execute();
+
+  it("acts only for a document its own drive holds, so two Grant Management drives fetch a file once", async () => {
+    const world = createWorld();
+    db = createTestRelationalDb();
+    const make = async (driveId: string) => {
+      const namespace = GrantsFiles.getNamespace(driveId);
+      const store = await (db as IRelationalDb).createNamespace<DB>(namespace);
+      const processor = new GrantsFiles(namespace, {}, store, driveId);
+      processor.ports = world.ports;
+      processor.drives = world.drives;
+      await processor.initAndUpgrade();
+      return { processor, store };
+    };
+    const ours = await make(callsDrive);
+    const theirs = await make(otherDrive);
+    world.pdf(GUIDE_URL, "Who may apply");
+    const call = callWithGuide(world);
+    world.holders.set(call.header.id, [callsDrive]);
+
+    await ours.processor.onOperations(delivery(call));
+    await theirs.processor.onOperations(delivery(call));
+
+    expect(world.fetched).toEqual([GUIDE_URL]);
+    expect(world.sent).toHaveLength(1);
+    expect(await pagesOf(ours.store, call.header.id)).toHaveLength(1);
+    expect(await pagesOf(theirs.store, call.header.id)).toEqual([]);
+    expect(await pendingOf(theirs.store)).toEqual([]);
+
+    // Deleting the other drive drops its pages only.
+    await theirs.processor.onOperations([
+      driveOp(otherDrive, "DELETE_DOCUMENT", {}, "document"),
+    ]);
+    expect(await pagesOf(ours.store, call.header.id)).toHaveLength(1);
+  });
+
+  it("never acts for a document of a drive that isn't a Grant Management drive", async () => {
+    const { processor, store, world } = await createProcessor();
+    world.pdf(GUIDE_URL, "Who may apply");
+    const call = callWithGuide(world);
+    world.holders.set(call.header.id, ["drive-notes"]);
+
+    await processor.onOperations(delivery(call));
+    await processor.onOperations(delivery(call));
+
+    expect(world.fetched).toEqual([]);
+    expect(world.sent).toEqual([]);
+    expect(await pendingOf(store)).toEqual([]);
+    // Asked once, then remembered.
+    expect(world.asked).toEqual([call.header.id]);
+  });
+
+  it("keeps a call whose drive isn't known yet, and fetches once its drive adds it", async () => {
+    const { processor, store, world } = await createProcessor();
+    world.pdf(GUIDE_URL, "Who may apply");
+    const call = callWithGuide(world);
+    world.holders.set(call.header.id, []);
+
+    await processor.onOperations(delivery(call));
+    expect(world.fetched).toEqual([]);
+    expect(await pendingOf(store)).toEqual([{ document_id: call.header.id }]);
+
+    // Another drive adding a file changes nothing here.
+    await processor.onOperations([
+      driveOp(otherDrive, "ADD_FILE", { id: call.header.id }),
+    ]);
+    expect(world.fetched).toEqual([]);
+
+    await processor.onOperations([
+      driveOp(callsDrive, "ADD_FILE", { id: call.header.id }),
+    ]);
+
+    expect(world.fetched).toEqual([GUIDE_URL]);
+    expect(world.sent.map((each) => each.action.type)).toEqual([
+      "SET_FILE_COPY",
+    ]);
+    expect(await pagesOf(store, call.header.id)).toHaveLength(1);
+    expect(await pendingOf(store)).toEqual([]);
+
+    // Its own report comes back, and nothing more happens.
+    await processor.onOperations(
+      delivery(world.calls.get(call.header.id) as AnyDocument),
+    );
+    expect(world.fetched).toHaveLength(1);
+  });
+
+  it("acts at once when the relationship comes before the call's operations", async () => {
+    const { processor, store, world } = await createProcessor();
+    world.pdf(GUIDE_URL, "Who may apply");
+    const call = callWithGuide(world);
+    // The reactor hasn't indexed the relationship yet.
+    world.holders.set(call.header.id, []);
+
+    await processor.onOperations([
+      driveOp(
+        callsDrive,
+        "ADD_RELATIONSHIP",
+        {
+          sourceId: callsDrive,
+          targetId: call.header.id,
+          relationshipType: "child",
+        },
+        "document",
+      ),
+      ...delivery(call),
+    ]);
+
+    expect(world.fetched).toEqual([GUIDE_URL]);
+    expect(world.asked).toEqual([]);
+    expect(await pendingOf(store)).toEqual([]);
+  });
+
+  it("reads an evidence file that waited for its drive, from its latest state", async () => {
+    const { processor, store, world } = await createProcessor();
+    const bytes = bytesOf("Registered 2019");
+    const ref = refOf(bytes) as `attachment://v1:${string}`;
+    world.store.set(ref, { bytes, mimeType: "application/pdf" });
+    let document = GrantEvidence.reducer(
+      newEvidence(),
+      GrantEvidence.actions.setFile({
+        file: { ref, name: "extract.pdf", mimeType: "application/pdf" },
+        kind: "REGISTER_EXTRACT",
+        confidential: true,
+        personal: false,
+        at: "2027-03-01T08:00:00.000Z",
+      }),
+    );
+    world.evidence.set(document.header.id, document);
+    world.holders.set(document.header.id, []);
+    await processor.onOperations(delivery(document));
+    document = GrantEvidence.reducer(
+      document,
+      GrantEvidence.actions.requestFileReading({
+        at: "2027-03-01T08:00:01.000Z",
+      }),
+    );
+    world.evidence.set(document.header.id, document);
+    await processor.onOperations(delivery(document, 1));
+    expect(world.sent).toEqual([]);
+
+    await processor.onOperations([
+      driveOp(
+        callsDrive,
+        "ADD_RELATIONSHIP",
+        {
+          sourceId: callsDrive,
+          targetId: document.header.id,
+          relationshipType: "child",
+        },
+        "document",
+      ),
+    ]);
+
+    expect(world.sent.map((each) => each.action.type)).toEqual([
+      "SET_FILE_TEXT",
+    ]);
+    expect(await pagesOf(store, document.header.id)).toHaveLength(1);
+    expect(await pendingOf(store)).toEqual([]);
+  });
+
+  it("builds nothing for a waiting evidence file that was never asked to be read", async () => {
+    const { processor, store, world } = await createProcessor();
+    const { evidence } = world;
+    const document = GrantEvidence.reducer(
+      newEvidence(),
+      GrantEvidence.actions.setFile({
+        file: {
+          ref: "attachment://v1:abc",
+          name: "extract.pdf",
+          mimeType: "application/pdf",
+        },
+        kind: "REGISTER_EXTRACT",
+        confidential: true,
+        personal: false,
+        at: "2027-03-01T08:00:00.000Z",
+      }),
+    );
+    evidence.set(document.header.id, document);
+    world.holders.set(document.header.id, []);
+    await processor.onOperations(delivery(document));
+
+    await processor.onOperations([
+      driveOp(callsDrive, "ADD_FILE", { id: document.header.id }),
+    ]);
+
+    expect(world.sent).toEqual([]);
+    expect(await pagesOf(store, document.header.id)).toEqual([]);
+    expect(await pendingOf(store)).toEqual([]);
+  });
+
+  it("handles a waiting call from the latest state it saw", async () => {
+    const { processor, world } = await createProcessor();
+    const FAQ_URL = "https://northwind.example/calls/open-tools-3/faq.pdf";
+    world.pdf(GUIDE_URL, "Who may apply");
+    world.pdf(FAQ_URL, "Questions");
+    const first = callWithGuide(world);
+    world.holders.set(first.header.id, []);
+    await processor.onOperations(delivery(first));
+    // A second file is added while the call waits. Here the state comes with an operation the processor doesn't answer.
+    const latest = GrantCall.reducer(
+      first,
+      GrantCall.actions.addCallFile({
+        id: "file-faq",
+        name: "FAQ",
+        url: FAQ_URL,
+      }),
+    );
+    world.calls.set(first.header.id, latest);
+    const [, later] = delivery(latest);
+    await processor.onOperations([
+      {
+        ...later,
+        operation: {
+          ...later.operation,
+          action: { ...later.operation.action, type: "SET_CALL_DETAILS" },
+        },
+      },
+    ]);
+    expect(world.fetched).toEqual([]);
+
+    world.holders.delete(first.header.id);
+    await processor.onOperations(delivery(first));
+
+    expect(world.fetched).toEqual([GUIDE_URL, FAQ_URL]);
+  });
+
+  it("looks again for a waiting document's drive on a later delivery", async () => {
+    const { processor, store, world } = await createProcessor();
+    world.pdf(GUIDE_URL, "Who may apply");
+    const mine = callWithGuide(world);
+    const theirs = callWithGuide(world);
+    world.holders.set(mine.header.id, []);
+    world.holders.set(theirs.header.id, []);
+    await processor.onOperations([...delivery(mine), ...delivery(theirs)]);
+    expect(await pendingOf(store)).toHaveLength(2);
+
+    world.holders.set(mine.header.id, [callsDrive]);
+    world.holders.set(theirs.header.id, [otherDrive]);
+    // Too soon: nothing is asked again.
+    await processor.onOperations([]);
+    expect(world.fetched).toEqual([]);
+
+    world.setNow(LATER);
+    await processor.onOperations([]);
+
+    expect(world.fetched).toEqual([GUIDE_URL]);
+    expect(world.sent.map((each) => each.documentId)).toEqual([mine.header.id]);
+    expect(await pendingOf(store)).toEqual([]);
+  });
+
+  it("keeps a document waiting when the reactor can't say, and never throws", async () => {
+    const { processor, store, world } = await createProcessor();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    world.pdf(GUIDE_URL, "Who may apply");
+    const call = callWithGuide(world);
+    world.holders.set(call.header.id, new Error("the reactor is busy"));
+
+    await expect(
+      processor.onOperations(delivery(call)),
+    ).resolves.toBeUndefined();
+
+    expect(processor.lastFailure).toContain("the reactor is busy");
+    expect(error).toHaveBeenCalledOnce();
+    expect(await pendingOf(store)).toEqual([{ document_id: call.header.id }]);
+
+    // A deleted document stops waiting.
+    await processor.onOperations([
+      testOperation({
+        documentId: call.header.id,
+        documentType: CALL_TYPE,
+        type: "DELETE_DOCUMENT",
+        scope: "document",
+      }),
+    ]);
+    expect(await pendingOf(store)).toEqual([]);
+  });
+
+  it("asks the reactor again after a file leaves this drive", async () => {
+    const { processor, world } = await createProcessor();
+    world.pdf(GUIDE_URL, "Who may apply");
+    const call = callWithGuide(world);
+    const [added] = delivery(call);
+    await processor.onOperations([added]);
+    expect(world.asked).toEqual([call.header.id]);
+
+    await processor.onOperations([
+      driveOp(
+        callsDrive,
+        "REMOVE_RELATIONSHIP",
+        {
+          sourceId: callsDrive,
+          targetId: call.header.id,
+          relationshipType: "child",
+        },
+        "document",
+      ),
+      // Another drive's relationship, or another kind, changes nothing here.
+      driveOp(
+        otherDrive,
+        "ADD_RELATIONSHIP",
+        {
+          sourceId: otherDrive,
+          targetId: call.header.id,
+          relationshipType: "child",
+        },
+        "document",
+      ),
+    ]);
+    world.holders.set(call.header.id, [otherDrive]);
+    await processor.onOperations([added]);
+    expect(world.asked).toEqual([call.header.id, call.header.id]);
+
+    await processor.onOperations([
+      driveOp(callsDrive, "ADD_FILE", { id: call.header.id }),
+      driveOp(callsDrive, "DELETE_NODE", { id: "folder-1" }),
+    ]);
+    await processor.onOperations([added]);
+    expect(world.asked).toHaveLength(3);
+  });
+});
+
 describe("safeFetch", () => {
   const ports = (
     answers: Record<string, () => Response | Promise<Response>>,
@@ -1018,24 +1378,68 @@ describe("fetchCallFile", () => {
 });
 
 describe("grantsFilesFactoryBuilder", () => {
-  it("builds the processor for the Grant calls drive only, with the host's ports", async () => {
+  const header = (id: string, slug: string, preferredEditor?: string) =>
+    ({
+      id,
+      slug,
+      name: slug,
+      ...(preferredEditor === undefined ? {} : { meta: { preferredEditor } }),
+    }) as never;
+
+  it("builds a processor for every Grant Management drive, whatever its slug, with the host's ports", async () => {
     db = createTestRelationalDb();
     const factory = await grantsFilesFactoryBuilder({
       relationalDb: db,
       attachments: {},
       dispatch: {},
+      read: {},
     } as never);
-    const header = (slug: string) => ({ id: `id-${slug}`, slug }) as never;
 
-    expect(await factory(header("northwind-grants"), "switchboard")).toEqual(
-      [],
+    expect(
+      await factory(header("drive-x", "grant-management"), "switchboard"),
+    ).toEqual([]);
+    expect(
+      await factory(
+        header("drive-y", "notes", "powerhouse-drive-explorer"),
+        "switchboard",
+      ),
+    ).toEqual([]);
+    const records = await factory(
+      header("drive-a", "northwind-grants", "grant-management"),
+      "switchboard",
     );
-    const records = await factory(header(CALLS_DRIVE_SLUG), "switchboard");
 
     expect(records).toHaveLength(1);
-    expect(records[0].processor).toBeInstanceOf(GrantsFiles);
-    expect((records[0].processor as GrantsFiles).ports).not.toBeNull();
-    expect(records[0].filter.documentType).toEqual([CALL_TYPE, EVIDENCE_TYPE]);
+    const processor = records[0].processor as GrantsFiles;
+    expect(processor).toBeInstanceOf(GrantsFiles);
+    expect(processor.namespace).toBe(GrantsFiles.getNamespace("drive-a"));
+    expect(processor.ports).not.toBeNull();
+    expect(processor.drives).not.toBeNull();
+    expect(records[0].filter.documentType).toEqual([
+      CALL_TYPE,
+      EVIDENCE_TYPE,
+      DRIVE_TYPE,
+    ]);
+  });
+
+  it("learns a document's drives from its child relationships, page by page", async () => {
+    const edges = (...sources: string[]) =>
+      sources.map((sourceId) => ({ sourceId }));
+    const getIncomingRelationshipEdges = vi.fn(() =>
+      Promise.resolve({
+        results: edges("drive-a"),
+        next: () => Promise.resolve({ results: edges("drive-b") }),
+      }),
+    );
+    const drives = hostDrives({
+      read: { getIncomingRelationshipEdges },
+    } as never);
+
+    expect(await drives.holdersOf("call-1")).toEqual(["drive-a", "drive-b"]);
+    expect(getIncomingRelationshipEdges).toHaveBeenCalledWith(
+      "call-1",
+      "child",
+    );
   });
 
   it("stores, reads and writes through the host", async () => {

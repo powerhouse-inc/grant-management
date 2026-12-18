@@ -53,7 +53,9 @@ describe("serverDriveFrom", () => {
       }),
     ).toEqual({
       drive: {
-        nodes: [{ id: "f1", name: "Companies", kind: "folder", parentFolder: null }],
+        nodes: [
+          { id: "f1", name: "Companies", kind: "folder", parentFolder: null },
+        ],
         icon: "data:image/svg+xml,abc",
       },
     });
@@ -69,7 +71,9 @@ describe("serverDriveFrom", () => {
   it("reports the server's error", () => {
     const refused = serverDriveFrom(401, null);
     expect("problem" in refused && refused.problem.length > 0).toBe(true);
-    expect(serverDriveFrom(200, { errors: [{ message: "No access" }] })).toEqual({
+    expect(
+      serverDriveFrom(200, { errors: [{ message: "No access" }] }),
+    ).toEqual({
       problem: "No access",
     });
   });

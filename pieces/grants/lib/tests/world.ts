@@ -12,9 +12,9 @@ import { GrantCompany } from "../../../../document-models/grant-company/index.js
 import { GrantEvidence } from "../../../../document-models/grant-evidence/index.js";
 import { GrantSettings } from "../../../../document-models/grant-settings/index.js";
 import { GrantSource } from "../../../../document-models/grant-source/index.js";
+import { GRANTS_EDITOR_ID } from "../../../../editors/grant-management/kit/drive/grants-drive.js";
 import { ALICE, SERVER, signed } from "../../../../tests/support/signed.js";
 import {
-  CALLS_DRIVE_SLUG,
   TYPES,
   type ApplicationState,
   type CallState,
@@ -72,8 +72,12 @@ type Entry = {
   document: AnyDocument;
 };
 
+/**
+ * The world's one Grant Management drive. It holds every grant document, as
+ * ADR 0004 has it, and is known by its preferred editor (ADR 0023), so its
+ * slug is the team's own and not `grant-management`.
+ */
 export const COMPANY_DRIVE = "drive-company";
-export const CALLS_DRIVE = "drive-calls";
 export const NOW = "2027-03-01T06:00:00.000Z";
 
 /** How a file is labelled when it is added. */
@@ -110,8 +114,12 @@ export type Written = { documentId: string; type: string; action: Action };
 export class World {
   readonly entries = new Map<string, Entry>();
   readonly drives: Drive[] = [
-    { id: COMPANY_DRIVE, slug: "northwind", name: "Northwind" },
-    { id: CALLS_DRIVE, slug: CALLS_DRIVE_SLUG, name: "Grant calls" },
+    {
+      id: COMPANY_DRIVE,
+      slug: "northwind",
+      name: "Northwind",
+      preferredEditor: GRANTS_EDITOR_ID,
+    },
   ];
   readonly pageTexts = new Map<string, string[]>();
   /** Every read of pages, so a test can see that a private file was never opened. */
@@ -150,6 +158,31 @@ export class World {
    */
   signAs = SERVER;
   private counter = 0;
+
+  /**
+   * Adds a drive with any slug. It is a Grant Management drive unless
+   * `grants` is false; then it has another app's preferred editor.
+   */
+  drive(
+    id: string,
+    { slug = id, grants = true }: { slug?: string; grants?: boolean } = {},
+  ): this {
+    this.drives.push({
+      id,
+      slug,
+      name: id,
+      preferredEditor: grants ? GRANTS_EDITOR_ID : "some-other-app",
+    });
+    return this;
+  }
+
+  /** Moves documents into another drive: every document when no id is given. */
+  moveTo(driveId: string, ...ids: string[]): this {
+    for (const entry of this.entries.values()) {
+      if (ids.length === 0 || ids.includes(entry.id)) entry.driveId = driveId;
+    }
+    return this;
+  }
 
   /** Adds a document and runs the actions on it as they are: sign them to act as a person. */
   put(

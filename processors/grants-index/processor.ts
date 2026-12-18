@@ -3,10 +3,16 @@
  * company, one row per source, and every undo on an application, evidence
  * or the settings.
  *
- * There is one copy. Powerhouse makes a processor for every drive and each
- * receives the documents of all drives, so the factory builds this one only
- * for the Grant Management drive and it writes one namespace. It still sees the
- * companies and applications of every company drive.
+ * The factory builds one for every Grant Management drive (ADR 0023), and
+ * each writes its own drive's namespace. The host gives every processor the
+ * documents of every drive, and this one indexes them all: the `grants`
+ * subgraph keeps only the rows whose document is a file of the drive asked
+ * about. Indexing only this drive's documents would need to know a
+ * document's drive before indexing it, and a document's operations can
+ * arrive before the drive lists it. Its rows would then be lost until the
+ * document next changed. A few extra rows are the price of never losing one.
+ * A call, a company and an application of one drive only refer to each
+ * other, so what one drive's rows say never depends on another drive.
  *
  * It never throws. An error would stop the processor until an admin
  * restarts it, and every row here is written again from the document's
@@ -50,8 +56,6 @@ const UNDO_WATCHED: readonly string[] = [
   SETTINGS_TYPE,
 ];
 
-const NAMESPACE = "GrantsIndex";
-
 type Latest = { documentType: string; state: string; at: string };
 
 type CompanyState = { facts: RuleFact[]; awards: RuleAward[] };
@@ -73,9 +77,15 @@ function list<Item>(json: string): Item[] {
 }
 
 export class GrantsIndex extends RelationalDbProcessor<DB> {
-  /** One namespace for all drives, so the rows exist once. */
-  static override getNamespace(_driveId: string): string {
-    return NAMESPACE;
+  /**
+   * One namespace per drive, named here rather than from the class name,
+   * which a bundler may change. The subgraph opens it with
+   * `GrantsIndex.query(driveId)`. Before ADR 0023 all drives shared one
+   * namespace. The new name is a new processor to the host, so on the first
+   * start after the upgrade it builds the tables again from history.
+   */
+  static override getNamespace(driveId: string): string {
+    return `GrantsIndex_${driveId.replaceAll("-", "_")}`;
   }
 
   /** What went wrong last, for a test or a log reader. Empty when all is well. */
@@ -97,7 +107,7 @@ export class GrantsIndex extends RelationalDbProcessor<DB> {
     for (const { operation, context } of operations) {
       const deleted = deletedDocumentId({ operation, context });
       if (deleted !== undefined) {
-        // The Grant Management drive is gone, and the index with it.
+        // This processor's drive is gone, and its index with it.
         if (deleted === this._driveId) {
           await this.dropNamespace();
           return;

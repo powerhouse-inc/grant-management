@@ -166,7 +166,7 @@ ph access-token --expiry 30d
 - The publisher's account is not in `ADMINS` and is on no people list in the
   Grant Management settings or in any application.
 - Give it exactly this access, as an admin, with the Switchboard permission
-  API or **Settings → Access**: write to the Workflows drive and to the Grant
+  API or **Settings → Access**: write to the Workflows drive and to every Grant
   Management drive, and read to the knowledge vault.
 - Set `GRANTS_PUBLISHER_KEYPAIR` to the absolute path of
   `~/grants-publisher/.ph/.keypair.json` (`.env` doesn't expand `~`), or
@@ -252,17 +252,35 @@ identity that is separate from every person and every publisher.
 1. Run the Switchboard with `AUTH_ENABLED=true`,
    `DOCUMENT_PERMISSIONS_ENABLED=true`, `DEFAULT_PROTECTION=true` and
    `REQUIRE_AUTHENTICATED_CALLER=true` (see `.env.example`).
-2. Give people access to the Grant Management drive under **Settings →
+2. Create the team's Grant Management drive, with any name and slug. What
+   makes it a Grant Management drive is its preferred editor,
+   `grant-management` (ADR 0023): make it in Connect with the Grant
+   Management app, or with the Switchboard's drive mutation, signed in as
+   the person who will own it:
+
+   ```graphql
+   mutation {
+     DocumentDrive {
+       createDocument(name: "Example Grants", slug: "example-grants",
+                      preferredEditor: "grant-management") { id slug }
+     }
+   }
+   ```
+
+   One Switchboard may hold several such drives. Each keeps its own
+   settings, sources, calls, companies and applications, and nothing of one
+   is read for, shown in or written into another.
+3. Give people access to the Grant Management drive under **Settings →
    Access**, or grant it with the Switchboard permission API. Each person
    needs at least **Edit** to prepare applications; **View** is read-only.
-3. Make the workflow publisher as in
+4. Make the workflow publisher as in
    [The workflow publisher](#the-workflow-publisher): its own account and
-   keypair, not an admin, with write access to the Workflows drive and the
-   Grant Management drive and read access to the knowledge vault.
-4. Configure the workflow connections in Workflow Studio with the real
+   keypair, not an admin, with write access to the Workflows drive and every
+   Grant Management drive, and read access to the knowledge vault.
+5. Configure the workflow connections in Workflow Studio with the real
    model, vault, SMTP and erasure credentials, then switch the workflows on
    there.
-5. Turn on the privacy plugin (`PH_PRIVACY_ENABLED=true` and
+6. Turn on the privacy plugin (`PH_PRIVACY_ENABLED=true` and
    `PH_PRIVACY_DEPLOYMENT_SECRET`). Set `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES`
    only for private or loopback addresses that workflow jobs must reach.
 
@@ -415,7 +433,8 @@ Health and smoke checks:
 
 - `GET <switchboard>/graphql` returns `401` for an anonymous caller when
   `REQUIRE_AUTHENTICATED_CALLER=true`.
-- The drive is reachable at `<connect>/d/grant-management`.
+- Each Grant Management drive is reachable at `<connect>/d/<its slug>`
+  (`grant-management` for the drive a local Vetra makes).
 - **Settings → Access** shows a grant after an admin adds an address.
 - The Workflows drive contains the `Grants: …` workflows and the three
   connections: 13 workflows, or 12 when the log says Remind was skipped or no

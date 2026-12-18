@@ -5,7 +5,6 @@ import { fingerprintOf } from "../sources/web-page.js";
 import {
   APPLICATION,
   CALL,
-  CALLS_DRIVE,
   COMPANY_DRIVE,
   NOW,
   SETTINGS,
@@ -36,7 +35,7 @@ function webSource(): World {
   const w = world().put(
     TYPES.source,
     "source",
-    CALLS_DRIVE,
+    COMPANY_DRIVE,
     SOURCE.setSource({
       title: "Northwind Fund",
       url: PAGE_URL,
@@ -77,7 +76,7 @@ function euSource(): World {
   return world().put(
     TYPES.source,
     "source",
-    CALLS_DRIVE,
+    COMPANY_DRIVE,
     SOURCE.setSource({
       title: "EU Funding & Tenders",
       reader: "EU_PORTAL",
@@ -97,20 +96,20 @@ describe("Watch: which sources", () => {
       .put(
         TYPES.source,
         "off",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({ title: "Off", reader: "WEB_PAGE", gives: "CALLS" }),
         SOURCE.setActive({ active: false }),
       )
       .put(
         TYPES.source,
         "by-hand",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({ title: "By hand", gives: "CALLS" }),
       )
       .put(
         TYPES.source,
         "winners",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({
           title: "Winners",
           reader: "CORDIS",
@@ -120,9 +119,10 @@ describe("Watch: which sources", () => {
     expect(await listSources(w.ports)).toEqual(["source"]);
   });
 
-  it("lists nothing when there is no calls drive", async () => {
+  it("lists nothing when no drive is a grants drive, whatever its slug", async () => {
     const w = webSource();
-    w.drives.pop();
+    w.drives.splice(0);
+    w.drive(COMPANY_DRIVE, { slug: "grant-management", grants: false });
     expect(await listSources(w.ports)).toEqual([]);
     expect(await watchSource(w.ports, "source")).toMatchObject({
       skipped: "NOT_WATCHED",
@@ -134,20 +134,20 @@ describe("Watch: which sources", () => {
       .put(
         TYPES.source,
         "off",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({ title: "Off", reader: "WEB_PAGE", gives: "CALLS" }),
         SOURCE.setActive({ active: false }),
       )
       .put(
         TYPES.source,
         "by-hand",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({ title: "By hand", gives: "CALLS" }),
       )
       .put(
         TYPES.source,
         "winners",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({
           title: "Winners",
           reader: "CORDIS",
@@ -287,7 +287,7 @@ describe("Watch: a web page", () => {
     const w = world().put(
       TYPES.source,
       "source",
-      CALLS_DRIVE,
+      COMPANY_DRIVE,
       SOURCE.setSource({
         title: "No address",
         reader: "WEB_PAGE",
@@ -303,7 +303,7 @@ describe("Watch: a web page", () => {
     const w = world().put(
       TYPES.source,
       "source",
-      CALLS_DRIVE,
+      COMPANY_DRIVE,
       SOURCE.setSource({ title: "Winners", reader: "CORDIS", gives: "CALLS" }),
     );
     expect(await watchSource(w.ports, "source")).toMatchObject({
@@ -437,7 +437,7 @@ describe("Watch: a web page", () => {
     w.put(
       TYPES.call,
       "old",
-      CALLS_DRIVE,
+      COMPANY_DRIVE,
       CALL.setCallDetails({
         externalId: "old",
         sourceId: "source",
@@ -447,7 +447,7 @@ describe("Watch: a web page", () => {
     w.put(
       TYPES.call,
       "elsewhere",
-      CALLS_DRIVE,
+      COMPANY_DRIVE,
       CALL.setCallDetails({
         externalId: "x",
         sourceId: "another-source",
@@ -737,7 +737,7 @@ describe("Watch: one failing source doesn't stop the others", () => {
       .put(
         TYPES.source,
         "broken",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({
           title: "Broken",
           url: "https://gone.example/calls",
@@ -773,19 +773,19 @@ describe("Watch: calls with an open application", () => {
         people,
       });
     const w = world()
-      .put(TYPES.call, "by-hand", CALLS_DRIVE, CALL.addCallFile(file))
+      .put(TYPES.call, "by-hand", COMPANY_DRIVE, CALL.addCallFile(file))
       .put(
         TYPES.call,
         "upload-only",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         CALL.addCallFile({
           id: "f1",
           name: "Scan",
           copy: `attachment://v1:${"c".repeat(64)}`,
         }),
       )
-      .put(TYPES.call, "unused", CALLS_DRIVE, CALL.addCallFile(file))
-      .put(TYPES.call, "of-closed", CALLS_DRIVE, CALL.addCallFile(file))
+      .put(TYPES.call, "unused", COMPANY_DRIVE, CALL.addCallFile(file))
+      .put(TYPES.call, "of-closed", COMPANY_DRIVE, CALL.addCallFile(file))
       .put(TYPES.application, "a1", COMPANY_DRIVE, set("by-hand"))
       .put(TYPES.application, "a2", COMPANY_DRIVE, set("by-hand"))
       .put(TYPES.application, "a3", COMPANY_DRIVE, set("upload-only"))
@@ -821,8 +821,8 @@ describe("Watch: calls with an open application", () => {
         people,
       });
     const w = world()
-      .put(TYPES.call, "c1", CALLS_DRIVE, CALL.addCallFile(file))
-      .put(TYPES.call, "c2", CALLS_DRIVE, CALL.addCallFile(file))
+      .put(TYPES.call, "c1", COMPANY_DRIVE, CALL.addCallFile(file))
+      .put(TYPES.call, "c2", COMPANY_DRIVE, CALL.addCallFile(file))
       .put(TYPES.application, "a1", COMPANY_DRIVE, set("c1"))
       .put(TYPES.application, "a2", COMPANY_DRIVE, set("c2"));
     const execute = w.ports.writer.execute.bind(w.ports.writer);
@@ -831,6 +831,116 @@ describe("Watch: calls with an open application", () => {
     expect(await refetchOpenCalls(w.ports)).toEqual({
       asked: ["c2"],
       failed: ["c1"],
+    });
+  });
+});
+
+describe("Watch: each grants drive on its own", () => {
+  const eu = SOURCE.setSource({
+    title: "EU Funding & Tenders",
+    reader: "EU_PORTAL",
+    gives: "CALLS",
+  });
+  /**
+   * Two grants drives, neither with the slug `grant-management`, a drive of
+   * another app that has that slug, and a source whose drive is gone.
+   */
+  const drives = () =>
+    euSource()
+      .drive("drive-south", { slug: "power-grants" })
+      .drive("drive-other", { slug: "grant-management", grants: false })
+      .put(TYPES.source, "south-source", "drive-south", eu)
+      .put(TYPES.source, "other-source", "drive-other", eu)
+      .put(TYPES.source, "loose-source", "drive-gone", eu);
+  const open = (callId: string) =>
+    APPLICATION.setCall({
+      callId,
+      companyId: "company",
+      role: "ALONE",
+      people,
+    });
+
+  it("lists the sources of every grants drive and of no other drive", async () => {
+    expect(await listSources(drives().ports)).toEqual([
+      "source",
+      "south-source",
+    ]);
+  });
+
+  it("writes the calls a source finds into the source's own drive, and touches no other drive", async () => {
+    const w = drives()
+      .put(
+        TYPES.call,
+        "south-call",
+        "drive-south",
+        CALL.setCallDetails({
+          externalId: "EX-1",
+          sourceId: "south-source",
+          title: "Old title",
+          status: "OPEN",
+        }),
+      )
+      // The same source and id in another drive: it isn't the south drive's call.
+      .put(
+        TYPES.call,
+        "north-call",
+        COMPANY_DRIVE,
+        CALL.setCallDetails({
+          externalId: "EX-2",
+          sourceId: "south-source",
+          status: "OPEN",
+        }),
+      )
+      .put(
+        TYPES.application,
+        "south-application",
+        "drive-south",
+        open("south-call"),
+      )
+      .put(
+        TYPES.application,
+        "north-application",
+        COMPANY_DRIVE,
+        open("south-call"),
+      );
+    w.webAnswers.push(euPage([euResult("EX-1"), euResult("EX-2")]));
+    const result = await watchSource(w.ports, "south-source");
+    expect(result).toMatchObject({ found: 2, added: 1, changed: 1, failed: 0 });
+    expect(w.created.map((id) => w.entries.get(id)?.driveId)).toEqual([
+      "drive-south",
+    ]);
+    expect(w.call(w.created[0]).externalId).toBe("EX-2");
+    expect(w.call("south-call").title).toBe("Call EX-1");
+    expect(w.wrote("north-call")).toEqual([]);
+    expect(w.call("north-call").status).toBe("OPEN");
+    expect(result.refresh.refreshed).toEqual(["south-application"]);
+  });
+
+  it("watches no source outside the grants drives", async () => {
+    const w = drives();
+    for (const id of ["other-source", "loose-source"]) {
+      expect(await watchSource(w.ports, id)).toMatchObject({
+        skipped: "NOT_WATCHED",
+      });
+    }
+    expect(w.written).toEqual([]);
+    expect(w.webRequests).toEqual([]);
+  });
+
+  it("fetches again only the calls of applications in a grants drive", async () => {
+    const file = {
+      id: "f1",
+      name: "Guide",
+      url: "https://northwind.example/guide.pdf",
+    };
+    const w = drives()
+      .put(TYPES.call, "south-call", "drive-south", CALL.addCallFile(file))
+      .put(TYPES.call, "other-call", "drive-other", CALL.addCallFile(file))
+      .put(TYPES.application, "a1", "drive-south", open("south-call"))
+      .put(TYPES.application, "a2", "drive-other", open("other-call"));
+    expect(await refetchOpenCalls(w.ports)).toEqual({
+      asked: ["south-call"],
+      failed: [],
     });
   });
 });

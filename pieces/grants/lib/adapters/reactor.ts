@@ -13,7 +13,13 @@ const DRIVE_TYPE = "powerhouse/document-drive";
 
 /** As much of a stored document as the ports need. The global state is its own scope beside the base ones. */
 type Stored = {
-  header: { id: string; documentType: string; name: string; slug: string };
+  header: {
+    id: string;
+    documentType: string;
+    name: string;
+    slug: string;
+    meta?: { preferredEditor?: string | null } | null;
+  };
   state: object;
 };
 
@@ -62,6 +68,7 @@ export function documentsPort(reactor: ReactorReadClient): DocumentsPort {
         id: header.id,
         slug: header.slug,
         name: header.name,
+        preferredEditor: header.meta?.preferredEditor ?? null,
       }));
     },
     async driveOf(documentId) {

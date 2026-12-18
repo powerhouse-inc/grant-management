@@ -1,11 +1,14 @@
 /**
  * Suggest: every morning it finds the calls worth a person's look. In order:
  *
+ * Each grants drive is a team of its own: its companies are matched only
+ * with the calls of the same drive, and its settings alone rule it.
+ *
  * 1. It ranks the calls that are new or changed, for each company. Code
  *    scores every one from the call's conditions, the company's facts and
  *    its past awards. A model may then adjust the best of them.
  * 2. For the ten best calls nobody has read, it adds the call's page as a
- *    file and asks for a reading.
+ *    file and asks for a reading, paid by the drive.
  * 3. From the calls already read, it creates applications for those that
  *    fit and fail no condition, until five wait for a decision.
  * 4. A drive whose `suggesting` is off gets none of the three.
@@ -36,10 +39,7 @@ import { askModel, type Material, type StopReason } from "../ask-model.js";
 import {
   TYPES,
   all,
-  callsDriveId,
   companyDrives,
-  read,
-  settingsFor,
   type ApplicationState,
   type CallState,
   type CompanyDrive,
@@ -55,7 +55,7 @@ import { WriteRejected, write } from "../write.js";
 
 /** At most this many suggestions wait for a decision in one drive. */
 export const MOST_WAITING = 5;
-/** At most this many readings are asked for in one run. */
+/** At most this many readings are asked for in one drive in one run. */
 export const MOST_READINGS = 10;
 /** A model adjusts at most this many calls for one company in one run. */
 export const MOST_REFINED = 40;
@@ -80,7 +80,7 @@ export type SuggestResult = {
   /** Why no model ranked, when one could have. */
   stopped?: StopReason;
   readingsAsked: number;
-  /** Why no reading was asked for. */
+  /** Why a drive had no reading asked for: it reached its spending limit. */
   noReadings?: "SPENDING_LIMIT";
   suggested: number;
   /** Suggestions that couldn't be created. */
@@ -232,9 +232,14 @@ function refinedFit(coded: Fit, model: { fits: boolean; score: number }): Fit {
   };
 }
 
+/** A drive where suggesting is on. Its companies get only its own calls. */
 type Team = CompanyDrive & {
   companies: Doc<CompanyState>[];
   applications: Doc<ApplicationState>[];
+  /** Every call of the drive, by id, as the run began. */
+  calls: Map<string, Doc<CallState>>;
+  /** The drive's live calls once they are ranked. */
+  ranked: Doc<CallState>[];
 };
 
 /** Whether people can still apply: the call is open or coming, and a deadline is ahead or there is none. */
@@ -265,44 +270,38 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
   const startedAt = Date.parse(now);
   const drives = await companyDrives(ports);
   result.off = drives.filter((each) => !each.settings.state.suggesting).length;
-  const callsDrive = await callsDriveId(ports);
 
   const teams: Team[] = [];
   for (const drive of drives) {
     if (!drive.settings.state.suggesting) continue;
+    const calls = await all(ports, TYPES.call, drive.driveId);
     teams.push({
       ...drive,
       companies: await all(ports, TYPES.company, drive.driveId),
       applications: await all(ports, TYPES.application, drive.driveId),
+      calls: new Map(calls.map((call) => [call.id, call])),
+      ranked: [],
     });
   }
-  const liveCalls = async () =>
-    callsDrive === null
-      ? []
-      : (await all(ports, TYPES.call, callsDrive)).filter((call) =>
-          isLive(call.state, now),
-        );
+  // The calls of the team's own drive that people can still apply to, as they are now.
+  const liveCalls = async (team: Team) =>
+    (await all(ports, TYPES.call, team.driveId)).filter((call) =>
+      isLive(call.state, now),
+    );
 
   // A company's other applications, each with the groups of its call.
-  const groups = new Map<string, string[]>();
-  const othersOf = async (team: Team, companyId: string) => {
+  const othersOf = (team: Team, companyId: string) => {
     const others: OtherApplication[] = [];
     for (const each of team.applications) {
       const { callId, stage } = each.state;
       if (each.state.companyId !== companyId || callId == null) continue;
-      if (!groups.has(callId)) {
-        const call = await read(ports, TYPES.call, callId);
-        groups.set(
-          callId,
-          (call?.state.conditions ?? []).flatMap((condition) =>
-            condition.group && !condition.gone ? [condition.group] : [],
-          ),
-        );
-      }
+      const call = team.calls.get(callId);
       others.push({
         applicationId: each.id,
         callId,
-        groups: groups.get(callId) ?? [],
+        groups: (call?.state.conditions ?? []).flatMap((condition) =>
+          condition.group && !condition.gone ? [condition.group] : [],
+        ),
         stage,
       });
     }
@@ -310,12 +309,12 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
   };
 
   if (teams.length > 0) {
-    // 1. Rank what is new or changed.
-    const calls = await liveCalls();
+    // 1. Rank what is new or changed, for each team from its own calls.
     for (const team of teams) {
       const settings = team.settings.state;
+      const calls = await liveCalls(team);
       for (const company of team.companies) {
-        const others = await othersOf(team, company.id);
+        const others = othersOf(team, company.id);
         const pending = calls
           .filter((call) => {
             const held = call.state.fits.find(
@@ -418,24 +417,23 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
       }
     }
 
-    // 2. Have the ten best unread calls read.
-    const ranked = await liveCalls();
-    const watching = new Set(
-      teams.flatMap((team) => team.companies.map((company) => company.id)),
-    );
-    const best = (call: Doc<CallState>) =>
-      Math.max(
-        -1,
-        ...call.state.fits
-          .filter((fit) => fit.fits && watching.has(fit.companyId))
-          .map((fit) => fit.score),
-      );
-    // A reading is paid by the drive a call falls under.
-    const payer =
-      callsDrive === null ? null : await settingsFor(ports, callsDrive);
-    if (payer !== null && limitReached(payer.settings.state, now)) {
-      result.noReadings = "SPENDING_LIMIT";
-    } else if (payer !== null) {
+    // 2. Have each team's ten best unread calls read, paid by that team's drive.
+    for (const team of teams) {
+      const ranked = await liveCalls(team);
+      team.ranked = ranked;
+      const settings = team.settings.state;
+      if (limitReached(settings, now)) {
+        result.noReadings = "SPENDING_LIMIT";
+        continue;
+      }
+      const watching = new Set(team.companies.map((company) => company.id));
+      const best = (call: Doc<CallState>) =>
+        Math.max(
+          -1,
+          ...call.state.fits
+            .filter((fit) => fit.fits && watching.has(fit.companyId))
+            .map((fit) => fit.score),
+        );
       const unread = ranked
         .filter(
           (call) =>
@@ -443,7 +441,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
             call.state.readAskedAt == null &&
             (call.state.files.length > 0 || call.state.url != null) &&
             best(call) >= 0 &&
-            !payer.settings.state.keptFromModels.some(
+            !settings.keptFromModels.some(
               (kept) => kept.documentId === call.id,
             ),
         )
@@ -506,7 +504,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
         role: Role;
         fit: Fit;
       }[] = [];
-      for (const call of ranked) {
+      for (const call of team.ranked) {
         if (call.state.reading !== "READ" || call.state.aiRule == null)
           continue;
         if (taken.has(call.id)) continue;
@@ -523,7 +521,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
           const { role } = roleFor(
             call,
             company.state,
-            await othersOf(team, company.id),
+            othersOf(team, company.id),
           );
           if (role !== null) found = { call, company, role, fit };
         }

@@ -1,7 +1,9 @@
 /**
  * The grants subgraph: what the screens and the daily reminder read. It has
  * no mutations. Every query checks what the caller may read before it reads
- * anything, and none returns a fit score.
+ * anything, and none returns a fit score. A query's `driveId` names one
+ * Grant Management drive, by id or slug, and it answers with that drive's own
+ * documents only. Any other drive answers like an empty one (ADR 0023).
  *
  * The logic is in `resolvers.ts`, as plain functions over the host that
  * `switchboard.ts` builds from a request.
@@ -47,7 +49,7 @@ export class GrantsSubgraph extends Subgraph {
     return [
       schema.query("grantsNow", {
         description:
-          "What needs a person in a company drive, in order. The daily reminder reads the same list.",
+          "What needs a person in a Grant Management drive, in order. The daily reminder reads the same list.",
         args: { driveId: ph.String({ required: true }) },
         type: ph.ref(GrantsNow, { required: true }),
         resolve: ({ args, request, subgraph }) =>
@@ -115,7 +117,7 @@ export class GrantsSubgraph extends Subgraph {
       }),
       schema.query("grantsSources", {
         description:
-          "The places we watch, with the result of each one's last check.",
+          "The places a Grant Management drive watches, with the result of each one's last check.",
         args: { driveId: ph.String({ required: true }) },
         type: ph.list(ph.ref(GrantsSource, { required: true }), {
           required: true,

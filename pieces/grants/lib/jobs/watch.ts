@@ -13,7 +13,8 @@ import { PORTAL, planDates, type WantedDate } from "../dates.js";
 import {
   TYPES,
   all,
-  callsDriveId,
+  grantsDriveOf,
+  inGrantsDrives,
   openApplications,
   read,
   type CallState,
@@ -40,11 +41,12 @@ const WATCHED = [
   "status",
 ] as const;
 
-/** The sources Watch reads: active ones that list calls and have a reader. */
+/**
+ * The sources Watch reads: active ones that list calls and have a reader, in
+ * every grants drive.
+ */
 export async function listSources(ports: Ports): Promise<string[]> {
-  const driveId = await callsDriveId(ports);
-  if (driveId === null) return [];
-  const sources = await all(ports, TYPES.source, driveId);
+  const sources = await inGrantsDrives(ports, TYPES.source);
   return sources
     .filter(
       ({ state }) =>
@@ -290,13 +292,19 @@ async function watch(
     fingerprint: reading.fingerprint,
     problem,
   });
-  const refresh = await refreshWhere(ports, (application) =>
-    touched.has(application.state.callId ?? ""),
+  const refresh = await refreshWhere(
+    ports,
+    (application) => touched.has(application.state.callId ?? ""),
+    driveId,
   );
   return result({ problem, found: calls.length, ...counts, refresh });
 }
 
-/** Watches one source. It reports what went wrong and never throws. */
+/**
+ * Watches one source, and keeps its calls in the source's own drive. A
+ * source outside every grants drive isn't watched. It reports what went
+ * wrong and never throws.
+ */
 export async function watchSource(
   ports: Ports,
   sourceId: string,
@@ -304,7 +312,7 @@ export async function watchSource(
   try {
     const source = await read(ports, TYPES.source, sourceId);
     if (source === null) return result({ skipped: "NO_SOURCE" });
-    const driveId = await callsDriveId(ports);
+    const driveId = await grantsDriveOf(ports, source.id);
     const { active, reader, gives } = source.state;
     if (driveId === null || !active || reader == null || gives !== "CALLS") {
       return result({ skipped: "NOT_WATCHED" });

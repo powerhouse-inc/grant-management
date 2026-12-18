@@ -7,8 +7,16 @@
  * still waits for. `REQUEST_FILE_READING` reads an evidence file. It answers
  * through the models' own operations, `setFileCopy` and `setFileText`.
  *
- * There is one copy, built for the Grant Management drive, with one namespace.
- * It still receives the evidence of every company drive.
+ * The factory builds one for every Grant Management drive (ADR 0023), each
+ * with its drive's own namespace. The host gives every processor the
+ * documents of every drive, so this one acts only for documents its own
+ * drive holds: with two Grant Management drives a file is still fetched and
+ * written once. It learns a document's drive from the reactor's `child`
+ * relationships, and from the drive operations that add one. A document whose
+ * drive isn't known yet, because its operations came before the drive listed
+ * it, waits in the `pending` table. It is handled from its latest state when
+ * this drive adds it, or when a later delivery finds it in this drive. A
+ * document another drive holds is left to that drive's processor.
  *
  * It never throws, because an error stops a processor until an admin
  * restarts it. A failure is written on the file.
@@ -35,8 +43,19 @@ import {
 
 export const CALL_TYPE = "grant-management/call";
 export const EVIDENCE_TYPE = "grant-management/evidence";
+export const DRIVE_TYPE = "powerhouse/document-drive";
 
-const NAMESPACE = "GrantsFiles";
+/** The operations this processor answers or tidies up after, by document type. */
+const HANDLED: Readonly<Partial<Record<string, readonly string[]>>> = {
+  [CALL_TYPE]: ["ADD_CALL_FILE", "REQUEST_FETCH", "SET_FILE_COPY"],
+  [EVIDENCE_TYPE]: ["REQUEST_FILE_READING", "SET_FILE"],
+};
+
+/** How often a later delivery looks again at the documents that wait for their drive. */
+export const RECHECK_MS = 60_000;
+
+/** Whose a document is: this processor's drive's, another drive's, or nobody's yet. */
+type Holder = "ours" | "other" | "unknown";
 
 type CallFile = {
   id: string;
@@ -63,28 +82,74 @@ type EvidenceState = {
 /** What the processor needs from outside, minus the pages table, which is its own. */
 export type GrantsFilesPorts = Omit<FilesPorts, "savePages">;
 
+/** How the processor learns which drives hold a document. */
+export type DriveReads = {
+  /** The ids of the drives that hold the document as a file. Empty while none does. */
+  holdersOf: (documentId: string) => Promise<string[]>;
+};
+
 export class GrantsFiles extends RelationalDbProcessor<DB> {
-  /** One namespace for all drives, so the pages exist once. */
-  static override getNamespace(_driveId: string): string {
-    return NAMESPACE;
+  /**
+   * One namespace per drive, named here rather than from the class name,
+   * which a bundler may change. The subgraph opens it with
+   * `GrantsFiles.query(driveId)`. Before ADR 0023 all drives shared one
+   * namespace. The new name is a new processor to the host, so on the first
+   * start after the upgrade it builds the pages again from history, from
+   * the copies already stored, without fetching or reporting again.
+   */
+  static override getNamespace(driveId: string): string {
+    return `GrantsFiles_${driveId.replaceAll("-", "_")}`;
   }
 
   /** Set by the factory. Without it the processor only deletes pages. */
   ports: GrantsFilesPorts | null = null;
 
+  /** Set by the factory. Without it no document is known to be this drive's, so each one waits. */
+  drives: DriveReads | null = null;
+
   /** What went wrong last, for a test or a log reader. Empty when all is well. */
   lastFailure: string | null = null;
 
+  /** The drive each document was found in. A document in no drive yet isn't kept here. */
+  private readonly holders = new Map<string, "ours" | "other">();
+
+  /** The documents in the `pending` table, read from it when first needed. */
+  private waiting: Set<string> | null = null;
+
+  /** When a delivery last looked at the waiting documents, in ms. */
+  private lastRecheck = Number.NEGATIVE_INFINITY;
+
   async onOperations(operations: OperationWithContext[]): Promise<void> {
+    if (this.ports !== null) {
+      const now = Date.parse(this.ports.now());
+      if (now - this.lastRecheck >= RECHECK_MS) {
+        this.lastRecheck = now;
+        await this.recheckPending();
+      }
+    }
     for (const entry of operations) {
       try {
         if (await this.apply(entry)) return;
       } catch (error) {
-        this.lastFailure = `${entry.context.documentId}: ${error instanceof Error ? error.message : String(error)}`;
-        console.error(
-          `[grants-files] Could not handle an operation of ${this.lastFailure}`,
-        );
+        this.fail(entry.context.documentId, error);
       }
+    }
+  }
+
+  /**
+   * Looks again for the drive of each document that waits for one. Those in
+   * this drive are handled, those in another drive are let go, and the rest
+   * keep waiting. Runs on a later delivery, at most every `RECHECK_MS`.
+   */
+  async recheckPending(): Promise<void> {
+    try {
+      for (const documentId of [...(await this.pending())]) {
+        const holder = await this.holderOf(documentId);
+        if (holder === "ours") await this.settlePending(documentId);
+        else if (holder === "other") await this.forgetPending(documentId);
+      }
+    } catch (error) {
+      this.fail("the documents that wait for their drive", error);
     }
   }
 
@@ -95,39 +160,66 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
   }: OperationWithContext): Promise<boolean> {
     const deleted = deletedDocumentId({ operation, context });
     if (deleted !== undefined) {
-      // The Grant Management drive is gone, and the pages with it.
+      // This processor's drive is gone, and its pages with it.
       if (deleted === this._driveId) {
         await this.dropNamespace();
+        this.waiting = null;
         return true;
       }
+      this.holders.delete(deleted);
       await this.deleteDocumentRows(deleted);
+      this.waiting?.delete(deleted);
       return false;
     }
-    if (context.scope !== "global" || !context.resultingState) return false;
-    const type = operation.action.type;
-    const documentId = context.documentId;
 
-    if (context.documentType === CALL_TYPE) {
-      if (
-        type !== "ADD_CALL_FILE" &&
-        type !== "REQUEST_FETCH" &&
-        type !== "SET_FILE_COPY"
-      ) {
-        return false;
+    const joined = this.joinedDrive({ operation, context });
+    if (joined !== undefined && (await this.pending()).has(joined)) {
+      await this.settlePending(joined);
+    }
+
+    if (context.scope !== "global" || !context.resultingState) return false;
+    const { documentId, documentType, resultingState } = context;
+    const type = operation.action.type;
+    const handled = HANDLED[documentType];
+    if (handled === undefined) return false;
+    if (!handled.includes(type)) {
+      // Keep a waiting document's latest state, so it's handled from that.
+      if ((await this.pending()).has(documentId)) {
+        await this.relationalDb
+          .updateTable("pending")
+          .set({ state: resultingState, op_index: operation.index })
+          .where("document_id", "=", documentId)
+          .where("op_index", "<=", operation.index)
+          .execute();
       }
-      const state = this.stateOf<CallState>(context.resultingState);
-      const input = operation.action.input as { id?: string; at?: string };
+      return false;
+    }
+
+    const holder = await this.holderOf(documentId);
+    if (holder === "other") {
+      await this.forgetPending(documentId);
+      return false;
+    }
+    if (holder === "unknown" || (await this.pending()).has(documentId)) {
+      await this.keepPending(documentId, documentType, {
+        state: resultingState,
+        index: operation.index,
+        at: operation.timestampUtcMs,
+      });
+      // It waited, and now it's known: its latest state covers this operation too.
+      if (holder === "ours") await this.settlePending(documentId);
+      return false;
+    }
+
+    const input = operation.action.input as { id?: string; at?: string };
+    if (documentType === CALL_TYPE) {
+      const state = this.stateOf<CallState>(resultingState);
       if (state === null) return false;
       if (type === "REQUEST_FETCH") {
         // Only the request the call still waits on. An older one was answered or replaced.
         if (input.at === undefined || state.fetchAskedAt !== input.at)
           return false;
-        for (const fileId of state.fetchWaitsFor ?? []) {
-          const file = state.files.find((each) => each.id === fileId);
-          if (file?.url == null) continue;
-          if (await this.answered(documentId, file.id, input.at)) continue;
-          await this.fetch(documentId, file, input.at);
-        }
+        await this.answerFetch(documentId, state, input.at);
         return false;
       }
       const file = state.files.find((each) => each.id === input.id);
@@ -137,40 +229,227 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
       return false;
     }
 
-    if (context.documentType === EVIDENCE_TYPE) {
-      if (type !== "REQUEST_FILE_READING" && type !== "SET_FILE") return false;
-      const state = this.stateOf<EvidenceState>(context.resultingState);
-      if (state === null) return false;
-      const held = await this.held(documentId, EVIDENCE_FILE_ID);
-      const file = state.file ?? null;
-      // A different file replaced the one the pages came from.
-      if (held !== undefined && held.ref !== (file?.ref ?? null)) {
-        await this.deleteDocumentRows(documentId);
-      }
-      if (type === "SET_FILE" || file === null || this.ports === null)
-        return false;
-      const input = operation.action.input as { at?: string };
-      const waiting =
-        state.readAskedAt != null && state.readAskedAt === input.at;
-      const kept = held !== undefined && held.ref === file.ref;
-      if (waiting) {
-        if (kept && held.asked_at === input.at) return false;
-        await readEvidenceFile(this.withPages(), {
-          evidenceId: documentId,
-          file,
-          askedAt: state.readAskedAt as string,
-        });
-      } else if (!kept && state.readAskedAt == null) {
-        // The reading was answered before, and the pages are gone: build them again and say nothing.
-        await readEvidenceFile(this.withPages(), {
-          evidenceId: documentId,
-          file,
-          askedAt: input.at ?? operation.timestampUtcMs,
-          report: false,
-        });
-      }
-    }
+    const state = this.stateOf<EvidenceState>(resultingState);
+    if (state === null) return false;
+    await this.onEvidence(documentId, state, {
+      reading: type === "REQUEST_FILE_READING",
+      at: input.at,
+      timestamp: operation.timestampUtcMs,
+    });
     return false;
+  }
+
+  /**
+   * The document a drive operation puts in this processor's drive, if any.
+   * Also forgets what a removal from this drive made out of date.
+   */
+  private joinedDrive({
+    operation,
+    context,
+  }: OperationWithContext): string | undefined {
+    const { type, input } = operation.action;
+    if (type === "ADD_RELATIONSHIP" || type === "REMOVE_RELATIONSHIP") {
+      const edge = input as {
+        sourceId?: string;
+        targetId?: string;
+        relationshipType?: string;
+      };
+      if (
+        edge.relationshipType !== "child" ||
+        edge.sourceId !== this._driveId ||
+        typeof edge.targetId !== "string"
+      ) {
+        return undefined;
+      }
+      if (type === "REMOVE_RELATIONSHIP") {
+        this.holders.delete(edge.targetId);
+        return undefined;
+      }
+      this.holders.set(edge.targetId, "ours");
+      return edge.targetId;
+    }
+    if (
+      context.documentType !== DRIVE_TYPE ||
+      context.documentId !== this._driveId
+    ) {
+      return undefined;
+    }
+    const nodeId = (input as { id?: unknown } | null)?.id;
+    if (type === "DELETE_NODE") {
+      // A folder takes its files with it, and which ones isn't known here: ask the reactor again.
+      this.holders.clear();
+      return undefined;
+    }
+    if (type !== "ADD_FILE" || typeof nodeId !== "string") return undefined;
+    this.holders.set(nodeId, "ours");
+    return nodeId;
+  }
+
+  /** Whose a document is. Asks the reactor once, then remembers a drive it found. */
+  private async holderOf(documentId: string): Promise<Holder> {
+    const known = this.holders.get(documentId);
+    if (known !== undefined) return known;
+    if (this.drives === null) return "unknown";
+    let found: string[];
+    try {
+      found = await this.drives.holdersOf(documentId);
+    } catch (error) {
+      // The reactor couldn't say. The document waits, and a later delivery asks again.
+      this.fail(`the drive of ${documentId}`, error);
+      return "unknown";
+    }
+    if (this._driveId !== undefined && found.includes(this._driveId)) {
+      this.holders.set(documentId, "ours");
+      return "ours";
+    }
+    if (found.length > 0) {
+      this.holders.set(documentId, "other");
+      return "other";
+    }
+    return "unknown";
+  }
+
+  private async pending(): Promise<Set<string>> {
+    if (this.waiting === null) {
+      const rows = await this.relationalDb
+        .selectFrom("pending")
+        .select("document_id")
+        .execute();
+      this.waiting = new Set(rows.map((row) => row.document_id));
+    }
+    return this.waiting;
+  }
+
+  /**
+   * Keeps a document whose drive isn't known yet, with its latest state. An
+   * operation delivered again carries an older state, which never replaces
+   * a newer one.
+   */
+  private async keepPending(
+    documentId: string,
+    documentType: string,
+    seen: { state: string; index: number; at: string },
+  ): Promise<void> {
+    const values = {
+      document_type: documentType,
+      state: seen.state,
+      op_index: seen.index,
+      seen_at: seen.at,
+    };
+    await this.relationalDb
+      .insertInto("pending")
+      .values({ document_id: documentId, ...values })
+      .onConflict((oc) =>
+        oc
+          .column("document_id")
+          .doUpdateSet(values)
+          .where("pending.op_index", "<=", seen.index),
+      )
+      .execute();
+    (await this.pending()).add(documentId);
+  }
+
+  private async forgetPending(documentId: string): Promise<void> {
+    if (!(await this.pending()).has(documentId)) return;
+    await this.relationalDb
+      .deleteFrom("pending")
+      .where("document_id", "=", documentId)
+      .execute();
+    this.waiting?.delete(documentId);
+  }
+
+  /**
+   * Handles a waiting document of this drive from its latest state: what
+   * every operation it waited with would have done. A file that was handled
+   * is left alone, so this is safe to repeat.
+   */
+  private async settlePending(documentId: string): Promise<void> {
+    const row = await this.relationalDb
+      .selectFrom("pending")
+      .selectAll()
+      .where("document_id", "=", documentId)
+      .executeTakeFirst();
+    await this.forgetPending(documentId);
+    if (row === undefined) return;
+    if (row.document_type === CALL_TYPE) {
+      const state = this.stateOf<CallState>(row.state);
+      if (state === null) return;
+      const askedAt = state.fetchAskedAt ?? null;
+      const asked = askedAt === null ? [] : (state.fetchWaitsFor ?? []);
+      if (askedAt !== null) await this.answerFetch(documentId, state, askedAt);
+      for (const file of state.files) {
+        if (!asked.includes(file.id)) {
+          await this.settle(documentId, file, row.seen_at);
+        }
+      }
+      return;
+    }
+    const state = this.stateOf<EvidenceState>(row.state);
+    if (state === null) return;
+    // A file that was never asked to be read has no pages to build.
+    const asked =
+      state.readAskedAt != null || state.pages != null || state.problem != null;
+    await this.onEvidence(documentId, state, {
+      reading: asked,
+      at: state.readAskedAt ?? undefined,
+      timestamp: row.seen_at,
+    });
+  }
+
+  /** Fetches the files a call's request still waits for, each once. */
+  private async answerFetch(
+    callId: string,
+    state: CallState,
+    askedAt: string,
+  ): Promise<void> {
+    for (const fileId of state.fetchWaitsFor ?? []) {
+      const file = state.files.find((each) => each.id === fileId);
+      if (file?.url == null) continue;
+      if (await this.answered(callId, file.id, askedAt)) continue;
+      await this.fetch(callId, file, askedAt);
+    }
+  }
+
+  /**
+   * An evidence file: drops the pages of a file that was replaced, and
+   * reads the file when a reading is asked for or its pages are gone.
+   */
+  private async onEvidence(
+    documentId: string,
+    state: EvidenceState,
+    request: { reading: boolean; at: string | undefined; timestamp: string },
+  ): Promise<void> {
+    const held = await this.held(documentId, EVIDENCE_FILE_ID);
+    const file = state.file ?? null;
+    // A different file replaced the one the pages came from.
+    if (held !== undefined && held.ref !== (file?.ref ?? null)) {
+      await this.deleteDocumentRows(documentId);
+    }
+    if (!request.reading || file === null || this.ports === null) return;
+    const waiting =
+      state.readAskedAt != null && state.readAskedAt === request.at;
+    const kept = held !== undefined && held.ref === file.ref;
+    if (waiting) {
+      if (kept && held.asked_at === request.at) return;
+      await readEvidenceFile(this.withPages(), {
+        evidenceId: documentId,
+        file,
+        askedAt: state.readAskedAt as string,
+      });
+    } else if (!kept && state.readAskedAt == null) {
+      // The reading was answered before, and the pages are gone: build them again and say nothing.
+      await readEvidenceFile(this.withPages(), {
+        evidenceId: documentId,
+        file,
+        askedAt: request.at ?? request.timestamp,
+        report: false,
+      });
+    }
+  }
+
+  private fail(what: string, error: unknown): void {
+    this.lastFailure = `${what}: ${error instanceof Error ? error.message : String(error)}`;
+    console.error(`[grants-files] Could not handle ${this.lastFailure}`);
   }
 
   /**
@@ -303,5 +582,7 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
 
   override async initAndUpgrade(): Promise<void> {
     await up(this.relationalDb);
+    // A rebuild empties the tables, so the waiting documents are read again.
+    this.waiting = null;
   }
 }

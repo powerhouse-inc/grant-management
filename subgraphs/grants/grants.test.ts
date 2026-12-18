@@ -53,14 +53,14 @@ afterEach(async () => {
 async function createWorld() {
   db = createTestRelationalDb();
   const indexStore = await db.createNamespace<IndexDB>(
-    GrantsIndex.getNamespace(""),
+    GrantsIndex.getNamespace(DRIVE),
   );
-  const index = new GrantsIndex("GrantsIndex", {}, indexStore, "drive-calls");
+  const index = new GrantsIndex("GrantsIndex", {}, indexStore, DRIVE);
   await index.initAndUpgrade();
   const filesStore = await db.createNamespace<FilesDB>(
-    GrantsFiles.getNamespace(""),
+    GrantsFiles.getNamespace(DRIVE),
   );
-  const files = new GrantsFiles("GrantsFiles", {}, filesStore, "drive-calls");
+  const files = new GrantsFiles("GrantsFiles", {}, filesStore, DRIVE);
   files.ports = { now: () => NOW } as never;
   await files.initAndUpgrade();
 
@@ -78,6 +78,19 @@ async function createWorld() {
   const canRead = (id: string) => !hidden.has(id);
   const readable: Readable = (query, column) =>
     hidden.size === 0 ? query : query.where(column, "not in", [...hidden]);
+  /** The readable rows of one drive's own files, as the server narrows them. None for an empty drive. */
+  const inDrive = (driveId: string): Readable | null => {
+    const ids = (drives.get(driveId) ?? []).map((file) => file.id);
+    if (ids.length === 0) return null;
+    return (query, column) => readable(query.where(column, "in", ids), column);
+  };
+  const indexOf = (driveId: string) =>
+    GrantsIndex.query(driveId, db as IRelationalDb);
+  /** The drive that lists a document, as the server finds it for a page. */
+  const ownerOf = (documentId: string) =>
+    [...drives].find(([, listed]) =>
+      listed.some((file) => file.id === documentId),
+    )?.[0];
 
   const host: GrantsHost = {
     now: () => NOW,
@@ -97,36 +110,43 @@ async function createWorld() {
           return found !== undefined && canRead(id) ? [found] : [];
         }),
       ),
-    callRows: (ids) =>
-      callRows(GrantsIndex.query("", db as IRelationalDb), readable, ids),
-    ruledOutRows: (companyIds, callId) =>
-      ruledOutRows(
-        GrantsIndex.query("", db as IRelationalDb),
-        readable,
-        companyIds,
-        callId,
-      ),
-    sourceRows: () =>
-      sourceRows(GrantsIndex.query("", db as IRelationalDb), readable),
-    undoRows: (_driveId, documentIds) =>
-      undoRows(
-        GrantsIndex.query("", db as IRelationalDb),
-        readable,
-        documentIds,
-      ),
-    page: (documentId, fileId, page) =>
-      pageRow(
-        GrantsFiles.query("", db as IRelationalDb),
-        documentId,
-        fileId,
-        page,
-      ),
+    callRows: async (driveId, ids) => {
+      const scoped = inDrive(driveId);
+      return scoped ? callRows(indexOf(driveId), scoped, ids) : [];
+    },
+    ruledOutRows: async (driveId, companyIds, callId) => {
+      const scoped = inDrive(driveId);
+      return scoped
+        ? ruledOutRows(indexOf(driveId), scoped, companyIds, callId)
+        : [];
+    },
+    sourceRows: async (driveId) => {
+      const scoped = inDrive(driveId);
+      return scoped ? sourceRows(indexOf(driveId), scoped) : [];
+    },
+    undoRows: async (driveId, documentIds) => {
+      const scoped = inDrive(driveId);
+      return scoped ? undoRows(indexOf(driveId), scoped, documentIds) : [];
+    },
+    page: async (documentId, fileId, page) => {
+      const owner = ownerOf(documentId);
+      return owner === undefined
+        ? null
+        : pageRow(
+            GrantsFiles.query(owner, db as IRelationalDb),
+            documentId,
+            fileId,
+            page,
+          );
+    },
     settingsFor: (documentId) =>
       Promise.resolve(
-        (settingsOf.get(documentId) ?? []).flatMap((id) => {
-          const found = documents.get(id);
-          return found === undefined ? [] : [found.state as never];
-        }),
+        ownerOf(documentId) === undefined
+          ? null
+          : (settingsOf.get(documentId) ?? []).flatMap((id) => {
+              const found = documents.get(id);
+              return found === undefined ? [] : [found.state as never];
+            }),
       ),
     powerBdUrl: (documentId) =>
       Promise.resolve(powerBdLinks.get(documentId) ?? null),
@@ -262,7 +282,7 @@ const company = (size: string) => ({
 /** The two calls and the two companies most tests start from. */
 async function seed(world: World) {
   world.put("company-1", COMPANY, company("LARGE"));
-  world.put("call-1", CALL, callState(), null);
+  world.put("call-1", CALL, callState());
   world.put(
     "call-2",
     CALL,
@@ -283,7 +303,6 @@ async function seed(world: World) {
         },
       ],
     }),
-    null,
   );
   await world.indexed();
 }
@@ -306,7 +325,6 @@ describe("grantsNow", () => {
           },
         ],
       }),
-      null,
     );
     world.put(
       "call-2",
@@ -323,7 +341,6 @@ describe("grantsNow", () => {
           },
         ],
       }),
-      null,
     );
     world.put(
       "application-answering",
@@ -361,19 +378,14 @@ describe("grantsNow", () => {
         suggestion: { on: "2027-03-08T00:00:00.000Z", because: "Fits well." },
       }),
     );
-    world.put(
-      "source-empty",
-      SOURCE,
-      {
-        title: "Harbour Trust news",
-        gives: "CALLS",
-        active: true,
-        reader: "WEB_PAGE",
-        lastCheckAt: "2027-03-10T06:00:00.000Z",
-        problem: "EMPTY",
-      },
-      null,
-    );
+    world.put("source-empty", SOURCE, {
+      title: "Harbour Trust news",
+      gives: "CALLS",
+      active: true,
+      reader: "WEB_PAGE",
+      lastCheckAt: "2027-03-10T06:00:00.000Z",
+      problem: "EMPTY",
+    });
     world.put("settings-1", SETTINGS, {
       people: [],
       approvedTopics: [],
@@ -426,20 +438,15 @@ describe("grantsNow", () => {
 
   it("shows an empty source as failed", async () => {
     const world = await createWorld();
-    world.put(
-      "source-1",
-      SOURCE,
-      {
-        title: "Northwind open calls",
-        gives: "CALLS",
-        active: true,
-        reader: "WEB_PAGE",
-        lastCheckAt: "2027-03-10T06:00:00.000Z",
-        lastGoodAt: "2027-03-08T06:00:00.000Z",
-        problem: "EMPTY",
-      },
-      null,
-    );
+    world.put("source-1", SOURCE, {
+      title: "Northwind open calls",
+      gives: "CALLS",
+      active: true,
+      reader: "WEB_PAGE",
+      lastCheckAt: "2027-03-10T06:00:00.000Z",
+      lastGoodAt: "2027-03-08T06:00:00.000Z",
+      problem: "EMPTY",
+    });
     await world.indexed();
 
     const { items } = await grantsNow(world.host, { driveId: DRIVE });
@@ -476,16 +483,11 @@ describe("grantsNow", () => {
       APPLICATION,
       applicationState({ decideBy: "2027-03-01T00:00:00.000Z" }),
     );
-    world.put(
-      "source-broken",
-      SOURCE,
-      {
-        gives: "CALLS",
-        active: true,
-        problem: "UNREACHABLE",
-      },
-      null,
-    );
+    world.put("source-broken", SOURCE, {
+      gives: "CALLS",
+      active: true,
+      problem: "UNREACHABLE",
+    });
     await world.indexed();
     expect(
       (await grantsNow(world.host, { driveId: DRIVE })).items,
@@ -567,7 +569,6 @@ describe("grantsCalls", () => {
       "call-3",
       CALL,
       callState({ title: "Closed Round", status: "CLOSED" }),
-      null,
     );
     await world.indexed();
 
@@ -601,7 +602,7 @@ describe("grantsCalls", () => {
     world.put("company-1", COMPANY, company("SMALL"));
     await world.index.onOperations([
       testOperation({
-        documentId: "drive-calls",
+        documentId: DRIVE,
         documentType: "powerhouse/document-drive",
         type: "DELETE_DOCUMENT",
         scope: "document",
@@ -649,14 +650,8 @@ describe("grantsCall", () => {
           },
         ],
       }),
-      null,
     );
-    world.put(
-      "call-old",
-      CALL,
-      callState({ title: "Open Tools Round 2" }),
-      null,
-    );
+    world.put("call-old", CALL, callState({ title: "Open Tools Round 2" }));
     world.put(
       "application-old",
       APPLICATION,
@@ -759,11 +754,28 @@ describe("grantsCall", () => {
       grantsCall(world.host, { driveId: DRIVE, callId: "call-1" }),
     ).rejects.toThrow(/Forbidden/);
   });
+
+  it("answers nothing for a call of another drive", async () => {
+    const world = await createWorld();
+    await seed(world);
+    world.put("call-harbour", CALL, callState(), "drive-harbour");
+    await world.indexed();
+
+    expect(
+      await grantsCall(world.host, { driveId: DRIVE, callId: "call-harbour" }),
+    ).toBeNull();
+    expect(
+      await grantsCall(world.host, {
+        driveId: "drive-harbour",
+        callId: "call-harbour",
+      }),
+    ).toMatchObject({ id: "call-harbour" });
+  });
 });
 
 describe("grantsPage", () => {
   async function withPages(world: World) {
-    world.put("call-1", CALL, callState(), null);
+    world.put("call-1", CALL, callState());
     world.put("evidence-1", EVIDENCE, {
       kind: "REGISTER_EXTRACT",
       confidential: true,
@@ -856,6 +868,37 @@ describe("grantsPage", () => {
         documentId: "call-1",
         fileId: "file-guide",
         page: 1,
+      }),
+    ).toBeNull();
+  });
+
+  it("serves no page of a document that no drive holds, to a person or a model", async () => {
+    const world = await createWorld();
+    await withPages(world);
+    world.put(
+      "evidence-loose",
+      EVIDENCE,
+      { kind: "ACCOUNTS", confidential: false, personal: false },
+      null,
+    );
+    await world.files.savePages({
+      documentId: "evidence-loose",
+      fileId: EVIDENCE_FILE_ID,
+      ref: "attachment://v1:cc",
+      kind: "PDF",
+      pages: ["Turnover 2026"],
+      problem: null,
+      askedAt: NOW,
+    });
+
+    expect(
+      await grantsPage(world.host, { documentId: "evidence-loose", page: 1 }),
+    ).toBeNull();
+    expect(
+      await grantsPage(world.host, {
+        documentId: "evidence-loose",
+        page: 1,
+        forModel: true,
       }),
     ).toBeNull();
   });
@@ -980,33 +1023,23 @@ describe("grantsLessons and grantsSources", () => {
 
   it("lists the sources with whether each has failed", async () => {
     const world = await createWorld();
-    world.put(
-      "source-1",
-      SOURCE,
-      {
-        title: "Northwind open calls",
-        url: "https://northwind.example/calls",
-        reader: "WEB_PAGE",
-        gives: "CALLS",
-        active: true,
-        lastCheckAt: "2027-03-10T06:00:00.000Z",
-        lastGoodAt: "2027-03-10T06:00:00.000Z",
-        lastGoodCount: 14,
-        problem: null,
-      },
-      null,
-    );
-    world.put(
-      "source-2",
-      SOURCE,
-      {
-        title: "Harbour Trust",
-        gives: "CALLS",
-        active: true,
-        problem: "EMPTY",
-      },
-      null,
-    );
+    world.put("source-1", SOURCE, {
+      title: "Northwind open calls",
+      url: "https://northwind.example/calls",
+      reader: "WEB_PAGE",
+      gives: "CALLS",
+      active: true,
+      lastCheckAt: "2027-03-10T06:00:00.000Z",
+      lastGoodAt: "2027-03-10T06:00:00.000Z",
+      lastGoodCount: 14,
+      problem: null,
+    });
+    world.put("source-2", SOURCE, {
+      title: "Harbour Trust",
+      gives: "CALLS",
+      active: true,
+      problem: "EMPTY",
+    });
     await world.indexed();
 
     expect(await grantsSources(world.host, { driveId: DRIVE })).toEqual([

@@ -26,7 +26,6 @@ import { scene } from "./scene.js";
 import {
   APPLICATION,
   CALL,
-  CALLS_DRIVE,
   COMPANY,
   COMPANY_DRIVE,
   EVIDENCE,
@@ -171,7 +170,7 @@ describe("the actions run their jobs on the step's ports", () => {
   });
 
   it("read-call", async () => {
-    const w = world().put(TYPES.call, "call", CALLS_DRIVE);
+    const w = world().put(TYPES.call, "call", COMPANY_DRIVE);
     wired(w);
     const context = createMockActionContext<typeof grantsReadCallAction.props>({
       propsValue: { callId: "call" },
@@ -193,7 +192,7 @@ describe("the actions run their jobs on the step's ports", () => {
       .put(
         TYPES.source,
         "source",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({
           title: "EU Funding & Tenders",
           reader: "EU_PORTAL",
@@ -203,7 +202,7 @@ describe("the actions run their jobs on the step's ports", () => {
       .put(
         TYPES.call,
         "call",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         CALL.addCallFile({
           id: "f1",
           name: "Guide",
@@ -316,7 +315,7 @@ describe("the actions run their jobs on the step's ports", () => {
       .put(
         TYPES.source,
         "portal",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({
           title: "Northwind Fund calls",
           url: "https://fund.example/calls",

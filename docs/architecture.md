@@ -38,7 +38,7 @@ Everything runs inside Powerhouse: no second database, backend or login. There a
 
 ## One drive
 
-Everything lives in the single Grant Management drive that Switchboard creates for the app (ADR 0004), like Power BD's drive app. No extra drive is created. The screens read calls and sources through the subgraph and write to them straight on the server, signed by the person.
+A team's grant documents all live in its one Grant Management drive (ADR 0004), like Power BD's drive app. A drive is a Grant Management drive when its preferred editor is `grant-management`, whatever its slug or name, and one Switchboard may hold several, each kept apart from the others (ADR 0023). A local Vetra creates one with the slug `grant-management`. The screens read calls and sources through the subgraph and write to them straight on the server, signed by the person.
 
 ## Document models
 

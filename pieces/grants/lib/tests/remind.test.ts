@@ -7,7 +7,6 @@ import { lineOf, reminderMail } from "../mail-text.js";
 import { CUT_OFF, PEOPLE, ROWS, brokenOn, scene, submit } from "./scene.js";
 import {
   APPLICATION,
-  CALLS_DRIVE,
   COMPANY_DRIVE,
   EVIDENCE,
   NOW,
@@ -68,7 +67,7 @@ function failedSource(w: World): World {
   return w.put(
     TYPES.source,
     "portal",
-    CALLS_DRIVE,
+    COMPANY_DRIVE,
     SOURCE.setSource({
       title: "Northwind Fund calls",
       url: "https://fund.example/calls",
@@ -251,7 +250,7 @@ describe("Remind sends mail only when something needs a person", () => {
         question: QUESTION,
       }),
     );
-    w.drives.push({ id: "drive-second", slug: "southwind", name: "Southwind" });
+    w.drive("drive-second", { slug: "southwind" });
     w.put(
       TYPES.settings,
       "settings-2",
@@ -273,10 +272,66 @@ describe("Remind sends mail only when something needs a person", () => {
     expect(w.mails[0].to).not.toContain("dana@southwind.example");
   });
 
-  it("works before there is a drive of calls", async () => {
-    const w = withMail(world());
-    w.drives.splice(1, 1);
-    expect(await remind(w.ports)).toMatchObject({ mails: 0 });
+  it("tells a failed source only to the people of its own drive", async () => {
+    const w = withMail(world())
+      .drive("drive-south", { slug: "power-grants" })
+      .put(
+        TYPES.settings,
+        "settings-2",
+        "drive-south",
+        SETTINGS.setPerson({
+          id: "person-dana",
+          name: "Dana Example",
+          address: CAROL,
+          email: "dana@southwind.example",
+          mayDecide: true,
+        }),
+      );
+    failedSource(w).moveTo("drive-south", "portal");
+    const result = await remind(w.ports);
+    expect(result.drives).toEqual([
+      { driveId: COMPANY_DRIVE, items: 0, sentTo: 0 },
+      { driveId: "drive-south", items: 1, sentTo: 1 },
+    ]);
+    expect(w.mails.map((mail) => mail.to)).toEqual([
+      ["dana@southwind.example"],
+    ]);
+  });
+
+  it("leaves a drive that isn't a grants drive alone, even one named grant-management", async () => {
+    const w = withMail(world())
+      .drive("drive-other", { slug: "grant-management", grants: false })
+      .put(
+        TYPES.settings,
+        "settings-2",
+        "drive-other",
+        SETTINGS.setPerson({
+          id: "person-dana",
+          name: "Dana Example",
+          address: CAROL,
+          email: "dana@other.example",
+          mayDecide: true,
+        }),
+      )
+      .put(
+        TYPES.application,
+        "elsewhere",
+        "drive-other",
+        APPLICATION.setCall({
+          callId: "call",
+          companyId: "company",
+          role: "ALONE",
+          people: PEOPLE,
+          cutOff: { ...CUT_OFF, at: "2027-02-20T00:00:00.000Z" },
+        }),
+      );
+    failedSource(w).moveTo("drive-other", "portal");
+    expect(await remind(w.ports)).toEqual({
+      missed: [],
+      drives: [{ driveId: COMPANY_DRIVE, items: 0, sentTo: 0 }],
+      mails: 0,
+    });
+    expect(w.written).toEqual([]);
   });
 });
 

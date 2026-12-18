@@ -5,7 +5,13 @@
  * in the same step, and has no refresh port of its own, so a refresh can't
  * start another.
  */
-import { TYPES, all, isOpen, type ApplicationState } from "./documents.js";
+import {
+  TYPES,
+  all,
+  inGrantsDrives,
+  isOpen,
+  type ApplicationState,
+} from "./documents.js";
 import type { Doc, Ports, RefreshOptions } from "./ports.js";
 
 type RefreshPorts = Pick<Ports, "documents" | "refresh">;
@@ -14,7 +20,7 @@ export type Refreshed = { refreshed: string[]; failed: string[] };
 
 /**
  * Refreshes every open application that the test picks, in one drive or in
- * all. One that fails doesn't stop the others.
+ * every grants drive. One that fails doesn't stop the others.
  */
 export async function refreshWhere(
   ports: RefreshPorts,
@@ -22,7 +28,10 @@ export async function refreshWhere(
   driveId?: string,
   options?: RefreshOptions,
 ): Promise<Refreshed> {
-  const applications = await all(ports, TYPES.application, driveId);
+  const applications =
+    driveId === undefined
+      ? await inGrantsDrives(ports, TYPES.application)
+      : await all(ports, TYPES.application, driveId);
   const result: Refreshed = { refreshed: [], failed: [] };
   for (const application of applications) {
     if (!isOpen(application.state) || !affected(application)) continue;

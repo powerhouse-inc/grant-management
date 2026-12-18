@@ -3,7 +3,6 @@ import { TYPES } from "../documents.js";
 import { findFacts } from "../jobs/find-facts.js";
 import {
   APPLICATION,
-  CALLS_DRIVE,
   COMPANY,
   COMPANY_DRIVE,
   NOW,
@@ -313,7 +312,7 @@ describe("Find facts", () => {
       },
     ];
     const w = asked()
-      .put(TYPES.call, "call", CALLS_DRIVE)
+      .put(TYPES.call, "call", COMPANY_DRIVE)
       .put(
         TYPES.application,
         "ours",

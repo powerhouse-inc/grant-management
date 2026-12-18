@@ -4,7 +4,6 @@ import { readCall } from "../jobs/read-call.js";
 import {
   APPLICATION,
   CALL,
-  CALLS_DRIVE,
   COMPANY_DRIVE,
   NOW,
   REF_A,
@@ -40,7 +39,7 @@ function asked(): World {
     .put(
       TYPES.call,
       "call",
-      CALLS_DRIVE,
+      COMPANY_DRIVE,
       CALL.addCallFile({
         id: "guide",
         name: "Guide for applicants",
@@ -203,7 +202,7 @@ describe("Read call: when it runs", () => {
     const w = world().put(
       TYPES.call,
       "call",
-      CALLS_DRIVE,
+      COMPANY_DRIVE,
       CALL.addCallFile({ id: "guide", name: "Guide", copy: REF_A }),
     );
     expect(await readCall(w.ports, "nothing")).toMatchObject({
@@ -220,7 +219,7 @@ describe("Read call: when it runs", () => {
     const w = world().put(
       TYPES.call,
       "call",
-      CALLS_DRIVE,
+      COMPANY_DRIVE,
       CALL.addCallFile({
         id: "guide",
         name: "Guide",
@@ -255,7 +254,7 @@ describe("Read call: when it runs", () => {
       .put(
         TYPES.call,
         "call",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         CALL.addCallFile({
           id: "guide",
           name: "Guide",
@@ -287,7 +286,7 @@ describe("Read call: when it runs", () => {
     const w = world().put(
       TYPES.call,
       "call",
-      CALLS_DRIVE,
+      COMPANY_DRIVE,
       CALL.addCallFile({
         id: "guide",
         name: "Guide",
@@ -964,7 +963,7 @@ describe("Read call: the dates of a call from the EU portal", () => {
       .put(
         TYPES.source,
         "portal",
-        CALLS_DRIVE,
+        COMPANY_DRIVE,
         SOURCE.setSource({
           title: "EU Funding & Tenders",
           reader: "EU_PORTAL",

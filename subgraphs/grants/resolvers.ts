@@ -2,6 +2,8 @@
  * The queries of the grants subgraph, as plain functions over a host. Each
  * starts by asking the host whether the caller may read the drive or the
  * document it names, and every row it then reads is one the caller may read.
+ * A query that names a drive reads only that grants drive's own documents
+ * (ADR 0023).
  *
  * None of them returns a fit score.
  */
@@ -153,13 +155,17 @@ const fromTable = (row: CallsTable) => ({
   sourceId: row.source_id,
 });
 
-/** What a company drive holds, as far as the caller may read it. */
+/** What a grants drive holds, as far as the caller may read it. Any other drive holds nothing. */
 async function driveOf(host: GrantsHost, identifier: string) {
   const driveId = await host.assertCanRead(identifier);
   const files = await host.driveFiles(driveId);
   const idsOf = (...types: string[]) =>
     files.filter((file) => types.includes(file.documentType)).map((f) => f.id);
-  return { driveId, idsOf };
+  const listed = new Set(files.map((file) => file.id));
+  /** The ids among these that are files of the drive, each once. */
+  const ownOnly = (ids: Iterable<string>) =>
+    [...new Set(ids)].filter((id) => listed.has(id));
+  return { driveId, idsOf, ownOnly };
 }
 
 function byCall(applications: (NowApplication | EarlierApplication)[]) {
@@ -178,7 +184,7 @@ export async function grantsNow(
   host: GrantsHost,
   args: { driveId: string },
 ): Promise<{ now: string; items: NowItem[] }> {
-  const { driveId, idsOf } = await driveOf(host, args.driveId);
+  const { driveId, idsOf, ownOnly } = await driveOf(host, args.driveId);
   const watched = idsOf(APPLICATION_TYPE, EVIDENCE_TYPE, SETTINGS_TYPE);
   const documents = await host.documents([...watched, ...idsOf(COMPANY_TYPE)]);
   const ofType = <State>(type: string) =>
@@ -187,14 +193,12 @@ export async function grantsNow(
       .map((document) => withId<State>(document));
 
   const applications = ofType<Omit<NowApplication, "id">>(APPLICATION_TYPE);
-  const callIds = [
-    ...new Set(
-      applications.flatMap((each) => (each.callId ? [each.callId] : [])),
-    ),
-  ];
+  const callIds = ownOnly(
+    applications.flatMap((each) => (each.callId ? [each.callId] : [])),
+  );
   const [calls, sources, undos] = await Promise.all([
     host.documents(callIds),
-    host.sourceRows(),
+    host.sourceRows(driveId),
     host.undoRows(driveId, watched),
   ]);
   const now = host.now();
@@ -241,11 +245,11 @@ export async function grantsCalls(
     limit?: number | null;
   },
 ): Promise<CallRowView[]> {
-  const { idsOf } = await driveOf(host, args.driveId);
+  const { driveId, idsOf } = await driveOf(host, args.driveId);
   const companyIds = idsOf(COMPANY_TYPE);
   const [rows, reasons, applications] = await Promise.all([
-    host.callRows(),
-    host.ruledOutRows(companyIds),
+    host.callRows(driveId),
+    host.ruledOutRows(driveId, companyIds),
     host.documents(idsOf(APPLICATION_TYPE)),
   ]);
 
@@ -308,22 +312,24 @@ export async function grantsCall(
   host: GrantsHost,
   args: { driveId: string; callId: string },
 ) {
-  const { idsOf } = await driveOf(host, args.driveId);
+  const { driveId, idsOf } = await driveOf(host, args.driveId);
   const callId = await host.assertCanRead(args.callId);
+  // A call of another drive is not this drive's to show.
+  if (!idsOf(CALL_TYPE).includes(callId)) return null;
   const document = (await host.documents([callId])).at(0);
   if (document?.documentType !== CALL_TYPE) return null;
   const state = document.state as CallState;
   const companyIds = idsOf(COMPANY_TYPE);
 
   const [reasons, applicationDocuments, powerBdUrl] = await Promise.all([
-    host.ruledOutRows(companyIds, callId),
+    host.ruledOutRows(driveId, companyIds, callId),
     host.documents(idsOf(APPLICATION_TYPE)),
     host.powerBdUrl(callId),
   ]);
   const applications = applicationDocuments.map((each) =>
     withId<EarlierApplication>(each),
   );
-  const otherCalls = await host.callRows([
+  const otherCalls = await host.callRows(driveId, [
     ...new Set(applications.flatMap((each) => each.callId ?? [])),
   ]);
   const calls: EarlierCall[] = [
@@ -411,7 +417,10 @@ export async function grantsPage(
         confidential: state.confidential,
         personal: state.personal,
       };
+      // Only the settings of the document's own grants drive rule it. In no
+      // grants drive, it has no pages to serve.
       const all = await host.settingsFor(documentId);
+      if (all === null) return null;
       const settings =
         all.length > 0 ? all : [{ approvedTopics: [], keptFromModels: [] }];
       for (const each of settings) {
@@ -434,16 +443,16 @@ export async function grantsLessons(
   host: GrantsHost,
   args: { driveId: string; funder?: string | null },
 ) {
-  const { idsOf } = await driveOf(host, args.driveId);
+  const { idsOf, ownOnly } = await driveOf(host, args.driveId);
   const applications = (await host.documents(idsOf(APPLICATION_TYPE))).map(
     (document) => withId<EarlierApplication>(document),
   );
   const withLessons = applications.filter(
     (each) => (each.lessons ?? []).length > 0,
   );
-  const calls = await host.documents([
-    ...new Set(withLessons.flatMap((each) => each.callId ?? [])),
-  ]);
+  const calls = await host.documents(
+    ownOnly(withLessons.flatMap((each) => each.callId ?? [])),
+  );
   return lessonsOf({
     funder: args.funder,
     applications: withLessons,
@@ -457,9 +466,8 @@ export async function grantsSources(
   host: GrantsHost,
   args: { driveId: string },
 ) {
-  // Sources live in the Grant Management drive. The drive named here only says who is asking.
-  await host.assertCanRead(args.driveId);
-  return (await host.sourceRows()).map((row: SourcesTable) => ({
+  const driveId = await host.assertCanRead(args.driveId);
+  return (await host.sourceRows(driveId)).map((row: SourcesTable) => ({
     id: row.document_id,
     title: row.title,
     url: row.url,
