@@ -90,13 +90,22 @@ export function anyRunning(requests: readonly OpenRequest[]): boolean {
   );
 }
 
+/**
+ * Every kind of request a job answers: the call's and the application's,
+ * and those asked on the Company screen, a company's facts and an evidence
+ * file's reading. Now shows them all; the Call screen only its own.
+ */
+export type JobRequestKind = RequestKind | "FACTS" | "FILE_READING";
+
 /** The planned workflows that answer each kind of request. A fetch is the files processor's. */
-const WORKFLOWS_OF: Record<RequestKind, readonly string[]> = {
+const WORKFLOWS_OF: Record<JobRequestKind, readonly string[]> = {
   READING: ["Grants: read call"],
   FETCH: [],
   REFRESH: ["Grants: refresh application"],
   DRAFT: ["Grants: draft"],
   REVIEW: ["Grants: review"],
+  FACTS: ["Grants: find facts"],
+  FILE_READING: ["Grants: read evidence"],
 };
 
 /**
@@ -104,16 +113,24 @@ const WORKFLOWS_OF: Record<RequestKind, readonly string[]> = {
  * exact name. A reading is also started when a file arrives, by another
  * workflow, but a trouble there leaves a reading someone asked for running.
  */
-export const ANSWERED_BY: Record<RequestKind, string | null> = {
+export const ANSWERED_BY: Record<JobRequestKind, string | null> = {
   READING: "Grants: read call, when asked",
   FETCH: null,
   REFRESH: "Grants: refresh application, when asked",
   DRAFT: "Grants: draft",
   REVIEW: "Grants: review",
+  FACTS: "Grants: find facts",
+  FILE_READING: "Grants: read evidence",
 };
 
 /** Requests that need a model. Checking again runs its coded checks without one. */
-const NEEDS_MODEL: readonly RequestKind[] = ["READING", "DRAFT", "REVIEW"];
+const NEEDS_MODEL: readonly JobRequestKind[] = [
+  "READING",
+  "DRAFT",
+  "REVIEW",
+  "FACTS",
+  "FILE_READING",
+];
 
 /** Job problems that stop a workflow's runs, rather than run them twice or as an older plan. */
 const STOPS_RUNS: readonly GrantsJobsProblem["kind"][] = [
@@ -169,7 +186,7 @@ export type RequestBlock =
  * limit. Null when nothing known stops it.
  */
 export function blockedBy(
-  kind: RequestKind,
+  kind: JobRequestKind,
   blocking: Blocking,
 ): RequestBlock | null {
   const answeredBy = ANSWERED_BY[kind];

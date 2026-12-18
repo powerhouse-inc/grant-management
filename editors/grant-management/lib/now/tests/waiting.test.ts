@@ -54,13 +54,15 @@ const deleted: GrantsJobsProblem = {
 describe("the requests Now shows itself", () => {
   it("shows requests within their hour as running, and leaves later ones to the server", () => {
     const waiting = waitingRequests(
-      [
-        call("call-1", { readAskedAt: minutesAgo(2) }),
-        call("call-2", { fetchAskedAt: minutesAgo(20) }),
-        // After the hour, with nothing known to stop it, the server lists it.
-        call("call-3", { readAskedAt: minutesAgo(61) }),
-      ],
-      [application("app-1", { draftAskedAt: minutesAgo(8) })],
+      {
+        calls: [
+          call("call-1", { readAskedAt: minutesAgo(2) }),
+          call("call-2", { fetchAskedAt: minutesAgo(20) }),
+          // After the hour, with nothing known to stop it, the server lists it.
+          call("call-3", { readAskedAt: minutesAgo(61) }),
+        ],
+        applications: [application("app-1", { draftAskedAt: minutesAgo(8) })],
+      },
       NOTHING_BLOCKS,
       NOW,
     );
@@ -77,16 +79,18 @@ describe("the requests Now shows itself", () => {
   it("shows a stopped request at any age, first, with what stops it", () => {
     const blocking: Blocking = { ...NOTHING_BLOCKS, problems: [deleted] };
     const waiting = waitingRequests(
-      [
-        call("call-1", { readAskedAt: minutesAgo(1) }),
-        call("call-2", { readAskedAt: minutesAgo(300), title: null }),
-      ],
-      [
-        application("app-1", { reviewAskedAt: minutesAgo(3) }),
-        // No job answers a closed application, so its request isn't shown.
-        application("app-2", { stage: "NO_GO", draftAskedAt: minutesAgo(1) }),
-        application("app-3", { callId: null, refreshAskedAt: minutesAgo(4) }),
-      ],
+      {
+        calls: [
+          call("call-1", { readAskedAt: minutesAgo(1) }),
+          call("call-2", { readAskedAt: minutesAgo(300), title: null }),
+        ],
+        applications: [
+          application("app-1", { reviewAskedAt: minutesAgo(3) }),
+          // No job answers a closed application, so its request isn't shown.
+          application("app-2", { stage: "NO_GO", draftAskedAt: minutesAgo(1) }),
+          application("app-3", { callId: null, refreshAskedAt: minutesAgo(4) }),
+        ],
+      },
       blocking,
       NOW,
     );
@@ -113,11 +117,13 @@ describe("the requests Now shows itself", () => {
       runtime: "RUNNING",
     };
     const waiting = waitingRequests(
-      [
-        call("call-1", { readAskedAt: minutesAgo(70) }),
-        call("call-2", { readAskedAt: minutesAgo(5) }),
-      ],
-      [application("app-1", { reviewAskedAt: minutesAgo(9) })],
+      {
+        calls: [
+          call("call-1", { readAskedAt: minutesAgo(70) }),
+          call("call-2", { readAskedAt: minutesAgo(5) }),
+        ],
+        applications: [application("app-1", { reviewAskedAt: minutesAgo(9) })],
+      },
       blocking,
       NOW,
     );
@@ -147,8 +153,10 @@ describe("the requests Now shows itself", () => {
     expect(shownAsStopped(refused, waiting)).toBe(false);
     // A request nothing stops isn't shown as stopped.
     const running = waitingRequests(
-      [call("call-1", { readAskedAt: minutesAgo(70) })],
-      [],
+      {
+        calls: [call("call-1", { readAskedAt: minutesAgo(70) })],
+        applications: [],
+      },
       NOTHING_BLOCKS,
       NOW,
     );
@@ -157,13 +165,15 @@ describe("the requests Now shows itself", () => {
 
   it("opens a draft and a review on the application, the rest on the call", () => {
     const [read, fetch] = waitingRequests(
-      [
-        call("call-1", {
-          readAskedAt: minutesAgo(1),
-          fetchAskedAt: minutesAgo(2),
-        }),
-      ],
-      [],
+      {
+        calls: [
+          call("call-1", {
+            readAskedAt: minutesAgo(1),
+            fetchAskedAt: minutesAgo(2),
+          }),
+        ],
+        applications: [],
+      },
       NOTHING_BLOCKS,
       NOW,
     );
@@ -174,12 +184,14 @@ describe("the requests Now shows itself", () => {
     });
     expect(routeOf(read)).toMatchObject({ screen: "call" });
     const onApplication = waitingRequests(
-      [],
-      [
-        application("app-1", { draftAskedAt: minutesAgo(1) }),
-        application("app-2", { refreshAskedAt: minutesAgo(1) }),
-        application("app-3", { callId: null, refreshAskedAt: minutesAgo(1) }),
-      ],
+      {
+        calls: [],
+        applications: [
+          application("app-1", { draftAskedAt: minutesAgo(1) }),
+          application("app-2", { refreshAskedAt: minutesAgo(1) }),
+          application("app-3", { callId: null, refreshAskedAt: minutesAgo(1) }),
+        ],
+      },
       NOTHING_BLOCKS,
       NOW,
     );
@@ -191,6 +203,97 @@ describe("the requests Now shows itself", () => {
     expect(
       routeOf({ ...onApplication[0], applicationId: null, callId: null }),
     ).toBeNull();
+  });
+});
+
+describe("the requests asked on the Company screen", () => {
+  it("shows a company's facts and an evidence file's reading, hiding a personal file's title", () => {
+    const waiting = waitingRequests(
+      {
+        calls: [],
+        applications: [],
+        companies: [
+          {
+            id: "company-1",
+            name: "Lumen Tools d.o.o.",
+            factsAskedAt: minutesAgo(4),
+          },
+          { id: "company-2", name: "Quiet Co.", factsAskedAt: null },
+        ],
+        evidence: [
+          {
+            id: "file-1",
+            companyId: "company-1",
+            title: "Register extract",
+            readAskedAt: minutesAgo(2),
+          },
+          {
+            id: "file-2",
+            companyId: "company-1",
+            title: "CV of a person",
+            personal: true,
+            readAskedAt: minutesAgo(1),
+          },
+          { id: "file-3", companyId: "company-1", readAskedAt: null },
+        ],
+      },
+      NOTHING_BLOCKS,
+      NOW,
+    );
+    expect(
+      waiting.map((each) => [each.key, each.title, each.companyId]),
+    ).toStrictEqual([
+      ["company-1:FACTS", "Lumen Tools d.o.o.", "company-1"],
+      ["file-1:FILE_READING", "Register extract", "company-1"],
+      ["file-2:FILE_READING", null, "company-1"],
+    ]);
+    expect(waiting.map(routeOf)).toStrictEqual([
+      { screen: "company", companyId: "company-1" },
+      { screen: "company", companyId: "company-1" },
+      { screen: "company", companyId: "company-1" },
+    ]);
+    expect(routeOf({ ...waiting[0], companyId: null })).toBeNull();
+  });
+
+  it("says what stops them: they need a model and their own workflows", () => {
+    const blocking: Blocking = {
+      items: [item("AI_LIMIT_REACHED")],
+      problems: [
+        {
+          kind: "RUNS_FAILING",
+          workflows: ["Grants: read evidence"],
+          detail: null,
+        },
+      ],
+      runtime: "RUNNING",
+    };
+    const waiting = waitingRequests(
+      {
+        calls: [],
+        applications: [],
+        companies: [
+          {
+            id: "company-1",
+            name: "Lumen Tools d.o.o.",
+            factsAskedAt: minutesAgo(90),
+          },
+        ],
+        evidence: [
+          { id: "file-1", companyId: "company-1", readAskedAt: minutesAgo(3) },
+        ],
+      },
+      blocking,
+      NOW,
+    );
+    expect(waiting.map((each) => [each.key, each.block?.kind])).toStrictEqual([
+      ["company-1:FACTS", "ITEM"],
+      ["file-1:FILE_READING", "JOB"],
+    ]);
+    const late = item("REQUEST_NOT_FINISHED", {
+      what: "FACTS",
+      documentId: "company-1",
+    });
+    expect(shownAsStopped(late, waiting)).toBe(true);
   });
 });
 

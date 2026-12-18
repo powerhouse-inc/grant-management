@@ -6,6 +6,7 @@ import {
 } from "@powerhousedao/reactor-browser";
 import { GrantApplication } from "document-models/grant-application";
 import { GrantCall } from "document-models/grant-call";
+import { GrantSource } from "document-models/grant-source";
 import { GrantCompany } from "document-models/grant-company";
 import { GrantEvidence } from "document-models/grant-evidence";
 import { GrantSettings } from "document-models/grant-settings";
@@ -25,7 +26,8 @@ import {
 } from "../kit/init-drive.js";
 import { blockingOf } from "../lib/call/requests.js";
 import { countOpen } from "../lib/calls/applications.js";
-import type { WaitingCall } from "../lib/now/waiting.js";
+import type { NowCall } from "../lib/now/suggestion.js";
+import { lastScan } from "../lib/now/scan.js";
 import { groupDriveCompanies } from "../lib/companies.js";
 import {
   GRANTS_NOW_QUERY,
@@ -310,10 +312,29 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
     () =>
       (rawDocuments ?? [])
         .filter(GrantCall.utils.isDocumentOfType)
-        .map((document): WaitingCall => ({
+        .map((document): NowCall => ({
           ...document.state.global,
           id: document.header.id,
         })),
+    [rawDocuments],
+  );
+  /** The last time the watched sources were read, for Now. */
+  const scan = useMemo(
+    () =>
+      lastScan(
+        (rawDocuments ?? [])
+          .filter(GrantSource.utils.isDocumentOfType)
+          .map((document) => ({
+            ...document.state.global,
+            id: document.header.id,
+          })),
+        (rawDocuments ?? [])
+          .filter(GrantCall.utils.isDocumentOfType)
+          .map((document) => ({
+            sourceId: document.state.global.sourceId,
+            createdAt: document.header.createdAtUtcIso,
+          })),
+      ),
     [rawDocuments],
   );
 
@@ -427,6 +448,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
             people={settings.people}
             calls={calls}
             blocking={blocking}
+            scan={scan}
             suggesting={settings.suggesting}
             address={auth.address}
             actor={actor}

@@ -760,6 +760,9 @@ export const strings = {
       "No decision, question or deadline is waiting. The server is still working on what was asked, under In progress.",
     waitingStoppedMany: "{count} requests can't run right now",
     waitingOnThis: "Waiting because of this:",
+    lastNoGo: "Last time, on {day}, we said no: “{reason}”",
+    factsBlocked: "The company's facts can't be found right now",
+    fileReadingBlocked: "The file can't be read right now",
     sourceIssues: "Source issues",
     settingsLink: "Manage sources",
     quickAction: {
@@ -840,6 +843,13 @@ export const strings = {
     decisionDue: "Decision due {day}",
     forCompany: "For {company}",
     noFailedSources: "No watched source reports a problem.",
+    nothingFits:
+      "No call fits well enough to suggest. Suggestions are made again each morning, after the sources are read.",
+    scanOne:
+      "Last scan {when}: the watched source listed {listed}, {found} new.",
+    scanMany:
+      "Last scan {when}: {sources} watched sources listed {listed}, {found} new.",
+    callCount: { one: "1 call", many: "{count} calls" },
     suggestionsOff:
       "Suggestions are off, so no call is put forward here. A person who may decide can turn them on in Settings.",
     noUndoHere:

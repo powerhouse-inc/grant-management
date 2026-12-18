@@ -43,8 +43,9 @@ import {
   shownAsStopped,
   stoppedGroups,
   waitingRequests,
-  type WaitingCall,
 } from "../../lib/now/waiting.js";
+import { suggestionFacts, type NowCall } from "../../lib/now/suggestion.js";
+import { nothingFits, scanText, type LastScan } from "../../lib/now/scan.js";
 import { leadsTo, type LeadsContext } from "../../lib/now/leads-to.js";
 import {
   daysText,
@@ -72,6 +73,7 @@ import { useDriveWrite } from "../data/driveData.js";
 import { PowerBdLeadsCard } from "./PowerBdLeadsCard.js";
 import { dispatchTo } from "./dispatch.js";
 import { ReasonDialog } from "./ReasonDialog.js";
+import { CallFacts, LastNoGo } from "./SuggestionFacts.js";
 import { InProgress, StoppedRequests, WaitingList } from "./WaitingWork.js";
 
 type ApplicationDocument = DocumentOf<typeof GrantApplication>;
@@ -115,8 +117,10 @@ const sameAddress = (a: string | null | undefined, b: string | undefined) =>
 type NowScreenProps = {
   query: GrantsQueryState<GrantsNowData>;
   applications: readonly ApplicationDocument[];
-  /** The drive's calls, for the requests waiting on them. */
-  calls: readonly WaitingCall[];
+  /** The drive's calls, for the requests waiting on them and what a suggestion shows. */
+  calls: readonly NowCall[];
+  /** When the watched sources were last read, or null before the first time. */
+  scan?: LastScan | null;
   /** What can stop the jobs, from the Now query. */
   blocking: Blocking;
   companies: readonly DriveCompanyEntry[];
@@ -143,6 +147,7 @@ export function NowScreen({
   applications,
   calls,
   blocking,
+  scan = null,
   companies,
   people,
   suggesting,
@@ -156,21 +161,40 @@ export function NowScreen({
   const [asking, setAsking] = useState<Asking>();
 
   const now = query.data?.grantsNow.now ?? "";
+  const applicationStates = useMemo(
+    () =>
+      applications.map((document) => ({
+        ...document.state.global,
+        id: document.header.id,
+      })),
+    [applications],
+  );
   // Requests the server lists only after an hour, read from the drive.
   const waiting = useMemo(
     () =>
       now === ""
         ? []
         : waitingRequests(
-            calls,
-            applications.map((document) => ({
-              ...document.state.global,
-              id: document.header.id,
-            })),
+            {
+              calls,
+              applications: applicationStates,
+              companies: companies.map((entry) => ({
+                id: entry.company.header.id,
+                name: entry.displayName,
+                factsAskedAt: entry.company.state.global.factsAskedAt,
+              })),
+              evidence: companies.flatMap((entry) =>
+                entry.evidence.map((file) => ({
+                  ...file.state.global,
+                  id: file.header.id,
+                  companyId: entry.company.header.id,
+                })),
+              ),
+            },
             blocking,
             now,
           ),
-    [calls, applications, blocking, now],
+    [calls, applicationStates, companies, blocking, now],
   );
   const layout = useMemo(
     () =>
@@ -303,8 +327,17 @@ export function NowScreen({
     !query.problem && !!layout && !layout.first && companies.length === 0;
   const setup = needsCompany;
 
+  /** What a suggestion shows besides why it fits. */
+  const factsOf = (item: GrantsNowItem) =>
+    item.kind === "SUGGESTION" && now !== ""
+      ? suggestionFacts(item, calls, applicationStates, now)
+      : null;
+
   function renderItem(item: GrantsNowItem, first = false) {
     const words = describeNow(item, wordsContext);
+    const facts = factsOf(item);
+    const lastNo = <LastNoGo facts={facts} />;
+    const callFacts = <CallFacts facts={facts} now={now} />;
     const route = leadsTo(item, leadsContext);
     const [tone, Icon] = KIND_LOOK[item.kind];
     const company =
@@ -385,8 +418,10 @@ export function NowScreen({
             )}
           </div>
           {title}
+          {lastNo}
           {maker}
           {words.text && <p>{words.text}</p>}
+          {callFacts}
           {renderDates(item)}
           {item.kind === "UNDO" && <p className="gm-note">{t.noUndoHere}</p>}
           {actions}
@@ -437,7 +472,9 @@ export function NowScreen({
             {showCompany && <span className="gm-note">{company}</span>}
           </div>
           {title}
+          {lastNo}
           {detail && <p className="gm-note">{detail}</p>}
+          {callFacts}
           {item.dueAt &&
             (dateOnly ? (
               <div className="gm-row gm-wrap-row gm-note">
@@ -718,10 +755,18 @@ export function NowScreen({
           </OverviewFocus>
           {!setup &&
             !query.problem &&
-            (!suggesting || !layout.failedSources.length) && (
+            (!suggesting || !layout.failedSources.length || scan) && (
               <footer className="gm-between gm-now-footer">
                 <div className="gm-note">
                   {!suggesting && <p>{strings.now.suggestionsOff}</p>}
+                  {nothingFits({
+                    suggesting,
+                    scan,
+                    items,
+                    blocking,
+                    stopped: stopped.length,
+                  }) && <p>{strings.now.nothingFits}</p>}
+                  {scan && <p>{scanText(scan)}</p>}
                   {!layout.failedSources.length && (
                     <p>{strings.now.noFailedSources}</p>
                   )}

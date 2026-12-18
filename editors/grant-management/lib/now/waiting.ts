@@ -7,12 +7,12 @@
  * (feedback: a reading that can't start says why within minutes).
  */
 import { OPEN_STAGES } from "../calls/applications.js";
-import { blockedBy, openRequests } from "../call/requests.js";
+import { blockedBy, openRequests, requestState } from "../call/requests.js";
 import type {
   Blocking,
+  JobRequestKind,
   OpenRequest,
   RequestBlock,
-  RequestKind,
 } from "../call/requests.js";
 import type { ApplicationState, CallState } from "../call/types.js";
 import type { GrantsNowItem } from "../grants-types.js";
@@ -28,16 +28,42 @@ export type WaitingApplication = Pick<
   "callId" | "stage" | "refreshAskedAt" | "draftAskedAt" | "reviewAskedAt"
 > & { id: string };
 
+/** A company, for the facts a person asked Find facts for. */
+export type WaitingCompany = {
+  id: string;
+  name: string;
+  factsAskedAt?: string | null;
+};
+
+/** An evidence file and its company, for the reading a person asked for. */
+export type WaitingEvidence = {
+  id: string;
+  companyId: string;
+  title?: string | null;
+  personal?: boolean | null;
+  readAskedAt?: string | null;
+};
+
+/** What Now reads requests from: the drive's records. */
+export type WaitingInput = {
+  calls: readonly WaitingCall[];
+  applications: readonly WaitingApplication[];
+  companies?: readonly WaitingCompany[];
+  evidence?: readonly WaitingEvidence[];
+};
+
 export type Waiting = {
   key: string;
-  kind: RequestKind;
+  kind: JobRequestKind;
   state: OpenRequest["state"];
   askedAt: string;
   /** The call it is about: its own, or its application's. */
   callId: string | null;
   /** Set for a request on an application. */
   applicationId: string | null;
-  /** The call's title, when it has one. */
+  /** Set for a company's facts and an evidence file's reading. */
+  companyId: string | null;
+  /** The call's title, the company's name or the file's title, when there is one. */
   title: string | null;
   /** What stops it, or null when nothing known does. */
   block: RequestBlock | null;
@@ -50,44 +76,53 @@ export type Waiting = {
  * leaves them out: no job answers them.
  */
 export function waitingRequests(
-  calls: readonly WaitingCall[],
-  applications: readonly WaitingApplication[],
+  input: WaitingInput,
   blocking: Blocking,
   now: string,
 ): Waiting[] {
-  const titles = new Map(calls.map((call) => [call.id, call.title ?? null]));
+  const titles = new Map(
+    input.calls.map((call) => [call.id, call.title ?? null]),
+  );
   const found: Waiting[] = [];
   const add = (
-    requests: OpenRequest[],
-    about: Pick<Waiting, "callId" | "applicationId" | "title">,
+    requests: readonly { kind: JobRequestKind; askedAt: string }[],
+    about: Pick<Waiting, "callId" | "applicationId" | "companyId" | "title">,
     id: string,
   ) => {
-    for (const request of requests) {
-      const block = blockedBy(request.kind, blocking);
+    for (const { kind, askedAt } of requests) {
+      const state = requestState(askedAt, now);
+      if (state === "NONE") continue;
+      const block = blockedBy(kind, blocking);
       // After its hour the server lists it, as a request that didn't finish.
-      if (block === null && request.state === "NOT_FINISHED") continue;
+      if (block === null && state === "NOT_FINISHED") continue;
       found.push({
-        key: `${id}:${request.kind}`,
-        kind: request.kind,
-        state: request.state,
-        askedAt: request.askedAt,
+        key: `${id}:${kind}`,
+        kind,
+        state,
+        askedAt,
         block,
         ...about,
       });
     }
   };
-  for (const call of calls) {
+  const asked = (
+    kind: JobRequestKind,
+    at: string | null | undefined,
+  ): { kind: JobRequestKind; askedAt: string }[] =>
+    at ? [{ kind, askedAt: at }] : [];
+  for (const call of input.calls) {
     add(
       openRequests(call, null, now),
       {
         callId: call.id,
         applicationId: null,
+        companyId: null,
         title: titles.get(call.id) ?? null,
       },
       call.id,
     );
   }
-  for (const application of applications) {
+  for (const application of input.applications) {
     if (!OPEN_STAGES.includes(application.stage)) continue;
     const callId = application.callId ?? null;
     add(
@@ -95,9 +130,35 @@ export function waitingRequests(
       {
         callId,
         applicationId: application.id,
+        companyId: null,
         title: callId === null ? null : (titles.get(callId) ?? null),
       },
       application.id,
+    );
+  }
+  for (const company of input.companies ?? []) {
+    add(
+      asked("FACTS", company.factsAskedAt),
+      {
+        callId: null,
+        applicationId: null,
+        companyId: company.id,
+        title: company.name,
+      },
+      company.id,
+    );
+  }
+  for (const file of input.evidence ?? []) {
+    add(
+      asked("FILE_READING", file.readAskedAt),
+      {
+        callId: null,
+        applicationId: null,
+        companyId: file.companyId,
+        // A personal file's title can name a person.
+        title: file.personal === true ? null : (file.title ?? null),
+      },
+      file.id,
     );
   }
   return found.sort(
@@ -120,7 +181,7 @@ export function shownAsStopped(
     (request) =>
       request.block !== null &&
       request.kind === item.what &&
-      (request.applicationId ?? request.callId) === item.documentId,
+      request.key === `${item.documentId}:${request.kind}`,
   );
 }
 
@@ -163,6 +224,11 @@ export function stoppedGroups(waiting: readonly Waiting[]): StoppedGroup[] {
  * on the call.
  */
 export function routeOf(request: Waiting): Route | null {
+  // Facts and evidence are asked for on the Company screen.
+  if (request.kind === "FACTS" || request.kind === "FILE_READING")
+    return request.companyId === null
+      ? null
+      : { screen: "company", companyId: request.companyId };
   const onApplication = request.kind === "DRAFT" || request.kind === "REVIEW";
   if (onApplication && request.applicationId !== null)
     return { screen: "application", applicationId: request.applicationId };

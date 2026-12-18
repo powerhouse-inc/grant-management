@@ -5,6 +5,7 @@
  * server can't do what was asked.
  */
 import { ChevronRight, Hourglass, OctagonAlert } from "lucide-react";
+import type { JobRequestKind } from "../../lib/call/requests.js";
 import { fill } from "../../lib/call/text.js";
 import { formatDayTime } from "../../lib/dates.js";
 import { routeOf } from "../../lib/now/waiting.js";
@@ -17,7 +18,20 @@ import { strings } from "../../ui/strings.js";
 
 const t = strings.now;
 
-const titleOf = (request: Waiting) => request.title ?? t.words.untitledCall;
+const titleOf = (request: Waiting) =>
+  request.title ??
+  (request.kind === "FACTS"
+    ? t.words.untitledCompany
+    : request.kind === "FILE_READING"
+      ? t.words.untitledFile
+      : t.words.untitledCall);
+
+/** A notice's title when it stops one request. */
+const STOPPED_TITLE: Record<JobRequestKind, string> = {
+  ...strings.call.requestBlocked,
+  FACTS: t.factsBlocked,
+  FILE_READING: t.fileReadingBlocked,
+};
 
 /** The requests a reason stops, each with a way to open it. */
 export function WaitingList({
@@ -69,7 +83,7 @@ export function StoppedRequests({
     // A group always holds at least one request.
     const title =
       group.requests.length === 1
-        ? strings.call.requestBlocked[first.kind]
+        ? STOPPED_TITLE[first.kind]
         : fill(t.waitingStoppedMany, { count: String(group.requests.length) });
     return (
       <Callout
