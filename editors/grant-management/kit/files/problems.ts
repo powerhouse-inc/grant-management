@@ -18,6 +18,10 @@ export const PROBLEMS = {
     "This PDF is a scan without text. A person must enter its items by hand.",
   zipDamaged: "This file is damaged and couldn't be opened.",
   zipTooBig: "This file is too big to read.",
+  zipNoReadableFiles:
+    "This ZIP has no file we can read. Put PDF, Word, Excel, web page or text files in it.",
+  zipTooManyFiles:
+    "This ZIP has too many files. Split it into smaller ZIP files.",
   notOffice: "This zip file is neither a Word file nor an Excel file.",
   docxNoText:
     "This Word file has no text. If it holds scans, a person must enter its items by hand.",

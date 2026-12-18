@@ -26,6 +26,8 @@ describe("kindOfFile", () => {
     expect(kindOfFile("index.html")).toBe("HTML");
     expect(kindOfFile("page.htm")).toBe("HTML");
     expect(kindOfFile("notes.txt")).toBe("TEXT");
+    expect(kindOfFile("notes.md")).toBe("TEXT");
+    expect(kindOfFile("notes.MARKDOWN")).toBe("TEXT");
     expect(kindOfFile("winners.csv")).toBe("TEXT");
     expect(kindOfFile("Presentation_text.doc")).toBe("DOC");
     expect(kindOfFile("logo.png")).toBe("UNKNOWN");
@@ -58,6 +60,7 @@ describe("kindOfFile", () => {
     expect(kindOfFile("calls", "Text/HTML; charset=UTF-8")).toBe("HTML");
     expect(kindOfFile("calls", "application/xhtml+xml")).toBe("HTML");
     expect(kindOfFile("export", "text/csv")).toBe("TEXT");
+    expect(kindOfFile("notes", "text/markdown")).toBe("TEXT");
     expect(kindOfFile("data", "application/json")).toBe("TEXT");
     expect(kindOfFile("old", "application/msword")).toBe("DOC");
     expect(kindOfFile("blob", "application/octet-stream")).toBe("UNKNOWN");
@@ -221,5 +224,7 @@ describe("the code of a stored problem", () => {
   it("finds the code of a sentence it stored, and none for another", () => {
     expect(problemCode(` ${PROBLEMS.pdfScan} `)).toBe("pdfScan");
     expect(problemCode("Something else went wrong.")).toBeNull();
+    expect(problemCode(PROBLEMS.zipNoReadableFiles)).toBe("zipNoReadableFiles");
+    expect(problemCode(PROBLEMS.zipTooManyFiles)).toBe("zipTooManyFiles");
   });
 });

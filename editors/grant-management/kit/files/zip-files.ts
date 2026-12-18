@@ -12,6 +12,8 @@ const fixedTime = () => new Date(2000, 0, 1, 0, 0, 0);
 
 /** No single file inside a zip is unpacked past this size, so a small upload can't fill the memory. */
 export const MAX_UNPACKED_BYTES = 128 * 1024 * 1024;
+export const MAX_TOTAL_UNPACKED_BYTES = 200 * 1024 * 1024;
+export const MAX_ZIP_ENTRIES = 500;
 
 function cleanPath(path: string): string {
   const parts = path
@@ -41,30 +43,39 @@ export function zipFiles(files: ZipEntry[]): Uint8Array {
 }
 
 export type Unzipped =
-  | { files: ZipEntry[]; problem: null }
-  | { files: []; problem: string };
+  { files: ZipEntry[]; problem: null } | { files: []; problem: string };
 
 /**
  * Unpacks a zip. Never throws: a damaged zip gives no files and a problem.
  * @param wanted leaves out every file it returns false for, without unpacking it
  * @param maxBytes the most one wanted file may unpack to
+ * @param maxTotalBytes the most all wanted files may unpack to
  */
 export function unzipFiles(
   bytes: Uint8Array,
   wanted: (path: string) => boolean = () => true,
   maxBytes = MAX_UNPACKED_BYTES,
+  maxTotalBytes = MAX_TOTAL_UNPACKED_BYTES,
 ): Unzipped {
   // An object, so the type checker knows the filter below may change it.
-  const seen = { tooBig: false };
+  const seen = { problem: null as string | null, count: 0, total: 0 };
   try {
     const unpacked = unzipSync(bytes, {
       filter: (file) => {
-        if (!wanted(file.name)) return false;
-        if (file.originalSize > maxBytes) seen.tooBig = true;
-        return !seen.tooBig;
+        if (seen.problem !== null) return false;
+        if (++seen.count > MAX_ZIP_ENTRIES) {
+          seen.problem = PROBLEMS.zipTooManyFiles;
+          return false;
+        }
+        if (file.name.endsWith("/") || !wanted(file.name)) return false;
+        const size = file.compression === 0 ? file.size : file.originalSize;
+        seen.total += size;
+        if (size > maxBytes || seen.total > maxTotalBytes)
+          seen.problem = PROBLEMS.zipTooBig;
+        return seen.problem === null;
       },
     });
-    if (seen.tooBig) return { files: [], problem: PROBLEMS.zipTooBig };
+    if (seen.problem !== null) return { files: [], problem: seen.problem };
     const files = Object.entries(unpacked)
       // A folder is stored as an empty entry whose name ends in a slash.
       .filter(([path]) => !path.endsWith("/"))

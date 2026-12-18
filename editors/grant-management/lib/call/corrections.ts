@@ -243,6 +243,13 @@ export type DetailsForm = {
   threshold: string;
 };
 
+/** The details a person can settle when the call's files disagree on them. */
+export type SettledDetail =
+  | "amountMin"
+  | "amountMax"
+  | "fundingRate"
+  | "threshold";
+
 type Details = Pick<
   CallState,
   | "title"
@@ -289,10 +296,16 @@ function isWebLink(value: string): boolean {
   }
 }
 
-/** The details a form changes. An emptied field becomes null, which empties it on the call. */
+/**
+ * The details a form changes. An emptied field becomes null, which empties
+ * it on the call.
+ * @param settle details to send even when unchanged, so the call marks them
+ * as set by a person, such as one the call's files disagree on
+ */
 export function detailsCorrection(
   held: Details,
   form: DetailsForm,
+  settle: readonly SettledDetail[] = [],
 ): Built<DetailsCorrection | null> {
   const correction: DetailsCorrection = {};
 
@@ -321,8 +334,14 @@ export function detailsCorrection(
   if (amountMin !== null && amountMax !== null && amountMin > amountMax) {
     return refuse(text.formRangeWrong);
   }
-  if (amountMin !== (held.amountMin ?? null)) correction.amountMin = amountMin;
-  if (amountMax !== (held.amountMax ?? null)) correction.amountMax = amountMax;
+  const sends = (field: SettledDetail, unchanged: boolean) =>
+    !unchanged || settle.includes(field);
+  if (sends("amountMin", amountMin === (held.amountMin ?? null))) {
+    correction.amountMin = amountMin;
+  }
+  if (sends("amountMax", amountMax === (held.amountMax ?? null))) {
+    correction.amountMax = amountMax;
+  }
 
   const fundingRate = numberOf(form.fundingRate, "DECIMAL");
   if (isAmbiguous(fundingRate)) return refuse(fundingRate.ambiguous);
@@ -332,14 +351,16 @@ export function detailsCorrection(
   ) {
     return refuse(text.formRateNeeded);
   }
-  if (fundingRate !== (held.fundingRate ?? null)) {
+  if (sends("fundingRate", fundingRate === (held.fundingRate ?? null))) {
     correction.fundingRate = fundingRate;
   }
 
   const threshold = numberOf(form.threshold, "DECIMAL");
   if (threshold === undefined) return refuse(text.formNumberNeeded);
   if (isAmbiguous(threshold)) return refuse(threshold.ambiguous);
-  if (threshold !== (held.threshold ?? null)) correction.threshold = threshold;
+  if (sends("threshold", threshold === (held.threshold ?? null))) {
+    correction.threshold = threshold;
+  }
 
   const languages = listOf(form.languages);
   if (!sameList(languages, held.languages)) correction.languages = languages;

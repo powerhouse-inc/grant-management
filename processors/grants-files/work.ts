@@ -14,9 +14,13 @@
 import type { Action } from "document-model";
 import { GrantCall } from "../../document-models/grant-call/index.js";
 import { GrantEvidence } from "../../document-models/grant-evidence/index.js";
-import type {
-  FileKind,
-  FileText,
+import {
+  callDocumentLinks,
+  decodeHtml,
+  isDocumentLink,
+  kindOfFile,
+  type FileKind,
+  type FileText,
 } from "../../editors/grant-management/kit/files/index.js";
 import { safeFetch, type FetchLimits, type FetchPorts } from "./safe-fetch.js";
 
@@ -181,10 +185,64 @@ async function report(
   }
 }
 
+/** A file's id from its link, so the same document is never added twice. */
+function linkedFileId(url: string): string {
+  // FNV-1a, twice with different seeds: short, stable and the same everywhere.
+  const hash = (seed: number) => {
+    let h = seed;
+    for (let i = 0; i < url.length; i += 1) {
+      h ^= url.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, "0");
+  };
+  return `linked-${hash(0x811c9dc5)}${hash(0x01000193)}`;
+}
+
+/** A linked document's name: the last part of its link. */
+function nameOfLinked(url: string): string {
+  const last = new URL(url).pathname.split("/").filter(Boolean).at(-1);
+  return last === undefined ? url : decodeURIComponent(last);
+}
+
+/**
+ * When the fetched file is the call's web page, adds the documents it links
+ * to as files of the call (ADR 0028). Each is then fetched like any other
+ * file, through the same checks. A file whose link names a document is never
+ * a page, so a linked document's own links are never followed.
+ */
+async function addLinkedDocuments(
+  ports: FilesPorts,
+  callId: string,
+  file: { url: string },
+  fetched: { url: string; bytes: Uint8Array; mimeType: string | null },
+  known: readonly string[],
+): Promise<void> {
+  if (isDocumentLink(file.url) || isDocumentLink(fetched.url)) return;
+  if (kindOfFile(fetched.url, fetched.mimeType) !== "HTML") return;
+  const have = new Set([...known, file.url, fetched.url]);
+  const html = decodeHtml(fetched.bytes, fetched.mimeType);
+  for (const link of callDocumentLinks(html, fetched.url)) {
+    if (have.has(link.href)) continue;
+    have.add(link.href);
+    await report(
+      ports,
+      callId,
+      GrantCall.actions.addCallFile({
+        id: linkedFileId(link.href),
+        name: nameOfLinked(link.href),
+        url: link.href,
+      }),
+    );
+  }
+}
+
 /**
  * Fetches a call's file from its link, stores the copy, splits it into
  * pages and reports with `setFileCopy`. A fetch that fails is reported the
  * same way, with the reason and without a copy, so the copy we hold stays.
+ * When the file is the call's page, the documents it links to are added to
+ * the call first, so the reading waits for them too.
  */
 export async function fetchCallFile(
   ports: FilesPorts,
@@ -194,6 +252,8 @@ export async function fetchCallFile(
     askedAt: string;
     /** False to keep the result off the document, such as on a rebuild. */
     report?: boolean;
+    /** The links of the call's files, so a linked document is added once. */
+    known?: readonly string[];
   },
 ): Promise<FileOutcome> {
   const { callId, file, askedAt } = input;
@@ -254,6 +314,9 @@ export async function fetchCallFile(
       { bytes: fetched.bytes, mimeType: fetched.mimeType },
       readableName(file.name, fetched.url),
     );
+    if (input.report !== false) {
+      await addLinkedDocuments(ports, callId, file, fetched, input.known ?? []);
+    }
     const reported =
       input.report === false
         ? false

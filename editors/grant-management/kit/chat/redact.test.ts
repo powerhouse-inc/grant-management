@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { redactToolResult } from "./redact.js";
 
-const SECRET = "The Grantworks board privately prefers the rival bid from Northlight";
+const SECRET =
+  "The Grantworks board privately prefers the rival bid from Northlight";
 
 /** A reactor read as the tool returns it: the MCP envelope, JSON in its text. */
 function envelope(result: unknown) {
@@ -41,7 +42,10 @@ describe("redactToolResult: a Grant Management record read whole", () => {
   it.each(["grant-management/company", "grant-management/call"])(
     "withholds a %s's confidential items and keeps the rest",
     (type) => {
-      const out = redactToolResult({ documentId: "lead-1" }, envelope(leadView(type)));
+      const out = redactToolResult(
+        { documentId: "lead-1" },
+        envelope(leadView(type)),
+      );
       expect(JSON.stringify(out)).not.toContain("Grantworks board");
       expect(out).toMatchObject({
         structuredContent: {
@@ -63,7 +67,12 @@ describe("redactToolResult: a Grant Management record read whole", () => {
 /** A filtered read: the tool puts the filter's match where the state was. */
 function filtered(match: unknown, documentType = "grant-management/company") {
   return envelope({
-    document: { id: "lead-1", documentType, name: "Grantworks Labs: pilot", state: match },
+    document: {
+      id: "lead-1",
+      documentType,
+      name: "Grantworks Labs: pilot",
+      state: match,
+    },
   });
 }
 
@@ -83,7 +92,10 @@ describe("redactToolResult: a Grant Management record read through a filter", ()
     "$.global",
     "$",
   ])("refuses %s, which can reach the confidential items", (filter) => {
-    const out = redactToolResult({ documentId: "lead-1", filter }, filtered([SECRET]));
+    const out = redactToolResult(
+      { documentId: "lead-1", filter },
+      filtered([SECRET]),
+    );
     expect(JSON.stringify(out)).not.toContain("Grantworks board");
     expect(out).toMatchObject({ isError: true });
   });
@@ -95,14 +107,25 @@ describe("redactToolResult: a Grant Management record read through a filter", ()
     " $.local.notes ",
   ])("lets %s through, which starts at a field of its own", (filter) => {
     const match = [{ id: "n-1", text: "Send the pilot plan" }];
-    const out = redactToolResult({ documentId: "lead-1", filter }, filtered(match));
-    expect(out).toMatchObject({ structuredContent: { document: { state: match } } });
+    const out = redactToolResult(
+      { documentId: "lead-1", filter },
+      filtered(match),
+    );
+    expect(out).toMatchObject({
+      structuredContent: { document: { state: match } },
+    });
   });
 
   it("refuses the same filter when getDrive is pointed at a Grant Management record", () => {
     const out = redactToolResult(
       { documentId: "lead-1", filter: "$.global.confidentialItems" },
-      envelope({ drive: { id: "lead-1", documentType: "grant-management/company", state: [SECRET] } }),
+      envelope({
+        drive: {
+          id: "lead-1",
+          documentType: "grant-management/company",
+          state: [SECRET],
+        },
+      }),
     );
     expect(out).toMatchObject({ isError: true });
   });
@@ -121,7 +144,9 @@ describe("redactToolResult: a Grant Management record read through a filter", ()
       { documentId: "note-1", filter: "$..text" },
       filtered(match, "bai/knowledge-note"),
     );
-    expect(out).toMatchObject({ structuredContent: { document: { state: match } } });
+    expect(out).toMatchObject({
+      structuredContent: { document: { state: match } },
+    });
   });
 });
 
@@ -139,12 +164,24 @@ describe("redactToolResult: any other tool's result", () => {
     };
     const out = redactToolResult(
       { documentId: "lead-1" },
-      { content: [{ type: "text", text: 'read grant-management/company "Grantworks Labs: pilot"' }], structuredContent: data },
+      {
+        content: [
+          {
+            type: "text",
+            text: 'read grant-management/company "Grantworks Labs: pilot"',
+          },
+        ],
+        structuredContent: data,
+      },
     );
     expect(JSON.stringify(out)).not.toContain("Grantworks board");
     expect(out).toMatchObject({
-      structuredContent: { meta: { status: "MET", confidentialItems: { withheld: 1 } } },
-      content: [{ text: 'read grant-management/company "Grantworks Labs: pilot"' }],
+      structuredContent: {
+        meta: { status: "MET", confidentialItems: { withheld: 1 } },
+      },
+      content: [
+        { text: 'read grant-management/company "Grantworks Labs: pilot"' },
+      ],
     });
   });
 
@@ -157,25 +194,39 @@ describe("redactToolResult: any other tool's result", () => {
   });
 
   it("cleans a plain value that is not an envelope", () => {
-    const out = redactToolResult({}, [{ confidentialItems: [{ text: SECRET }] }]);
+    const out = redactToolResult({}, [
+      { confidentialItems: [{ text: SECRET }] },
+    ]);
     expect(out).toMatchObject([{ confidentialItems: { withheld: 1 } }]);
     expect(JSON.stringify(out)).not.toContain("Grantworks board");
   });
 
   it("withholds items the reactor already cut to a summary, without a count", () => {
-    expect(redactToolResult({}, { confidentialItems: "[array of 3]" })).toMatchObject({
+    expect(
+      redactToolResult({}, { confidentialItems: "[array of 3]" }),
+    ).toMatchObject({
       confidentialItems: { withheld: null },
     });
   });
 
   it("keeps an empty list of confidential items, which hides nothing", () => {
-    expect(redactToolResult({}, { confidentialItems: [] })).toEqual({ confidentialItems: [] });
+    expect(redactToolResult({}, { confidentialItems: [] })).toEqual({
+      confidentialItems: [],
+    });
   });
 
   it("passes errors, prose and images through unchanged", () => {
-    const error = { isError: true, content: [{ type: "text", text: "Error: no document lead-9" }] };
+    const error = {
+      isError: true,
+      content: [{ type: "text", text: "Error: no document lead-9" }],
+    };
     expect(redactToolResult({ documentId: "lead-9" }, error)).toEqual(error);
-    const image = { content: [{ type: "image", data: "AAAA", mimeType: "image/png" }, { type: "text", text: "42" }] };
+    const image = {
+      content: [
+        { type: "image", data: "AAAA", mimeType: "image/png" },
+        { type: "text", text: "42" },
+      ],
+    };
     expect(redactToolResult({}, image)).toEqual(image);
   });
 });
@@ -225,13 +276,22 @@ describe("redactToolResult: a call's fit score never reaches the chat", () => {
         {
           action: {
             type: "SET_FIT",
-            input: { companyId: "co-1", fits: true, score: 91, because: "Fits" },
+            input: {
+              companyId: "co-1",
+              fits: true,
+              score: 91,
+              because: "Fits",
+            },
           },
         },
       ],
     };
-    const rows = [{ change: "SET_FIT", details: { fitScore: 91, chance: 0.4 } }];
-    expect(JSON.stringify(redactToolResult({}, envelope(operations)))).not.toContain("91");
+    const rows = [
+      { change: "SET_FIT", details: { fitScore: 91, chance: 0.4 } },
+    ];
+    expect(
+      JSON.stringify(redactToolResult({}, envelope(operations))),
+    ).not.toContain("91");
     const plain = JSON.stringify(redactToolResult({}, rows));
     expect(plain).not.toContain("91");
     expect(plain).not.toContain("0.4");
@@ -253,15 +313,19 @@ describe("redactToolResult: a call's fit score never reaches the chat", () => {
     expect(JSON.stringify(out)).not.toContain("87");
   });
 
-  it.each(["$.global.fits", "$.global.fits[0]", "$.global.fits[*]", "$.global.title"])(
-    "lets the filter %s through without the score",
-    (filter) => {
-      const out = redactToolResult(
-        { documentId: "call-1", filter },
-        envelope({ value: [{ companyId: "co-1", fits: true, score: 87, because: "Fits" }] }),
-      );
-      expect(out).not.toMatchObject({ isError: true });
-      expect(JSON.stringify(out)).not.toContain("87");
-    },
-  );
+  it.each([
+    "$.global.fits",
+    "$.global.fits[0]",
+    "$.global.fits[*]",
+    "$.global.title",
+  ])("lets the filter %s through without the score", (filter) => {
+    const out = redactToolResult(
+      { documentId: "call-1", filter },
+      envelope({
+        value: [{ companyId: "co-1", fits: true, score: 87, because: "Fits" }],
+      }),
+    );
+    expect(out).not.toMatchObject({ isError: true });
+    expect(JSON.stringify(out)).not.toContain("87");
+  });
 });

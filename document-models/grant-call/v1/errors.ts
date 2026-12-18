@@ -54,3 +54,8 @@ export const NotAsked = ph.error("NotAsked", {
 export const ReadingTaken = ph.error("ReadingTaken", {
   description: "Another run already reads this request.",
 });
+
+export const NoSigner = ph.error("NoSigner", {
+  description:
+    "The action isn't signed by a person, so nobody can be named as having done it.",
+});

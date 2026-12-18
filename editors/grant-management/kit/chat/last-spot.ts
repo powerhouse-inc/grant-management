@@ -99,9 +99,7 @@ export interface SpotStore {
  * (then they last until the page reloads). A write that changes nothing is
  * not made.
  */
-export function spotStore(
-  storage: () => ChoiceStorage | undefined,
-): SpotStore {
+export function spotStore(storage: () => ChoiceStorage | undefined): SpotStore {
   const keyOf = (driveId: string, person: string) =>
     `gm:last-spot:${driveId}:${person}`;
   const known = new Map<string, string>();

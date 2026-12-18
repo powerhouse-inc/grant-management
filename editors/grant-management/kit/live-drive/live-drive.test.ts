@@ -23,7 +23,9 @@ const doc = (
     header: {
       id,
       name: id,
-      documentType: extra.nodes ? "powerhouse/document-drive" : "grant-management/settings",
+      documentType: extra.nodes
+        ? "powerhouse/document-drive"
+        : "grant-management/settings",
       revision: { global: rev },
     },
     state: { global: extra.nodes ? { nodes: extra.nodes } : { name: id } },
@@ -76,7 +78,9 @@ describe("a drive's live copy", () => {
     const { source } = server([file("a"), file("gone")], { a: 1 });
     const live = createLiveDrive("drive", source);
     await live.refresh();
-    expect(live.getSnapshot().documents?.map((d) => d.header.id)).toEqual(["a"]);
+    expect(live.getSnapshot().documents?.map((d) => d.header.id)).toEqual([
+      "a",
+    ]);
   });
 
   it("says why the first read failed", async () => {
@@ -176,12 +180,16 @@ describe("a drive's live copy", () => {
       type: "DELETED",
       documents: [doc("b", 2), doc("unrelated", 1)],
     });
-    expect(live.getSnapshot().documents?.map((d) => d.header.id)).toEqual(["a"]);
+    expect(live.getSnapshot().documents?.map((d) => d.header.id)).toEqual([
+      "a",
+    ]);
     await live.change({
       type: "DELETED",
       documents: [doc("unrelated", 1)],
     });
-    expect(live.getSnapshot().documents?.map((d) => d.header.id)).toEqual(["a"]);
+    expect(live.getSnapshot().documents?.map((d) => d.header.id)).toEqual([
+      "a",
+    ]);
   });
 
   it("does not republish a delete of an unheld record", async () => {
@@ -201,7 +209,11 @@ describe("a drive's live copy", () => {
     const { source } = server([file("a")], { a: 1 });
     const live = createLiveDrive("drive", source);
     await live.refresh();
-    await live.change({ type: "CHILD_ADDED", documents: [], parentId: "drive" });
+    await live.change({
+      type: "CHILD_ADDED",
+      documents: [],
+      parentId: "drive",
+    });
     expect(source.getDrive).toHaveBeenCalledTimes(2);
     await live.change({
       type: "CHILD_ADDED",
@@ -325,7 +337,10 @@ describe("a drive's live copy", () => {
     const { source } = server([file("a")], { a: 1 });
     const live = createLiveDrive("drive", source);
     await live.refresh();
-    const bare = { header: { id: "a" }, state: { global: {} } } as unknown as PHDocument;
+    const bare = {
+      header: { id: "a" },
+      state: { global: {} },
+    } as unknown as PHDocument;
     await live.change({ type: "UPDATED", documents: [bare] });
     expect(live.getSnapshot().byId.get("a")?.header.revision).toEqual({
       global: 1,

@@ -13,5 +13,8 @@ export function answer(data: unknown) {
 
 /** A tool's answer that it refused; the agent turns it into a tool error. */
 export function refused(message: string) {
-  return { isError: true, content: [{ type: "text", text: `Error: ${message}` }] };
+  return {
+    isError: true,
+    content: [{ type: "text", text: `Error: ${message}` }],
+  };
 }

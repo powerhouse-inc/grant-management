@@ -12,7 +12,11 @@ import {
   multipart,
   webPort,
 } from "../adapters/web.js";
-import { problemWith } from "../auth.js";
+import {
+  MODEL_KEY_MISSING,
+  PLACEHOLDER_MODEL_KEY,
+  problemWith,
+} from "../auth.js";
 import { CONNECTION, net } from "./net.js";
 
 const completion = (over: object = {}) =>
@@ -231,6 +235,8 @@ describe("the connection", () => {
       { erasureUrl: "https://switchboard.northwind.example/graphql" },
       "Give an admin's key with the erasure address. The server lets only an admin erase.",
     ],
+    [{ modelKey: "  " }, MODEL_KEY_MISSING],
+    [{ modelKey: PLACEHOLDER_MODEL_KEY }, MODEL_KEY_MISSING],
   ])("refuses %j", (over, problem) => {
     expect(problemWith({ ...CONNECTION, ...over })).toBe(problem);
   });

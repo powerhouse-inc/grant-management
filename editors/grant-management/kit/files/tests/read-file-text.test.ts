@@ -2,10 +2,12 @@ import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { quoteIsOnPage } from "../../rules/quote-is-on-page.js";
 import { PROBLEMS, pagesWithoutText, readFileText } from "../index.js";
+import { PAGE_MOST } from "../split-pages.js";
 import type { FileHint } from "../index.js";
 import {
   makeDocx,
   makePdf,
+  makeXlsx,
   pdfLines,
   pdfTable,
   utf8,
@@ -306,14 +308,83 @@ describe("readFileText on files it can't read", () => {
     ).toStrictEqual(unread("XLSX", PROBLEMS.zipDamaged));
   });
 
-  it("says a zip that is neither Word nor Excel isn't one", async () => {
+  it("reads a plain ZIP of text files", async () => {
     const zip = zipSync({ "readme.txt": strToU8("hello") });
+    expect(await readFileText(zip, { name: "files.zip" })).toStrictEqual({
+      kind: "TEXT",
+      pages: ["File: readme.txt\n\nhello"],
+      problem: null,
+    });
+  });
+
+  it("reads ordinary ZIP files in path order, with a header on each first page", async () => {
+    const zip = zipSync({
+      "notes.markdown": utf8("# Notes\n\n- **Required**"),
+      "guide/eligibility.pdf": makePdf([
+        pdfLines(["Eligibility"]),
+        pdfLines(["Second page"]),
+      ]),
+      "details.html": utf8("<html><body><p>Details</p></body></html>"),
+      "__MACOSX/notes.txt": utf8("Ignore"),
+      "guide/.hidden.txt": utf8("Ignore"),
+      "Thumbs.db": utf8("Ignore"),
+      ".DS_Store": utf8("Ignore"),
+      "folder/": new Uint8Array(),
+      "nested.zip": zipSync({ "inner.txt": utf8("Ignore") }),
+      disguised: zipSync({ "inner.txt": utf8("Ignore") }),
+      "picture.png": new Uint8Array([0, 1, 2]),
+      "broken.pdf": utf8("Invalid PDF"),
+    });
+    expect(await readFileText(zip, { name: "files.zip" })).toStrictEqual({
+      kind: "TEXT",
+      pages: [
+        "File: details.html\n\nDetails",
+        "File: guide/eligibility.pdf\n\nEligibility",
+        "Second page",
+        "File: notes.markdown\n\n# Notes\n\n- **Required**",
+      ],
+      problem: null,
+    });
+  });
+
+  it("reports when a ZIP contains no readable files", async () => {
+    const zip = zipSync({
+      "picture.png": new Uint8Array([0, 1, 2]),
+      "blank.txt": utf8(" "),
+      "nested.zip": zipSync({ "inner.txt": utf8("Ignore") }),
+    });
     expect(await readFileText(zip, { name: "files.zip" })).toStrictEqual(
-      unread("UNKNOWN", PROBLEMS.notOffice),
+      unread("UNKNOWN", PROBLEMS.zipNoReadableFiles),
     );
-    expect(await readFileText(zip, { name: "form.docx" })).toStrictEqual(
-      unread("DOCX", PROBLEMS.notOffice),
-    );
+  });
+
+  it("reads Word and Excel packages directly and inside an ordinary ZIP", async () => {
+    const doc = makeDocx(wp("Application"));
+    const sheet = makeXlsx([
+      { name: "Budget", rows: '<row r="1"><c r="A1"><v>42</v></c></row>' },
+    ]);
+    const word = await readFileText(doc, { name: "word.zip" });
+    const excel = await readFileText(sheet, { name: "excel.zip" });
+    expect(word.kind).toBe("DOCX");
+    expect(excel.kind).toBe("XLSX");
+    expect(word.problem).toBeNull();
+    expect(excel.problem).toBeNull();
+    expect(
+      await readFileText(
+        zipSync({
+          "form.docx": doc,
+          "plan.xlsx": sheet,
+        }),
+        { name: "files.zip" },
+      ),
+    ).toStrictEqual({
+      kind: "TEXT",
+      pages: [
+        "File: form.docx\n\n" + word.pages[0],
+        "File: plan.xlsx\n\n" + excel.pages[0],
+      ],
+      problem: null,
+    });
   });
 
   it("reads a text that starts with the two letters a zip starts with", async () => {
@@ -378,6 +449,19 @@ describe("readFileText on text and web pages", () => {
     ).toStrictEqual({
       kind: "TEXT",
       pages: ["funder;amount\nFund for Harbours;12500"],
+      problem: null,
+    });
+  });
+
+  it.each([
+    { name: "notes.md" },
+    { name: "notes.MARKDOWN" },
+    { name: "notes", mimeType: "text/markdown; charset=utf-8" },
+  ])("keeps Markdown as written ($name)", async (hint) => {
+    const markdown = "# Heading\n\n- **Required**  \n    - Nested\n";
+    expect(await readFileText(utf8(markdown), hint)).toStrictEqual({
+      kind: "TEXT",
+      pages: [markdown],
       problem: null,
     });
   });
@@ -481,5 +565,114 @@ describe("readFileText on text and web pages", () => {
       pages: ["ča"],
       problem: null,
     });
+  });
+});
+
+describe("readFileText on long files without pages of their own", () => {
+  /** An invented paragraph of a call, about 200 characters. */
+  const paragraph = (n: number) =>
+    `${n}. Prijavitelj mora na dan oddaje vloge imeti sedež v regiji Zelena dolina in najmanj tri (3) zaposlene osebe, kar dokazuje z izjavo št. ${n} in potrdilom »Urada za delo«.`;
+  const paragraphs = Array.from({ length: 150 }, (_, n) => paragraph(n + 1));
+  const bounded = (pages: string[]) =>
+    pages.length > 1 && pages.every((page) => page.length <= PAGE_MOST);
+
+  it("splits a long Word file into pages, so a quote's page means something", async () => {
+    const file = await readFileText(makeDocx(paragraphs.map(wp).join("")), {
+      name: "vzorec-pogodbe.docx",
+    });
+    expect(file.kind).toBe("DOCX");
+    expect(bounded(file.pages)).toBe(true);
+    const page = file.pages.findIndex((each) => each.includes("št. 120 ")) + 1;
+    expect(page).toBeGreaterThan(1);
+    expect(quoteIsOnPage(paragraph(120), page, file.pages)).toBe(true);
+    expect(quoteIsOnPage(paragraph(120), 1, file.pages)).toBe(false);
+  });
+
+  it("splits a long web page and a long text the same way", async () => {
+    const html = `<html><body>${paragraphs.map((each) => `<p>${each}</p>`).join("")}</body></html>`;
+    const page = await readFileText(utf8(html), { name: "razpis.html" });
+    expect(page.kind).toBe("HTML");
+    expect(bounded(page.pages)).toBe(true);
+    const text = await readFileText(utf8(paragraphs.join("\n\n")), {
+      name: "razpis.txt",
+    });
+    expect(bounded(text.pages)).toBe(true);
+    expect(text.pages.join("\n\n")).toBe(paragraphs.join("\n\n"));
+  });
+
+  it("splits a long sheet, and keeps a short one as one page", async () => {
+    const rows = paragraphs
+      .map(
+        (each, i) =>
+          `<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t>${each}</t></is></c></row>`,
+      )
+      .join("");
+    const file = await readFileText(
+      makeXlsx([
+        { name: "Stroški", rows },
+        {
+          name: "Povzetek",
+          rows: '<row r="1"><c r="A1" t="inlineStr"><is><t>Skupaj</t></is></c></row>',
+        },
+      ]),
+      { name: "financni-nacrt.xlsx" },
+    );
+    expect(file.kind).toBe("XLSX");
+    expect(file.pages.length).toBeGreaterThan(2);
+    expect(file.pages.every((each) => each.length <= PAGE_MOST)).toBe(true);
+    expect(file.pages[0].startsWith("Stroški")).toBe(true);
+    expect(file.pages.at(-1)).toContain("Skupaj");
+  });
+
+  it("keeps a PDF's own pages as the file has them", async () => {
+    const file = await readFileText(
+      makePdf([pdfLines(["Prva stran"]), pdfLines(["Druga stran"])]),
+      { name: "navodila.pdf" },
+    );
+    expect(file.pages).toStrictEqual(["Prva stran", "Druga stran"]);
+  });
+});
+
+describe("readFileText on a call's web page", () => {
+  it("leaves out the site's header, menus, footer, cookie notice and hidden dialogs", async () => {
+    const html = `<!doctype html><html><body>
+      <a class="skip" href="#vsebina">Skoči na vsebino</a>
+      <header role="banner"><form role="search"><input placeholder="Išči"></form>
+        <nav><ul><li><a href="/razpisi">Odprti razpisi</a></li><li>Publikacije</li></ul></nav></header>
+      <div role="navigation"><a href="/sl">Slovensko</a></div>
+      <main id="vsebina">
+        <article>
+          <header><h1>Javni razpis Zeleni Pristan 2027</h1></header>
+          <p>Rok za oddajo vlog: 3. 6. 2027 do 12.00.</p>
+          <aside><dl><dt>Razpisana vrednost</dt><dd>2.000.000,00 EUR</dd></dl></aside>
+          <footer><p>Objavljeno 13. 11. 2026</p></footer>
+        </article>
+      </main>
+      <footer role="contentinfo"><p>© 2026 Agencija za pristane. Vse pravice pridržane.</p></footer>
+      <div id="cookie-consent" class="cookie-banner"><p>Spletno mesto uporablja piškotke.</p></div>
+      <div class="modal" aria-hidden="true"><p>Prijava za registrirane uporabnike</p></div>
+    </body></html>`;
+    const file = await readFileText(utf8(html), {
+      name: "razpis.html",
+      mimeType: "text/html",
+    });
+    expect(file.pages).toStrictEqual([
+      [
+        "Skoči na vsebino",
+        "Javni razpis Zeleni Pristan 2027",
+        "Rok za oddajo vlog: 3. 6. 2027 do 12.00.",
+        "Razpisana vrednost",
+        "2.000.000,00 EUR",
+        "Objavljeno 13. 11. 2026",
+      ].join("\n"),
+    ]);
+  });
+
+  it("keeps the whole page when nothing else is left", async () => {
+    const html =
+      "<html><body><header><h1>Razpis</h1><p>Rok: 3. 6. 2027</p></header></body></html>";
+    expect(
+      (await readFileText(utf8(html), { name: "razpis.html" })).pages,
+    ).toStrictEqual(["Razpis\nRok: 3. 6. 2027"]);
   });
 });

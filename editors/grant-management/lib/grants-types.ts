@@ -17,6 +17,7 @@ export type GrantsNowKind =
   | "ERASURE_NEEDED"
   | "CONTRACT_DATE_NEEDED"
   | "REVIEW_STOPPED"
+  | "READING_FAILED"
   | "SUGGESTION"
   | "SOURCE_FAILED"
   | "WATCH_NOT_RUN"
@@ -48,14 +49,28 @@ export type GrantsNowItem = {
   count: number | null;
 };
 
-export type GrantsNow = { now: string; items: GrantsNowItem[] };
+export type GrantsJobs = {
+  known: boolean;
+  planned: number;
+  running: number;
+  studios: Array<{ slug: string | null; name: string }>;
+  /** Connections the workflows use whose check hasn't passed. */
+  needs: GrantsJobsNeed[];
+};
+
+/** A connection that still needs something filled in, and what its check said. */
+export type GrantsJobsNeed = { name: string; problem: string | null };
+
+export type GrantsNow = {
+  now: string;
+  jobs: GrantsJobs;
+  items: GrantsNowItem[];
+};
 
 export type GrantsCallsShow = "OPEN" | "RULED_OUT" | "CLOSED";
 
 export type GrantsRuledOutKind =
-  | "FAILED_CONDITION"
-  | "SAME_GROUP"
-  | "PAST_AWARD";
+  "FAILED_CONDITION" | "SAME_GROUP" | "PAST_AWARD";
 
 /** Why a company can't apply to a call. */
 export type GrantsRuledOut = {
@@ -195,6 +210,7 @@ const CALL_ROW_FIELDS = `id title funder programme url summary status rolling cu
 export const GRANTS_NOW_QUERY = `query GrantsNow($driveId: String!) {
   grantsNow(driveId: $driveId) {
     now
+    jobs { known planned running studios { slug name } needs { name problem } }
     items { key kind what documentId documentType applicationId callId companyId title text dueAt timeKnown timeZone daysLeft at by count }
   }
 }`;

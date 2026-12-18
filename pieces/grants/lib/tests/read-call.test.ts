@@ -585,8 +585,10 @@ describe("Read call: what is dropped", () => {
       }),
     );
     const result = await readCall(w.ports, "call");
-    expect(result).toMatchObject({ reading: "READ", items: 2, dropped: 4 });
+    // The requirement with a limit that can't be right is kept without the limit.
+    expect(result).toMatchObject({ reading: "READ", items: 3, dropped: 3 });
     expect(w.call("call").requirements).toMatchObject([
+      { number: "4.1", limit: null },
       { number: "4.2", formFileId: null },
     ]);
   });
@@ -600,7 +602,7 @@ describe("Read call: what is dropped", () => {
           {
             ...plain,
             number: 1,
-            page: String(plain.page ?? 1),
+            page: String(plain.page),
             test: { fact: "EMPLOYEES", op: "AT_MOST", values: [49] },
           },
         ],
@@ -1235,5 +1237,554 @@ describe("Read call: a page that gives the app orders", () => {
       );
     await readCall(w.ports, "call");
     expect(w.call("call").aiRule?.rule).toBe("NOT_STATED");
+  });
+});
+
+describe("Read call: a call too long for one ask", () => {
+  /** `count` pages of about 5,400 characters, each starting with its own mark. */
+  const longPages = (mark: string, count: number) =>
+    Array.from({ length: count }, (_, n) =>
+      `${mark}-${n + 1}. Pogodbena stranka se zavezuje, da bo sredstva porabila namensko. `.repeat(
+        70,
+      ),
+    );
+
+  /**
+   * The guide and form of `asked()`, a long contract template on the
+   * funder's site and a strategy elsewhere: three parts, with the contract's
+   * last pages and the strategy's first in the second.
+   */
+  function tooLong(strategyPages = 50): World {
+    return asked()
+      .act(
+        "call",
+        CALL.addCallFile({
+          id: "contract",
+          name: "Vzorec pogodbe",
+          url: "https://northwind.example/contract.docx",
+        }),
+        CALL.addCallFile({
+          id: "strategy",
+          name: "National strategy",
+          url: "https://ministry.example/strategy.pdf",
+        }),
+        CALL.setFileCopy({
+          id: "contract",
+          copy: REF_A,
+          pages: 60,
+          copiedAt: NOW,
+        }),
+        CALL.setFileCopy({
+          id: "strategy",
+          copy: REF_B,
+          pages: strategyPages,
+          copiedAt: NOW,
+        }),
+      )
+      .pages("call", "contract", longPages("POGODBA", 60))
+      .pages("call", "strategy", longPages("STRATEGY", strategyPages));
+  }
+
+  /** A part that says nothing about the details or the AI rule. */
+  const noFacts = { aiRule: { rule: "NOT_STATED" }, dates: [] };
+  const noItems = { conditions: [], requirements: [], criteria: [] };
+  /** A quote from the contract's 50th page, which the second part sends. */
+  const onPage50 = {
+    from: "file:contract",
+    page: 50,
+    words: "POGODBA-50. Pogodbena stranka se zavezuje",
+  };
+
+  it("reads every part, each within the budget, the guide and form first, and leaves nothing out", async () => {
+    const w = tooLong().reply(
+      facts(),
+      noFacts,
+      noFacts,
+      items(),
+      {
+        ...noItems,
+        conditions: [
+          condition({
+            number: "12.1",
+            text: "The funds are spent as agreed.",
+            test: null,
+            ...onPage50,
+          }),
+        ],
+      },
+      noItems,
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({
+      reading: "READ",
+      items: 7,
+      parts: 3,
+      partsRead: 3,
+      leftOut: [],
+    });
+    expect(w.sent).toHaveLength(6);
+    for (const each of w.sent) expect(each.user.length).toBeLessThan(250_000);
+    // Facts from every part first, then the items from every part, on the same material.
+    const unmarked = (text: string) => text.replace(/id\d+/g, "");
+    for (const index of [0, 1, 2]) {
+      expect(unmarked(w.sent[index + 3].user)).toBe(
+        unmarked(w.sent[index].user),
+      );
+    }
+    const [first, second, third] = w.sent.map((each) => each.user);
+    expect(first).toContain("Declaration of honour");
+    expect(first).toContain("must employ at most 50 people");
+    expect(first).toContain("POGODBA-1.");
+    expect(first).not.toContain("STRATEGY-1.");
+    expect(second).toContain("POGODBA-60.");
+    expect(second).toContain("STRATEGY-1.");
+    expect(third).toContain("STRATEGY-50.");
+    expect(w.sent[1].system).toContain("part 2 of 3");
+    const call = w.call("call");
+    expect(call.leftOut).toEqual([]);
+    expect(call.conditions.at(-1)).toMatchObject({
+      number: "12.1",
+      source: { fileId: "contract", page: 50 },
+    });
+  });
+
+  it("takes the rule on AI and the details from every part: a ban anywhere wins, a proven value beats none, and the first part wins a conflict", async () => {
+    const w = tooLong().reply(
+      facts({
+        aiRule: { rule: "NOT_STATED" },
+        amountMin: null,
+        amountMax: null,
+      }),
+      {
+        ...noFacts,
+        aiRule: { rule: "BANNED", ...onPage50 },
+        title: "A later title",
+        amountMax: { value: 120000, ...onPage50 },
+        fundingRate: { value: 50, ...onPage50 },
+        dates: [
+          {
+            kind: "CUT_OFF",
+            day: "2027-06-10",
+            time: "17:00",
+            timeZone: "Europe/Vienna",
+            ...onPage50,
+          },
+          {
+            kind: "OPENS",
+            day: "2027-04-01",
+            time: null,
+            timeZone: "Europe/Vienna",
+            ...onPage50,
+          },
+        ],
+      },
+      { ...noFacts, aiRule: { rule: "ALLOWED", ...onPage50 } },
+      items(),
+      noItems,
+      noItems,
+    );
+    const complete = w.ports.model.complete.bind(w.ports.model);
+    const ruleAtEachAsk: unknown[] = [];
+    w.ports.model.complete = (request) => {
+      ruleAtEachAsk.push(w.call("call").aiRule?.rule ?? null);
+      return complete(request);
+    };
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({
+      reading: "READ",
+      aiRule: "BANNED",
+      conflicts: ["fundingRate"],
+    });
+    // The rule was stored once, from every part, before any items were asked for.
+    expect(ruleAtEachAsk).toEqual([
+      null,
+      null,
+      null,
+      "BANNED",
+      "BANNED",
+      "BANNED",
+    ]);
+    const call = w.call("call");
+    expect(call.aiRule).toMatchObject({
+      rule: "BANNED",
+      source: { fileId: "contract", page: 50 },
+    });
+    expect(call).toMatchObject({
+      title: "Open Tools Round 3",
+      amountMin: null,
+      amountMax: 120000,
+      fundingRate: 70,
+    });
+    // The call keeps the disagreement, so a person can check it.
+    expect(call.conflicts).toEqual([
+      {
+        field: "fundingRate",
+        kept: {
+          value: 70,
+          source: {
+            fileId: "guide",
+            page: 1,
+            words: "pays 70% of eligible costs",
+          },
+        },
+        others: [
+          {
+            value: 50,
+            source: {
+              fileId: "contract",
+              page: 50,
+              words: onPage50.words,
+            },
+          },
+        ],
+      },
+    ]);
+    // The same deadline from two parts is one date.
+    expect(call.dates.map((date) => date.kind).toSorted()).toEqual([
+      "CUT_OFF",
+      "OPENS",
+      "RESULT",
+    ]);
+  });
+
+  it("keeps each other value of a detail once, in the parts' order", async () => {
+    /** A quote from the strategy's 50th page, which the third part sends. */
+    const inStrategy = {
+      from: "file:strategy",
+      page: 50,
+      words: "STRATEGY-50. Pogodbena stranka se zavezuje",
+    };
+    const w = tooLong().reply(
+      facts({ amountMin: null }),
+      {
+        ...noFacts,
+        fundingRate: { value: 50, ...onPage50 },
+        amountMax: { value: 90000, ...onPage50 },
+        threshold: { value: 25, ...onPage50 },
+      },
+      {
+        ...noFacts,
+        fundingRate: { value: 50, ...inStrategy },
+        amountMax: { value: 200000, ...inStrategy },
+      },
+      items(),
+      noItems,
+      noItems,
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result.conflicts).toEqual(["amountMax", "fundingRate"]);
+    const call = w.call("call");
+    expect(
+      call.conflicts?.map((each) => [
+        each.field,
+        each.kept.value,
+        each.others.map((other) => other.value),
+      ]),
+    ).toEqual([
+      ["amountMax", 150000, [90000, 200000]],
+      ["fundingRate", 70, [50]],
+    ]);
+    expect(call.conflicts?.[1].others[0].source.fileId).toBe("contract");
+    expect(call.conflicts?.[0].others[1].source.fileId).toBe("strategy");
+  });
+
+  it("drops a disagreement when the kept value can't be stored", async () => {
+    const w = tooLong().reply(
+      facts({
+        amountMin: { ...facts().amountMin, value: 200000 },
+      }),
+      {
+        ...noFacts,
+        amountMin: { value: 10000, ...onPage50 },
+      },
+      noFacts,
+      items(),
+      noItems,
+      noItems,
+    );
+    const result = await readCall(w.ports, "call");
+    // The lowest amount above the highest stores neither, so nothing was kept to disagree with.
+    expect(result.conflicts).toEqual(["amountMin"]);
+    const call = w.call("call");
+    expect(call.amountMin).toBeNull();
+    expect(call.conflicts).toEqual([]);
+  });
+
+  it("keeps the disagreement of a reading that gave no items", async () => {
+    const w = tooLong().reply(
+      facts(),
+      { ...noFacts, fundingRate: { value: 50, ...onPage50 } },
+      noFacts,
+      noItems,
+      noItems,
+      noItems,
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({ stopped: "NO_ITEMS" });
+    expect(w.call("call").conflicts?.map((each) => each.field)).toEqual([
+      "fundingRate",
+    ]);
+  });
+
+  it("keeps a proven permission over a part that says nothing, and over one it can't prove", async () => {
+    const w = tooLong().reply(
+      facts({ aiRule: { rule: "NOT_STATED" } }),
+      { ...noFacts, aiRule: { rule: "ALLOWED", ...onPage50 } },
+      {
+        ...noFacts,
+        aiRule: {
+          rule: "DISCLOSE",
+          from: "file:strategy",
+          page: 50,
+          words: "made up",
+        },
+      },
+      items(),
+      noItems,
+      noItems,
+    );
+    expect(await readCall(w.ports, "call")).toMatchObject({
+      aiRule: "ALLOWED",
+    });
+  });
+
+  it("merges the items of the parts once per number, and once per text", async () => {
+    const w = tooLong().reply(
+      facts(),
+      noFacts,
+      noFacts,
+      items(),
+      {
+        ...noItems,
+        conditions: [
+          // The same number again, from the contract: the first part's stays.
+          condition({ text: "Another text.", ...onPage50 }),
+          // The first part's condition again, under another number.
+          condition({
+            number: "9",
+            text: "The applicant must be registered in Austria or Slovenia.",
+            ...onPage50,
+          }),
+          condition({ number: "12.1", text: "Spent as agreed.", ...onPage50 }),
+        ],
+        criteria: [criterion({ number: "12.2", name: "Impact", ...onPage50 })],
+      },
+      noItems,
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({ reading: "READ", items: 7, repeated: 3 });
+    expect(w.call("call").conditions.map((each) => each.number)).toEqual([
+      "3.1",
+      "3.2",
+      "12.1",
+    ]);
+  });
+
+  it("stops at the most parts a reading asks, and leaves out only what didn't fit", async () => {
+    const w = tooLong(300).reply(
+      facts(),
+      ...Array.from({ length: 5 }, () => noFacts),
+      items(),
+      ...Array.from({ length: 5 }, () => noItems),
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({ reading: "READ", parts: 6, partsRead: 6 });
+    expect(w.sent).toHaveLength(12);
+    const leftOut = w.call("call").leftOut ?? [];
+    expect(leftOut.map((each) => each.fileId)).toEqual(["strategy"]);
+    expect(leftOut[0].pagesRead).toBeGreaterThan(150);
+    expect(leftOut[0].pagesRead).toBeLessThan(300);
+    expect(w.sentText()).not.toContain("STRATEGY-300.");
+  });
+
+  it("keeps what the parts it read gave when the monthly limit stops it part-way, and lists the rest as left out", async () => {
+    // Each ask costs 0.25: three facts and the first items reach 1 euro.
+    const w = tooLong()
+      .act("settings", asAlice(SETTINGS.setMonthlyLimit({ eur: 1 })))
+      .reply(facts(), noFacts, noFacts, items());
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({
+      reading: "READ",
+      items: 6,
+      partsRead: 1,
+      stoppedEarly: "SPENDING_LIMIT",
+    });
+    expect(w.sent).toHaveLength(4);
+    const call = w.call("call");
+    expect(call).toMatchObject({ reading: "READ", readAskedAt: null });
+    expect(call.leftOut?.map((each) => each.fileId)).toEqual([
+      "contract",
+      "strategy",
+    ]);
+    expect(call.leftOut?.[0].pagesRead).toBeGreaterThan(30);
+    expect(call.leftOut?.[1].pagesRead).toBe(0);
+  });
+
+  it("leaves out a part whose answer is cut short, and keeps the others", async () => {
+    const w = tooLong().reply(
+      facts(),
+      "{ cut short",
+      noFacts,
+      items(),
+      "{ cut short",
+      noItems,
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({ reading: "READ", items: 6, partsRead: 2 });
+    expect(result.stoppedEarly).toBeUndefined();
+    // The strategy's later pages were read, but not its first ones.
+    expect(w.call("call").leftOut).toEqual([
+      { fileId: "contract", pagesRead: expect.any(Number) as number },
+      { fileId: "strategy", pagesRead: 0 },
+    ]);
+  });
+
+  it("fails when no part answers, and keeps what didn't fit, with why", async () => {
+    const w = tooLong(300).reply(
+      ...Array.from({ length: 6 }, () => "{ cut short"),
+    );
+    expect(await readCall(w.ports, "call")).toMatchObject({
+      stopped: "BAD_ANSWER",
+      reading: "FAILED",
+    });
+    expect(w.sent).toHaveLength(6);
+    expect(w.call("call")).toMatchObject({
+      reading: "FAILED",
+      readingProblem: "BAD_ANSWER",
+      leftOut: [
+        { fileId: "strategy", pagesRead: expect.any(Number) as number },
+      ],
+    });
+  });
+
+  it("fails with nothing to read when every page is longer than a whole ask", async () => {
+    const w = world()
+      .put(
+        TYPES.call,
+        "call",
+        COMPANY_DRIVE,
+        CALL.addCallFile({
+          id: "guide",
+          name: "Guide",
+          url: "https://northwind.example/guide.pdf",
+        }),
+        CALL.setFileCopy({ id: "guide", copy: REF_A, pages: 1, copiedAt: NOW }),
+        CALL.requestReading({ at: ASKED }),
+      )
+      .pages("call", "guide", ["x".repeat(250_000)]);
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({
+      stopped: "NOTHING_TO_READ",
+      leftOut: [{ fileId: "guide", pagesRead: 0 }],
+    });
+    expect(w.sent).toEqual([]);
+  });
+
+  it("leaves nothing out of a call that fits", async () => {
+    const w = asked().reply(facts(), items());
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({ leftOut: [], parts: 1, partsRead: 1 });
+    expect(w.sent[0].system).not.toContain("part 1 of");
+    expect(w.call("call").leftOut).toEqual([]);
+    expect(w.call("call").readingProblem).toBeNull();
+  });
+});
+
+describe("Read call: why a reading failed", () => {
+  it("records the reason on the call, for Now and the Call screen to show", async () => {
+    const w = asked().reply(
+      facts(),
+      items({
+        conditions: [condition({ words: "words that are nowhere" })],
+        requirements: [],
+        criteria: [],
+      }),
+    );
+    await readCall(w.ports, "call");
+    expect(w.call("call")).toMatchObject({
+      reading: "FAILED",
+      readingProblem: "NO_ITEMS",
+    });
+  });
+
+  it("records no reason when the reading will be tried again", async () => {
+    const w = asked().reply(new ModelRefused("NO_CREDIT", 402));
+    await readCall(w.ports, "call");
+    expect(w.call("call")).toMatchObject({
+      reading: "NOT_READ",
+      readingProblem: null,
+    });
+  });
+});
+
+describe("Read call: what is dropped, counted by why", () => {
+  it("keeps an item whose limit, test or other detail has the wrong shape, without that detail", async () => {
+    const w = asked().reply(
+      facts(),
+      items({
+        conditions: [
+          condition({ test: { fact: "FAVOURITE_COLOUR", op: "ONE_OF" } }),
+          condition({ number: "3.2", group: 7 }),
+        ],
+        requirements: [
+          requirement({ limit: -5, limitUnit: "LINES", formats: "pdf" }),
+          requirement({
+            number: "4.2",
+            copies: 0,
+            maxAgeDays: "ninety",
+            mandatory: "yes",
+          }),
+        ],
+        criteria: [criterion({ maxPoints: "forty", threshold: "half" })],
+      }),
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({
+      reading: "READ",
+      items: 4,
+      dropped: 1,
+      wrongShape: 1,
+      notOnPage: 0,
+      repeated: 0,
+    });
+    const call = w.call("call");
+    expect(call.conditions).toMatchObject([
+      { number: "3.1", test: null },
+      { number: "3.2", group: null },
+    ]);
+    expect(call.requirements).toMatchObject([
+      { number: "4.1", limit: null, limitUnit: null, formats: [] },
+    ]);
+    expect(call.criteria).toMatchObject([
+      { number: "5.1", maxPoints: null, threshold: null },
+    ]);
+  });
+
+  it("counts quotes not on their page, items of the wrong shape and repeated numbers apart", async () => {
+    const w = asked().reply(
+      facts({
+        fundingRate: {
+          value: 70,
+          from: "file:guide",
+          page: 1,
+          words: "pays 90% of eligible costs",
+        },
+      }),
+      items({
+        conditions: [
+          condition(),
+          condition({ text: "The same number again." }),
+          condition({ number: "3.3", words: "words that are nowhere" }),
+          "not an item",
+        ],
+      }),
+    );
+    expect(await readCall(w.ports, "call")).toMatchObject({
+      reading: "READ",
+      dropped: 4,
+      notOnPage: 2,
+      wrongShape: 1,
+      repeated: 1,
+    });
   });
 });

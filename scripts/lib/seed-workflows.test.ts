@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  MODEL_KEY_MISSING,
+  problemWith,
+  type GrantsConnection,
+} from "../../pieces/grants/lib/auth.js";
+import {
   CONNECTORS,
   DEFAULT_MAIL_FROM,
   DEFAULT_MODEL_ENDPOINT,
@@ -13,6 +18,7 @@ import {
   LOCAL_TOKEN,
   PIECES,
   PLACEHOLDER_KEY_LABEL,
+  NEW_STUDIO,
   WORKFLOWS,
   assertPublisherIsNotSwitchboard,
   didOfP256Jwk,
@@ -64,6 +70,8 @@ type Vars = {
   name?: string;
   label?: string;
   ref?: string;
+  cursor?: string;
+  slug?: string;
 };
 
 type DriveNode = {
@@ -93,6 +101,13 @@ type FakeOptions = {
   secretRecords?: Record<string, { label: string; version: number }>;
   /** Called on every read of the Workflows drive, with how many came before. */
   onDriveRead?: (count: number, addNode: (doc: Doc) => void) => void;
+  /** The drives `findDocuments` lists; by default the one Workflows drive, marked as Workflow Studio's. */
+  drives?: Array<{
+    id: string;
+    slug: string | null;
+    name: string;
+    preferredEditor: string | null;
+  }>;
 };
 
 function initialState(documentType: string): Record<string, any> {
@@ -159,7 +174,16 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
     lose,
     secretRecords = {},
     onDriveRead,
+    drives = [
+      {
+        id: "workflows-1",
+        slug: "workflows",
+        name: "Workflows",
+        preferredEditor: "workflow-studio",
+      },
+    ],
   } = options;
+  const madeDrives: Array<{ name: string; slug: string }> = [];
   const nodes: DriveNode[] = [];
   const byId = new Map<string, Doc>();
   const addNode = (doc: Doc) => {
@@ -179,8 +203,19 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
   byId.set("workflows", workflows);
   byId.set("workflows-1", workflows);
   for (const doc of docs) addNode(doc);
+  // Every other listed drive is an empty one.
+  for (const drive of drives) {
+    if (!byId.has(drive.id)) {
+      byId.set(drive.id, {
+        id: drive.id,
+        documentType: "powerhouse/document-drive",
+        state: { global: { name: drive.name, nodes: [] } },
+      });
+    }
+  }
   const executed: Array<{ id: string; actions: Action[] }> = [];
   const headers: Array<Record<string, string>> = [];
+  const checks: string[] = [];
   const secrets: Array<{ value: string; label: string; documentId: string }> =
     [];
   const created: string[] = [];
@@ -240,6 +275,32 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
         ? { data: { document: { document: structuredClone(doc) } } }
         : { errors: [{ message: `Document not found: ${v.id}` }] };
     }
+    if (query.includes("findDocuments")) {
+      // Two pages, to show the seed reads past the first.
+      const half = Math.ceil(drives.length / 2);
+      const first = v.cursor === undefined;
+      return {
+        data: {
+          findDocuments: {
+            items: first ? drives.slice(0, half) : drives.slice(half),
+            hasNextPage: first && half < drives.length,
+            cursor: first ? "page-2" : null,
+          },
+        },
+      };
+    }
+    if (query.includes("DocumentDrive")) {
+      madeDrives.push({ name: v.name ?? "", slug: v.slug ?? "" });
+      drives.push({
+        id: "workflows-1",
+        slug: v.slug ?? null,
+        name: v.name ?? "",
+        preferredEditor: "workflow-studio",
+      });
+      return {
+        data: { DocumentDrive: { createDocument: { id: "workflows-1" } } },
+      };
+    }
     if (query.includes("deleteDocument")) {
       deleted.push(v.id ?? "");
       byId.delete(v.id ?? "");
@@ -283,6 +344,12 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
             },
           };
     }
+    if (query.includes("checkConnection")) {
+      checks.push(v.id ?? "");
+      return {
+        data: { workflowRuntime: { checkConnection: { ok: true } } },
+      };
+    }
     if (query.includes("reactorIdentity")) {
       return { data: { workflowRuntime: { reactorIdentity: identity } } };
     }
@@ -318,16 +385,27 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
   return {
     executed,
     headers,
+    checks,
     secrets,
     workflows,
     created,
     deleted,
     doc,
     nodes,
+    madeDrives,
   };
 }
 
 const OPEN = { GRANTS_OPEN_MODE: "1" };
+/** A connection the grants piece's check accepts, but for its model key. */
+const CHECKED: GrantsConnection = {
+  modelEndpoint: "https://models.example/v1/chat/completions",
+  modelKey: "sk-test",
+  modelName: "main-model",
+  reviewerModelName: "reviewer-model",
+  priceInEurPerMillion: 0,
+  priceOutEurPerMillion: 0,
+};
 const SIGNED = {
   AUTH_ENABLED: "true",
   GRANTS_APP_URL: "https://grants.example",
@@ -1203,6 +1281,24 @@ describe("seedWorkflows", () => {
     expect(text).toContain("PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES");
   });
 
+  it("checks the connections it makes, so their status says what is missing", async () => {
+    const { checks } = fakeSwitchboard();
+    const result = await seedWorkflows({ ...base(), env: OPEN });
+    expect(checks).toEqual([
+      result.grantsConnectionId,
+      result.reactorConnectionId,
+      result.smtpConnectionId,
+    ]);
+    // The grants piece refuses the placeholder the seed stores.
+    expect(problemWith({ ...CHECKED, modelKey: LOCAL_TOKEN })).toBe(
+      MODEL_KEY_MISSING,
+    );
+
+    const again = fakeSwitchboard(existingDocs());
+    await seedWorkflows({ ...base(), env: OPEN });
+    expect(again.checks).toEqual([]);
+  });
+
   it("never takes keys from the environment", async () => {
     const { secrets, executed } = fakeSwitchboard();
     await seedWorkflows({
@@ -1321,6 +1417,115 @@ describe("seedWorkflows", () => {
     expect(created).toHaveLength(2 + WORKFLOWS.length - 1);
   });
 
+  it("seeds the Workflow Studio drive a person names, by option or setting", async () => {
+    const asked: string[] = [];
+    const one = fakeSwitchboard([], {
+      onDriveRead: () => asked.push("read"),
+    });
+    const named = await seedWorkflows({
+      ...base(),
+      env: { ...OPEN, GRANTS_WORKFLOWS_DRIVE: "workflows-1" },
+      log: vi.fn(),
+    });
+    expect(named.workflowsDriveId).toBe("workflows-1");
+    expect(one.created.length).toBeGreaterThan(0);
+    await expect(
+      seedWorkflows({
+        ...base(),
+        env: OPEN,
+        drive: "studio",
+        waitMs: 0,
+        log: vi.fn(),
+      }),
+    ).rejects.toThrow('no "studio" drive');
+    expect(asked.length).toBeGreaterThan(0);
+  });
+
+  it("finds the Workflow Studio drive by its editor, whatever its slug", async () => {
+    const studio = {
+      id: "workflows-1",
+      slug: "team-workflows",
+      name: "Team workflows",
+      preferredEditor: "workflow-studio",
+    };
+    const { madeDrives, created } = fakeSwitchboard([], {
+      drives: [
+        {
+          id: "vault",
+          slug: "vault",
+          name: "Vault",
+          preferredEditor: "knowledge-vault",
+        },
+        {
+          id: "grants",
+          slug: "grants",
+          name: "Grants",
+          preferredEditor: "grant-management",
+        },
+        studio,
+      ],
+    });
+    const result = await seedWorkflows({ ...base(), env: OPEN, log: vi.fn() });
+    expect(result.workflowsDriveId).toBe("workflows-1");
+    expect(created.length).toBeGreaterThan(0);
+    expect(madeDrives).toEqual([]);
+  });
+
+  it("makes a Workflow Studio drive only when run by hand and there is none", async () => {
+    const plugin = fakeSwitchboard([], { drives: [] });
+    await expect(
+      seedWorkflows({ ...base(), env: OPEN, waitMs: 0, log: vi.fn() }),
+    ).rejects.toThrow("no Workflow Studio drive");
+    expect(plugin.madeDrives).toEqual([]);
+
+    const byHand = fakeSwitchboard([], { drives: [] });
+    const log = vi.fn();
+    const result = await seedWorkflows({
+      ...base(),
+      env: OPEN,
+      waitMs: 0,
+      createDrive: true,
+      log,
+    });
+    expect(byHand.madeDrives).toEqual([
+      { name: NEW_STUDIO.name, slug: NEW_STUDIO.slug },
+    ]);
+    expect(result.workflowsDriveId).toBe("workflows-1");
+    expect(byHand.created.length).toBeGreaterThan(0);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(NEW_STUDIO.name));
+  });
+
+  it("of several Workflow Studio drives, uses the one with Grant workflows, else asks", async () => {
+    const studios = [
+      {
+        id: "workflows-1",
+        slug: "workflows",
+        name: "Workflows",
+        preferredEditor: "workflow-studio",
+      },
+      {
+        id: "other-studio",
+        slug: "other",
+        name: "Other",
+        preferredEditor: "workflow-studio",
+      },
+    ];
+    const empty = fakeSwitchboard([], {
+      drives: studios.map((d) => ({ ...d })),
+    });
+    await expect(
+      seedWorkflows({ ...base(), env: OPEN, log: vi.fn() }),
+    ).rejects.toThrow(/2 Workflow Studio drives.*none holds.*--drive/);
+    expect(empty.created).toEqual([]);
+
+    const seeded = fakeSwitchboard(existingDocs(), {
+      drives: studios.map((d) => ({ ...d })),
+    });
+    const result = await seedWorkflows({ ...base(), env: OPEN, log: vi.fn() });
+    expect(result.workflowsDriveId).toBe("workflows-1");
+    expect(seeded.madeDrives).toEqual([]);
+  });
+
   it("leaves existing connections and workflows alone", async () => {
     const { executed, secrets } = fakeSwitchboard(existingDocs());
     const log = vi.fn();
@@ -1430,12 +1635,14 @@ describe("seedWorkflows", () => {
       ["secret://rotated", false],
       ["secret://real", false],
     ] as const) {
-      fakeSwitchboard(existingDocs({ modelKeyRef: ref }), {
+      const { checks } = fakeSwitchboard(existingDocs({ modelKeyRef: ref }), {
         secretRecords: records,
       });
       const log = vi.fn();
       await seedWorkflows({ ...base(), env: OPEN, log });
       expect(logText(log).includes("OpenRouter API key"), ref).toBe(hint);
+      // Checked again while it is the placeholder, so its status says so.
+      expect(checks, ref).toEqual(hint ? ["conn-grants"] : []);
     }
     fakeSwitchboard(existingDocs({ modelKey: false }));
     const log = vi.fn();

@@ -18,6 +18,7 @@ const BY_EXTENSION: Partial<Record<string, FileKind>> = {
   csv: "TEXT",
   tsv: "TEXT",
   md: "TEXT",
+  markdown: "TEXT",
   json: "TEXT",
   doc: "DOC",
   dot: "DOC",

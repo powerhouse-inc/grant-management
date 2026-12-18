@@ -18,7 +18,8 @@ const KINDS: Record<string, string> = {
 };
 
 /** A kind of record in the team's words; its type when it has none. */
-export const kindOf = (documentType: string) => KINDS[documentType] ?? documentType;
+export const kindOf = (documentType: string) =>
+  KINDS[documentType] ?? documentType;
 
 /** What the drive knows of one record (or of the drive itself). */
 export interface RecordFacts {
@@ -41,7 +42,9 @@ export interface OperationLike {
   action: {
     type: string;
     input: unknown;
-    context?: { signer?: { user?: { address?: string }; app?: { name?: string } } };
+    context?: {
+      signer?: { user?: { address?: string }; app?: { name?: string } };
+    };
   };
 }
 
@@ -89,7 +92,9 @@ export function recentChanges(
   const { sinceMs, documentType, limit } = query;
   const at = (iso: string) => Date.parse(iso);
   const matching = records
-    .filter((r) => documentType === undefined || r.documentType === documentType)
+    .filter(
+      (r) => documentType === undefined || r.documentType === documentType,
+    )
     .filter(
       (r) =>
         sinceMs === undefined ||

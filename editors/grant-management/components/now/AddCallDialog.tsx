@@ -16,7 +16,7 @@ import {
   type AddCallStep,
 } from "../../lib/now/add-call.js";
 import { uploadToServer, writeOnServer } from "../../lib/server.js";
-import { Button, Callout, Dialog } from "../../ui/components.js";
+import { Button, Callout, Dialog, FileDrop } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { useDriveCreate, useDriveWrite } from "../data/driveData.js";
 import { dispatchTo } from "./dispatch.js";
@@ -52,7 +52,8 @@ export function AddCallDialog({
   const write = useDriveWrite();
   const { createDocument } = useDriveCreate();
   const [link, setLink] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [progress, setProgress] = useState<Record<string, number>>();
   const [chosenCompany, setChosenCompany] = useState(
     companyId ?? companies.at(0)?.company.header.id ?? "",
   );
@@ -73,7 +74,7 @@ export function AddCallDialog({
     const from = failed?.progress ?? NO_PROGRESS;
     setFailed(undefined);
     const trimmed = link.trim();
-    if (!trimmed && !file) {
+    if (!trimmed && files.length === 0) {
       setError(text.needOne);
       return;
     }
@@ -89,7 +90,7 @@ export function AddCallDialog({
     const result = await addCall(
       {
         link: trimmed || null,
-        file,
+        files,
         companyId: company.company.header.id,
         // The application is kept with its company: in the company's folder.
         folderId: company.folderId,
@@ -119,6 +120,8 @@ export function AddCallDialog({
           dispatchTo(write, applicationId, actions, signedIn),
         newId: generateId,
         onStep: setStep,
+        onProgress: (name, percent) =>
+          setProgress((had) => ({ ...had, [name]: percent })),
       },
       from,
     );
@@ -213,17 +216,22 @@ export function AddCallDialog({
           />
         </label>
 
-        <label>
-          {strings.now.addCallByFile}
-          <input
-            type="file"
-            className="gm-file-input"
+        <div
+          className="gm-field"
+          role="group"
+          aria-label={strings.now.addCallByFile}
+        >
+          <span>{strings.now.addCallByFile}</span>
+          <FileDrop
             accept={CALL_FILE_TYPES}
+            multiple
+            files={files}
+            onFiles={setFiles}
             disabled={working || callMade}
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            {...(progress ? { progress } : {})}
           />
           <span className="gm-note">{text.fileNote}</span>
-        </label>
+        </div>
 
         {working && (
           <p className="gm-note" role="status">

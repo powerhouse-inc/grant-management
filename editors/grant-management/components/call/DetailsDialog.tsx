@@ -7,7 +7,9 @@ import {
 import type {
   DetailsCorrection,
   DetailsForm,
+  SettledDetail,
 } from "../../lib/call/corrections.js";
+import { fill } from "../../lib/call/text.js";
 import type { CallState, CallStatus } from "../../lib/call/types.js";
 import { Button, Dialog } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
@@ -17,15 +19,22 @@ import { Refused } from "./shared.js";
 const text = strings.call;
 const STATUSES = Object.keys(callStatuses) as CallStatus[];
 
-/** Corrects the call's details. Only the fields that changed are sent. */
+/**
+ * Corrects the call's details. Only the fields that changed are sent, and
+ * the detail being settled, which the call's files disagree on, even when
+ * unchanged.
+ */
 export function DetailsDialog({
   call,
+  settle,
   busy,
   refusal,
   onSave,
   onClose,
 }: {
   call: CallState;
+  /** A detail the call's files disagree on, opened from its notice. */
+  settle?: SettledDetail;
   busy: boolean;
   refusal: string | undefined;
   onSave: (correction: DetailsCorrection) => Promise<boolean>;
@@ -44,7 +53,11 @@ export function DetailsDialog({
   async function submit(event: FormEvent) {
     event.preventDefault();
     setProblem(undefined);
-    const correction = detailsCorrection(call, form);
+    const correction = detailsCorrection(
+      call,
+      form,
+      settle === undefined ? [] : [settle],
+    );
     if (!correction.ok) {
       setProblem(correction.message);
       return;
@@ -60,6 +73,13 @@ export function DetailsDialog({
     <Dialog title={text.detailsTitle} close={onClose}>
       <form className="gm-stack" onSubmit={(event) => void submit(event)}>
         <Refused message={problem ?? refusal} />
+        {settle !== undefined && (
+          <p>
+            {fill(text.conflictDialogNote, {
+              detail: text.conflictDetails[settle],
+            })}
+          </p>
+        )}
         <p className="gm-note">{text.correctionNote}</p>
         <label>
           {text.fieldTitle}

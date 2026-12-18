@@ -25,7 +25,11 @@ import {
   hasAiText,
   shownAiRule,
 } from "../../lib/application/ai.js";
-import { askedItems, readCall } from "../../lib/application/call.js";
+import {
+  askedItems,
+  changesSince,
+  readCall,
+} from "../../lib/application/call.js";
 import { checkInput } from "../../lib/application/checks.js";
 import type { EvidenceEntry } from "../../lib/application/checks.js";
 import {
@@ -45,6 +49,8 @@ import { fill } from "../../lib/application/text.js";
 import type {
   ApplicationAction,
   ApplicationDocument,
+  ApplicationState,
+  CallView,
 } from "../../lib/application/types.js";
 import { groupDriveCompanies } from "../../lib/companies.js";
 import {
@@ -755,6 +761,40 @@ function ApplyBan({ ctx }: { ctx: ScreenContext }) {
   );
 }
 
+/** Which items of the call changed since the rows were matched, or that some may have. */
+function CallChanges({
+  ours,
+  call,
+  state,
+}: {
+  ours: number;
+  call: CallView;
+  state: ApplicationState;
+}) {
+  const items = changesSince(call, state);
+  if (items.length === 0) {
+    return <>{fill(t.callChanged, { ours, theirs: call.version })}</>;
+  }
+  return (
+    <div className="gm-stack-sm">
+      <span>{fill(t.callChangedItems, { ours, theirs: call.version })}</span>
+      <ul className="gm-plain-list">
+        {items.map((item) => (
+          <li key={`${item.how}-${item.number}`}>
+            {fill(t.callItemChange[item.how], {
+              number: item.number,
+              text:
+                item.text.length > 90
+                  ? `${item.text.slice(0, 89)}…`
+                  : item.text,
+            })}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** A refresh that runs, one that didn't finish, and a call that changed since the rows were matched. */
 function Waiting({ ctx }: { ctx: ScreenContext }) {
   const { state, call } = ctx;
@@ -814,10 +854,7 @@ function Waiting({ ctx }: { ctx: ScreenContext }) {
           title={t.callChangedTitle}
           action={again(t.callMatchAgain)}
         >
-          {fill(t.callChanged, {
-            ours: state.callVersion,
-            theirs: call.version,
-          })}
+          <CallChanges ours={state.callVersion} call={call} state={state} />
         </Callout>
       )}
       {refreshing === "NONE" && changed && sent && (

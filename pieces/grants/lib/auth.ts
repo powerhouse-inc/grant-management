@@ -36,11 +36,24 @@ const isWebAddress = (value: string) => {
   }
 };
 
+/**
+ * The key the workflow seed stores until a person pastes a real one. The
+ * check refuses it, so the connection shows what is missing before a job
+ * fails on it. `scripts/lib/seed-workflows.mjs` stores the same text.
+ */
+export const PLACEHOLDER_MODEL_KEY = "local-open-mode";
+
+/** What the check says while the model key is missing or still the seed's placeholder. */
+export const MODEL_KEY_MISSING =
+  "Paste your OpenRouter API key into “OpenRouter API key”. The AI jobs can't run without it.";
+
 const isPrice = (value: number | null | undefined) =>
   value == null || (Number.isFinite(value) && value >= 0);
 
 /** Why the connection can't be used, or null when it can. */
 export function problemWith(connection: GrantsConnection): string | null {
+  const key = connection.modelKey.trim();
+  if (key === "" || key === PLACEHOLDER_MODEL_KEY) return MODEL_KEY_MISSING;
   if (!isWebAddress(connection.modelEndpoint)) {
     return "The model endpoint must be a web address that starts with http or https.";
   }

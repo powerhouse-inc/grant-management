@@ -5,13 +5,15 @@
 import { deadline } from "../../kit/rules/index.js";
 import type { RuleCutOff } from "../../kit/rules/index.js";
 import type { DeadlineInfo } from "../../ui/components.js";
-import { formatDay } from "../dates.js";
+import { formatDay, viewerZone } from "../dates.js";
 
+/** `ourZone` is where the viewer is, unless a caller names another zone. */
 export function deadlineInfo(
   cutOff: RuleCutOff | null | undefined,
   now: string,
+  ourZone: string = viewerZone(),
 ): DeadlineInfo {
-  const due = deadline(cutOff, { now });
+  const due = deadline(cutOff, { now, ourZone });
   if (due.kind === "NONE") return { kind: "no_deadline" };
   if (!due.timeGiven) {
     return {

@@ -804,6 +804,41 @@ describe("askModel, step 6: quotes", () => {
     });
     expect(asked.ok && asked.missed).toHaveLength(3);
   });
+
+  it("numbers the pages of a file sent from a later page as in the file, and checks quotes by those numbers", async () => {
+    const w = base().reply({
+      items: [
+        { text: "kept", key: "file:f1", page: 42, words: "PAGE FORTY-TWO" },
+        { text: "too early", key: "file:f1", page: 1, words: "PAGE FORTY-ONE" },
+        { text: "wrong", key: "file:f1", page: 41, words: "PAGE FORTY-TWO" },
+      ],
+    });
+    const asked = await askModel(
+      w.ports,
+      ask({
+        purpose: "READ_CALL",
+        material: [
+          {
+            kind: "CALL_FILE",
+            callId: "call",
+            fileId: "f1",
+            name: "Contract",
+            firstPage: 41,
+            pages: ["PAGE FORTY-ONE", "PAGE FORTY-TWO"],
+          },
+        ],
+      }),
+    );
+    const pages = [
+      ...w.sent[0].user.matchAll(/<<DATA \w+ key=\S+ page=(\d+) /g),
+    ].map((match) => match[1]);
+    expect(pages).toEqual(["41", "42"]);
+    expect(asked).toMatchObject({
+      ok: true,
+      answer: { items: [{ text: "kept" }] },
+      notOnPage: 2,
+    });
+  });
 });
 
 describe("askModel, step 7: the cost and the log", () => {

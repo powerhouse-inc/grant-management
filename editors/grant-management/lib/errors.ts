@@ -57,10 +57,16 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
   [{ name: "HeldByPerson" }, /A job can't change (that|it)\.$/],
   [{ name: "NoSource" }, /needs a source\.$/],
   [{ name: "ReasonRequired" }, /^(Give the reason for the decision|Say why )/],
-  [{ name: "ReadingNotChecked" }, /^Before a go, a person must confirm our reading/],
+  [
+    { name: "ReadingNotChecked" },
+    /^Before a go, a person must confirm our reading/,
+  ],
   [{ name: "NoBrief" }, /^Write the brief before confirming it/],
   [{ name: "BriefNotConfirmed" }, /^A person must confirm the brief before/],
-  [{ name: "NotPartner" }, /^Only a partner's application holds items asked by the lead/],
+  [
+    { name: "NotPartner" },
+    /^Only a partner's application holds items asked by the lead/,
+  ],
   [
     { name: "ItemNotFound" },
     /^No (extra item|condition, required item or criterion) has id /,
@@ -87,7 +93,10 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
     { name: "WrongPackagePurpose" },
     /^Record (a submission|the answer) with a package that was built/,
   ],
-  [{ name: "PackageOutdated" }, /^The application changed after this package was built/],
+  [
+    { name: "PackageOutdated" },
+    /^The application changed after this package was built/,
+  ],
   [{ name: "FindingNotFound" }, /^No finding has id /],
   [{ name: "BlockerStaysOpen" }, /^A blocking finding closes only when/],
   [{ name: "NotChecked" }, /^Run the checks again before building/],
@@ -96,9 +105,15 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
     { name: "RowsNotConfirmed" },
     /^Every (mandatory row|row the funder's open requests name) must be confirmed/,
   ],
-  [{ name: "AlreadyAnswered" }, /^A request from the funder is recorded, so the submission stands/],
+  [
+    { name: "AlreadyAnswered" },
+    /^A request from the funder is recorded, so the submission stands/,
+  ],
   [{ name: "NothingAsked" }, /^Name at least one row that answers the request/],
-  [{ name: "DueBeforeReceived" }, /^A request can't be due before it was received/],
+  [
+    { name: "DueBeforeReceived" },
+    /^A request can't be due before it was received/,
+  ],
   [{ name: "RequestNotFound" }, /^No request has id /],
   [{ name: "RequestAnswered" }, /^The request is already answered/],
   [{ name: "AlreadyRejected" }, /^A person rejected the proposed result/],
@@ -111,13 +126,25 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
     /^(Give the file's link or a copy of it|The call has no file with a link|Add a file before asking for it to be read|There is no file to record text for)/,
   ],
   [{ name: "FileNotFound" }, /^No file of the call has id /],
-  [{ name: "NoFileToRead" }, /^Add a file of the call before asking for a reading/],
-  [{ name: "NotAsked" }, /^This request was answered or replaced, so there is nothing to read/],
+  [
+    { name: "NoFileToRead" },
+    /^Add a file of the call before asking for a reading/,
+  ],
+  [
+    { name: "NotAsked" },
+    /^This request was answered or replaced, so there is nothing to read/,
+  ],
   [{ name: "ReadingTaken" }, /^Another run already reads this request/],
-  [{ name: "DuplicateNumber" }, /( is already numbered |^Two .+ are numbered )/],
+  [
+    { name: "DuplicateNumber" },
+    /( is already numbered |^Two .+ are numbered )/,
+  ],
   [{ name: "MissingWords" }, /quotes no words of the call/],
   [{ name: "TooMany" }, /^A call keeps at most \S+ past awards/],
-  [{ name: "ConfirmedFactDiffers" }, /^A person confirmed .+\. Remove that fact before/],
+  [
+    { name: "ConfirmedFactDiffers" },
+    /^A person confirmed .+\. Remove that fact before/,
+  ],
   [{ name: "FactNotFound" }, /^No fact has id /],
   [{ name: "AwardNotFound" }, /^No award has id /],
   [{ name: "SignerNotFound" }, /^No signer has id /],
@@ -177,8 +204,7 @@ function sentenceOf(
   if (name === "NoSigner") return strings.errors.signInRequired;
   if (name === "NotAllowed") {
     if (context.signedIn === false) return strings.errors.signInRequired;
-    const listedOnly =
-      recognised.listedOnly ?? /people list/i.test(message);
+    const listedOnly = recognised.listedOnly ?? /people list/i.test(message);
     return listedOnly
       ? strings.errors.listedPersonOnly
       : strings.errors.deciderOnly;

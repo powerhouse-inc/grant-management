@@ -89,8 +89,7 @@ export function rejectedActions(
 /** How far a document has come: the sum of its scopes' revisions. */
 function progress(document: PHDocument): number {
   const revisions = document.header.revision as
-    | Record<string, number | undefined>
-    | undefined;
+    Record<string, number | undefined> | undefined;
   return Object.values(revisions ?? {}).reduce<number>(
     (sum, n) => sum + (n ?? 0),
     0,

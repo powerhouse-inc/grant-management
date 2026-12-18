@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { strings } from "../../../ui/strings.js";
 import {
   changedSince,
   changesSinceCheck,
   callHistory,
   dateLabel,
+  dateWhen,
   recordedSince,
   whatChanged,
 } from "../changes.js";
@@ -249,5 +251,36 @@ describe("changesSinceCheck", () => {
     const other = { ...shown, version: 5 };
     const { found } = changesSinceCheck({ shown: other, fresh, checked });
     expect(found[0]?.before).toBeNull();
+  });
+});
+
+describe("dateWhen", () => {
+  const timed = (timeZone: string) => ({
+    at: "2027-04-01T12:00:00.000Z",
+    timeKnown: true,
+    timeZone,
+  });
+  const now = "2026-12-17T09:00:00.000Z";
+
+  it("gives the funder's time and ours when the zones differ", () => {
+    expect(dateWhen(timed("Europe/Ljubljana"), now, "Europe/Lisbon")).toBe(
+      "1 Apr 2027, 14:00 (Europe/Ljubljana) · 1 Apr 2027, 13:00 (Europe/Lisbon)",
+    );
+  });
+
+  it("gives the time once when we are in the funder's zone", () => {
+    expect(dateWhen(timed("Europe/Ljubljana"), now, "Europe/Ljubljana")).toBe(
+      "1 Apr 2027, 14:00 (Europe/Ljubljana)",
+    );
+  });
+
+  it("gives a day without a time in the funder's zone", () => {
+    expect(
+      dateWhen(
+        { at: "2027-04-01T00:00:00.000Z", timeKnown: false, timeZone: "UTC" },
+        now,
+        "Europe/Lisbon",
+      ),
+    ).toBe(`1 Apr 2027 (UTC) · ${strings.common.timeNotGiven}`);
   });
 });

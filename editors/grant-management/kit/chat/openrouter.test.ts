@@ -8,9 +8,15 @@ const PAGE = "https://bd.quillfeather.example";
 function stubFetch(status: number | "unreachable" = 200) {
   const requests: { url: string; headers: Headers; init?: RequestInit }[] = [];
   const fetchImpl: typeof fetch = (input, init) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
     requests.push({ url, headers: new Headers(init?.headers), init });
-    if (status === "unreachable") return Promise.reject(new TypeError("Failed to fetch"));
+    if (status === "unreachable")
+      return Promise.reject(new TypeError("Failed to fetch"));
     return Promise.resolve(new Response("{}", { status }));
   };
   return { fetchImpl, requests };
@@ -18,14 +24,20 @@ function stubFetch(status: number | "unreachable" = 200) {
 
 describe("openRouterConnection: the chat talks to OpenRouter with the person's key", () => {
   it("names OpenRouter's API and the chosen model", () => {
-    const connection = openRouterConnection({ key: KEY, model: "openai/gpt-5.2" }, { page: PAGE });
+    const connection = openRouterConnection(
+      { key: KEY, model: "openai/gpt-5.2" },
+      { page: PAGE },
+    );
     expect(connection.baseUrl).toBe("https://openrouter.ai/api/v1");
     expect(connection.model).toBe("openai/gpt-5.2");
   });
 
   it("adds the key, the page and the app's name to each request, keeping the chat's own headers", async () => {
     const { fetchImpl, requests } = stubFetch();
-    const connection = openRouterConnection({ key: KEY, model: "openai/gpt-5.2" }, { page: PAGE, fetch: fetchImpl });
+    const connection = openRouterConnection(
+      { key: KEY, model: "openai/gpt-5.2" },
+      { page: PAGE, fetch: fetchImpl },
+    );
     await connection.fetch?.("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -42,10 +54,20 @@ describe("openRouterConnection: the chat talks to OpenRouter with the person's k
 
   it("sends the key nowhere but OpenRouter", async () => {
     const { fetchImpl, requests } = stubFetch();
-    const connection = openRouterConnection({ key: KEY, model: "openai/gpt-5.2" }, { page: PAGE, fetch: fetchImpl });
-    await connection.fetch?.("https://openrouter.ai.example.net/api/v1/chat/completions", {});
-    await connection.fetch?.(new URL("https://switchboard.example.org/graphql"));
-    expect(requests.map((request) => request.headers.get("authorization"))).toEqual([null, null]);
+    const connection = openRouterConnection(
+      { key: KEY, model: "openai/gpt-5.2" },
+      { page: PAGE, fetch: fetchImpl },
+    );
+    await connection.fetch?.(
+      "https://openrouter.ai.example.net/api/v1/chat/completions",
+      {},
+    );
+    await connection.fetch?.(
+      new URL("https://switchboard.example.org/graphql"),
+    );
+    expect(
+      requests.map((request) => request.headers.get("authorization")),
+    ).toEqual([null, null]);
   });
 });
 
@@ -60,17 +82,29 @@ describe("testOpenRouterKey: a key is tested before it is kept, spending nothing
   });
 
   it("says OpenRouter refused a key it does not accept", async () => {
-    expect(await testOpenRouterKey(KEY, { fetch: stubFetch(401).fetchImpl })).toBe("refused");
+    expect(
+      await testOpenRouterKey(KEY, { fetch: stubFetch(401).fetchImpl }),
+    ).toBe("refused");
   });
 
   it("says OpenRouter could not be reached when the request fails", async () => {
-    expect(await testOpenRouterKey(KEY, { fetch: stubFetch("unreachable").fetchImpl })).toBe("unreachable");
+    expect(
+      await testOpenRouterKey(KEY, {
+        fetch: stubFetch("unreachable").fetchImpl,
+      }),
+    ).toBe("unreachable");
   });
 
   it("accepts nothing OpenRouter did not answer for: a refusal stays one, a fault cannot vouch", async () => {
-    expect(await testOpenRouterKey(KEY, { fetch: stubFetch(403).fetchImpl })).toBe("refused");
-    expect(await testOpenRouterKey(KEY, { fetch: stubFetch(503).fetchImpl })).toBe("unreachable");
-    expect(await testOpenRouterKey(KEY, { fetch: stubFetch(429).fetchImpl })).toBe("unreachable");
+    expect(
+      await testOpenRouterKey(KEY, { fetch: stubFetch(403).fetchImpl }),
+    ).toBe("refused");
+    expect(
+      await testOpenRouterKey(KEY, { fetch: stubFetch(503).fetchImpl }),
+    ).toBe("unreachable");
+    expect(
+      await testOpenRouterKey(KEY, { fetch: stubFetch(429).fetchImpl }),
+    ).toBe("unreachable");
   });
 });
 
@@ -83,9 +117,19 @@ describe("the browser's own fetch, when none is given", () => {
     const { fetchImpl, requests } = stubFetch(200);
     vi.stubGlobal("fetch", fetchImpl);
     expect(await testOpenRouterKey(KEY)).toBe("accepted");
-    const connection = openRouterConnection({ key: KEY, model: "openai/gpt-5.2" }, { page: PAGE });
-    await connection.fetch?.(new Request("https://openrouter.ai/api/v1/models"));
-    expect(requests.map((request) => [request.url, request.headers.get("authorization")])).toEqual([
+    const connection = openRouterConnection(
+      { key: KEY, model: "openai/gpt-5.2" },
+      { page: PAGE },
+    );
+    await connection.fetch?.(
+      new Request("https://openrouter.ai/api/v1/models"),
+    );
+    expect(
+      requests.map((request) => [
+        request.url,
+        request.headers.get("authorization"),
+      ]),
+    ).toEqual([
       ["https://openrouter.ai/api/v1/key", `Bearer ${KEY}`],
       ["https://openrouter.ai/api/v1/models", `Bearer ${KEY}`],
     ]);

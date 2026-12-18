@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
+import { arrangeNow, workGroups } from "../arrange.js";
+import { leadsTo, type LeadsContext } from "../leads-to.js";
 import {
   daysText,
   describeNow,
+  readingFailedText,
   watchText,
   whoText,
   type NowWordsContext,
 } from "../wording.js";
 import { ALL_KINDS, item } from "./item.js";
+
+const leadsContext: LeadsContext = {
+  application: () => undefined,
+  companyOfEvidence: () => null,
+};
 
 const DECIDER = "0x1111111111111111111111111111111111111111";
 
@@ -332,5 +340,50 @@ describe("watchText", () => {
     ).toBe(
       "2 grant workflows run version 0.0.1 of the jobs, not this server's 0.0.2, so fixes in 0.0.2 don't reach them. An admin publishes them again: restart the server with the workflow publisher set, or run the seed.",
     );
+  });
+});
+
+describe("a call's reading that failed", () => {
+  it("says why in plain words and opens the call", () => {
+    const failed = item("READING_FAILED", {
+      what: "BAD_ANSWER",
+      callId: "call-1",
+      documentId: "call-1",
+      title: "Zeleni Pristan 2027",
+    });
+    const words = describeNow(failed, context);
+    expect(words).toMatchObject({
+      label: "Reading failed",
+      title: "Zeleni Pristan 2027",
+      action: "Open call",
+      byModel: false,
+    });
+    expect(words.text).toContain("cut short");
+    expect(words.text).not.toContain("BAD_ANSWER");
+    expect(leadsTo(failed, leadsContext)).toEqual({
+      screen: "call",
+      callId: "call-1",
+      applicationId: null,
+    });
+  });
+
+  it("still says what to do for a reason it doesn't know", () => {
+    for (const what of [null, "SOMETHING_NEW"]) {
+      expect(describeNow(item("READING_FAILED", { what }), context).text).toBe(
+        readingFailedText(null),
+      );
+    }
+    expect(readingFailedText("NO_ITEMS")).toContain("by hand");
+  });
+
+  it("counts among the requests to try again, and can be the one thing first", () => {
+    const failed = item("READING_FAILED", { callId: "call-1" });
+    const layout = arrangeNow([failed]);
+    expect(layout.first).toBe(failed);
+    const later = arrangeNow([
+      item("QUESTION", { applicationId: "a" }),
+      failed,
+    ]);
+    expect(workGroups(later).retries).toEqual([failed]);
   });
 });

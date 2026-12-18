@@ -23,6 +23,7 @@ export const NOW_KINDS = [
   "ERASURE_NEEDED",
   "CONTRACT_DATE_NEEDED",
   "REVIEW_STOPPED",
+  "READING_FAILED",
   "SUGGESTION",
   "SOURCE_FAILED",
   "WATCH_NOT_RUN",
@@ -153,6 +154,10 @@ export type NowCall = {
   fits?: { companyId: string; score: number }[];
   readAskedAt?: string | null;
   fetchAskedAt?: string | null;
+  /** NOT_READ, READ or FAILED. */
+  reading?: string | null;
+  /** The reading job's code for why the last reading failed, such as BAD_ANSWER. */
+  readingProblem?: string | null;
 };
 
 export type NowCompany = { id: string; factsAskedAt?: string | null };
@@ -468,6 +473,14 @@ export function needsPerson(input: NowInput): NowItem[] {
     });
   }
 
+  // A failed reading matters while an application still works on the call.
+  const callsInUse = new Set(
+    input.applications
+      .filter((application) => OPEN_STAGES.includes(application.stage))
+      .flatMap((application) =>
+        application.callId == null ? [] : [application.callId],
+      ),
+  );
   for (const call of input.calls) {
     const about = {
       documentId: call.id,
@@ -475,6 +488,17 @@ export function needsPerson(input: NowInput): NowItem[] {
       callId: call.id,
       title: call.title ?? null,
     };
+    // Once a new reading is asked for, a late one shows as not finished instead.
+    if (
+      call.reading === "FAILED" &&
+      call.readAskedAt == null &&
+      callsInUse.has(call.id)
+    ) {
+      add("READING_FAILED", call.id, [], {
+        ...about,
+        what: call.readingProblem ?? null,
+      });
+    }
     addLate("READING", call.readAskedAt, call.id, about);
     addLate("FETCH", call.fetchAskedAt, call.id, about);
   }

@@ -37,7 +37,9 @@ const norm = (name: string) => name.trim().toLowerCase();
 export function planDriveSetup(nodes: readonly NodeLike[]): DrivePlan {
   const topFolders = new Set(
     nodes
-      .filter((n) => n.kind.toLowerCase() === "folder" && n.parentFolder == null)
+      .filter(
+        (n) => n.kind.toLowerCase() === "folder" && n.parentFolder == null,
+      )
       .map((n) => norm(n.name)),
   );
   const types = new Set(

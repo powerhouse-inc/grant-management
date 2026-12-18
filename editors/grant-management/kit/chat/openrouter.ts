@@ -10,7 +10,8 @@ import type { BrowserKey } from "./browser-key.js";
 export const OPENROUTER_API = "https://openrouter.ai/api/v1";
 
 /** The browser's fetch, looked up when called. */
-const browserFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
+const browserFetch: typeof fetch = (input, init) =>
+  globalThis.fetch(input, init);
 
 /** Whether a request goes to OpenRouter, the one place the key may go. */
 function toOpenRouter(input: RequestInfo | URL) {

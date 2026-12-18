@@ -2,6 +2,7 @@ import {
   BookOpenText,
   CalendarClock,
   Download,
+  Eye,
   ExternalLink,
   FilePlus,
   FileText,
@@ -11,11 +12,10 @@ import {
   TriangleAlert,
   UserCheck,
 } from "lucide-react";
-import { dateLabel } from "../../lib/call/changes.js";
+import { dateWhen } from "../../lib/call/changes.js";
 import type { PageRef } from "../../lib/call/judgements.js";
 import { fill, ourDay } from "../../lib/call/text.js";
 import type { CallDate, CallState } from "../../lib/call/types.js";
-import { deadlineInfo } from "../../lib/calls/deadline-info.js";
 import { Button, Panel } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { Refused } from "./shared.js";
@@ -28,23 +28,6 @@ const DATE_KINDS: Record<CallDate["kind"], string> = {
   CUT_OFF: text.dateCutOff,
   RESULT: text.dateResult,
 };
-
-/** A date as the funder gives it and as it falls for us. */
-function whenOf(date: CallDate, now: string): string {
-  const info = deadlineInfo(date, { now });
-  if (info === null) return dateLabel(date);
-  if (info.kind === "dated") {
-    return fill(text.dateWhenTimed, {
-      funder: info.funderTime ?? "",
-      ours: info.ourTime ?? "",
-    });
-  }
-  return fill(text.dateWhenDayOnly, {
-    day: info.dateOnly ?? "",
-    zone: info.funderZone ?? "",
-    noTime: strings.common.timeNotGiven,
-  });
-}
 
 /**
  * The call's dates and the files it was read from. A person adds or
@@ -66,6 +49,7 @@ export function DatesAndFilesPanel({
   writeOff,
   onAddFile,
   onDownloadCopy,
+  onViewCopy,
 }: {
   call: CallState;
   callId: string;
@@ -85,6 +69,8 @@ export function DatesAndFilesPanel({
   onAddFile: () => void;
   /** Saves the copy of an uploaded file the server keeps. */
   onDownloadCopy: (file: CallState["files"][number]) => void;
+  /** Shows the kept copy inside the app. */
+  onViewCopy: (file: CallState["files"][number]) => void;
 }) {
   const dates = call.dates.toSorted((a, b) => a.at.localeCompare(b.at));
   const canFetch = call.files.some((file) => file.url);
@@ -122,7 +108,7 @@ export function DatesAndFilesPanel({
                 <div className="gm-between">
                   <div>
                     <strong>{DATE_KINDS[date.kind]}</strong>
-                    <div>{whenOf(date, now)}</div>
+                    <div>{dateWhen(date, now)}</div>
                     {date.source?.words && (
                       <p className="gm-note gm-call-break">
                         {fill(text.dateQuoted, { words: date.source.words })}
@@ -243,6 +229,18 @@ export function DatesAndFilesPanel({
                       >
                         <BookOpenText size={15} aria-hidden />
                         {text.readFile}
+                      </Button>
+                    )}
+                    {file.copy && (
+                      <Button
+                        kind="quiet"
+                        aria-label={fill(strings.filePreview.viewNamed, {
+                          name: file.name,
+                        })}
+                        onClick={() => onViewCopy(file)}
+                      >
+                        <Eye size={15} aria-hidden />
+                        {strings.filePreview.view}
                       </Button>
                     )}
                     {file.copy && (

@@ -20,11 +20,14 @@ import type { ReadSettings } from "../../editors/grant-management/kit/rules/may-
 import { GrantsFiles } from "../../processors/grants-files/processor.js";
 import { GrantsIndex } from "../../processors/grants-index/processor.js";
 import {
+  connectionNeeds,
+  type FoundConnection,
   type FoundWorkflow,
   missingWorkflows,
   outdatedWorkflows,
+  WORKFLOWS,
 } from "../../pieces/grants/lib/workflows.js";
-import type { GrantsHost, HostDocument } from "./host.js";
+import type { GrantsHost, HostDocument, JobsSummary } from "./host.js";
 import {
   callRows,
   pageRow,
@@ -36,12 +39,20 @@ import {
 
 const DRIVE_TYPE = "powerhouse/document-drive";
 const WORKFLOW_TYPE = "powerhouse/workflow";
+const CONNECTION_TYPE = "powerhouse/connection";
 /** How long one look at the workflows serves, so Now's polling stays cheap. */
 const JOBS_FRESH_MS = 30_000;
 const PACKAGE_NAME = "@powerhousedao/grant-management";
 
 type OutdatedJobs = { version: string; names: string[]; pinned: string[] };
-type JobsLook = { missing: string[]; outdated: OutdatedJobs | null };
+type JobsLook = {
+  known: boolean;
+  missing: string[];
+  outdated: OutdatedJobs | null;
+  studios: JobsSummary["studios"];
+  needs: JobsSummary["needs"];
+};
+const STUDIO_EDITOR = "workflow-studio";
 
 const jobsSeen = new WeakMap<
   Subgraph,
@@ -80,6 +91,44 @@ export function ownVersion(): Promise<string | null> {
   return ownVersionRead;
 }
 
+/** The Workflow Studio drives on the server, found by their preferred editor. */
+async function studiosOf(subgraph: Subgraph): Promise<JobsSummary["studios"]> {
+  const studios: JobsSummary["studios"] = [];
+  let page = await subgraph.readClient.find({ type: DRIVE_TYPE });
+  for (;;) {
+    for (const drive of page.results) {
+      const header = drive.header as {
+        slug?: string | null;
+        name?: string;
+        meta?: { preferredEditor?: string | null } | null;
+      };
+      if (header.meta?.preferredEditor === STUDIO_EDITOR) {
+        studios.push({ slug: header.slug ?? null, name: header.name ?? "" });
+      }
+    }
+    if (page.next === undefined) break;
+    page = await page.next();
+  }
+  return studios;
+}
+
+/** Every connection document on the server, by what the top bar needs of it. */
+async function connectionsOf(subgraph: Subgraph): Promise<FoundConnection[]> {
+  const found: FoundConnection[] = [];
+  let page = await subgraph.readClient.find({ type: CONNECTION_TYPE });
+  for (;;) {
+    for (const document of page.results) {
+      const global =
+        (document.state as { global?: Omit<FoundConnection, "id"> }).global ??
+        {};
+      found.push({ ...global, id: document.header.id });
+    }
+    if (page.next === undefined) break;
+    page = await page.next();
+  }
+  return found;
+}
+
 /** The planned workflows the server has no switched-on copy of, and those on another piece version. */
 async function lookForJobs(subgraph: Subgraph): Promise<JobsLook> {
   const found: FoundWorkflow[] = [];
@@ -94,6 +143,12 @@ async function lookForJobs(subgraph: Subgraph): Promise<JobsLook> {
   const version = await ownVersion();
   const outdated = version === null ? null : outdatedWorkflows(found, version);
   return {
+    known: true,
+    studios: await studiosOf(subgraph).catch(() => []),
+    needs: connectionNeeds(
+      found,
+      await connectionsOf(subgraph).catch(() => []),
+    ),
     missing: missingWorkflows(found).map((plan) => plan.name),
     outdated:
       version !== null && outdated && outdated.names.length > 0
@@ -207,8 +262,11 @@ export function switchboardHost(
       seen = {
         at,
         look: lookForJobs(subgraph).catch(() => ({
+          known: false,
           missing: [],
           outdated: null,
+          studios: [],
+          needs: [],
         })),
       };
       jobsSeen.set(subgraph, seen);
@@ -220,6 +278,14 @@ export function switchboardHost(
     now,
     missingJobs: () => jobs().then((look) => look.missing),
     outdatedJobs: () => jobs().then((look) => look.outdated),
+    jobsSummary: () =>
+      jobs().then((look) => ({
+        known: look.known,
+        planned: WORKFLOWS.length,
+        running: look.known ? WORKFLOWS.length - look.missing.length : 0,
+        studios: look.studios,
+        needs: look.needs,
+      })),
     assertCanRead: async (identifier) => {
       const handle = await subgraph.assertCanRead(identifier, request);
       return subgraph.resolveCanonicalDocumentId(

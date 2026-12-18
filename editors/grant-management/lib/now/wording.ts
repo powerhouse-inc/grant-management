@@ -65,6 +65,14 @@ export function watchText(item: GrantsNowItem): string {
     : fill(words.watchLate, { at: formatDayTime(item.at) });
 }
 
+/** Why a call's reading failed, in plain words, by the reading job's code. */
+export function readingFailedText(what: string | null | undefined): string {
+  const known: Record<string, string> = strings.call.readingProblems;
+  return what != null && Object.hasOwn(known, what)
+    ? known[what]
+    : strings.call.readingProblemOther;
+}
+
 function requestText(item: GrantsNowItem): string {
   const words = strings.now.words;
   const known: Record<string, string> = words.notFinished;
@@ -209,6 +217,12 @@ export function describeNow(
         now.kinds.REVIEW_STOPPED,
         item.text,
         actions.openApplication,
+      );
+    case "READING_FAILED":
+      return plain(
+        now.kinds.READING_FAILED,
+        readingFailedText(item.what),
+        actions.openCall,
       );
     case "CONTRACT_DATE_NEEDED":
       return plain(

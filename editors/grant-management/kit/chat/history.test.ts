@@ -14,7 +14,8 @@ import {
 
 const MIRA = "0x1111111111111111111111111111111111111111";
 const STRANGER = "0x2222222222222222222222222222222222222222";
-const nameFor = (address: string) => (address === MIRA ? "Mira Lindqvist" : undefined);
+const nameFor = (address: string) =>
+  address === MIRA ? "Mira Lindqvist" : undefined;
 
 function record(over: Partial<RecordFacts>): RecordFacts {
   return {
@@ -28,11 +29,22 @@ function record(over: Partial<RecordFacts>): RecordFacts {
   };
 }
 
-function op(index: number, type: string, input: unknown, over: Partial<OperationLike> = {}): OperationLike {
+function op(
+  index: number,
+  type: string,
+  input: unknown,
+  over: Partial<OperationLike> = {},
+): OperationLike {
   return {
     index,
     timestampUtcMs: `2026-11-1${index}T10:00:00.000Z`,
-    action: { type, input, context: { signer: { user: { address: MIRA }, app: { name: "Grant Management" } } } },
+    action: {
+      type,
+      input,
+      context: {
+        signer: { user: { address: MIRA }, app: { name: "Grant Management" } },
+      },
+    },
     ...over,
   };
 }
@@ -68,17 +80,23 @@ describe("isoTime and parseSince", () => {
     expect(parseSince(null)).toEqual({ ms: undefined });
     expect(parseSince("2026-11-16")).toEqual({ ms: Date.parse("2026-11-16") });
     expect(parseSince("last week")).toEqual({
-      problem: 'since must be an ISO date such as 2026-11-18, or a date-time; got "last week"',
+      problem:
+        'since must be an ISO date such as 2026-11-18, or a date-time; got "last week"',
     });
     expect(parseSince(17)).toEqual({
-      problem: "since must be an ISO date such as 2026-11-18, or a date-time; got 17",
+      problem:
+        "since must be an ISO date such as 2026-11-18, or a date-time; got 17",
     });
   });
 });
 
 describe("recentChanges: what was added or changed", () => {
   const records = [
-    record({ documentId: "app-old", title: "Old application", lastChangedAt: "2026-11-03T08:00:00.000Z" }),
+    record({
+      documentId: "app-old",
+      title: "Old application",
+      lastChangedAt: "2026-11-03T08:00:00.000Z",
+    }),
     record({
       documentId: "call-1",
       documentType: "grant-management/call",
@@ -86,14 +104,27 @@ describe("recentChanges: what was added or changed", () => {
       createdAt: "2026-11-17T08:00:00.000Z",
       lastChangedAt: "2026-11-18T08:00:00.000Z",
     }),
-    record({ documentId: "app-2", title: "Northlight pilot", lastChangedAt: "2026-11-16T12:00:00.000Z" }),
-    record({ documentId: "app-3", title: "Alder pilot", lastChangedAt: "2026-11-16T12:00:00.000Z" }),
+    record({
+      documentId: "app-2",
+      title: "Northlight pilot",
+      lastChangedAt: "2026-11-16T12:00:00.000Z",
+    }),
+    record({
+      documentId: "app-3",
+      title: "Alder pilot",
+      lastChangedAt: "2026-11-16T12:00:00.000Z",
+    }),
   ];
 
   it("lists the most recently changed first, a tie by title, in the team's words", () => {
     const out = recentChanges(records, { limit: 10 });
     expect(out.matching).toBe(4);
-    expect(out.records.map((r) => r.documentId)).toEqual(["call-1", "app-3", "app-2", "app-old"]);
+    expect(out.records.map((r) => r.documentId)).toEqual([
+      "call-1",
+      "app-3",
+      "app-2",
+      "app-old",
+    ]);
     expect(out.records[0]).toEqual({
       documentId: "call-1",
       kind: "call",
@@ -106,7 +137,10 @@ describe("recentChanges: what was added or changed", () => {
   });
 
   it("keeps what was added or changed since a time, and marks what was added", () => {
-    const out = recentChanges(records, { sinceMs: Date.parse("2026-11-16"), limit: 10 });
+    const out = recentChanges(records, {
+      sinceMs: Date.parse("2026-11-16"),
+      limit: 10,
+    });
     expect(out.since).toBe("2026-11-16T00:00:00.000Z");
     expect(out.records.map((r) => [r.documentId, r.addedSince])).toEqual([
       ["call-1", true],
@@ -116,7 +150,10 @@ describe("recentChanges: what was added or changed", () => {
   });
 
   it("narrows to one type and stops at the limit, saying how many matched", () => {
-    const out = recentChanges(records, { documentType: "grant-management/application", limit: 1 });
+    const out = recentChanges(records, {
+      documentType: "grant-management/application",
+      limit: 1,
+    });
     expect(out.matching).toBe(3);
     expect(out.records.map((r) => r.documentId)).toEqual(["app-3"]);
   });
@@ -125,7 +162,9 @@ describe("recentChanges: what was added or changed", () => {
 describe("trimDetails: a change's details, short enough to read", () => {
   it("cuts long text and says how much was left out", () => {
     const long = "x".repeat(MAX_DETAIL_CHARS + 5);
-    expect(trimDetails(long)).toBe(`${"x".repeat(MAX_DETAIL_CHARS)}… (5 more characters)`);
+    expect(trimDetails(long)).toBe(
+      `${"x".repeat(MAX_DETAIL_CHARS)}… (5 more characters)`,
+    );
     expect(trimDetails("short")).toBe("short");
   });
 
@@ -135,18 +174,27 @@ describe("trimDetails: a change's details, short enough to read", () => {
     expect(trimmed).toHaveLength(MAX_DETAIL_ITEMS + 1);
     expect(trimmed.at(-1)).toBe("… 3 more");
     expect(trimDetails(["a", "b"])).toEqual(["a", "b"]);
-    expect(trimDetails({ a: { b: { c: { d: { e: 1 } } } } })).toEqual({ a: { b: { c: { d: "…" } } } });
+    expect(trimDetails({ a: { b: { c: { d: { e: 1 } } } } })).toEqual({
+      a: { b: { c: { d: "…" } } },
+    });
   });
 
   it("keeps numbers, booleans and null as they are", () => {
-    expect(trimDetails({ n: 1, b: true, z: null })).toEqual({ n: 1, b: true, z: null });
+    expect(trimDetails({ n: 1, b: true, z: null })).toEqual({
+      n: 1,
+      b: true,
+      z: null,
+    });
   });
 });
 
 describe("historyRows: who changed a record, and how", () => {
   it("gives the newest change first, with the team member's name and the app", () => {
     const rows = historyRows(
-      [op(1, "SET_NAME", { name: "Green Workshop" }), op(2, "SET_BRIEF", { name: "Workshop upgrade" })],
+      [
+        op(1, "SET_NAME", { name: "Green Workshop" }),
+        op(2, "SET_BRIEF", { name: "Workshop upgrade" }),
+      ],
       nameFor,
     );
     expect(rows).toEqual([
@@ -172,7 +220,18 @@ describe("historyRows: who changed a record, and how", () => {
   it("gives no name for a signer off the people list, and nothing for an unsigned change", () => {
     const rows = historyRows(
       [
-        op(1, "SET_NAME", {}, { action: { type: "SET_NAME", input: {}, context: { signer: { user: { address: STRANGER } } } } }),
+        op(
+          1,
+          "SET_NAME",
+          {},
+          {
+            action: {
+              type: "SET_NAME",
+              input: {},
+              context: { signer: { user: { address: STRANGER } } },
+            },
+          },
+        ),
         op(2, "SET_NAME", {}, { action: { type: "SET_NAME", input: {} } }),
       ],
       nameFor,
@@ -192,6 +251,10 @@ describe("historyRows: who changed a record, and how", () => {
       ],
       nameFor,
     );
-    expect(rows.map((r) => r.refused)).toEqual([undefined, "insufficient permissions", "Only from CONSIDERING"]);
+    expect(rows.map((r) => r.refused)).toEqual([
+      undefined,
+      "insufficient permissions",
+      "Only from CONSIDERING",
+    ]);
   });
 });

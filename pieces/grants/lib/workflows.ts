@@ -430,6 +430,8 @@ export type FoundWorkflow = {
         pieceName?: string | null;
         actionName?: string | null;
         pieceVersion?: string | null;
+        connectionId?: string | null;
+        reactorConnectionId?: string | null;
       }[]
     | null;
   published?: {
@@ -437,6 +439,59 @@ export type FoundWorkflow = {
       { pieceName?: string | null; pieceVersion?: string | null }[] | null;
   } | null;
 };
+
+/** A connection document's state, as far as the top bar needs it. */
+export type FoundConnection = {
+  id: string;
+  name?: string | null;
+  status?: string | null;
+  lastError?: string | null;
+};
+
+/** A connection the grant workflows use whose check hasn't passed. */
+export type ConnectionNeed = {
+  name: string;
+  /** What the check said was wrong, or null when it was never checked. */
+  problem: string | null;
+};
+
+/**
+ * The connections the switched-on grant workflows use whose last check
+ * didn't pass, so the top bar can say what still has to be filled in. A
+ * connection is OK only once a check passed; the seed checks each one it
+ * makes, and the grants piece's check refuses the placeholder model key.
+ */
+export function connectionNeeds(
+  found: FoundWorkflow[],
+  connections: FoundConnection[],
+): ConnectionNeed[] {
+  const used = new Set(
+    found
+      .filter(
+        (each) =>
+          each.status === "ENABLED" &&
+          (each.steps ?? []).some((step) => step.pieceName === PIECES.grants),
+      )
+      .flatMap((each) =>
+        (each.steps ?? []).flatMap((step) =>
+          [step.connectionId, step.reactorConnectionId].filter(
+            (id): id is string => typeof id === "string" && id !== "",
+          ),
+        ),
+      ),
+  );
+  return connections
+    .filter((connection) => used.has(connection.id))
+    .filter((connection) => connection.status !== "OK")
+    .map((connection) => ({
+      name: connection.name?.trim() || connection.id,
+      problem:
+        connection.status === "ERROR"
+          ? connection.lastError?.trim() || null
+          : null,
+    }))
+    .toSorted((a, b) => a.name.localeCompare(b.name));
+}
 
 /** One workflow told apart by what starts it and which jobs it runs. */
 function signature(

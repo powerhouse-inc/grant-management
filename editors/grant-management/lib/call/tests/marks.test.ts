@@ -45,4 +45,30 @@ describe("details a person set", () => {
       ),
     ).toEqual([strings.call.fieldTitle, strings.call.fieldSummary]);
   });
+
+  it("doesn't count the link a call was added by as a correction", () => {
+    const page = "https://northwind.example/calls/open-tools-3";
+    const addedByLink = aCall({
+      url: page,
+      setByPerson: ["url"],
+      files: [{ ...aCall().files[0], id: "file-page", name: page, url: page }],
+    });
+    expect(personSetDetails(addedByLink)).toEqual([]);
+  });
+
+  it("still names the link when a person changed it to another page", () => {
+    const corrected = aCall({
+      url: "https://northwind.example/calls/open-tools-3/details",
+      setByPerson: ["url"],
+      files: [
+        {
+          ...aCall().files[0],
+          id: "file-page",
+          name: "page",
+          url: "https://northwind.example/calls/open-tools-3",
+        },
+      ],
+    });
+    expect(personSetDetails(corrected)).toEqual([strings.call.fieldLink]);
+  });
 });

@@ -44,9 +44,9 @@ describe("openingSpot: how a drive opens", () => {
   });
 
   it("comes back to where the person was, with the chat as they left it, when the address names no route", () => {
-    expect(
-      openingSpot(address(false, { screen: "now" }), SAVED),
-    ).toEqual(SAVED);
+    expect(openingSpot(address(false, { screen: "now" }), SAVED)).toEqual(
+      SAVED,
+    );
     expect(
       openingSpot(address(false, { screen: "now" }), {
         route: { screen: "application", applicationId: "app-1" },
@@ -60,10 +60,10 @@ describe("openingSpot: how a drive opens", () => {
 
   it("opens the route the address names, and still restores the chat", () => {
     expect(
-      openingSpot(
-        address(true, { screen: "company", companyId: "co-1" }),
-        { route: { screen: "settings" }, chat: "side" },
-      ),
+      openingSpot(address(true, { screen: "company", companyId: "co-1" }), {
+        route: { screen: "settings" },
+        chat: "side",
+      }),
     ).toEqual({
       route: { screen: "company", companyId: "co-1" },
       chat: "side",
@@ -72,8 +72,14 @@ describe("openingSpot: how a drive opens", () => {
 
   it("opens the address route with the chat closed for someone new to the drive", () => {
     expect(
-      openingSpot(address(true, { screen: "calls", show: "ruled-out" }), undefined),
-    ).toEqual({ route: { screen: "calls", show: "ruled-out" }, chat: "closed" });
+      openingSpot(
+        address(true, { screen: "calls", show: "ruled-out" }),
+        undefined,
+      ),
+    ).toEqual({
+      route: { screen: "calls", show: "ruled-out" },
+      chat: "closed",
+    });
     expect(openingSpot(address(false, { screen: "now" }), undefined)).toEqual({
       route: { screen: "now" },
       chat: "closed",
@@ -94,7 +100,11 @@ describe("parseSpot", () => {
     });
     expect(
       parseSpot(
-        JSON.stringify({ v: 1, query: { gm: "call", gmCall: "call-1", gmApp: "app-1" }, chat: "side" }),
+        JSON.stringify({
+          v: 1,
+          query: { gm: "call", gmCall: "call-1", gmApp: "app-1" },
+          chat: "side",
+        }),
       ),
     ).toEqual({
       route: { screen: "call", callId: "call-1", applicationId: "app-1" },

@@ -91,6 +91,7 @@ const REQUIREMENT_KINDS = Object.keys(requirementKinds) as ItemForm["kind"][];
 export function ItemDialog({
   held,
   startKind,
+  startFileId,
   files,
   lists,
   busy,
@@ -104,6 +105,8 @@ export function ItemDialog({
   held: HeldItem | null;
   /** The kind a new item starts as. */
   startKind: ItemKind;
+  /** The file a new item's words start from. The first file by default. */
+  startFileId?: string;
   files: readonly CallFile[];
   /** The call's items, to say a number is taken before sending. */
   lists: Pick<CallState, "conditions" | "requirements" | "criteria">;
@@ -114,7 +117,8 @@ export function ItemDialog({
   onCorrect: (input: ItemCorrection) => Promise<boolean>;
   onClose: () => void;
 }) {
-  const firstFileId = files.at(0)?.id ?? "";
+  const firstFileId =
+    files.find((file) => file.id === startFileId)?.id ?? files.at(0)?.id ?? "";
   const [form, setForm] = useState<ItemForm>(() =>
     itemFormOf(held?.kind ?? startKind, held?.item ?? null, firstFileId),
   );

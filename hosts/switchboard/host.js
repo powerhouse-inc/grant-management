@@ -61,9 +61,11 @@ export default {
         preferredEditor: "grant-management",
       },
       // Power BD is optional: its drive exists only where
-      // powerhouse.config.json installs the package (see SETUP.md).
+      // powerhouse.config.json installs the package (see SETUP.md). The slug
+      // is the one Power BD's drive has on a shared server, so a copy of that
+      // drive is used as it is instead of a second, empty one being made.
       ...(HAS_POWER_BD
-        ? [{ slug: "power-bd", name: "Power BD", preferredEditor: "power-bd" }]
+        ? [{ slug: "powerbd", name: "PowerBD", preferredEditor: "power-bd" }]
         : []),
     ],
   },

@@ -4,10 +4,11 @@ import type { DocumentOf } from "document-model";
 import type { GrantApplication } from "document-models/grant-application";
 import {
   Ban,
-  Bot,
   BookOpen,
+  Bot,
   ChevronRight,
   FileWarning,
+  Plus,
   Search,
 } from "lucide-react";
 import { amountText } from "../../lib/calls/amounts.js";
@@ -55,6 +56,8 @@ type CallsScreenProps = {
   /** False when the settings have suggestions turned off. */
   suggesting: boolean;
   onOpenCall: (callId: string, applicationId: string | null) => void;
+  /** Opens Add call: a call from its link or its files. */
+  onAddCall: () => void;
 };
 
 /**
@@ -73,6 +76,7 @@ export function CallsScreen({
   companyId,
   suggesting,
   onOpenCall,
+  onAddCall,
 }: CallsScreenProps) {
   const text = strings.calls;
   const searchId = useId();
@@ -249,17 +253,23 @@ export function CallsScreen({
 
   return (
     <div className="gm-stack gm-calls">
-      <div className="ds-title">
-        <h1 tabIndex={-1}>{text.title}</h1>
-        <p className="gm-note">
-          {view === "closed"
-            ? text.closedIntro
-            : view === "ruled-out"
-              ? text.ruledOutIntro
-              : suggesting
-                ? text.orderNote
-                : text.suggestionsOff}
-        </p>
+      <div className="gm-title-row">
+        <div className="ds-title">
+          <h1 tabIndex={-1}>{text.title}</h1>
+          <p className="gm-note">
+            {view === "closed"
+              ? text.closedIntro
+              : view === "ruled-out"
+                ? text.ruledOutIntro
+                : suggesting
+                  ? text.orderNote
+                  : text.suggestionsOff}
+          </p>
+        </div>
+        <Button kind="primary" onClick={onAddCall}>
+          <Plus size={16} aria-hidden />
+          {strings.shell.addCall}
+        </Button>
       </div>
 
       <div className="gm-call-filters">

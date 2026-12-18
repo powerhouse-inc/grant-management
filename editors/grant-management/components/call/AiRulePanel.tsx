@@ -220,9 +220,7 @@ export function AiRulePanel({
 
       {adoptable && (
         <Callout tone="amber" title={text.aiAdoptTitle}>
-          <p>
-            {fill(text.aiAdoptBody, { call: aiRules[ruling.call][0] })}
-          </p>
+          <p>{fill(text.aiAdoptBody, { call: aiRules[ruling.call][0] })}</p>
           {maySetRule.ok ? (
             <div className="gm-actions">
               <Button

@@ -1,12 +1,6 @@
 /** What a file is, as far as reading its text goes. `DOC` is an old Word file, which isn't read. */
 export type FileKind =
-  | "PDF"
-  | "DOCX"
-  | "XLSX"
-  | "HTML"
-  | "TEXT"
-  | "DOC"
-  | "UNKNOWN";
+  "PDF" | "DOCX" | "XLSX" | "HTML" | "TEXT" | "DOC" | "UNKNOWN";
 
 /**
  * The text of a file, page by page. A file that couldn't be read has no

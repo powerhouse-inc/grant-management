@@ -1493,3 +1493,171 @@ describe("grantsFilesFactoryBuilder", () => {
     await ports.wait(1);
   });
 });
+
+describe("GrantsFiles: the documents a call's page links to", () => {
+  const PAGE_URL = "https://northwind.example/calls/open-tools-3/";
+  const OTHER_HOST = "files.northwind-gov.example";
+  const FORM = `${PAGE_URL}files/form-1.docx`;
+  const PLAN = `${PAGE_URL}files/financial-plan.xlsx`;
+  const DECISION = `https://${OTHER_HOST}/open-tools-3/decision.pdf`;
+
+  /** An invented call page, with the site's own links around the call's. */
+  const pageHtml = (main: string) => `<!DOCTYPE html><html><body>
+    <header><a href="/">Home</a><a href="/annual-report.pdf">Report</a></header>
+    <nav><a href="/calls/">Calls</a></nav>
+    <main><h1>Open Tools, round 3</h1>${main}</main>
+    <footer><a href="/privacy.pdf">Privacy</a></footer>
+  </body></html>`;
+
+  const MAIN = `
+    <p>The <a href="files/form-1.docx">application form</a>
+    and the <a href="files/financial-plan.xlsx">financial plan</a>.</p>
+    <p><a href="${DECISION}">Decision on the call</a>
+    <img src="files/poster.png" alt="Poster"> <a href="/news/">News</a></p>`;
+
+  function linkedWorld() {
+    const world = createWorld();
+    world.hosts.set(OTHER_HOST, ["93.184.216.35"]);
+    const html = (url: string, body: string) =>
+      world.web.set(
+        url,
+        () =>
+          new Response(bytesOf(body), {
+            headers: { "content-type": "text/html; charset=utf-8" },
+          }),
+      );
+    html(PAGE_URL, pageHtml(MAIN));
+    world.pdf(FORM, "Form 1");
+    world.pdf(PLAN, "Budget sheet");
+    world.pdf(DECISION, "Funding rate 60%");
+    return { world, html };
+  }
+
+  function callAddedByLink(world: ReturnType<typeof createWorld>) {
+    let call = GrantCall.reducer(
+      newCall(),
+      GrantCall.actions.addCallFile({
+        id: "file-page",
+        name: PAGE_URL,
+        url: PAGE_URL,
+      }),
+    );
+    call = GrantCall.reducer(
+      call,
+      GrantCall.actions.requestReading({ at: NOW }),
+    );
+    world.calls.set(call.header.id, call);
+    return call;
+  }
+
+  const filesOf = (world: ReturnType<typeof createWorld>, callId: string) =>
+    world.calls.get(callId)?.state.global.files ?? [];
+
+  /** Delivers what the call holds now, from `from` on, as the host would. */
+  async function deliverFrom(
+    processor: GrantsFiles,
+    world: ReturnType<typeof createWorld>,
+    callId: string,
+    from: number,
+  ) {
+    await processor.onOperations(
+      delivery(world.calls.get(callId) as AnyDocument, from),
+    );
+  }
+
+  it("adds the documents the page links to as files of the call before it reports the page, then fetches them", async () => {
+    const { world } = linkedWorld();
+    const { processor, store } = await createProcessor(world);
+    const call = callAddedByLink(world);
+    const id = call.header.id;
+
+    await processor.onOperations(delivery(call));
+
+    const types = world.sent.map((each) => each.action.type);
+    expect(types).toEqual([
+      "ADD_CALL_FILE",
+      "ADD_CALL_FILE",
+      "ADD_CALL_FILE",
+      "SET_FILE_COPY",
+    ]);
+    // When the page's copy is reported, the reading still waits for the documents.
+    expect(
+      filesOf(world, id).map((file) => [file.name, file.url, file.copy]),
+    ).toEqual([
+      [PAGE_URL, PAGE_URL, expect.stringMatching(/^attachment:/)],
+      ["form-1.docx", FORM, null],
+      ["financial-plan.xlsx", PLAN, null],
+      ["decision.pdf", DECISION, null],
+    ]);
+
+    await deliverFrom(processor, world, id, 2);
+
+    expect(world.fetched).toEqual([PAGE_URL, FORM, PLAN, DECISION]);
+    expect(
+      filesOf(world, id).every((file) => file.copy !== null && file.pages),
+    ).toBe(true);
+    const pages = await pagesOf(store, id);
+    expect(pages.map((page) => page.text)).toContain("Funding rate 60%");
+    expect(processor.lastFailure).toBeNull();
+  });
+
+  it("adds no document twice when the page is fetched again, and takes up a new one", async () => {
+    const { world, html } = linkedWorld();
+    const { processor } = await createProcessor(world);
+    const call = callAddedByLink(world);
+    const id = call.header.id;
+    await processor.onOperations(delivery(call));
+    await deliverFrom(processor, world, id, 2);
+    const before = filesOf(world, id).length;
+
+    // The funder adds an annex to the page, and a person asks for the files again.
+    const ANNEX = `${PAGE_URL}files/annex.zip`;
+    html(PAGE_URL, pageHtml(`${MAIN}<a href="files/annex.zip">Annex</a>`));
+    world.pdf(ANNEX, "Annex");
+    const asked = GrantCall.reducer(
+      world.calls.get(id) as typeof call,
+      GrantCall.actions.requestFetch({ at: "2027-03-02T06:00:00.000Z" }),
+    );
+    world.calls.set(id, asked);
+    const request = delivery(asked).slice(-1);
+    await processor.onOperations(request);
+    await deliverFrom(processor, world, id, request[0].operation.index + 1);
+
+    const files = filesOf(world, id);
+    expect(files).toHaveLength(before + 1);
+    expect(files.filter((file) => file.url === ANNEX)).toHaveLength(1);
+    expect(files.at(-1)?.copy).not.toBeNull();
+  });
+
+  it("follows no links from a document, even one that turns out to be a page", async () => {
+    const { world, html } = linkedWorld();
+    html(
+      DECISION,
+      pageHtml(`<a href="https://${OTHER_HOST}/more.pdf">More</a>`),
+    );
+    const { processor } = await createProcessor(world);
+    const call = callAddedByLink(world);
+    await processor.onOperations(delivery(call));
+    await deliverFrom(processor, world, call.header.id, 2);
+
+    expect(filesOf(world, call.header.id)).toHaveLength(4);
+    expect(world.fetched).not.toContain(`https://${OTHER_HOST}/more.pdf`);
+  });
+
+  it("adds nothing while it only builds the pages again", async () => {
+    const { world } = linkedWorld();
+    const call = callAddedByLink(world);
+
+    await fetchCallFile(
+      { ...world.ports, savePages: () => Promise.resolve() },
+      {
+        callId: call.header.id,
+        file: { id: "file-page", name: PAGE_URL, url: PAGE_URL },
+        askedAt: NOW,
+        report: false,
+      },
+    );
+
+    expect(world.sent).toEqual([]);
+  });
+});

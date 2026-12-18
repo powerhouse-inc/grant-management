@@ -156,3 +156,138 @@ describe("quoteIsOnPage", () => {
     ).toBe(true);
   });
 });
+
+describe("quoteIsOnPage on text as calls print it", () => {
+  // An invented call page, shaped like one read from a funder's web page.
+  const page = [
+    "4.2 Pogoji za prijavo",
+    "Vsak prijavitelj mora izpolniti te pogoje:",
+    "1. Je podjetje, opredeljeno v skladu z ZXP-3[5], ki ima sedež v regiji Zelena dolina.",
+    "2. Mora biti ustanovljen vsaj dve (2) leti pred dnem oddaje vloge (upošteva se datum vpisa v register)[6]. Pogoj ne velja za podružnice.",
+    "3. Na dan 30. 9. 2025 zaposluje najmanj tri (3) osebe;",
+    "- vloga mora biti oddana do 3. 6. 2027 do 12.00;",
+    "• ovojnica nosi oznako »NE ODPIRAJ – VLOGA« in naziv prijavitelja.",
+    "Višina sofinanciranja\tdo 2.000.000,00\u00a0EUR\tna projekt",
+    "Projekt traja največ 36 mesecev¹ in se začne po podpisu pogodbe.",
+  ].join("\n");
+  const pages = [page];
+
+  it("finds words the model copied without the call's footnote marks", () => {
+    expect(
+      quoteIsOnPage(
+        "Je podjetje, opredeljeno v skladu z ZXP-3, ki ima sedež v regiji Zelena dolina",
+        1,
+        pages,
+      ),
+    ).toBe(true);
+    expect(
+      quoteIsOnPage(
+        "upošteva se datum vpisa v register). Pogoj ne velja za podružnice",
+        1,
+        pages,
+      ),
+    ).toBe(true);
+    expect(
+      quoteIsOnPage("največ 36 mesecev in se začne po podpisu", 1, pages),
+    ).toBe(true);
+    // With the mark, as printed, it is found too.
+    expect(quoteIsOnPage("v register)[6]. Pogoj ne velja", 1, pages)).toBe(
+      true,
+    );
+  });
+
+  it("ignores how spaces, line breaks, list marks, tabs and no-break spaces fall", () => {
+    expect(
+      quoteIsOnPage(
+        "zaposluje najmanj tri (3) osebe; vloga mora biti oddana do 3.6.2027 do 12.00",
+        1,
+        pages,
+      ),
+    ).toBe(true);
+    expect(
+      quoteIsOnPage(
+        "in naziv prijavitelja. Višina sofinanciranja do 2.000.000,00 EUR na projekt",
+        1,
+        pages,
+      ),
+    ).toBe(true);
+    expect(quoteIsOnPage("Na dan 30.9.2025 zaposluje", 1, pages)).toBe(true);
+  });
+
+  it("ignores which quotation marks and dashes the model wrote, or whether it wrote them", () => {
+    expect(
+      quoteIsOnPage('ovojnica nosi oznako "NE ODPIRAJ - VLOGA"', 1, pages),
+    ).toBe(true);
+    expect(
+      quoteIsOnPage("ovojnica nosi oznako „NE ODPIRAJ — VLOGA“", 1, pages),
+    ).toBe(true);
+    expect(
+      quoteIsOnPage("ovojnica nosi oznako NE ODPIRAJ VLOGA in naziv", 1, pages),
+    ).toBe(true);
+  });
+
+  it("takes words left out with an ellipsis, when every part is on the page in order", () => {
+    expect(
+      quoteIsOnPage(
+        "Mora biti ustanovljen vsaj dve (2) leti … Pogoj ne velja za podružnice.",
+        1,
+        pages,
+      ),
+    ).toBe(true);
+    expect(
+      quoteIsOnPage(
+        "Mora biti ustanovljen vsaj dve (2) leti ... pred dnem oddaje vloge",
+        1,
+        pages,
+      ),
+    ).toBe(true);
+    // The parts in the wrong order, a part that isn't there, or parts too short to prove anything.
+    expect(
+      quoteIsOnPage(
+        "Pogoj ne velja za podružnice … Mora biti ustanovljen vsaj dve",
+        1,
+        pages,
+      ),
+    ).toBe(false);
+    expect(
+      quoteIsOnPage(
+        "Mora biti ustanovljen vsaj dve (2) leti … Pogoj velja tudi za podružnice",
+        1,
+        pages,
+      ),
+    ).toBe(false);
+    expect(quoteIsOnPage("Je … in", 1, pages)).toBe(false);
+    expect(quoteIsOnPage("…", 1, pages)).toBe(false);
+  });
+
+  it("still refuses a different letter, a different number or words that aren't there", () => {
+    expect(quoteIsOnPage("zaposluje najmanj tri (3) osebe", 1, pages)).toBe(
+      true,
+    );
+    expect(quoteIsOnPage("zaposluje najmanj pet (5) osebe", 1, pages)).toBe(
+      false,
+    );
+    expect(quoteIsOnPage("Visina sofinanciranja", 1, pages)).toBe(false);
+    expect(quoteIsOnPage("do 3.000.000,00 EUR na projekt", 1, pages)).toBe(
+      false,
+    );
+    expect(
+      quoteIsOnPage("vloga mora biti oddana do 1. 5. 2027", 1, pages),
+    ).toBe(false);
+    expect(quoteIsOnPage("[5]", 1, pages)).toBe(false);
+    expect(quoteIsOnPage("« »", 1, pages)).toBe(false);
+  });
+
+  it("finds words that run on from a page onto the next, on the page they start on", () => {
+    const split = [
+      "Prijavitelj mora predložiti izjavo o",
+      "krepitvi podnebne odpornosti in načrt porabe sredstev.",
+    ];
+    const words = "predložiti izjavo o krepitvi podnebne odpornosti";
+    expect(quoteIsOnPage(words, 1, split)).toBe(true);
+    expect(quoteIsOnPage(words, null, split)).toBe(true);
+    expect(quoteIsOnPage(words, 2, split)).toBe(false);
+    expect(quoteIsOnPage("načrt porabe sredstev", 1, split)).toBe(false);
+    expect(quoteIsOnPage("načrt porabe sredstev", 2, split)).toBe(true);
+  });
+});

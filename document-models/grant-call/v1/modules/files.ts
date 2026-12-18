@@ -52,7 +52,7 @@ export const grantCallFiles = grantCallModel.module("files", {
 
     setFileCopy: global({
       description:
-        "Record what fetching a file brought: its copy and how many pages have text, or the problem. Without a copy, the copy we hold stays. A copy that differs from the one we hold, on a call already read, asks for a new reading. Either way the file has answered a requested fetch, and the request is closed once no file is left to answer.",
+        "Record what fetching a file brought: its copy and how many pages have text, or the problem. Without a copy, the copy we hold stays. A copy that differs from the one we hold, on a call already read, asks for a new reading, and forgets that a person read the file. Either way the file has answered a requested fetch, and the request is closed once no file is left to answer.",
       input: ph.input({
         fields: {
           id: ph.OID({ required: true }),
@@ -80,6 +80,12 @@ export const grantCallFiles = grantCallModel.module("files", {
         }
         if (file.copy !== input.copy && state.reading === "READ") {
           state.readAskedAt = input.copiedAt;
+        }
+        // A person read the copy we held, not this one.
+        if (file.copy !== input.copy && state.filesReadByHand != null) {
+          state.filesReadByHand = state.filesReadByHand.filter(
+            (mark) => mark.fileId !== file.id,
+          );
         }
         file.copy = input.copy;
         file.copiedAt = input.copiedAt;

@@ -153,6 +153,14 @@ async function createWorld() {
       Promise.resolve(powerBdLinks.get(documentId) ?? null),
     missingJobs: () => Promise.resolve([...missingJobs]),
     outdatedJobs: () => Promise.resolve(null),
+    jobsSummary: () =>
+      Promise.resolve({
+        known: true,
+        planned: 10,
+        running: 10 - missingJobs.length,
+        studios: [{ slug: "workflows", name: "Workflows" }],
+        needs: [],
+      }),
   };
 
   /** Stores a document, lists it in a drive, and queues it for the index. */
@@ -482,8 +490,15 @@ describe("grantsNow", () => {
     world.missingJobs.push("Grants: read call, when asked", "Grants: draft");
     await world.indexed();
 
-    const { items } = await grantsNow(world.host, { driveId: DRIVE });
+    const { items, jobs } = await grantsNow(world.host, { driveId: DRIVE });
 
+    expect(jobs).toEqual({
+      known: true,
+      planned: 10,
+      running: 8,
+      studios: [{ slug: "workflows", name: "Workflows" }],
+      needs: [],
+    });
     expect(items).toEqual([
       expect.objectContaining({
         kind: "AI_NOT_WORKING",

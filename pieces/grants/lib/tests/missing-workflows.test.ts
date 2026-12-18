@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  connectionNeeds,
   type FoundWorkflow,
   missingWorkflows,
   PIECES,
@@ -72,5 +73,70 @@ describe("missingWorkflows", () => {
     expect(
       missingWorkflows(found.map((each) => ({ ...each, steps: null }))),
     ).toHaveLength(WORKFLOWS.length);
+  });
+});
+
+describe("connectionNeeds", () => {
+  const job = (status: string, ids: string[]): FoundWorkflow => ({
+    status,
+    steps: [
+      {
+        pieceName: PIECES.grants,
+        actionName: "draft",
+        connectionId: ids[0],
+        reactorConnectionId: ids[1] ?? null,
+      },
+    ],
+  });
+
+  it("names a connection the jobs use until a check passes on it", () => {
+    const needs = connectionNeeds(
+      [job("ENABLED", ["grants", "reactor"])],
+      [
+        { id: "grants", name: "Grants", status: "ERROR", lastError: " Paste the key. " },
+        { id: "reactor", name: "Documents", status: "UNCONFIGURED" },
+      ],
+    );
+    expect(needs).toEqual([
+      { name: "Documents", problem: null },
+      { name: "Grants", problem: "Paste the key." },
+    ]);
+  });
+
+  it("is empty once every used connection passed its check", () => {
+    expect(
+      connectionNeeds(
+        [job("ENABLED", ["grants", "reactor"])],
+        [
+          { id: "grants", name: "Grants", status: "OK" },
+          { id: "reactor", name: "Documents", status: "OK" },
+        ],
+      ),
+    ).toEqual([]);
+  });
+
+  it("leaves out connections only switched-off or other workflows use", () => {
+    const other: FoundWorkflow = {
+      status: "ENABLED",
+      steps: [{ pieceName: "@acme/piece-crm", connectionId: "crm" }],
+    };
+    expect(
+      connectionNeeds(
+        [job("DISABLED", ["grants"]), other],
+        [
+          { id: "grants", status: "UNCONFIGURED" },
+          { id: "crm", status: "ERROR", lastError: "no" },
+        ],
+      ),
+    ).toEqual([]);
+  });
+
+  it("falls back to the id when a connection has no name, and keeps an empty error as null", () => {
+    expect(
+      connectionNeeds(
+        [job("ENABLED", ["conn-1"])],
+        [{ id: "conn-1", name: " ", status: "ERROR", lastError: "" }],
+      ),
+    ).toEqual([{ name: "conn-1", problem: null }]);
   });
 });

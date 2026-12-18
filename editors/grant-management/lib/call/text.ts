@@ -2,10 +2,9 @@
  * Small helpers for the words the Call screen shows: filling a sentence
  * from the strings file, and writing a day, a moment or an amount.
  */
-import { OUR_ZONE } from "../../kit/rules/deadline.js";
 import { inZone } from "../../kit/rules/zones.js";
 import { strings } from "../../ui/strings.js";
-import { formatDay } from "../dates.js";
+import { formatDay, viewerZone } from "../dates.js";
 
 /**
  * Puts values into a sentence from the strings file. `{name}` is replaced
@@ -23,7 +22,7 @@ export function fill(
 /** The day a moment falls on where we are, such as `1 Nov 2026`. */
 export function ourDay(
   at: string | null | undefined,
-  zone: string = OUR_ZONE,
+  zone: string = viewerZone(),
 ): string {
   if (!at || Number.isNaN(Date.parse(at))) return "";
   return formatDay(inZone(at, zone).day);
@@ -32,7 +31,7 @@ export function ourDay(
 /** A moment where we are, such as `1 Nov 2026, 14:05`. */
 export function ourMoment(
   at: string | null | undefined,
-  zone: string = OUR_ZONE,
+  zone: string = viewerZone(),
 ): string {
   if (!at || Number.isNaN(Date.parse(at))) return "";
   const local = inZone(at, zone);

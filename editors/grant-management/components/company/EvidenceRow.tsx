@@ -10,6 +10,7 @@ import {
   CircleCheck,
   Clock3,
   Download,
+  Eye,
   FileQuestion,
   FileSearch,
   FileText,
@@ -168,6 +169,8 @@ type EvidenceRowProps = {
   applications: readonly ApplicationUse[];
   signedIn: boolean;
   canDownload: boolean;
+  /** Shows the file inside the app. */
+  onView: () => void;
   onEdit: () => void;
   onDownload: () => void;
   /** Asks to delete the file. The caller confirms first. */
@@ -189,6 +192,7 @@ export function EvidenceRow({
   applications,
   signedIn,
   canDownload,
+  onView,
   onEdit,
   onDownload,
   onDelete,
@@ -322,6 +326,17 @@ export function EvidenceRow({
         >
           <Pencil size={16} aria-hidden />
         </Button>
+        {evState.file && canDownload ? (
+          <Button
+            kind="quiet"
+            iconOnly
+            aria-label={fill(strings.filePreview.viewNamed, { name: title })}
+            title={strings.filePreview.view}
+            onClick={onView}
+          >
+            <Eye size={16} aria-hidden />
+          </Button>
+        ) : null}
         {evState.file && canDownload ? (
           <Button
             kind="quiet"

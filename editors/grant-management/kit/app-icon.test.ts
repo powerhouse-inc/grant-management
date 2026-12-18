@@ -53,13 +53,15 @@ describe("an earlier version of the app's own icon", () => {
 
 describe("the icon's colours", () => {
   const hexes = (text: string) =>
-    new Set([...text.matchAll(/#[0-9a-f]{6}\b/gi)].map((m) => m[0].toLowerCase()));
+    new Set(
+      [...text.matchAll(/#[0-9a-f]{6}\b/gi)].map((m) => m[0].toLowerCase()),
+    );
 
   it("are the colours the design system documents for the icon", () => {
     const documented = new Set(["#1ea070", "#0f6148", "#ffffff", "#ffd25c"]);
-    expect([...hexes(designSystemIcon)].filter((c) => !documented.has(c))).toEqual(
-      [],
-    );
+    expect(
+      [...hexes(designSystemIcon)].filter((c) => !documented.has(c)),
+    ).toEqual([]);
     expect([...hexes(designSystemIcon)]).toEqual(
       expect.arrayContaining(["#1ea070", "#0f6148", "#ffd25c"]),
     );
@@ -72,20 +74,32 @@ describe("the host configs", () => {
       default: {
         reactor: {
           drives:
-            | { slug?: string; name: string; icon?: string; preferredEditor?: string }[]
+            | {
+                slug?: string;
+                name: string;
+                icon?: string;
+                preferredEditor?: string;
+              }[]
             | Record<string, unknown>;
         };
       };
     };
   const drivesOf = (host: { reactor: { drives: unknown } }) =>
-    host.reactor.drives as { slug?: string; name: string; icon?: string; preferredEditor?: string }[];
+    host.reactor.drives as {
+      slug?: string;
+      name: string;
+      icon?: string;
+      preferredEditor?: string;
+    }[];
 
   it("gives the Grant Management drive its own slug, editor and icon", async () => {
     const source = readFileSync(
       new URL("../../../hosts/switchboard/host.js", import.meta.url),
       "utf8",
     );
-    expect(source).toContain(`const GRANT_MANAGEMENT_DRIVE_ICON =\n  "${APP_ICON_URL}";`);
+    expect(source).toContain(
+      `const GRANT_MANAGEMENT_DRIVE_ICON =\n  "${APP_ICON_URL}";`,
+    );
     expect(source).toContain(`icon: GRANT_MANAGEMENT_DRIVE_ICON`);
     const host = await readHost("../../../hosts/switchboard/host.js");
     const drive = drivesOf(host.default)[0];

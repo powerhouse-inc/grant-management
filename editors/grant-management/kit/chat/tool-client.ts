@@ -32,7 +32,12 @@ export type ServerClient = Pick<
   | "getOutgoingRelationshipEdges"
   | "getIncomingRelationshipEdges"
   | "newDocument"
-> & { readonly write: Pick<IReactorWriteClient, "create" | "execute" | "deleteDocument"> };
+> & {
+  readonly write: Pick<
+    IReactorWriteClient,
+    "create" | "execute" | "deleteDocument"
+  >;
+};
 
 /** Where the document models are looked up: Connect's client. */
 export type ModelLookups = Pick<
@@ -137,7 +142,12 @@ export function serverToolClient(
     write: {
       create: guarded(bound(server.write, "create")),
       execute: guarded((documentIdentifier, branch, actions, signal) =>
-        server.write.execute(documentIdentifier, branch, inOrder(actions), signal),
+        server.write.execute(
+          documentIdentifier,
+          branch,
+          inOrder(actions),
+          signal,
+        ),
       ),
       deleteDocument: guarded(bound(server.write, "deleteDocument")),
       createEmpty: guarded(async (documentModelType, options, signal) =>

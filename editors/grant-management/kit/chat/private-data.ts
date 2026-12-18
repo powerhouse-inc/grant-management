@@ -14,7 +14,7 @@
  * - Settings keep their kept-from-models items, people's emails and the
  *   names of erased files out;
  * - a record kept from models is withheld whole, and its history's details;
- * - a vault document is read only when it is a canonical note whose topics
+ * - a vault document is read only when it is a note approved or in review (ADR 0027) whose topics
  *   are all approved and that nobody kept from models;
  * - and whatever is left is refused whole when it quotes a kept text.
  *
@@ -52,7 +52,11 @@ export interface ChatPrivacy {
   /** Settings: approved topics and what is kept from models. */
   settings: {
     approvedTopics: string[];
-    keptFromModels: { id?: string; documentId?: string | null; text?: string | null }[];
+    keptFromModels: {
+      id?: string;
+      documentId?: string | null;
+      text?: string | null;
+    }[];
   };
   /** Each evidence record of the drive by id: its labels. */
   evidence: ReadonlyMap<string, EvidenceLabels>;
@@ -77,7 +81,10 @@ function isSourceRef(value: Record<string, unknown>): boolean {
   return (
     typeof value.kind === "string" &&
     SOURCE_KINDS.has(value.kind) &&
-    ("documentId" in value || "quote" in value || "seenAt" in value || "url" in value)
+    ("documentId" in value ||
+      "quote" in value ||
+      "seenAt" in value ||
+      "url" in value)
   );
 }
 
@@ -121,7 +128,11 @@ export function readableVaultNotes(
         (node) =>
           isVaultNote(node) &&
           mayRead(
-            { kind: "NOTE", id: node.documentId, topics: [...(node.topics ?? [])] },
+            {
+              kind: "NOTE",
+              id: node.documentId,
+              topics: [...(node.topics ?? [])],
+            },
             settings,
           ).allowed,
       )
@@ -178,7 +189,9 @@ export function hidePrivate(value: unknown, privacy: ChatPrivacy): unknown {
         : { kind: v.kind, withheld: PRIVATE_NOTE };
     if (restsOnPrivate(v, privacy, kept)) return withheldOf(v);
     if (isRecordView(v)) return recordView(v, privacy, kept, walk);
-    return Object.fromEntries(Object.entries(v).map(([k, child]) => [k, walk(child)]));
+    return Object.fromEntries(
+      Object.entries(v).map(([k, child]) => [k, walk(child)]),
+    );
   };
   return walk(value);
 }
@@ -220,12 +233,14 @@ function recordView(
   const others = Object.fromEntries(
     Object.entries(view).filter(([key]) => key !== "state"),
   );
-  if (kept.has(view.id)) return { ...others, state: { withheld: PRIVATE_NOTE } };
+  if (kept.has(view.id))
+    return { ...others, state: { withheld: PRIVATE_NOTE } };
   const state = isObject(view.state) ? view.state : {};
   const global = isObject(state.global) ? state.global : null;
   if (!global) return { ...others, state: walk(view.state) };
   let cleaned: Record<string, unknown> = global;
-  if (view.documentType === "grant-management/settings") cleaned = settingsState(global);
+  if (view.documentType === "grant-management/settings")
+    cleaned = settingsState(global);
   if (
     view.documentType === "grant-management/evidence" &&
     !fileReadable(view.id, global, privacy)
@@ -235,15 +250,21 @@ function recordView(
 }
 
 /** Settings without the kept items' texts, people's emails and erased files' names. */
-function settingsState(global: Record<string, unknown>): Record<string, unknown> {
-  const kept = Array.isArray(global.keptFromModels) ? global.keptFromModels : [];
+function settingsState(
+  global: Record<string, unknown>,
+): Record<string, unknown> {
+  const kept = Array.isArray(global.keptFromModels)
+    ? global.keptFromModels
+    : [];
   return {
     ...global,
     keptFromModels: { count: kept.length, withheld: PRIVATE_NOTE },
     ...(Array.isArray(global.people)
       ? {
           people: global.people.map((person: unknown) =>
-            isObject(person) ? { ...person, email: person.email ? PRIVATE_NOTE : null } : person,
+            isObject(person)
+              ? { ...person, email: person.email ? PRIVATE_NOTE : null }
+              : person,
           ),
         }
       : {}),
@@ -264,7 +285,9 @@ function privateFile(global: Record<string, unknown>): Record<string, unknown> {
   const hidden = ["title", "issuer", "signedBy", "file", "problem"];
   return Object.fromEntries(
     Object.entries(global).map(([key, value]) =>
-      hidden.includes(key) && value != null ? [key, PRIVATE_NOTE] : [key, value],
+      hidden.includes(key) && value != null
+        ? [key, PRIVATE_NOTE]
+        : [key, value],
     ),
   );
 }
@@ -283,15 +306,21 @@ const PRIVATE_SETTINGS_CHANGES = new Set([
  * A record's history (getRecordHistory) and the drive's recent changes
  * (getRecentChanges), with private titles and details withheld.
  */
-export function hidePrivateHistory(value: unknown, privacy: ChatPrivacy): unknown {
+export function hidePrivateHistory(
+  value: unknown,
+  privacy: ChatPrivacy,
+): unknown {
   if (!isObject(value)) return hidePrivate(value, privacy);
   const kept = keptIds(privacy);
   const id = typeof value.documentId === "string" ? value.documentId : "";
   const closed =
     kept.has(id) ||
-    (value.kind === "evidence" && !fileReadable(id, privacy.evidence.get(id), privacy));
+    (value.kind === "evidence" &&
+      !fileReadable(id, privacy.evidence.get(id), privacy));
   const records = Array.isArray(value.records)
-    ? value.records.map((record: unknown) => privateTitle(record, privacy, kept))
+    ? value.records.map((record: unknown) =>
+        privateTitle(record, privacy, kept),
+      )
     : undefined;
   const history = Array.isArray(value.history)
     ? value.history.map((row: unknown) => {
@@ -309,18 +338,25 @@ export function hidePrivateHistory(value: unknown, privacy: ChatPrivacy): unknow
     : undefined;
   return {
     ...value,
-    ...(closed && typeof value.title === "string" ? { title: PRIVATE_NOTE } : {}),
+    ...(closed && typeof value.title === "string"
+      ? { title: PRIVATE_NOTE }
+      : {}),
     ...(records ? { records } : {}),
     ...(history ? { history } : {}),
   };
 }
 
-function privateTitle(record: unknown, privacy: ChatPrivacy, kept: Set<string>) {
+function privateTitle(
+  record: unknown,
+  privacy: ChatPrivacy,
+  kept: Set<string>,
+) {
   if (!isObject(record) || typeof record.documentId !== "string") return record;
   const id = record.documentId;
   const closed =
     kept.has(id) ||
-    (record.kind === "evidence" && !fileReadable(id, privacy.evidence.get(id), privacy));
+    (record.kind === "evidence" &&
+      !fileReadable(id, privacy.evidence.get(id), privacy));
   return closed ? { ...record, title: PRIVATE_NOTE } : record;
 }
 
@@ -345,13 +381,19 @@ export function hidePrivateVault(
   privacy: ChatPrivacy,
 ): { value: unknown; withheld: number } {
   let withheld = 0;
-  const readable = (id: unknown) => typeof id === "string" && privacy.vaultNotes.has(id);
+  const readable = (id: unknown) =>
+    typeof id === "string" && privacy.vaultNotes.has(id);
   const closed = (v: Record<string, unknown>): boolean => {
     const named = DOCUMENT_KEYS.filter((key) => key in v);
     if (named.some((key) => !readable(v[key]))) return true;
-    if (typeof v.linkType === "string" && (!readable(v.from) || !readable(v.to)))
+    if (
+      typeof v.linkType === "string" &&
+      (!readable(v.from) || !readable(v.to))
+    )
       return true;
-    return named.length === 0 && WORD_KEYS.some((key) => typeof v[key] === "string");
+    return (
+      named.length === 0 && WORD_KEYS.some((key) => typeof v[key] === "string")
+    );
   };
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v))
@@ -367,7 +409,9 @@ export function hidePrivateVault(
       withheld++;
       return { withheld: PRIVATE_NOTE };
     }
-    return Object.fromEntries(Object.entries(v).map(([k, child]) => [k, walk(child)]));
+    return Object.fromEntries(
+      Object.entries(v).map(([k, child]) => [k, walk(child)]),
+    );
   };
   return { value: walk(value), withheld };
 }

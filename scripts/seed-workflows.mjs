@@ -6,6 +6,9 @@
 //   node scripts/seed-workflows.mjs [--url http://localhost:7179] [--force]
 //     [--token <publisher bearer>] [--keypair <publisher keypair file>]
 //     [--app-url https://connect.example/d/grant-management] [--turn-on]
+//     [--drive <slug or id of Workflow Studio's drive>]
+//   Without --drive it uses the Workflow Studio drive it finds (by its
+//   preferred editor), and makes "Grants workflows" when there is none.
 //
 // --token or --keypair signs as the publisher, whatever .env says about open
 // mode; the token defaults to GRANTS_PUBLISHER_TOKEN and the keypair to
@@ -49,6 +52,9 @@ try {
     ...(keypairArg !== undefined ? { keypairPath: resolve(keypairArg) } : {}),
     waitMs: 10_000,
     force: process.argv.includes("--force"),
+    ...(argOf("--drive") !== undefined ? { drive: argOf("--drive") } : {}),
+  // Run by hand, the seed makes a Workflow Studio drive when there is none.
+  createDrive: true,
   });
   console.log(JSON.stringify(result));
 } catch (error) {

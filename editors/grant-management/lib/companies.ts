@@ -516,8 +516,7 @@ export function planFactSave(
   values: FactSave,
   next: { id: string; now: string },
 ):
-  | { kind: "NOTHING" }
-  | { kind: "SET"; input: SetFactInput; confirm: boolean } {
+  { kind: "NOTHING" } | { kind: "SET"; input: SetFactInput; confirm: boolean } {
   const label = values.key === "OTHER" ? values.label?.trim() || null : null;
   const fields = {
     key: values.key,

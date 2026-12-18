@@ -89,6 +89,88 @@ export const ReadingClaim = ph.object("ReadingClaim", {
 });
 export const QuoteInput = ph.input("QuoteInput", { fields: quoteFields });
 
+const leftOutFields = {
+  fileId: ph.OID({
+    required: true,
+    description: "The file of the call the reading didn't send whole.",
+  }),
+  pagesRead: ph.Int({
+    required: true,
+    description:
+      "How many of its first pages the reading sent. 0 when it sent none.",
+  }),
+};
+
+export const LeftOutFile = ph.object("LeftOutFile", {
+  description:
+    "A file of the call too long for one reading: the reading sent only its first pages, or none.",
+  fields: leftOutFields,
+});
+export const LeftOutFileInput = ph.input("LeftOutFileInput", {
+  fields: leftOutFields,
+});
+
+export const FileReadByHand = ph.object("FileReadByHand", {
+  description:
+    "A file of the call a person read themselves, because the reading left it out.",
+  fields: {
+    fileId: ph.OID({ required: true }),
+    by: ph.String({
+      required: true,
+      description: "The address that signed the mark, in lower case.",
+    }),
+    at: ph.DateTime({ required: true }),
+  },
+});
+
+const detailValueFields = {
+  value: ph.Float({
+    required: true,
+    description: "The amount, the rate as a percentage, or the points.",
+  }),
+};
+
+export const DetailValue = ph.object("DetailValue", {
+  description: "A value one part of a reading gave for a detail, and its quote.",
+  fields: { ...detailValueFields, source: ph.ref(Quote, { required: true }) },
+});
+export const DetailValueInput = ph.input("DetailValueInput", {
+  fields: {
+    ...detailValueFields,
+    source: ph.ref(QuoteInput, { required: true }),
+  },
+});
+
+const conflictField = {
+  field: ph.String({
+    required: true,
+    description:
+      "The detail, by its name in the state, such as fundingRate or amountMax.",
+  }),
+};
+
+export const DetailConflict = ph.object("DetailConflict", {
+  description:
+    "A detail on which two parts of a reading gave different proven values. The first part's value was kept.",
+  fields: {
+    ...conflictField,
+    kept: ph.ref(DetailValue, { required: true }),
+    others: ph.list(ph.ref(DetailValue, { required: true }), {
+      required: true,
+      description: "The other values later parts gave, once each.",
+    }),
+  },
+});
+export const DetailConflictInput = ph.input("DetailConflictInput", {
+  fields: {
+    ...conflictField,
+    kept: ph.ref(DetailValueInput, { required: true }),
+    others: ph.list(ph.ref(DetailValueInput, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
 export const AiRule = ph.object("AiRule", {
   fields: {
     rule: ph.ref(AiRuleKind, { required: true }),
@@ -380,6 +462,22 @@ export const GrantCallState = ph.object("GrantCallState", {
         "When a reading was last asked for. Emptied when a reading answers that request.",
     }),
     readWith: ph.String({ description: "The model that read the call." }),
+    readingProblem: ph.String({
+      description:
+        "Why the last reading failed, as the reading job's code, such as BAD_ANSWER. Emptied by a reading that succeeds or will be tried again.",
+    }),
+    leftOut: ph.list(ph.ref(LeftOutFile, { required: true }), {
+      description:
+        "The files the last reading sent only in part, or not at all, because they didn't fit in one reading. Empty when it sent everything. Null on a call not read since this was kept.",
+    }),
+    filesReadByHand: ph.list(ph.ref(FileReadByHand, { required: true }), {
+      description:
+        "The files a person read themselves, one mark each, the latest. A new copy of a file forgets its mark. Null on a call nobody marked a file of since this was kept.",
+    }),
+    conflicts: ph.list(ph.ref(DetailConflict, { required: true }), {
+      description:
+        "The details on which the parts of the last reading disagreed, with the value kept and the others. Replaced by every reading. Null on a call not read since this was kept.",
+    }),
     readingBy: ph.ref(ReadingClaim, {
       description:
         "The run reading the open request, so a second run started by another trigger doesn't read it again.",
@@ -448,6 +546,10 @@ export const grantCallModel = defineDocumentModel({
         reading: "NOT_READ",
         readAskedAt: null,
         readWith: null,
+        readingProblem: null,
+        leftOut: null,
+        filesReadByHand: null,
+        conflicts: null,
         readingBy: null,
         version: 0,
         fits: [],

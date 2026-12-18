@@ -62,6 +62,34 @@ const BLOCKS = new Set([
 
 const HIDING_STYLE = /(^|;)\s*(display\s*:\s*none|visibility\s*:\s*hidden)/i;
 
+/** Roles of the parts of a site that are the same on every page: its banner, menus, footer and search. */
+const SITE_ROLES = new Set(["banner", "navigation", "contentinfo", "search"]);
+
+/** An id or class that names a cookie or consent notice. */
+const SITE_NOTICE = /(?:^|[\s_-])(?:cookies?|consent|gdpr)(?:$|[\s_-])/i;
+
+/** Elements that hold a page's own content. A header or footer inside one is the content's. */
+const CONTENT = new Set(["main", "article", "section"]);
+
+/**
+ * Whether the element is part of the site rather than of the page: its
+ * banner, menus, footer, search, cookie notice, or a dialog kept out of
+ * sight such as a sign-in form.
+ */
+function isSitePart(
+  element: HTMLElement,
+  tag: string,
+  inContent: boolean,
+): boolean {
+  const role = element.getAttribute("role")?.toLowerCase() ?? "";
+  if (SITE_ROLES.has(role) || tag === "nav") return true;
+  if ((tag === "header" || tag === "footer") && !inContent) return true;
+  if (element.getAttribute("aria-hidden") === "true") return true;
+  return SITE_NOTICE.test(
+    `${element.getAttribute("id") ?? ""} ${element.getAttribute("class") ?? ""}`,
+  );
+}
+
 const isElement = (node: Node): node is HTMLElement =>
   node.nodeType === NodeType.ELEMENT_NODE;
 
@@ -117,10 +145,15 @@ function withoutFragment(address: string | undefined): string | undefined {
  * Each link comes once, without its fragment, in the order of the page. A
  * link inside a hidden element is left out, and so is a link to the page
  * itself.
+ *
+ * With `withoutSiteParts`, the site's header, menus, footer, search, cookie
+ * notice and hidden dialogs are left out too, so a call's page gives the
+ * call and not the site around it.
  */
 export function readHtml(
   html: string,
   baseUrl?: string,
+  options: { withoutSiteParts?: boolean } = {},
 ): { text: string; links: HtmlLink[] } {
   const root = parse(html, { comment: false });
   const page = withoutFragment(baseUrl);
@@ -136,7 +169,7 @@ export function readHtml(
     lineIsEmpty = true;
   };
 
-  const visit = (node: Node, keepLines: boolean) => {
+  const visit = (node: Node, keepLines: boolean, inContent: boolean) => {
     if (!isElement(node)) {
       // The parser hands the doctype over as text.
       if (/^\s*<!doctype/i.test(node.rawText)) return;
@@ -147,12 +180,17 @@ export function readHtml(
     }
     const tag = node.rawTagName.toLowerCase();
     if (isHidden(node, tag)) return;
+    if (options.withoutSiteParts && isSitePart(node, tag, inContent)) return;
     if (tag === "br") out.push("\n");
     const block = BLOCKS.has(tag);
     if (block) breakLine();
     const start = out.length;
+    const content =
+      inContent ||
+      CONTENT.has(tag) ||
+      node.getAttribute("role")?.toLowerCase() === "main";
     for (const child of node.childNodes)
-      visit(child, keepLines || tag === "pre");
+      visit(child, keepLines || tag === "pre", content);
     const href =
       tag === "a" || tag === "area" ? node.getAttribute("href") : undefined;
     const address = href === undefined ? null : addressOf(href, base);
@@ -167,7 +205,7 @@ export function readHtml(
     if (block) breakLine();
   };
   // The parser's own root has no tag name, so the walk starts at its children.
-  for (const child of root.childNodes) visit(child, false);
+  for (const child of root.childNodes) visit(child, false, false);
 
   return {
     text: normalizeText(out.join("")),

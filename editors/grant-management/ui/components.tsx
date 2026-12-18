@@ -1,3 +1,4 @@
+import { useEditorFileDrop } from "@powerhousedao/reactor-browser";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import {
@@ -13,6 +14,7 @@ import {
   ShieldOff,
   Sparkles,
   TriangleAlert,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -188,16 +190,37 @@ export function Segment({
   );
 }
 
+/** Whether a pointer event fell on a dialog's backdrop: outside its box. */
+function outside(
+  dialog: HTMLElement,
+  event: { clientX: number; clientY: number },
+): boolean {
+  const box = dialog.getBoundingClientRect();
+  return (
+    event.clientX < box.left ||
+    event.clientX > box.right ||
+    event.clientY < box.top ||
+    event.clientY > box.bottom
+  );
+}
+
 export function Dialog({
   title,
   close,
   children,
+  wide = false,
+  closeOnOutsideClick = false,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
+  /** For a file or a page that needs the room. */
+  wide?: boolean;
+  /** Closes on a click outside it. Only for dialogs that hold nothing to lose. */
+  closeOnOutsideClick?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const pressedOutside = useRef(false);
   const id = useId();
   useEffect(() => {
     const el = ref.current!;
@@ -220,7 +243,21 @@ export function Dialog({
         e.preventDefault();
         close();
       }}
-      className="gm-dialog"
+      className={wide ? "gm-dialog gm-dialog--wide" : "gm-dialog"}
+      onMouseDown={(event) => {
+        pressedOutside.current =
+          closeOnOutsideClick && outside(event.currentTarget, event);
+      }}
+      onClick={(event) => {
+        // A press that began inside, such as dragging an image, never closes it.
+        if (
+          pressedOutside.current &&
+          event.target === event.currentTarget &&
+          outside(event.currentTarget, event)
+        )
+          close();
+        pressedOutside.current = false;
+      }}
     >
       <div className="gm-between">
         <h2 id={id}>{title}</h2>
@@ -980,5 +1017,143 @@ export function StepSection({
         {children}
       </div>
     </section>
+  );
+}
+
+/** Whether a file's name ends in one of the kinds a picker's `accept` lists. */
+export function acceptsFile(accept: string, name: string): boolean {
+  const kinds = accept
+    .split(",")
+    .map((kind) => kind.trim().toLowerCase())
+    .filter(Boolean);
+  const lower = name.toLowerCase();
+  return kinds.length === 0 || kinds.some((kind) => lower.endsWith(kind));
+}
+
+function sizeOf(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * Where a person drops or chooses files. It takes files dropped on it or
+ * chosen with the button, lists them, and shows each one's upload progress
+ * (0 to 100) when given. Connect's own drop zone leaves drops on it alone.
+ */
+export function FileDrop({
+  accept,
+  multiple = false,
+  files,
+  onFiles,
+  disabled = false,
+  progress,
+}: {
+  /** File kinds with the dot, comma-separated, as an input's `accept`. */
+  accept: string;
+  multiple?: boolean;
+  files: File[];
+  onFiles: (files: File[]) => void;
+  disabled?: boolean;
+  /** Upload progress by file name, 0 to 100. */
+  progress?: Record<string, number>;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [leftOut, setLeftOut] = useState<string[]>([]);
+  const t = strings.fileDrop;
+
+  const take = (chosen: File[]) => {
+    if (disabled || chosen.length === 0) return;
+    const fits = chosen.filter((file) => acceptsFile(accept, file.name));
+    setLeftOut(
+      chosen
+        .filter((file) => !acceptsFile(accept, file.name))
+        .map((file) => file.name),
+    );
+    if (fits.length === 0) return;
+    if (!multiple) {
+      onFiles(fits.slice(0, 1));
+      return;
+    }
+    const same = (a: File, b: File) => a.name === b.name && a.size === b.size;
+    onFiles([
+      ...files,
+      ...fits.filter((file) => !files.some((had) => same(had, file))),
+    ]);
+  };
+
+  // No `accept` here: a file of another kind is reported, not silently dropped.
+  const { dragProps, isDragOver } = useEditorFileDrop({ onFiles: take });
+
+  return (
+    <div className="gm-file-drop" data-disabled={disabled || undefined}>
+      <div
+        {...dragProps}
+        className="gm-file-drop__zone"
+        data-over={isDragOver || undefined}
+      >
+        <Upload size={20} aria-hidden="true" />
+        <span>
+          {isDragOver ? t.dropNow : multiple ? t.drop : t.dropOne}
+          {!isDragOver && (
+            <>
+              {" "}
+              {t.or}{" "}
+              <button
+                type="button"
+                className="gm-link-button"
+                disabled={disabled}
+                onClick={() => input.current?.click()}
+              >
+                {multiple ? t.choose : t.chooseOne}
+              </button>
+            </>
+          )}
+        </span>
+        <input
+          ref={input}
+          type="file"
+          hidden
+          multiple={multiple}
+          accept={accept}
+          disabled={disabled}
+          onChange={(event) => {
+            take(Array.from(event.target.files ?? []));
+            event.target.value = "";
+          }}
+        />
+      </div>
+      {leftOut.length > 0 && (
+        <p className="gm-note" role="status">
+          {strings.fileDrop.notAccepted.replace("{names}", leftOut.join(", "))}
+        </p>
+      )}
+      {files.length > 0 && (
+        <ul className="gm-file-drop__list" aria-label={t.chosen}>
+          {files.map((file) => {
+            const done = progress?.[file.name];
+            return (
+              <li key={`${file.name}-${file.size}`}>
+                <span className="gm-file-drop__name">{file.name}</span>
+                <span className="gm-note">{sizeOf(file.size)}</span>
+                {done !== undefined ? (
+                  <progress max={100} value={done} aria-label={file.name} />
+                ) : (
+                  <Button
+                    kind="quiet"
+                    iconOnly
+                    disabled={disabled}
+                    aria-label={t.remove.replace("{name}", file.name)}
+                    onClick={() => onFiles(files.filter((had) => had !== file))}
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }

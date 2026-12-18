@@ -612,4 +612,102 @@
   gap: var(--gm-1);
 }
 
+/* The files a reading left out: each with what was read or who checked it, and its actions. On a phone the actions go under the name. */
+.grant-management .gm-left-out {
+  list-style: none;
+  margin: var(--gm-2) 0;
+  padding: 0;
+  display: grid;
+  gap: var(--gm-2);
+}
+.grant-management .gm-left-out-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gm-2);
+  padding-top: var(--gm-2);
+  border-top: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+}
+.grant-management .gm-left-out-line:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.grant-management .gm-left-out-file {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.grant-management .gm-left-out-name {
+  color: var(--gm-text);
+  font-weight: 560;
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-left-out-file [data-checked] {
+  color: var(--gm-green);
+}
+/* Every left-out file checked: one quiet line that opens the list, so a check can be taken back. */
+.grant-management .gm-left-out-done > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.grant-management .gm-left-out-done > summary:focus-visible {
+  outline: 2px solid var(--gm-ring);
+  outline-offset: 2px;
+  border-radius: var(--gm-radius-sm, 4px);
+}
+.grant-management .gm-left-out-done .gm-left-out-line {
+  border-top-color: var(--gm-line);
+}
+
+/* Details the call's files disagree on: one sentence, the quotes side by side while they fit, then the way to settle it. */
+.grant-management .gm-conflicts {
+  list-style: none;
+  margin: var(--gm-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--gm-4);
+}
+.grant-management .gm-conflict {
+  display: grid;
+  gap: var(--gm-2);
+  padding-top: var(--gm-3);
+  border-top: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+}
+.grant-management .gm-conflict:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.grant-management .gm-conflict > p {
+  color: var(--gm-text);
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-conflict-quotes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--gm-2);
+  align-items: start;
+}
+.grant-management .gm-conflict-quotes strong {
+  overflow-wrap: anywhere;
+}
+
 /* End of call screen. */
+
+/* A screen title with its one main action at the right; on a phone the action goes under it. */
+.grant-management .gm-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--gm-3);
+  flex-wrap: wrap;
+}
+.grant-management .gm-title-row > .ds-title {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.grant-management .gm-title-row > .gm-button,
+.grant-management .gm-title-row > button {
+  flex: none;
+}

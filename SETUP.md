@@ -331,9 +331,22 @@ there, or set `GRANTS_SEED_TURN_ON=1`. Without a publisher the plugin logs
 that it skipped and the start goes on. Renew `GRANTS_PUBLISHER_TOKEN` before
 it expires; the seed refuses an expired one before it sends anything.
 
-The Docker image and the classic `ph switchboard` don't read host files, so
-the plugin doesn't run there. Run the seed from a checkout against the
-running Switchboard, signed and with its address:
+The Docker image, the classic `ph switchboard` and a hosted Switchboard
+that installs this package from the registry don't read this project's host
+files, so the plugin doesn't run there: installing or updating the package
+creates no workflows. Nor could the host make them itself: a workflow the
+Switchboard publishes gets no document access where permissions are
+enforced. Run the seed from a checkout, signed by the publisher, against the
+running Switchboard instead.
+[docs/workflows-on-a-shared-switchboard.md](docs/workflows-on-a-shared-switchboard.md)
+is the step-by-step for a Switchboard shared with other packages.
+
+The seed finds Workflow Studio's drive by its editor, whatever its slug:
+one is used as it is; of several, the one holding Grant workflows, else it
+asks for `--drive <slug or id>` (or `GRANTS_WORKFLOWS_DRIVE`). With none,
+the seed run by hand makes "Grants workflows" (`grants-workflows`); the host
+plugin waits for the drive its workflows plugin makes instead. The Grant
+workflows sit beside the workflows already there:
 
 ```bash
 node scripts/seed-workflows.mjs --url https://switchboard.example \

@@ -1,9 +1,10 @@
 /**
  * A deadline as the lists show it: the day and time where the funder is and
  * where we are, through the `deadline` rule, shaped for `DeadlineDisplay`.
+ * "Where we are" is the viewer's own time zone unless a caller names one.
  */
 import { deadline } from "../../kit/rules/deadline.js";
-import { formatDay } from "../dates.js";
+import { formatDay, viewerZone } from "../dates.js";
 
 export type ListDeadline = {
   kind: "dated" | "no_time" | "no_deadline";
@@ -59,7 +60,7 @@ export function deadlineInfo(
       timeKnown: cutOff.timeKnown ?? undefined,
       timeZone: cutOff.timeZone ?? undefined,
     },
-    { now: context.now, ourZone: context.ourZone },
+    { now: context.now, ourZone: context.ourZone ?? viewerZone() },
   );
   if (due.kind === "NONE") return null;
   if (!due.timeGiven) {

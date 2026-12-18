@@ -11,9 +11,7 @@ export const GRANTS_EDITOR_ID = "grant-management";
 
 /** The part of a document header the rule reads. */
 export type DriveHeaderLike =
-  | { meta?: { preferredEditor?: string | null } | null }
-  | null
-  | undefined;
+  { meta?: { preferredEditor?: string | null } | null } | null | undefined;
 
 /** True when the drive was made for this app. */
 export function isGrantsDrive(header: DriveHeaderLike): boolean {

@@ -37,6 +37,9 @@ const result = await seedWorkflows({
   signed: true,
   unsigned: true,
   force: true,
+  ...(argOf("--drive") !== undefined ? { drive: argOf("--drive") } : {}),
+  // Run by hand, the seed makes a Workflow Studio drive when there is none.
+  createDrive: true,
   log: (line) => console.log(line),
 });
 console.log(

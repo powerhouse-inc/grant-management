@@ -1,3 +1,5 @@
+import { vaultNoteLabel } from "../../lib/vault-notes.js";
+import { useVaultNotes } from "../data/useVaultNotes.js";
 import {
   BookOpenText,
   CircleDashed,
@@ -62,10 +64,19 @@ function SourceRow({
   onOpenPage: (page: PageRef, words: string) => void;
 }) {
   const { source, page } = shown;
+  const vaultNotes = useVaultNotes(
+    source.kind === "VAULT" ? [source.documentId] : [],
+  );
+  const note =
+    source.kind === "VAULT" && source.documentId
+      ? vaultNotes.get(source.documentId)
+      : undefined;
   const name =
     source.kind === "EVIDENCE" && source.documentId
       ? evidenceName(source.documentId)
-      : undefined;
+      : note
+        ? vaultNoteLabel(note, strings.common.vaultFrom)
+        : undefined;
   return (
     <figure className="gm-citation">
       <figcaption className="gm-between gm-citation-head">

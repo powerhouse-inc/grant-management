@@ -95,7 +95,7 @@ function standIn(failAt?: { step: AddCallStep; nth?: number }) {
 
 const input = (more: Partial<AddCallInput> = {}): AddCallInput => ({
   link: LINK,
-  file: null,
+  files: [],
   companyId: "company-1",
   folderId: "folder-1",
   people: PEOPLE,
@@ -144,9 +144,12 @@ describe("addCall", () => {
     });
   });
 
-  it("adds a call by file: the file is sent before it is added", async () => {
+  it("adds a call by files: [the] file is sent before it is added", async () => {
     const { ports, log, steps, callWrites } = standIn();
-    const result = await addCall(input({ link: null, file: guide() }), ports);
+    const result = await addCall(
+      input({ link: null, files: [guide()] }),
+      ports,
+    );
 
     expect(result.ok).toBe(true);
     expect(log).toEqual([
@@ -167,7 +170,7 @@ describe("addCall", () => {
 
   it("adds both when a link and a file are given", async () => {
     const { ports, log } = standIn();
-    await addCall(input({ file: guide() }), ports);
+    await addCall(input({ files: [guide()] }), ports);
     expect(log.filter((line) => line.startsWith("writeCall"))).toEqual([
       "writeCall:call-1:CORRECT_DETAILS",
       "writeCall:call-1:ADD_CALL_FILE",
@@ -178,7 +181,7 @@ describe("addCall", () => {
 
   it("sends each action in a write of its own, so the server keeps their order", async () => {
     const { ports, callWrites } = standIn();
-    await addCall(input({ file: guide() }), ports);
+    await addCall(input({ files: [guide()] }), ports);
     expect(callWrites.every((actions) => actions.length === 1)).toBe(true);
   });
 
@@ -205,7 +208,10 @@ describe("addCall", () => {
 
   it("stops when the file can't be sent, and says the call exists", async () => {
     const { ports, log } = standIn({ step: "UPLOAD" });
-    const result = await addCall(input({ link: null, file: guide() }), ports);
+    const result = await addCall(
+      input({ link: null, files: [guide()] }),
+      ports,
+    );
     expect(result).toMatchObject({
       ok: false,
       step: "UPLOAD",
@@ -234,7 +240,10 @@ describe("addCall", () => {
 
   it("stops when an uploaded file can't be added to the call", async () => {
     const { ports, log } = standIn({ step: "ADD_FILE" });
-    const result = await addCall(input({ link: null, file: guide() }), ports);
+    const result = await addCall(
+      input({ link: null, files: [guide()] }),
+      ports,
+    );
     expect(result).toMatchObject({ ok: false, step: "ADD_FILE" });
     expect(log.some((line) => line.includes("REQUEST_READING"))).toBe(false);
   });
@@ -307,13 +316,13 @@ describe("addCall", () => {
     "goes on after a failed %s with the call already made, never a second call",
     async (step, again) => {
       const first = standIn({ step, nth: step === "ADD_FILE" ? 2 : undefined });
-      const failed = await addCall(input({ file: guide() }), first.ports);
+      const failed = await addCall(input({ files: [guide()] }), first.ports);
       if (failed.ok) throw new Error("It should have failed.");
       expect(failed.callId).toBe("call-1");
 
       const retry = standIn();
       const result = await addCall(
-        input({ file: guide() }),
+        input({ files: [guide()] }),
         retry.ports,
         failed.progress,
       );
@@ -352,28 +361,26 @@ describe("addCall", () => {
 
 describe("nameOfNewCall", () => {
   it("takes a file's name without its ending", () => {
-    expect(nameOfNewCall({ link: LINK, file: guide() })).toBe(
+    expect(nameOfNewCall({ link: LINK, files: [guide()] })).toBe(
       "Green Pilots guide",
     );
   });
 
   it("takes the host and the last part of a link", () => {
-    expect(nameOfNewCall({ link: LINK, file: null })).toBe(
+    expect(nameOfNewCall({ link: LINK, files: [] })).toBe(
       "funder.example · green-pilots-2027",
     );
-    expect(nameOfNewCall({ link: "https://funder.example/", file: null })).toBe(
+    expect(nameOfNewCall({ link: "https://funder.example/", files: [] })).toBe(
       "funder.example",
     );
     expect(
-      nameOfNewCall({ link: "https://funder.example/a%20call", file: null }),
+      nameOfNewCall({ link: "https://funder.example/a%20call", files: [] }),
     ).toBe("funder.example · a call");
   });
 
   it("keeps what it can't read as it is", () => {
-    expect(nameOfNewCall({ link: "not a link", file: null })).toBe(
-      "not a link",
-    );
-    expect(nameOfNewCall({ link: null, file: null })).toBe("");
+    expect(nameOfNewCall({ link: "not a link", files: [] })).toBe("not a link");
+    expect(nameOfNewCall({ link: null, files: [] })).toBe("");
   });
 });
 

@@ -12,7 +12,8 @@ export interface VaultDrives {
 }
 
 /** The call as it goes to the vault tool, or why it does not go. */
-export type VaultRoute = { args: Record<string, unknown> } | { refusal: string };
+export type VaultRoute =
+  { args: Record<string, unknown> } | { refusal: string };
 
 const NOT_A_VAULT =
   "Refused: that drive is the Grant Management drive, not a vault. Read its records with getDocuments and getDocument, what was added or changed with getRecentChanges, and who changed a record with getRecordHistory; leave driveId out to read the vault named in Settings.";
@@ -33,7 +34,9 @@ export function routeVaultCall(
   { vaultDriveId, driveId }: VaultDrives,
 ): VaultRoute {
   const named =
-    typeof args.driveId === "string" && args.driveId !== "" ? args.driveId : null;
+    typeof args.driveId === "string" && args.driveId !== ""
+      ? args.driveId
+      : null;
   if (named === driveId) return { refusal: NOT_A_VAULT };
   if (!vaultDriveId) return { refusal: NO_VAULT };
   if (named !== null && named !== vaultDriveId) return { refusal: OTHER_VAULT };

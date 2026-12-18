@@ -142,13 +142,18 @@
   list-style: none;
 }
 
-/* One fact: name | value, status, actions on top; its source under the value. */
+/*
+ * One fact: name | value | actions. The value has the whole middle column, so
+ * a long one (a main activity) reads as a sentence; its status and source sit
+ * under it.
+ */
 .grant-management .gm-co-fact {
   display: grid;
-  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr) auto;
   grid-template-areas:
-    "label value status actions"
-    "label source source actions";
+    "label value actions"
+    "label status actions"
+    "label source actions";
   align-items: start;
   gap: 2px var(--gm-4);
   padding: var(--gm-3) 0;
@@ -176,6 +181,8 @@
 .grant-management .gm-co-fact-value {
   grid-area: value;
   min-width: 0;
+  max-width: 68ch;
+  text-wrap: pretty;
   font-size: var(--gm-lead);
   font-weight: 580;
   font-variant-numeric: tabular-nums;
@@ -183,10 +190,11 @@
 }
 .grant-management .gm-co-fact-status {
   grid-area: status;
-  justify-self: end;
+  justify-self: start;
+  padding-top: var(--gm-1);
 }
 .grant-management .gm-co-fact-status > .gm-row {
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: var(--gm-1);
 }
 .grant-management .gm-co-fact-source {

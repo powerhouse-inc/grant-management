@@ -22,7 +22,11 @@ const baseUrl = "http://localhost:11434/v1";
 const own: OwnModel = { baseUrl, apiKey: "dummy", model: "model-a" };
 
 const urlOf = (input: RequestInfo | URL) =>
-  typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  typeof input === "string"
+    ? input
+    : input instanceof URL
+      ? input.href
+      : input.url;
 
 function memoryStorage(failing = false) {
   const items = new Map<string, string>();
@@ -47,8 +51,16 @@ describe("base URLs: plain http only on this machine", () => {
   });
 
   it("keeps https anywhere, and http on this machine", () => {
-    expect(normalizeBaseUrl("https://models.example.org/v1")).toBe("https://models.example.org/v1");
-    for (const host of ["localhost:8080", "127.0.0.1:8080", "[::1]:8080", "0.0.0.0:8080", "llama.localhost:8080"])
+    expect(normalizeBaseUrl("https://models.example.org/v1")).toBe(
+      "https://models.example.org/v1",
+    );
+    for (const host of [
+      "localhost:8080",
+      "127.0.0.1:8080",
+      "[::1]:8080",
+      "0.0.0.0:8080",
+      "llama.localhost:8080",
+    ])
       expect(normalizeBaseUrl(`http://${host}`)).toBe(`http://${host}/v1`);
     expect(isLocalEndpoint("http://llama.localhost:8080/v1")).toBe(true);
   });
@@ -57,9 +69,17 @@ describe("base URLs: plain http only on this machine", () => {
     const { storage } = memoryStorage();
     storage.setItem(
       "gm:chat-servers:ann",
-      JSON.stringify({ active: "http://models.example.org/v1", own: [{ baseUrl: "http://models.example.org/v1", apiKey: null, model: "m" }] }),
+      JSON.stringify({
+        active: "http://models.example.org/v1",
+        own: [
+          { baseUrl: "http://models.example.org/v1", apiKey: null, model: "m" },
+        ],
+      }),
     );
-    expect(localConnections(() => storage).read("ann")).toEqual({ active: null, own: [] });
+    expect(localConnections(() => storage).read("ann")).toEqual({
+      active: null,
+      own: [],
+    });
   });
 });
 
@@ -319,10 +339,12 @@ describe("local server store: one person's servers, remembered", () => {
     for (let i = 0; i < 7; i++)
       state = keepLocal(state, { ...own, baseUrl: "https://example.org/" + i });
     expect(state.own).toHaveLength(5);
-    expect(selectedLocal(setActiveLocal(state, "https://example.org/0"))).toBeNull();
-    expect(selectedLocal(setActiveLocal(state, "https://example.org/2"))?.baseUrl).toBe(
-      "https://example.org/2",
-    );
+    expect(
+      selectedLocal(setActiveLocal(state, "https://example.org/0")),
+    ).toBeNull();
+    expect(
+      selectedLocal(setActiveLocal(state, "https://example.org/2"))?.baseUrl,
+    ).toBe("https://example.org/2");
     expect(setActiveLocal(state, null).active).toBeNull();
     const removed = removeLocal(state, state.active!);
     expect(removed.active).toBeNull();
@@ -399,7 +421,11 @@ describe("local server store: one person's servers, remembered", () => {
         own: [
           { baseUrl, model: "ok", apiKey: null },
           { baseUrl: "bad", model: "x", apiKey: null },
-          { baseUrl: "https://key.example/v1", model: "x", apiKey: "https://key.example/v1" },
+          {
+            baseUrl: "https://key.example/v1",
+            model: "x",
+            apiKey: "https://key.example/v1",
+          },
         ],
       }),
     ).toBe(true);

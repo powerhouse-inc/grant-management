@@ -245,9 +245,8 @@ function searchesIn(
   message: ChatMessage,
   readsVault: CitationSource["readsVault"],
 ): number {
-  return message.parts.filter(
-    (p) => p.type === "tool" && readsVault(p.name),
-  ).length;
+  return message.parts.filter((p) => p.type === "tool" && readsVault(p.name))
+    .length;
 }
 
 /** "From the vault": each cited document by number, kind and title, and how many searches found them. */
@@ -292,10 +291,7 @@ export function citeAnswer(
           : `${marker.startsWith(" ") ? " " : ""}${escaped(wordsOf(label))}`;
       let entry = cited.get(doc.documentId);
       if (!entry)
-        cited.set(
-          doc.documentId,
-          (entry = { n: cited.size + 1, doc, href }),
-        );
+        cited.set(doc.documentId, (entry = { n: cited.size + 1, doc, href }));
       return ` [\`${entry.n}\`](${safeHref(entry.href)})`;
     });
     return { ...part, text: text.replace(REPEATED_CHIP, "$1") };
@@ -305,7 +301,10 @@ export function citeAnswer(
   if (ended && cited.size > 0)
     parts.push({
       type: "text",
-      text: sourcesRow([...cited.values()], searchesIn(message, source.readsVault)),
+      text: sourcesRow(
+        [...cited.values()],
+        searchesIn(message, source.readsVault),
+      ),
     });
   return { ...message, parts };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  VAULT_NOTE_STATUS,
+  VAULT_NOTE_STATUSES,
   VAULT_NOTE_TYPE,
   isVaultNote,
 } from "../vault-note.js";
@@ -8,7 +8,7 @@ import {
 describe("isVaultNote", () => {
   it("accepts a canonical knowledge note, whatever its case or spacing", () => {
     expect(VAULT_NOTE_TYPE).toBe("bai/knowledge-note");
-    expect(VAULT_NOTE_STATUS).toBe("CANONICAL");
+    expect([...VAULT_NOTE_STATUSES]).toEqual(["CANONICAL", "IN_REVIEW"]);
     expect(
       isVaultNote({
         documentType: "bai/knowledge-note",
@@ -19,6 +19,18 @@ describe("isVaultNote", () => {
       isVaultNote({
         documentType: " bai/knowledge-note ",
         status: " canonical ",
+      }),
+    ).toBe(true);
+  });
+
+  it("accepts a note in review, since one can wait there a long time", () => {
+    expect(
+      isVaultNote({ documentType: "bai/knowledge-note", status: "IN_REVIEW" }),
+    ).toBe(true);
+    expect(
+      isVaultNote({
+        documentType: "bai/knowledge-note",
+        status: " in_review ",
       }),
     ).toBe(true);
   });
@@ -43,8 +55,8 @@ describe("isVaultNote", () => {
     expect(isVaultNote({ documentType: "bai/wbs", status: "WBS" })).toBe(false);
   });
 
-  it("refuses notes not yet approved or no longer current", () => {
-    for (const status of ["DRAFT", "IN_REVIEW", "ARCHIVED", "MOC", null, ""]) {
+  it("refuses drafts and notes no longer current", () => {
+    for (const status of ["DRAFT", "ARCHIVED", "MOC", null, ""]) {
       expect(isVaultNote({ documentType: "bai/knowledge-note", status })).toBe(
         false,
       );

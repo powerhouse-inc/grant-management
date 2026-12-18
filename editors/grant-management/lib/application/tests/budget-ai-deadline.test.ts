@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   aiOffered,
   banNotCopied,
@@ -258,6 +258,7 @@ describe("deadlineInfo", () => {
     const info = deadlineInfo(
       { at: "2026-11-01T16:00:00.000Z", timeKnown: true, timeZone: "UTC" },
       NOW,
+      "Europe/Ljubljana",
     );
     expect(info).toMatchObject({ kind: "dated", daysLeft: 31 });
     expect(info.funderTime).toContain("16:00 (UTC)");
@@ -272,6 +273,7 @@ describe("deadlineInfo", () => {
         timeZone: "Europe/Brussels",
       },
       NOW,
+      "Europe/Ljubljana",
     );
     expect(info).toMatchObject({
       kind: "no_time",
@@ -280,6 +282,24 @@ describe("deadlineInfo", () => {
       daysLeft: 31,
     });
     expect(info.funderTime).toBeUndefined();
+  });
+
+  it("shows our time where the viewer is unless told otherwise", () => {
+    const real = new Intl.DateTimeFormat().resolvedOptions();
+    const spy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+      .mockReturnValue({ ...real, timeZone: "Europe/Lisbon" });
+    const info = deadlineInfo(
+      {
+        at: "2027-04-01T12:00:00.000Z",
+        timeKnown: true,
+        timeZone: "Europe/Ljubljana",
+      },
+      NOW,
+    );
+    spy.mockRestore();
+    expect(info.funderTime).toBe("1 Apr 2027, 14:00 (Europe/Ljubljana)");
+    expect(info.ourTime).toBe("1 Apr 2027, 13:00 (Europe/Lisbon)");
   });
 
   it("knows when the deadline has passed", () => {

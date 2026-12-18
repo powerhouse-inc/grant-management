@@ -65,6 +65,8 @@ describe("actionsRefusal", () => {
     "SET_DETAILS",
     "SET_LESSON",
     "EXPLAIN_MISSED",
+    "MARK_FILE_READ",
+    "UNMARK_FILE_READ",
   ])("refuses %s: a person's own words", (type) =>
     expect(actionsRefusal([{ type }])).toContain("person's own words"),
   );

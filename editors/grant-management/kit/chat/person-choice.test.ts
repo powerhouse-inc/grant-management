@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { AUTO_APPROVE, CHAT_PRESENTATION, personChoice, type ChoiceStorage } from "./person-choice.js";
+import {
+  AUTO_APPROVE,
+  CHAT_PRESENTATION,
+  personChoice,
+  type ChoiceStorage,
+} from "./person-choice.js";
 
 /** The browser's storage, as a map that can be told to fail. */
 function memoryStorage(failing = false) {
@@ -20,7 +25,9 @@ const MIRA = "0x1111111111111111111111111111111111111111";
 describe("personChoice: someone new", () => {
   it("starts at the initial value: the full view, and auto-approve off", () => {
     const { storage } = memoryStorage();
-    expect(personChoice(CHAT_PRESENTATION, () => storage).read(MIRA)).toBe("full");
+    expect(personChoice(CHAT_PRESENTATION, () => storage).read(MIRA)).toBe(
+      "full",
+    );
     expect(personChoice(AUTO_APPROVE, () => storage).read(MIRA)).toBe("off");
   });
 });
@@ -29,7 +36,9 @@ describe("personChoice: remembered in this browser", () => {
   it("reads back what the person chose, after a reload too", () => {
     const { storage } = memoryStorage();
     personChoice(CHAT_PRESENTATION, () => storage).write(MIRA, "side");
-    expect(personChoice(CHAT_PRESENTATION, () => storage).read(MIRA)).toBe("side");
+    expect(personChoice(CHAT_PRESENTATION, () => storage).read(MIRA)).toBe(
+      "side",
+    );
   });
 });
 

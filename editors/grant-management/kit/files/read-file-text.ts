@@ -11,6 +11,7 @@ import { isDocxTextPart, readDocx } from "./read-docx.js";
 import { readHtml } from "./read-html.js";
 import { readPdf } from "./read-pdf.js";
 import { isXlsxPart, readXlsx } from "./read-xlsx.js";
+import { splitPages } from "./split-pages.js";
 import type { FileHint, FileKind, FileText } from "./types.js";
 import { unzipFiles } from "./zip-files.js";
 
@@ -55,7 +56,22 @@ function oldOffice(hint: FileHint, hinted: FileKind): FileText {
   return fail("UNKNOWN", PROBLEMS.oldOffice);
 }
 
-function readZip(bytes: Uint8Array, hinted: FileKind): FileText {
+function wantedEntry(path: string): boolean {
+  return (
+    !path
+      .split(/[\\/]/)
+      .some(
+        (part) =>
+          part.startsWith(".") || /^(?:__MACOSX|Thumbs\.db)$/i.test(part),
+      ) && extensionOf(path) !== "zip"
+  );
+}
+
+async function readZip(
+  bytes: Uint8Array,
+  hinted: FileKind,
+  allowArchive: boolean,
+): Promise<FileText> {
   const unzipped = unzipFiles(
     bytes,
     (path) => isDocxTextPart(path) || isXlsxPart(path),
@@ -65,7 +81,26 @@ function readZip(bytes: Uint8Array, hinted: FileKind): FileText {
   const paths = unzipped.files.map((file) => file.path.toLowerCase());
   if (paths.includes("word/document.xml")) return readDocx(unzipped.files);
   if (paths.includes("xl/workbook.xml")) return readXlsx(unzipped.files);
-  return fail(kind, PROBLEMS.notOffice);
+  if (!allowArchive) return fail(kind, PROBLEMS.notOffice);
+
+  const entries = unzipFiles(bytes, wantedEntry);
+  if (entries.problem !== null) return fail(kind, entries.problem);
+  const pages: string[] = [];
+  for (const entry of entries.files.sort((a, b) =>
+    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+  )) {
+    const file = await readFile(entry.bytes, { name: entry.path }, false);
+    if (file.problem !== null) continue;
+    const [first, ...rest] = file.pages;
+    pages.push(
+      `File: ${entry.path.replace(/[\r\n]/g, " ")}\n\n${first}`,
+      ...rest,
+    );
+  }
+  // TEXT fits the combined extracted pages and keeps the existing FileKind contract.
+  return pages.length === 0
+    ? fail("UNKNOWN", PROBLEMS.zipNoReadableFiles)
+    : { kind: "TEXT", pages, problem: null };
 }
 
 /**
@@ -80,29 +115,54 @@ export function decodeHtml(
 }
 
 function readPage(bytes: Uint8Array, hint: FileHint): FileText {
-  const text = readHtml(decodeHtml(bytes, hint.mimeType)).text;
+  const html = decodeHtml(bytes, hint.mimeType);
+  // A page that is all header or menu still gives its text.
+  const text =
+    readHtml(html, undefined, { withoutSiteParts: true }).text ||
+    readHtml(html).text;
   return text === ""
     ? fail("HTML", PROBLEMS.htmlNoText)
     : { kind: "HTML", pages: [text], problem: null };
 }
 
 function readText(bytes: Uint8Array, hint: FileHint): FileText {
-  const text = normalizeText(decodeText(bytes, charsetOf(hint.mimeType)));
-  return text === ""
+  const decoded = decodeText(bytes, charsetOf(hint.mimeType));
+  const markdown =
+    /^(md|markdown)$/.test(extensionOf(hint.name)) ||
+    mediaTypeOf(hint.mimeType) === "text/markdown";
+  const text = markdown ? decoded : normalizeText(decoded);
+  return text.trim() === ""
     ? fail("TEXT", PROBLEMS.textNoText)
     : { kind: "TEXT", pages: [text], problem: null };
 }
 
+/**
+ * A file's text with every page of at most `PAGE_MOST` characters. A PDF
+ * keeps the pages it has, so a page number matches the printed one.
+ */
 async function read(
   bytes: Uint8Array,
   hint: FileHint,
   hinted: FileKind,
+  allowArchive: boolean,
+): Promise<FileText> {
+  const file = await readWhole(bytes, hint, hinted, allowArchive);
+  return file.kind === "PDF"
+    ? file
+    : { ...file, pages: splitPages(file.pages) };
+}
+
+async function readWhole(
+  bytes: Uint8Array,
+  hint: FileHint,
+  hinted: FileKind,
+  allowArchive: boolean,
 ): Promise<FileText> {
   if (bytes.length === 0) return fail(hinted, PROBLEMS.empty);
   // The bytes say more than the name: a download is often called `.doc` and is a DOCX inside.
   if (startsWith(bytes, PDF)) return readPdf(bytes);
   if (startsWith(bytes, OLD_OFFICE)) return oldOffice(hint, hinted);
-  if (isZip(bytes)) return readZip(bytes, hinted);
+  if (isZip(bytes)) return readZip(bytes, hinted, allowArchive);
   switch (hinted) {
     case "PDF":
       // A PDF may have a little junk before its mark. The PDF reader looks for it.
@@ -126,8 +186,10 @@ async function read(
 
 /**
  * The text of a file, page by page. A PDF gives one string per page. DOCX,
- * HTML and TEXT give one page. XLSX gives one page per sheet, starting with
- * the sheet's name.
+ * HTML and TEXT give their text cut into pages of at most `PAGE_MOST`
+ * characters, and XLSX each sheet so, starting with the sheet's name. A
+ * ZIP combines the pages of its readable files. A web page leaves out the
+ * site's header, menus and footer.
  *
  * Never throws. A file it can't read gives no pages and says why in `problem`.
  */
@@ -135,10 +197,18 @@ export async function readFileText(
   bytes: Uint8Array,
   hint: FileHint,
 ): Promise<FileText> {
+  return readFile(bytes, hint, true);
+}
+
+async function readFile(
+  bytes: Uint8Array,
+  hint: FileHint,
+  allowArchive: boolean,
+): Promise<FileText> {
   let hinted: FileKind = "UNKNOWN";
   try {
     hinted = kindOfFile(hint.name, hint.mimeType);
-    return await read(bytes, hint, hinted);
+    return await read(bytes, hint, hinted, allowArchive);
   } catch {
     return fail(hinted, PROBLEMS.failed);
   }

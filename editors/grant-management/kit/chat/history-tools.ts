@@ -86,7 +86,9 @@ export function grantHistoryTools(
         documentType: z
           .string()
           .optional()
-          .describe("Only records of this type, e.g. grant-management/application"),
+          .describe(
+            "Only records of this type, e.g. grant-management/application",
+          ),
         limit: z
           .number()
           .int()
@@ -130,7 +132,9 @@ export function grantHistoryTools(
       inputSchema: {
         documentId: z
           .string()
-          .describe("The Grant Management record's id, or the drive's id for its own history"),
+          .describe(
+            "The Grant Management record's id, or the drive's id for its own history",
+          ),
         limit: z
           .number()
           .int()
@@ -145,9 +149,12 @@ export function grantHistoryTools(
         openWorldHint: false,
       },
       callback: async (args, context) => {
-        const documentId = typeof args.documentId === "string" ? args.documentId : "";
+        const documentId =
+          typeof args.documentId === "string" ? args.documentId : "";
         if (!documentId)
-          return refused("getRecordHistory needs the documentId of a Grant Management record");
+          return refused(
+            "getRecordHistory needs the documentId of a Grant Management record",
+          );
         const signal = signalOf(context);
         const limit = countOf(args.limit, HISTORY);
         try {
@@ -266,7 +273,8 @@ export function historySource(
   nameFor: (address: string) => string | undefined,
 ): GrantHistorySource {
   return {
-    space: async (signal) => factsOf(await client.get(driveId, undefined, signal)),
+    space: async (signal) =>
+      factsOf(await client.get(driveId, undefined, signal)),
     records: async (signal) =>
       (
         await collect(

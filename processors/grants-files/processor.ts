@@ -3,7 +3,9 @@
  * the files of calls and of evidence into pages of text.
  *
  * It acts on three operations. `ADD_CALL_FILE` fetches a file from its link,
- * or reads an uploaded copy. `REQUEST_FETCH` fetches the files the call
+ * or reads an uploaded copy. When the fetched file is the call's web page,
+ * the documents it links to are added as files of the call (ADR 0028), and
+ * their own `ADD_CALL_FILE` fetches them. `REQUEST_FETCH` fetches the files the call
  * still waits for. `REQUEST_FILE_READING` reads an evidence file. It answers
  * through the models' own operations, `setFileCopy` and `setFileText`.
  *
@@ -225,7 +227,12 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
       const file = state.files.find((each) => each.id === input.id);
       // A refused operation left no file behind.
       if (file === undefined) return false;
-      await this.settle(documentId, file, operation.timestampUtcMs);
+      await this.settle(
+        documentId,
+        file,
+        operation.timestampUtcMs,
+        state.files,
+      );
       return false;
     }
 
@@ -379,7 +386,7 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
       if (askedAt !== null) await this.answerFetch(documentId, state, askedAt);
       for (const file of state.files) {
         if (!asked.includes(file.id)) {
-          await this.settle(documentId, file, row.seen_at);
+          await this.settle(documentId, file, row.seen_at, state.files);
         }
       }
       return;
@@ -406,7 +413,7 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
       const file = state.files.find((each) => each.id === fileId);
       if (file?.url == null) continue;
       if (await this.answered(callId, file.id, askedAt)) continue;
-      await this.fetch(callId, file, askedAt);
+      await this.fetch(callId, file, askedAt, state.files);
     }
   }
 
@@ -460,6 +467,7 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
     callId: string,
     file: CallFile,
     askedAt: string,
+    files: readonly CallFile[],
   ): Promise<void> {
     if (this.ports === null) return;
     const held = await this.held(callId, file.id);
@@ -468,7 +476,7 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
       // Fetched once already, or it failed and the call says so.
       if (held !== undefined || file.problem != null || file.url == null)
         return;
-      await this.fetch(callId, file, askedAt);
+      await this.fetch(callId, file, askedAt, files);
       return;
     }
     if (held?.ref === copy) return;
@@ -485,12 +493,14 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
     callId: string,
     file: CallFile,
     askedAt: string,
+    files: readonly CallFile[],
   ): Promise<void> {
     if (this.ports === null) return;
     await fetchCallFile(this.withPages(), {
       callId,
       file: { id: file.id, name: file.name, url: file.url as string },
       askedAt,
+      known: files.flatMap((each) => (each.url == null ? [] : [each.url])),
     });
   }
 

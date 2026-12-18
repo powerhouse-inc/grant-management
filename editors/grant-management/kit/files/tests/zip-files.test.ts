@@ -1,7 +1,7 @@
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import { PROBLEMS, unzipFiles, zipFiles } from "../index.js";
-import { MAX_UNPACKED_BYTES } from "../zip-files.js";
+import { MAX_ZIP_ENTRIES, MAX_UNPACKED_BYTES } from "../zip-files.js";
 import { utf8 } from "./fixtures.js";
 
 const files = [
@@ -99,6 +99,29 @@ describe("unzipFiles", () => {
     });
     expect(unzipFiles(utf8("not a zip")).problem).toBe(PROBLEMS.zipDamaged);
     expect(unzipFiles(new Uint8Array(0)).problem).toBe(PROBLEMS.zipDamaged);
+  });
+
+  it("limits the combined size of unpacked files", () => {
+    const zip = zipFiles(files);
+    expect(unzipFiles(zip, () => true, 100, 30)).toStrictEqual({
+      files: [],
+      problem: PROBLEMS.zipTooBig,
+    });
+  });
+
+  it("limits the number of entries even when they are skipped", () => {
+    const zip = zipSync(
+      Object.fromEntries(
+        Array.from({ length: MAX_ZIP_ENTRIES + 1 }, (_, index) => [
+          `file-${index}.txt`,
+          new Uint8Array(),
+        ]),
+      ),
+    );
+    expect(unzipFiles(zip, () => false)).toStrictEqual({
+      files: [],
+      problem: PROBLEMS.zipTooManyFiles,
+    });
   });
 
   it("refuses a file that would unpack past the limit", () => {

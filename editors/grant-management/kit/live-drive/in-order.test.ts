@@ -11,8 +11,14 @@ describe("inOrder", () => {
       { id: "a", type: "RECORD_CHECKS", timestampUtcMs: at(NOW) },
     ];
     const ordered = inOrder(actions, NOW);
-    expect(ordered.map((a) => a.type)).toEqual(["ADD_PACKAGE", "RECORD_CHECKS"]);
-    expect(ordered.map((a) => a.timestampUtcMs)).toEqual([at(NOW), at(NOW + 1)]);
+    expect(ordered.map((a) => a.type)).toEqual([
+      "ADD_PACKAGE",
+      "RECORD_CHECKS",
+    ]);
+    expect(ordered.map((a) => a.timestampUtcMs)).toEqual([
+      at(NOW),
+      at(NOW + 1),
+    ]);
   });
 
   it("keeps the order given even when a later action was built earlier", () => {
@@ -40,7 +46,10 @@ describe("inOrder", () => {
       ],
       NOW,
     );
-    expect(ordered.map((a) => a.timestampUtcMs)).toEqual([at(NOW), at(NOW + 1)]);
+    expect(ordered.map((a) => a.timestampUtcMs)).toEqual([
+      at(NOW),
+      at(NOW + 1),
+    ]);
   });
 
   it("leaves a single action and an empty list alone, and never changes its input", () => {
@@ -58,11 +67,28 @@ describe("inOrder", () => {
   it("keeps every other field of an action", () => {
     const [first] = inOrder(
       [
-        { id: "1", type: "SET_FILE", input: { x: 1 }, scope: "global", timestampUtcMs: at(NOW) },
-        { id: "2", type: "SET_DETAILS", input: {}, scope: "global", timestampUtcMs: at(NOW) },
+        {
+          id: "1",
+          type: "SET_FILE",
+          input: { x: 1 },
+          scope: "global",
+          timestampUtcMs: at(NOW),
+        },
+        {
+          id: "2",
+          type: "SET_DETAILS",
+          input: {},
+          scope: "global",
+          timestampUtcMs: at(NOW),
+        },
       ],
       NOW,
     );
-    expect(first).toMatchObject({ id: "1", type: "SET_FILE", input: { x: 1 }, scope: "global" });
+    expect(first).toMatchObject({
+      id: "1",
+      type: "SET_FILE",
+      input: { x: 1 },
+      scope: "global",
+    });
   });
 });

@@ -176,7 +176,8 @@
   color: var(--gm-text);
   box-shadow: 0 1px 4px #17243822;
 }
-.grant-management label {
+.grant-management label,
+.grant-management .gm-field {
   display: grid;
   gap: 6px;
   min-width: 0;
@@ -1934,5 +1935,326 @@
 @media (prefers-reduced-motion: reduce) {
   .gm-step-chevron {
     transition: none;
+  }
+}
+
+/* File drop: where a person drops or chooses files (FileDrop). */
+.grant-management .gm-file-drop {
+  display: grid;
+  gap: var(--gm-2);
+}
+.grant-management .gm-file-drop__zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gm-2);
+  min-height: 88px;
+  padding: var(--gm-3);
+  border: 1.5px dashed var(--gm-line);
+  border-radius: var(--gm-radius);
+  background: var(--gm-rail);
+  color: var(--gm-muted);
+  text-align: center;
+  transition:
+    border-color var(--gm-fast) var(--gm-ease),
+    background var(--gm-fast) var(--gm-ease);
+}
+.grant-management .gm-file-drop__zone[data-over] {
+  border-color: var(--gm-ring);
+  background: var(--gm-selected);
+  color: var(--gm-text);
+}
+.grant-management .gm-file-drop[data-disabled] .gm-file-drop__zone {
+  opacity: 0.6;
+}
+.grant-management .gm-link-button {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--gm-link);
+  font: inherit;
+  font-weight: 550;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.grant-management .gm-link-button:focus-visible {
+  outline: 2px solid var(--gm-ring);
+  outline-offset: 2px;
+  border-radius: var(--gm-radius-sm);
+}
+.grant-management .gm-file-drop__list {
+  display: grid;
+  gap: var(--gm-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.grant-management .gm-file-drop__list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--gm-2);
+  min-height: 36px;
+  padding: 0 var(--gm-1) 0 var(--gm-2);
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius-sm);
+  background: var(--gm-surface);
+}
+.grant-management .gm-file-drop__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.grant-management .gm-file-drop__list progress {
+  width: 96px;
+  accent-color: var(--gm-progress);
+}
+
+/* Shown while files are dragged over a screen that takes them. */
+.grant-management .gm-call,
+.grant-management .gm-company-drop {
+  position: relative;
+}
+.grant-management .gm-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--gm-ring);
+  border-radius: var(--gm-radius-lg);
+  background: color-mix(in srgb, var(--gm-selected) 85%, transparent);
+  color: var(--gm-text);
+  font-size: var(--gm-lead);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* A dialog with room for a file (FilePreviewDialog). */
+.gm-dialog.gm-dialog--wide {
+  width: min(1100px, calc(100% - 24px));
+  height: 92dvh;
+  display: flex;
+  flex-direction: column;
+}
+.grant-management .gm-preview {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gm-2);
+}
+.grant-management .gm-preview__frame {
+  flex: 1 1 auto;
+  min-height: 320px;
+  width: 100%;
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  background: #fff;
+}
+.grant-management .gm-preview__text {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: var(--gm-3);
+  overflow: auto;
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  background: var(--gm-rail);
+  font-family: var(--gm-mono);
+  font-size: var(--gm-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Zoom in a previewed image (ZoomableImage). */
+.grant-management .gm-zoom {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gm-2);
+}
+.grant-management .gm-zoom__controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--gm-1);
+}
+.grant-management .gm-zoom__reset {
+  min-width: 4rem;
+  font-variant-numeric: tabular-nums;
+}
+.grant-management .gm-zoom__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  background: var(--gm-rail);
+}
+.grant-management .gm-zoom__fit {
+  max-width: 100%;
+  max-height: 100%;
+}
+.grant-management .gm-zoom__frame {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+.grant-management .gm-zoom__frame[data-zoomed="true"] {
+  cursor: grab;
+}
+.grant-management .gm-zoom__frame[data-zoomed="dragging"] {
+  cursor: grabbing;
+}
+.grant-management .gm-zoom__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform-origin: center center;
+}
+
+/* A ZIP in the preview: its files on the left, the chosen one on the right. */
+.grant-management .gm-zip {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
+  gap: var(--gm-3);
+}
+.grant-management .gm-zip__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow: auto;
+}
+.grant-management .gm-zip__entry {
+  display: flex;
+  align-items: center;
+  gap: var(--gm-2);
+  min-height: 36px;
+  padding: var(--gm-1) var(--gm-2);
+  border: 0;
+  border-radius: var(--gm-radius-sm);
+  background: none;
+  color: var(--gm-text);
+  font: inherit;
+  font-size: var(--gm-small);
+  text-align: left;
+  cursor: pointer;
+}
+.grant-management .gm-zip__entry span {
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-zip__entry:hover {
+  background: var(--gm-soft);
+}
+.grant-management .gm-zip__entry[aria-current] {
+  background: var(--gm-selected);
+  font-weight: 600;
+}
+.grant-management .gm-zip__entry:focus-visible {
+  outline: 2px solid var(--gm-ring);
+  outline-offset: 1px;
+}
+.grant-management .gm-zip__view {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gm-2);
+}
+@media (max-width: 760px) {
+  .grant-management .gm-zip {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .grant-management .gm-zip__list {
+    max-height: 160px;
+  }
+}
+
+/* The top bar's workflow status: a pill, and a short panel under it. */
+.grant-management .gm-flow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  font: inherit;
+  font-size: var(--gm-small);
+  font-weight: 560;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.grant-management .gm-flow-pill[data-tone="green"] {
+  color: var(--gm-green);
+  background: var(--gm-green-bg);
+}
+.grant-management .gm-flow-pill[data-tone="amber"] {
+  color: var(--gm-amber);
+  background: var(--gm-amber-bg);
+}
+.grant-management .gm-flow-pill[data-tone="red"] {
+  color: var(--gm-red);
+  background: var(--gm-red-bg);
+}
+.grant-management .gm-flow-pill[data-tone="slate"] {
+  color: var(--gm-slate);
+  background: var(--gm-slate-bg);
+}
+.grant-management .gm-flow-pill:focus-visible {
+  outline: 2px solid var(--gm-ring);
+  outline-offset: 2px;
+}
+.grant-management .gm-flow-panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(380px, calc(100vw - 16px));
+  padding: var(--gm-4);
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  background: var(--gm-surface);
+  color: var(--gm-text);
+  box-shadow: var(--gm-shadow);
+  font-size: var(--gm-small);
+  line-height: 1.5;
+  /* The top bar keeps its buttons on one line; the panel's words wrap. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.grant-management .gm-flow-panel > * + * {
+  margin-top: var(--gm-2);
+}
+.grant-management .gm-flow-panel__title {
+  margin: 0;
+  font-size: var(--gm-body);
+  font-weight: 650;
+}
+.grant-management .gm-flow-panel__problems {
+  display: grid;
+  gap: var(--gm-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.grant-management .gm-flow-panel__problems li {
+  display: grid;
+  gap: 2px;
+}
+@media (max-width: 760px) {
+  .grant-management .gm-flow-pill__label {
+    display: none;
   }
 }

@@ -151,6 +151,39 @@ export function readCall(id: string, state: unknown): CallView | null {
   };
 }
 
+/** How one of the call's items changed since the rows were matched to it. */
+export type CallItemChange = {
+  number: string;
+  text: string;
+  /** NEW: no row answers it yet. GONE: the call dropped it. CHANGED: its row may need redoing. */
+  how: "NEW" | "CHANGED" | "GONE";
+};
+
+/**
+ * The items of the call that changed after the version the application was
+ * matched to, so a person sees which of our rows a change touches (FR-8).
+ */
+export function changesSince(
+  call: CallView,
+  state: Pick<ApplicationState, "callVersion" | "rows">,
+): CallItemChange[] {
+  const answered = new Set(state.rows.map((row) => row.askedById));
+  return call.requirements
+    .filter((item) => item.changedIn > state.callVersion)
+    .map((item) => ({
+      number: item.number,
+      text: item.text,
+      how: item.gone
+        ? ("GONE" as const)
+        : answered.has(item.id)
+          ? ("CHANGED" as const)
+          : ("NEW" as const),
+    }))
+    .sort((a, b) =>
+      a.number.localeCompare(b.number, undefined, { numeric: true }),
+    );
+}
+
 /** Who asked for a row: the call, the lead or the funder. */
 export type Asker = "CALL" | "LEAD" | "FUNDER";
 

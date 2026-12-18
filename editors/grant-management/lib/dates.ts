@@ -101,7 +101,7 @@ export function formatDay(isoOrDay: string | null | undefined): string {
  */
 export function dayHere(
   value: string | null | undefined,
-  zone: string = OUR_ZONE,
+  zone: string = viewerZone(),
 ): string {
   if (!value) return "";
   const instant = Date.parse(value);
@@ -115,23 +115,39 @@ export function dayHere(
 /** A stored day or a moment as a readable day where we are, e.g. `1 Nov 2026`. */
 export function formatDayHere(
   value: string | null | undefined,
-  zone: string = OUR_ZONE,
+  zone: string = viewerZone(),
 ): string {
   return formatDay(dayHere(value, zone));
+}
+
+/**
+ * The time zone of the person looking: their browser's. A deadline's "our
+ * time" is shown here (FR-9). Falls back to the team's zone when the browser
+ * names no zone, or one this runtime can't convert to.
+ */
+export function viewerZone(): string {
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!zone) return OUR_ZONE;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return zone;
+  } catch {
+    return OUR_ZONE;
+  }
 }
 
 /**
  * Today where we are, as `YYYY-MM-DD`. The Now list counts days from this
  * same day, so "expires in 3 days" reads the same on every screen.
  */
-export function todayHere(now: Date = new Date(), zone = OUR_ZONE): string {
+export function todayHere(now: Date = new Date(), zone = viewerZone()): string {
   return inZone(now.getTime(), zone).day;
 }
 
 /** Formats an instant as a day and a time where we are, e.g. `1 Nov 2026, 06:02`. */
 export function formatDayTime(
   iso: string | null | undefined,
-  zone = OUR_ZONE,
+  zone = viewerZone(),
 ): string {
   if (!iso) return "";
   const instant = Date.parse(iso);

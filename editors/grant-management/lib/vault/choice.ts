@@ -64,7 +64,6 @@ export function vaultChoice(
         ? text.vaultDrivePlaceholder
         : text.vaultDriveNoVault,
     disabled: options.length === 0,
-    help:
-      open.length > 0 ? text.vaultDriveHelp : text.vaultDriveNoVaultHelp,
+    help: open.length > 0 ? text.vaultDriveHelp : text.vaultDriveNoVaultHelp,
   };
 }

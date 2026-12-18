@@ -21,6 +21,7 @@ export const GrantsNowKind = ph.enum("GrantsNowKind", {
     "ERASURE_NEEDED",
     "CONTRACT_DATE_NEEDED",
     "REVIEW_STOPPED",
+    "READING_FAILED",
     "SUGGESTION",
     "SOURCE_FAILED",
     "WATCH_NOT_RUN",
@@ -70,8 +71,56 @@ export const GrantsNowItem = ph.object("GrantsNowItem", {
   },
 });
 
+export const GrantsJobsStudio = ph.object("GrantsJobsStudio", {
+  fields: {
+    slug: ph.String(),
+    name: ph.String({ required: true }),
+  },
+});
+
+export const GrantsJobsNeed = ph.object("GrantsJobsNeed", {
+  description:
+    "A connection the grant workflows use whose check hasn't passed.",
+  fields: {
+    name: ph.String({ required: true }),
+    problem: ph.String({
+      description:
+        "What the check said is wrong, or null when it was never checked.",
+    }),
+  },
+});
+
+export const GrantsJobs = ph.object("GrantsJobs", {
+  description: "How the grant workflows stand on this server.",
+  fields: {
+    known: ph.Boolean({
+      required: true,
+      description:
+        "False when the server couldn't list its workflows; the counts are then unknown.",
+    }),
+    planned: ph.Int({
+      required: true,
+      description: "The grant workflows the app needs.",
+    }),
+    running: ph.Int({
+      required: true,
+      description: "How many of them have a switched-on copy.",
+    }),
+    studios: ph.list(ph.ref(GrantsJobsStudio, { required: true }), {
+      required: true,
+      description: "The Workflow Studio drives on the server.",
+    }),
+    needs: ph.list(ph.ref(GrantsJobsNeed, { required: true }), {
+      required: true,
+      description:
+        "Connections the grant workflows use that still need something filled in.",
+    }),
+  },
+});
+
 export const GrantsNow = ph.object("GrantsNow", {
   fields: {
+    jobs: ph.ref(GrantsJobs, { required: true }),
     now: ph.DateTime({
       required: true,
       description: "The time the list was worked out for.",

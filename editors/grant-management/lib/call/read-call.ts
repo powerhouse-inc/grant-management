@@ -225,6 +225,27 @@ function pastAward(value: Json): CallState["pastAwards"][number] | null {
   };
 }
 
+type DetailConflict = NonNullable<CallState["conflicts"]>[number];
+
+/** A value a part of the reading gave, with its quote; null when either is missing. */
+function detailValue(value: unknown): DetailConflict["kept"] | null {
+  if (!isObject(value)) return null;
+  const given = number(value.value);
+  const source = quote(value.source);
+  return given === null || source === null ? null : { value: given, source };
+}
+
+/** A detail the parts of the reading disagreed on; null without a kept value or another one. */
+function conflict(value: Json): DetailConflict | null {
+  const field = text(value.field);
+  const kept = detailValue(value.kept);
+  const others = Array.isArray(value.others)
+    ? value.others.map(detailValue).filter(present)
+    : [];
+  if (field === null || kept === null || others.length === 0) return null;
+  return { field, kept, others };
+}
+
 /** The call's state, or null when the answer isn't a call. */
 export function readCallState(state: unknown): CallState | null {
   if (!isObject(state)) return null;
@@ -261,6 +282,29 @@ export function readCallState(state: unknown): CallState | null {
     reading: oneOf(state.reading, READINGS, "NOT_READ"),
     readAskedAt: text(state.readAskedAt),
     readWith: text(state.readWith),
+    readingProblem: text(state.readingProblem),
+    leftOut: Array.isArray(state.leftOut)
+      ? objects(state.leftOut).flatMap((each) => {
+          const fileId = text(each.fileId);
+          const pagesRead = number(each.pagesRead);
+          return fileId === null || pagesRead === null
+            ? []
+            : [{ fileId, pagesRead }];
+        })
+      : null,
+    filesReadByHand: Array.isArray(state.filesReadByHand)
+      ? objects(state.filesReadByHand).flatMap((each) => {
+          const fileId = text(each.fileId);
+          const by = text(each.by);
+          const at = text(each.at);
+          return fileId === null || by === null || at === null
+            ? []
+            : [{ fileId, by, at }];
+        })
+      : null,
+    conflicts: Array.isArray(state.conflicts)
+      ? objects(state.conflicts).map(conflict).filter(present)
+      : null,
     readingBy:
       isObject(state.readingBy) &&
       typeof state.readingBy.askedAt === "string" &&

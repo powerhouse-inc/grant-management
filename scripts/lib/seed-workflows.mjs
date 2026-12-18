@@ -87,7 +87,11 @@ export const DEFAULT_SMTP_HOST = "127.0.0.1";
 export const DEFAULT_SMTP_PORT = 1025;
 export const DEFAULT_MAIL_FROM = "grants@company.example";
 
-/** The placeholder model key. A real one replaces it in Workflow Studio. */
+/**
+ * The placeholder model key. A real one replaces it in Workflow Studio. The
+ * grants piece's check refuses this text (`PLACEHOLDER_MODEL_KEY` in
+ * `pieces/grants/lib/auth.ts`), so keep the two the same.
+ */
 export const LOCAL_TOKEN = "local-open-mode";
 /** The label of the placeholder model key's secret, by which the seed knows it is still the placeholder. */
 export const PLACEHOLDER_KEY_LABEL =
@@ -153,7 +157,6 @@ function textSetting(value, fallback) {
  * @param {{ origin?: string, appUrl?: string, signed?: boolean }} [defaults]
  */
 export function settingsFrom(env, defaults = {}) {
-  const origin = defaults.origin ?? "http://localhost:7179";
   const signed = defaults.signed === true;
   const openMode = !signed && on(env.GRANTS_OPEN_MODE) && !on(env.AUTH_ENABLED);
   const local = openMode;
@@ -531,6 +534,102 @@ export async function readDocument(gql, idOrSlug) {
   );
 }
 
+/** The editor that marks a drive as Workflow Studio's, as `grant-management` marks a Grant drive (ADR 0023). */
+export const STUDIO_EDITOR = "workflow-studio";
+
+/** The drive the seed makes when a Switchboard has no Workflow Studio drive at all. */
+export const NEW_STUDIO = Object.freeze({
+  name: "Grants workflows",
+  slug: "grants-workflows",
+});
+
+/**
+ * Every Workflow Studio drive the caller may read, found by its preferred
+ * editor, whatever its slug.
+ * @param {Gql} gql
+ * @returns {Promise<Array<{ id: string, slug: string | null, name: string }>>}
+ */
+export async function studioDrives(gql) {
+  /** @type {Array<{ id: string, slug: string | null, name: string }>} */
+  const studios = [];
+  /** @type {string | undefined} */
+  let cursor;
+  // A cap, so a Switchboard that keeps answering "more" can't hold the seed.
+  for (let page = 0; page < 50; page += 1) {
+    const data = await gql(
+      `query($cursor: String) { findDocuments(search: { type: "powerhouse/document-drive" }, paging: { limit: 100, cursor: $cursor }) { items { id slug name preferredEditor } hasNextPage cursor } }`,
+      { cursor },
+    );
+    /** @type {{ items: Array<{ id: string, slug: string | null, name: string, preferredEditor: string | null }>, hasNextPage?: boolean, cursor?: string | null }} */
+    const result = data.findDocuments;
+    for (const item of result.items) {
+      if (item.preferredEditor === STUDIO_EDITOR) {
+        studios.push({ id: item.id, slug: item.slug, name: item.name });
+      }
+    }
+    if (!result.hasNextPage || !result.cursor) break;
+    cursor = result.cursor;
+  }
+  return studios;
+}
+
+/**
+ * The Workflow Studio drive to seed, when nobody named one. One studio is
+ * used as it is. Of several, the one already holding Grant workflows is used;
+ * otherwise the seed stops and asks for `--drive`, since it can't tell which
+ * the team meant. With none, it waits for one (under `ph run` the workflows
+ * plugin makes it after the hooks), and then, if `createDrive`, makes
+ * {@link NEW_STUDIO}.
+ * @param {Gql} gql
+ * @param {{ waitMs: number, createDrive: boolean, log: (line: string) => void }} options
+ * @returns {Promise<string>} the drive's id
+ */
+async function chooseStudio(gql, { waitMs, createDrive, log }) {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    const studios = await studioDrives(gql);
+    if (studios.length === 1) return studios[0].id;
+    if (studios.length > 1) {
+      const holding = [];
+      for (const studio of studios) {
+        const found = await findExisting(
+          gql,
+          await readDocument(gql, studio.id),
+        );
+        if (
+          Object.keys(found.workflows).length + found.otherGrantsWorkflows >
+          0
+        )
+          holding.push(studio);
+      }
+      if (holding.length === 1) return holding[0].id;
+      const names = studios
+        .map((studio) => `"${studio.name}" (${studio.slug ?? studio.id})`)
+        .join(", ");
+      throw new Error(
+        `this Switchboard has ${studios.length} Workflow Studio drives, ${names}, and ${holding.length === 0 ? "none holds" : "more than one holds"} Grant workflows. Name the one to use with --drive or GRANTS_WORKFLOWS_DRIVE.`,
+      );
+    }
+    if (Date.now() >= until) break;
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  if (!createDrive) {
+    throw new Error(
+      `no Workflow Studio drive after ${Math.round(waitMs / 1000)} s. Create one in Connect, or run \`node scripts/seed-workflows.mjs\`, which makes "${NEW_STUDIO.name}" when there is none.`,
+    );
+  }
+  const data = await gql(
+    `mutation($name: String!, $slug: String!) { DocumentDrive { createDocument(name: $name, slug: $slug, preferredEditor: "${STUDIO_EDITOR}") { id } } }`,
+    { name: NEW_STUDIO.name, slug: NEW_STUDIO.slug },
+  );
+  /** @type {string} */
+  const id = data.DocumentDrive.createDocument.id;
+  log(
+    `[grants-workflows] this Switchboard had no Workflow Studio drive, so the seed made "${NEW_STUDIO.name}" (${NEW_STUDIO.slug}).`,
+  );
+  return id;
+}
+
 /**
  * A drive, once the Switchboard has created it: under `ph run` its drives come
  * after the plugins' hooks. A refused caller is not asked again.
@@ -653,6 +752,23 @@ export async function createSecret(gql, value, label, documentId) {
     { value, label, doc: documentId },
   );
   return /** @type {string} */ (data.workflowRuntime.createSecret.ref);
+}
+
+/**
+ * Runs the connection's check, which stores its status on it. A server
+ * without the check, or a check that fails to run, leaves the status as it
+ * was.
+ * @param {Gql} gql @param {string} connectionId
+ */
+export async function checkConnection(gql, connectionId) {
+  try {
+    await gql(
+      `mutation($id: String!) { workflowRuntime { checkConnection(connectionId: $id) { ok } } }`,
+      { id: connectionId },
+    );
+  } catch {
+    // The status stays unchecked; the top bar says so.
+  }
 }
 
 /**
@@ -1065,6 +1181,12 @@ const FORCE_HINT =
  * Seed the Workflows drive. Options:
  * - `signed`: sign even when the environment says open mode (an explicit --token or --keypair).
  * - `force`: create what is missing although other Grant workflows exist.
+ * - `drive`: the slug or id of Workflow Studio's drive (or set
+ *   GRANTS_WORKFLOWS_DRIVE). Without it the seed finds the Workflow Studio
+ *   drive by its preferred editor; see `chooseStudio`.
+ * - `createDrive`: make a Workflow Studio drive when the Switchboard has
+ *   none. Run by hand, the seed does; the host plugin waits for the one
+ *   the workflows plugin makes.
  * - `unsigned`: send the writes with the bearer token and no publisher
  *   signature, so the Switchboard signs them. Only for a local stack with
  *   no workflow publisher (`scripts/update-workflows.mjs`); never on a shared server.
@@ -1084,6 +1206,8 @@ const FORCE_HINT =
  *   jitterMs?: number,
  *   force?: boolean,
  *   unsigned?: boolean,
+ *   drive?: string,
+ *   createDrive?: boolean,
  * }} options
  * @returns {Promise<{
  *   outcome: "skipped" | "exists" | "created",
@@ -1176,7 +1300,17 @@ export async function seedWorkflows(options) {
     assertPublisherIsNotSwitchboard(signer, await switchboardIdentity(gql));
   }
 
-  let workflowsDrive = await waitForDrive(gql, "workflows", waitMs);
+  // Workflow Studio's drive: the one named, else the one found by its editor.
+  const named = options.drive ?? textSetting(env.GRANTS_WORKFLOWS_DRIVE, "");
+  const driveSlug =
+    named !== ""
+      ? named
+      : await chooseStudio(gql, {
+          waitMs,
+          createDrive: options.createDrive === true,
+          log,
+        });
+  let workflowsDrive = await waitForDrive(gql, driveSlug, waitMs);
   let found = await findExisting(gql, workflowsDrive);
   const present = () =>
     Object.keys(found.workflows).length + found.otherGrantsWorkflows;
@@ -1188,7 +1322,7 @@ export async function seedWorkflows(options) {
     await new Promise((resolve) =>
       setTimeout(resolve, Math.floor(Math.random() * jitterMs)),
     );
-    workflowsDrive = await waitForDrive(gql, "workflows", waitMs);
+    workflowsDrive = await waitForDrive(gql, driveSlug, waitMs);
     found = await findExisting(gql, workflowsDrive);
     if ([...found.seedNodeIds].sort().join(",") !== before) {
       log(
@@ -1239,12 +1373,15 @@ export async function seedWorkflows(options) {
       ));
     await fill(id);
     connectionsCreated += 1;
+    madeConnections.add(id);
     if (empty === undefined && !firstRun && present() > 0) {
       relinkNeeded.push(CONNECTION_NAMES[kind]);
     }
     return id;
   };
 
+  /** The connections this run made, checked once they are filled. */
+  const madeConnections = new Set();
   const grantsId = await connection(
     "grants",
     "The Grants connection",
@@ -1470,7 +1607,7 @@ export async function seedWorkflows(options) {
           (await isPlaceholderSecret(gql, grants.modelKeyRef)))));
   if (placeholderKey) {
     log(
-      `[grants-workflows] jobs that ask a model fail until the "${GRANTS_CONNECTION_NAME}" connection has a real model key: open it in Workflow Studio (the Workflows drive), paste your OpenRouter API key into "OpenRouter API key" (under Credentials) and save.`,
+      `[grants-workflows] jobs that ask a model fail until the "${GRANTS_CONNECTION_NAME}" connection has a real model key: open it in Workflow Studio (the Workflows drive), paste your OpenRouter API key into "OpenRouter API key" (under Credentials), save, and press "Test connection".`,
     );
   }
   if (
@@ -1491,6 +1628,15 @@ export async function seedWorkflows(options) {
     log(
       `[grants-workflows] Clean up reports deleted personal files for an admin to erase. To let it ask the server instead, set "Erasure address"${s.erasureUrl !== "" ? ` (${s.erasureUrl})` : ""} and "Erasure key" together in the "${GRANTS_CONNECTION_NAME}" connection in Workflow Studio: the connection is refused with the address and no key.`,
     );
+  }
+  // A check stores each connection's status on it, so Grant Management's top
+  // bar can say what still has to be filled in instead of "ready".
+  for (const id of [grantsId, reactorId, smtpId]) {
+    if (id === undefined) continue;
+    if (!madeConnections.has(id) && !(id === grantsId && placeholderKey)) {
+      continue;
+    }
+    await checkConnection(gql, id);
   }
   if (
     s.openMode &&

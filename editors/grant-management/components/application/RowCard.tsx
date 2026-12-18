@@ -1,3 +1,5 @@
+import { vaultNoteLabel } from "../../lib/vault-notes.js";
+import { useVaultNotes } from "../data/useVaultNotes.js";
 import { useState } from "react";
 import { generateId } from "document-model";
 import { GrantApplication } from "document-models/grant-application";
@@ -88,8 +90,17 @@ function StatementSources({
   ctx: ScreenContext;
   statement: Statement;
 }) {
+  const vaultNotes = useVaultNotes(
+    statement.sources.map((source) =>
+      source.kind === "VAULT" ? source.documentId : null,
+    ),
+  );
   const citations = statement.sources.map((source) =>
     citationOf(source, {
+      vaultNoteName: (id) => {
+        const note = vaultNotes.get(id);
+        return note ? vaultNoteLabel(note, strings.common.vaultFrom) : null;
+      },
       evidenceName: (id) => {
         const entry = ctx.evidence.find((each) => each.id === id);
         return entry === undefined ? null : evidenceTitle(entry);

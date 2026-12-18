@@ -30,14 +30,18 @@ describe("browserKeyStore: kept in this browser", () => {
   it("reads back a saved key after a reload, talking to Claude Sonnet until changed", () => {
     const { storage } = memoryStorage();
     browserKeyStore(() => storage).save(MIRA, KEY);
-    expect(browserKeyStore(() => storage).read(MIRA)).toEqual({ key: KEY, model: DEFAULT_MODEL });
+    expect(browserKeyStore(() => storage).read(MIRA)).toEqual({
+      key: KEY,
+      model: DEFAULT_MODEL,
+    });
     expect(DEFAULT_MODEL).toBe("anthropic/claude-haiku-5.5");
   });
 });
 
 describe("browserKeyStore: the model, and each person's own", () => {
   const JONAS = "0x2222222222222222222222222222222222222222";
-  const NEW_KEY = "sk-or-v1-another-made-up-key-for-the-tests-000000000000000000ef01";
+  const NEW_KEY =
+    "sk-or-v1-another-made-up-key-for-the-tests-000000000000000000ef01";
 
   it("talks to the model the person chose, and keeps it when the key is replaced", () => {
     const { storage } = memoryStorage();
@@ -45,7 +49,10 @@ describe("browserKeyStore: the model, and each person's own", () => {
     keys.save(MIRA, KEY);
     keys.setModel(MIRA, "openai/gpt-5.2");
     keys.save(MIRA, NEW_KEY);
-    expect(browserKeyStore(() => storage).read(MIRA)).toEqual({ key: NEW_KEY, model: "openai/gpt-5.2" });
+    expect(browserKeyStore(() => storage).read(MIRA)).toEqual({
+      key: NEW_KEY,
+      model: "openai/gpt-5.2",
+    });
   });
 
   it("does not carry one person's key over to the next", () => {
@@ -113,14 +120,24 @@ describe("browserKeyStore: what the browser holds is checked", () => {
 
   it("reads something that is not a kept key as no key", () => {
     expect(stored("sk-or-v1-plain-text")).toBeUndefined();
-    expect(stored(JSON.stringify({ key: 42, model: DEFAULT_MODEL }))).toBeUndefined();
-    expect(stored(JSON.stringify({ key: "", model: DEFAULT_MODEL }))).toBeUndefined();
+    expect(
+      stored(JSON.stringify({ key: 42, model: DEFAULT_MODEL })),
+    ).toBeUndefined();
+    expect(
+      stored(JSON.stringify({ key: "", model: DEFAULT_MODEL })),
+    ).toBeUndefined();
     expect(stored("null")).toBeUndefined();
   });
 
   it("reads a kept key without a model as talking to the default one", () => {
-    expect(stored(JSON.stringify({ key: KEY }))).toEqual({ key: KEY, model: DEFAULT_MODEL });
-    expect(stored(JSON.stringify({ key: KEY, model: " " }))).toEqual({ key: KEY, model: DEFAULT_MODEL });
+    expect(stored(JSON.stringify({ key: KEY }))).toEqual({
+      key: KEY,
+      model: DEFAULT_MODEL,
+    });
+    expect(stored(JSON.stringify({ key: KEY, model: " " }))).toEqual({
+      key: KEY,
+      model: DEFAULT_MODEL,
+    });
   });
 });
 

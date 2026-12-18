@@ -19,6 +19,12 @@ import {
   startApplication,
 } from "../applicant.js";
 import { exclusionsFor } from "../exclusions.js";
+import {
+  leftOutStatus,
+  leftOutFiles,
+  unreadConfirmNote,
+  unreadLeftOut,
+} from "../left-out.js";
 import { isOnPage, markQuote } from "../page.js";
 import { readCallState } from "../read-call.js";
 import {
@@ -785,5 +791,114 @@ describe("a page of a file", () => {
   it("says whether the words are on the page by the reading job's rule", () => {
     expect(isOnPage(page, "registered in the region")).toBe(true);
     expect(isOnPage(page, "registered abroad")).toBe(false);
+  });
+});
+
+describe("what the last reading left out", () => {
+  it("reads why a reading failed and what it left out, and nothing from a call read before either was kept", () => {
+    const call = readCallState({
+      reading: "FAILED",
+      readingProblem: "BAD_ANSWER",
+      files: [
+        { id: GUIDE, name: "Navodila za prijavitelje", pages: 40 },
+        { id: "file-contract", name: "Vzorec pogodbe", pages: 48 },
+      ],
+      leftOut: [
+        { fileId: GUIDE, pagesRead: 30 },
+        { fileId: "file-contract", pagesRead: 0 },
+        { fileId: "file-gone", pagesRead: 0 },
+        { fileId: 7 },
+      ],
+    });
+    expect(call?.readingProblem).toBe("BAD_ANSWER");
+    expect(call?.leftOut).toHaveLength(3);
+    expect(call === null ? [] : leftOutFiles(call)).toEqual([
+      {
+        fileId: GUIDE,
+        name: "Navodila za prijavitelje",
+        pagesRead: 30,
+        readBy: null,
+      },
+      {
+        fileId: "file-contract",
+        name: "Vzorec pogodbe",
+        pagesRead: 0,
+        readBy: null,
+      },
+    ]);
+    const older = aCall();
+    expect(older.leftOut).toBeNull();
+    expect(older.readingProblem).toBeNull();
+    expect(older.filesReadByHand).toBeNull();
+    expect(leftOutFiles(older)).toEqual([]);
+  });
+
+  it("says how much of each file was read, one page or many, and who checked it", () => {
+    const line = (
+      pagesRead: number,
+      readBy: { by: string; at: string } | null = null,
+    ) => ({
+      fileId: GUIDE,
+      name: "Navodila",
+      pagesRead,
+      readBy,
+    });
+    const nameOf = (address: string) => (address === "0xa1" ? "Ana" : address);
+    const dayOf = () => "2 Mar 2027";
+    expect(leftOutStatus(line(0), nameOf, dayOf)).toBe("Not read");
+    expect(leftOutStatus(line(1), nameOf, dayOf)).toBe(
+      "Only the first page was read",
+    );
+    expect(leftOutStatus(line(5), nameOf, dayOf)).toBe(
+      "Only the first 5 pages were read",
+    );
+    expect(
+      leftOutStatus(
+        line(5, { by: "0xa1", at: "2027-03-02T09:00:00.000Z" }),
+        nameOf,
+        dayOf,
+      ),
+    ).toBe("Checked by Ana, 2 Mar 2027");
+    expect(unreadConfirmNote(0)).toBeNull();
+    expect(unreadConfirmNote(1)).toBe(
+      "1 file wasn't read in full and nobody has checked it. You can still confirm the reading.",
+    );
+    expect(unreadConfirmNote(3)).toContain("3 files weren't read in full");
+  });
+
+  it("says who read a left-out file by hand, and leaves nothing unread once every file is read", () => {
+    const files = [
+      { id: GUIDE, name: "Navodila za prijavitelje", pages: 40 },
+      { id: "file-contract", name: "Vzorec pogodbe", pages: 48 },
+    ];
+    const leftOut = [
+      { fileId: GUIDE, pagesRead: 30 },
+      { fileId: "file-contract", pagesRead: 0 },
+    ];
+    const mark = {
+      fileId: "file-contract",
+      by: "0xa1",
+      at: "2027-03-02T09:00:00.000Z",
+    };
+    const partly = readCallState({
+      files,
+      leftOut,
+      filesReadByHand: [mark, { fileId: 7 }, { fileId: GUIDE, by: "0xb2" }],
+    });
+    expect(partly?.filesReadByHand).toEqual([mark]);
+    expect(partly === null ? [] : leftOutFiles(partly)).toMatchObject([
+      { fileId: GUIDE, readBy: null },
+      { fileId: "file-contract", readBy: { by: "0xa1", at: mark.at } },
+    ]);
+    expect(
+      partly === null ? [] : unreadLeftOut(partly).map((line) => line.fileId),
+    ).toEqual([GUIDE]);
+    const all = readCallState({
+      files,
+      leftOut,
+      filesReadByHand: [mark, { ...mark, fileId: GUIDE }],
+    });
+    expect(all === null ? [] : unreadLeftOut(all)).toEqual([]);
+    expect(all === null ? [] : leftOutFiles(all)).toHaveLength(2);
   });
 });

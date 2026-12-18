@@ -28,3 +28,7 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0024. A wait always ends in an answer](0024-a-wait-always-ends-in-an-answer.md)
 - [0025. The Call screen walks a person through steps](0025-the-call-screen-walks-in-steps.md)
 - [0026. The morning jobs run as one workflow, and one run reads a call](0026-the-morning-jobs-run-as-one-workflow.md)
+- [0027. Vault notes in review are read, as well as approved ones](0027-vault-notes-in-review-are-read.md)
+- [0028. A call's web page brings the documents it links to](0028-a-call-page-brings-its-documents.md)
+- [0029. A reading sends a bounded part of a call, in pages of a bounded size](0029-a-reading-sends-a-bounded-call.md)
+- [0030. A long call is read in parts, and a person can check a left-out file by hand](0030-a-long-call-is-read-in-parts.md)

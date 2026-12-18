@@ -1,4 +1,6 @@
 import { FileSearch } from "lucide-react";
+import { vaultNoteLabel } from "../../lib/vault-notes.js";
+import { useVaultNotes } from "../data/useVaultNotes.js";
 import type { FactSourceView } from "../../lib/companies.js";
 import { formatDayHere } from "../../lib/dates.js";
 import { strings } from "../../ui/strings.js";
@@ -18,8 +20,16 @@ type FactSourceProps = {
  * line for the source, one short line for the words.
  */
 export function FactSource({ view, onSeePage }: FactSourceProps) {
+  const vaultNotes = useVaultNotes(
+    view.kind === "VAULT" ? [view.documentId] : [],
+  );
+  const note =
+    view.kind === "VAULT" && view.documentId
+      ? vaultNotes.get(view.documentId)
+      : undefined;
   const parts: string[] = [sourceKinds[view.kind]];
   if (view.documentTitle) parts.push(view.documentTitle);
+  else if (note) parts.push(vaultNoteLabel(note, strings.common.vaultFrom));
   // A file deleted since is said to be gone. A vault note or a call is named by its kind and words.
   else if (view.documentId && view.kind === "EVIDENCE") {
     parts.push(text.sourceDocumentGone);

@@ -74,8 +74,10 @@ describe("needsPerson", () => {
           title: "Open Tools Round 3",
           readAskedAt: "2027-03-10T07:00:00.000Z",
         },
+        { id: "call-2", reading: "FAILED", readingProblem: "NO_ITEMS" },
       ],
       applications: [
+        application("reading-failed", { callId: "call-2" }),
         application("won", { stage: "DECIDED", result: { funded: true } }),
         application("undone"),
         application("suggested", {
@@ -873,5 +875,77 @@ it("drops a confirmed erasure and a dated contract need, then reports a retried 
     callId: "call-1",
     companyId: "company-1",
     at: retryAt,
+  });
+});
+
+describe("needsPerson: a reading of a call that failed", () => {
+  const failed = {
+    id: "call-1",
+    title: "Zeleni Pristan 2027",
+    reading: "FAILED",
+    readingProblem: "BAD_ANSWER",
+  };
+
+  it("asks a person to look at the call, with why, while an open application uses it", () => {
+    const items = needsPerson({
+      ...empty,
+      applications: [application("considering")],
+      calls: [failed],
+    });
+    expect(items).toMatchObject([
+      {
+        key: "READING_FAILED:call-1",
+        kind: "READING_FAILED",
+        what: "BAD_ANSWER",
+        callId: "call-1",
+        documentId: "call-1",
+        documentType: "grant-management/call",
+        title: "Zeleni Pristan 2027",
+      },
+    ]);
+  });
+
+  it("says nothing of why when the call doesn't say", () => {
+    const items = needsPerson({
+      ...empty,
+      applications: [application("preparing", { stage: "PREPARING" })],
+      calls: [{ ...failed, readingProblem: null }],
+    });
+    expect(items).toMatchObject([{ kind: "READING_FAILED", what: null }]);
+  });
+
+  it("is gone once a new reading is asked for, and for a read call", () => {
+    expect(
+      kinds({
+        applications: [application("considering")],
+        calls: [{ ...failed, readAskedAt: "2027-03-10T08:30:00.000Z" }],
+      }),
+    ).toEqual([]);
+    expect(
+      kinds({
+        applications: [application("considering")],
+        calls: [{ ...failed, reading: "READ" }],
+      }),
+    ).toEqual([]);
+  });
+
+  it("leaves out a call that only closed applications use", () => {
+    expect(
+      kinds({
+        applications: [
+          application("no-go", { stage: "NO_GO", decision: { go: false } }),
+        ],
+        calls: [failed],
+      }),
+    ).toEqual([]);
+  });
+
+  it("comes after a stopped review and before suggestions", () => {
+    expect(NOW_KINDS.indexOf("READING_FAILED")).toBe(
+      NOW_KINDS.indexOf("REVIEW_STOPPED") + 1,
+    );
+    expect(NOW_KINDS.indexOf("READING_FAILED")).toBeLessThan(
+      NOW_KINDS.indexOf("SUGGESTION"),
+    );
   });
 });

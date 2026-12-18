@@ -1,3 +1,4 @@
+import { FilePreviewDialog } from "./FilePreviewDialog.js";
 import { useEffect, useId, useMemo, useState } from "react";
 import {
   useAttachments,
@@ -321,6 +322,8 @@ function CompanyDetail({
   const [uploadOpen, setUploadOpen] = useState(false);
   const [editingEvidence, setEditingEvidence] =
     useState<EvidenceDocument | null>(null);
+  const [viewingEvidence, setViewingEvidence] =
+    useState<EvidenceDocument | null>(null);
   const [deletingEvidence, setDeletingEvidence] =
     useState<EvidenceDocument | null>(null);
   const [deletingCompany, setDeletingCompany] = useState(false);
@@ -541,6 +544,7 @@ function CompanyDetail({
         canDownload={Boolean(attachments)}
         onEdit={() => setEditingEvidence(ev)}
         onDownload={() => void handleDownloadEvidence(ev)}
+        onView={() => setViewingEvidence(ev)}
         onDelete={() => setDeletingEvidence(ev)}
         onError={(message) => {
           setError(message);
@@ -1056,6 +1060,17 @@ function CompanyDetail({
           evidenceDoc={editingEvidence}
           personalFileNames={personalFileNames}
           onClose={() => setEditingEvidence(null)}
+        />
+      )}
+
+      {viewingEvidence?.state.global.file && (
+        <FilePreviewDialog
+          documentId={viewingEvidence.header.id}
+          fileRef={viewingEvidence.state.global.file.ref}
+          name={viewingEvidence.state.global.file.name}
+          mimeType={viewingEvidence.state.global.file.mimeType}
+          onDownload={() => void handleDownloadEvidence(viewingEvidence)}
+          onClose={() => setViewingEvidence(null)}
         />
       )}
 

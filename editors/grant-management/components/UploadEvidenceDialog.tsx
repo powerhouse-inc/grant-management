@@ -21,7 +21,7 @@ import {
   uploadTrouble,
 } from "../lib/evidence.js";
 import type { KeptFile } from "../lib/evidence.js";
-import { Button, Callout, Dialog } from "../ui/components.js";
+import { Button, Callout, Dialog, FileDrop } from "../ui/components.js";
 import { useDriveCreate, useDriveWrite } from "./data/driveData.js";
 import { strings } from "../ui/strings.js";
 import { evidenceKinds } from "../ui/vocabulary.js";
@@ -39,6 +39,8 @@ type UploadEvidenceDialogProps = {
   personalFileNames: readonly string[];
   /** The company's evidence, so a file already kept is noticed before it is added twice. */
   existingEvidence: readonly KeptFile[];
+  /** A file dropped on the Company screen, to start with. */
+  dropped?: File | null;
   onClose: () => void;
 };
 
@@ -55,6 +57,7 @@ export function UploadEvidenceDialog({
   companyFolderId,
   personalFileNames,
   existingEvidence,
+  dropped = null,
   onClose,
 }: UploadEvidenceDialogProps) {
   const attachments = useAttachments();
@@ -65,7 +68,7 @@ export function UploadEvidenceDialog({
   const write = useDriveWrite();
   const { createDocument } = useDriveCreate();
 
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(dropped);
   const [kind, setKind] = useState<EvidenceKind | "">("");
   const [title, setTitle] = useState("");
   const [issuer, setIssuer] = useState("");
@@ -373,20 +376,22 @@ export function UploadEvidenceDialog({
             </Callout>
           )}
 
-          <label>
-            {strings.company.chooseFileLabel}
-            <input
-              type="file"
-              required
+          <div
+            className="gm-field"
+            role="group"
+            aria-label={strings.company.chooseFileLabel}
+          >
+            <span>{strings.company.chooseFileLabel}</span>
+            <FileDrop
+              accept=""
+              files={selectedFile ? [selectedFile] : []}
               disabled={busy}
-              className="gm-file-input"
-              onChange={(e) => {
-                const file = e.target.files?.[0] ?? null;
-                setSelectedFile(file);
+              onFiles={(files) => {
+                setSelectedFile(files[0] ?? null);
                 setSameFile(null);
               }}
             />
-          </label>
+          </div>
 
           <label>
             {strings.company.evidenceKindLabel}

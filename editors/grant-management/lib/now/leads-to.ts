@@ -101,6 +101,8 @@ export function leadsTo(
     case "EVIDENCE_EXPIRING":
     case "UNDO":
       return onDocument(item, context);
+    case "READING_FAILED":
+      return onCall(item);
     case "REQUEST_NOT_FINISHED":
       // Checking the conditions again is asked for on the call.
       if (item.what === "REFRESH") return onCall(item) ?? onApplication(item);

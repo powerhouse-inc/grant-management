@@ -74,6 +74,28 @@ export type GrantsHost = {
     names: string[];
     pinned: string[];
   } | null>;
+  /**
+   * How the grant workflows stand on this server, for the top bar: whether
+   * the server could look, how many are planned and how many run, and the
+   * Workflow Studio drives that hold them.
+   */
+  jobsSummary(): Promise<JobsSummary>;
   /** The link to the Power BD record a migrated call came from, when any. */
   powerBdUrl(documentId: string): Promise<string | null>;
+};
+
+/** How the grant workflows stand on a server. */
+export type JobsSummary = {
+  /** False when the server couldn't list its workflows, so nothing below is known. */
+  known: boolean;
+  planned: number;
+  /** Planned workflows with a switched-on copy. */
+  running: number;
+  /** The Workflow Studio drives holding Grant workflows, else every one the server has. */
+  studios: Array<{ slug: string | null; name: string }>;
+  /**
+   * The connections the switched-on grant workflows use whose check hasn't
+   * passed, such as the Grants connection while its model key is missing.
+   */
+  needs: Array<{ name: string; problem: string | null }>;
 };

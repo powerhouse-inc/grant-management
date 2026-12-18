@@ -50,6 +50,8 @@ export type Material =
       callId: string;
       fileId: string;
       name: string;
+      /** The number of the first page given, when a reading sends a file from a later page. 1 by default. */
+      firstPage?: number;
       pages: string[];
     }
   | { kind: "WEB_PAGE"; url: string; text: string }
@@ -161,7 +163,8 @@ async function forbiddenByAiRule(
     : "A decider hasn't allowed AI on this application.";
 }
 
-type Block = { key: string; label: string; pages: string[] };
+/** A block of material. Its pages are numbered from `firstPage`, as in the file. */
+type Block = { key: string; label: string; pages: string[]; firstPage: number };
 
 /** A quote the check threw away: where the model said it was, and its first words. */
 export type MissedQuote = {
@@ -210,7 +213,12 @@ async function load(
       if (!allowed.allowed) return { refused: `${key}: ${allowed.why}` };
       // The pages are loaded only now, after the file was found readable.
       const text = await ports.pages.read(evidence.id, null, pages ?? 0);
-      blocks.push({ key, label: title ?? "Evidence", pages: text });
+      blocks.push({
+        key,
+        label: title ?? "Evidence",
+        pages: text,
+        firstPage: 1,
+      });
     } else if (each.kind === "NOTE") {
       const note = notes.find((found) => found.id === each.noteId);
       if (note === undefined) return { refused: `${key} isn't in the vault.` };
@@ -219,16 +227,26 @@ async function load(
         settings,
       );
       if (!allowed.allowed) return { refused: `${key}: ${allowed.why}` };
-      blocks.push({ key, label: note.title, pages: [note.text] });
+      blocks.push({ key, label: note.title, pages: [note.text], firstPage: 1 });
     } else if (each.kind === "CALL_FILE") {
       if (settings.keptFromModels.some((k) => k.documentId === each.callId)) {
         return { refused: `${key}: KEPT_FROM_MODELS` };
       }
-      blocks.push({ key, label: each.name, pages: each.pages });
+      blocks.push({
+        key,
+        label: each.name,
+        pages: each.pages,
+        firstPage: each.firstPage ?? 1,
+      });
     } else if (each.kind === "WEB_PAGE") {
-      blocks.push({ key, label: each.url, pages: [each.text] });
+      blocks.push({ key, label: each.url, pages: [each.text], firstPage: 1 });
     } else {
-      blocks.push({ key, label: each.label, pages: [each.text] });
+      blocks.push({
+        key,
+        label: each.label,
+        pages: [each.text],
+        firstPage: 1,
+      });
     }
   }
   return { blocks };
@@ -249,7 +267,7 @@ function prompt(
   const data = blocks.flatMap((block) =>
     block.pages.map(
       (page, index) =>
-        `<<DATA ${marker} key=${sealed(block.key)} page=${index + 1} label=${JSON.stringify(sealed(block.label))}>>\n${sealed(page)}\n<<END ${marker}>>`,
+        `<<DATA ${marker} key=${sealed(block.key)} page=${block.firstPage + index} label=${JSON.stringify(sealed(block.label))}>>\n${sealed(page)}\n<<END ${marker}>>`,
     ),
   );
   const system = [
@@ -402,9 +420,11 @@ export async function askModel<T>(
   const missed: MissedQuote[] = [];
   const onPage: OnPage = (quote) => {
     const block = loaded.blocks.find((each) => each.key === quote.key);
+    // A block sent from a later page counts its pages from there.
+    const page =
+      quote.page == null ? null : quote.page - (block?.firstPage ?? 1) + 1;
     const found =
-      block !== undefined &&
-      quoteIsOnPage(quote.words, quote.page, block.pages);
+      block !== undefined && quoteIsOnPage(quote.words, page, block.pages);
     if (!found) {
       notOnPage++;
       if (missed.length < MISSED_KEPT) {

@@ -51,9 +51,15 @@ export interface Withheld {
 }
 
 /** A tool's result, MCP envelope or plain value, with confidential items withheld. */
-export function redactToolResult(args: Record<string, unknown>, raw: unknown): unknown {
+export function redactToolResult(
+  args: Record<string, unknown>,
+  raw: unknown,
+): unknown {
   if (!isEnvelope(raw)) return withhold(raw);
-  if (filterMayReachConfidential(args.filter) && readsGrantRecord(raw.structuredContent)) {
+  if (
+    filterMayReachConfidential(args.filter) &&
+    readsGrantRecord(raw.structuredContent)
+  ) {
     return {
       isError: true,
       content: [{ type: "text", text: `Error: ${FILTER_REFUSED}` }],
@@ -109,7 +115,9 @@ function isEnvelope(value: unknown): value is Envelope {
 }
 
 function isTextPart(part: unknown): part is { type: "text"; text: string } {
-  return isObject(part) && part.type === "text" && typeof part.text === "string";
+  return (
+    isObject(part) && part.type === "text" && typeof part.text === "string"
+  );
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -135,7 +143,9 @@ function withhold(value: unknown): unknown {
     Object.entries(value)
       .filter(([key]) => !CHANCE_KEY.test(key))
       .map(([key, child]) =>
-        key === "confidentialItems" ? [key, withheld(child)] : [key, withhold(child)],
+        key === "confidentialItems"
+          ? [key, withheld(child)]
+          : [key, withhold(child)],
       ),
   );
 }
@@ -149,5 +159,7 @@ function withheld(items: unknown): unknown {
 /** How many items there were: a list's length, or the `count` a summary gives. */
 function countOf(items: unknown): number | null {
   if (Array.isArray(items)) return items.length;
-  return isObject(items) && typeof items.count === "number" ? items.count : null;
+  return isObject(items) && typeof items.count === "number"
+    ? items.count
+    : null;
 }

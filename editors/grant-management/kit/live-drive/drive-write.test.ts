@@ -2,7 +2,11 @@ import type { Action, PHDocument } from "document-model";
 import { describe, expect, it, vi } from "vitest";
 import { makeDriveWrite, type DriveWritePorts } from "./drive-write.js";
 
-const say = { viewOnly: "View only.", noServer: "No server.", signIn: "Sign in." };
+const say = {
+  viewOnly: "View only.",
+  noServer: "No server.",
+  signIn: "Sign in.",
+};
 const action = (id: string) => ({ id, type: "SET_NAME" }) as unknown as Action;
 const doc = { header: { id: "d-1" } } as unknown as PHDocument;
 
@@ -30,13 +34,21 @@ describe("makeDriveWrite", () => {
     const p = ports();
     const onErrors = vi.fn();
     const onSuccess = vi.fn();
-    await makeDriveWrite(p.all).dispatchTo(action("a"), "d-1", onErrors, onSuccess);
+    await makeDriveWrite(p.all).dispatchTo(
+      action("a"),
+      "d-1",
+      onErrors,
+      onSuccess,
+    );
     expect(p.write).toHaveBeenCalledWith("d-1", [action("a")]);
     expect(onErrors).not.toHaveBeenCalled();
     expect(onSuccess).toHaveBeenCalledWith(doc, { rejected: [] });
 
     const refused = Object.assign(new Error("No row has id r."), {});
-    p.write.mockResolvedValueOnce({ document: doc, rejected: [refused] as never[] });
+    p.write.mockResolvedValueOnce({
+      document: doc,
+      rejected: [refused] as never[],
+    });
     await makeDriveWrite(p.all).dispatchTo([action("b")], "d-1", onErrors);
     expect(onErrors).toHaveBeenCalledWith([refused]);
   });

@@ -14,6 +14,7 @@ import { inZone } from "../../kit/rules/zones.js";
 import { strings } from "../../ui/strings.js";
 import { aiRules } from "../../ui/vocabulary.js";
 import { formatDay } from "../dates.js";
+import { deadlineInfo, sharedDeadlineTime } from "../calls/deadline-info.js";
 import { fill } from "./text.js";
 import type {
   CallDate,
@@ -91,6 +92,33 @@ const FIELD_NAMES: Record<string, string> = {
 const MARKS = ["id", "corrected", "gone", "changedIn"];
 
 /** A date as a person reads it, in the funder's time zone. */
+/**
+ * A date of the call as the funder gives it and as it falls where the viewer
+ * is. The same time in the same zone is said once (FR-9).
+ */
+export function dateWhen(
+  date: Pick<CallDate, "at" | "timeKnown" | "timeZone">,
+  now: string,
+  ourZone?: string,
+): string {
+  const info = deadlineInfo(date, { now, ourZone });
+  if (info === null) return dateLabel(date);
+  if (info.kind === "dated") {
+    return (
+      sharedDeadlineTime(info) ??
+      fill(text.dateWhenTimed, {
+        funder: info.funderTime ?? "",
+        ours: info.ourTime ?? "",
+      })
+    );
+  }
+  return fill(text.dateWhenDayOnly, {
+    day: info.dateOnly ?? "",
+    zone: info.funderZone ?? "",
+    noTime: strings.common.timeNotGiven,
+  });
+}
+
 export function dateLabel(
   date: Pick<CallDate, "at" | "timeKnown" | "timeZone">,
 ): string {

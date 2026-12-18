@@ -40,8 +40,7 @@ export type ServerProblem = {
 };
 
 export type ServerResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; problem: ServerProblem };
+  { ok: true; value: T } | { ok: false; problem: ServerProblem };
 
 const DRIVE_TYPE = "powerhouse/document-drive";
 
@@ -87,7 +86,11 @@ export type ServerPorts = {
   /** True when a person is signed in and can sign an action. */
   signedIn(): boolean;
   /** Sends a file's bytes to the server and gives its reference. */
-  upload(file: File, documentId: string): Promise<string>;
+  upload(
+    file: File,
+    documentId: string,
+    onProgress?: (percent: number) => void,
+  ): Promise<string>;
   /** The address of the knowledge vault's graph route on the server that holds the drive. */
   vaultGraphqlUrl(driveId: string, route: string): Promise<string>;
 };
@@ -263,15 +266,22 @@ export const browserPorts: ServerPorts = {
     };
   },
   signedIn: () => ambientRenownSigner() !== undefined,
-  upload: async (file, documentId) => {
+  upload: async (file, documentId, onProgress) => {
     const attachments = getAttachmentClient();
     if (!attachments) throw new Error(strings.server.noFileStore);
-    const uploaded = await attachments.upload({
-      file,
-      fileName: file.name,
-      mimeType: file.type,
-      documentId,
-    });
+    const uploaded = await attachments.upload(
+      { file, fileName: file.name, mimeType: file.type, documentId },
+      onProgress && {
+        // Hashing comes first and sending second: each is half the bar.
+        onProgress: ({ stage, loaded, total }) => {
+          if (!total) return;
+          const part = Math.min(1, loaded / total);
+          onProgress(
+            Math.round(stage === "hashing" ? part * 50 : 50 + part * 50),
+          );
+        },
+      },
+    );
     return uploaded.ref;
   },
   vaultGraphqlUrl: async (driveId, route) => {
@@ -650,6 +660,7 @@ export async function writeOnServer(
 export async function uploadToServer(
   file: File,
   forDocumentId: string,
+  onProgress?: (percent: number) => void,
 ): Promise<ServerResult<{ ref: string; mimeType: string }>> {
   if (!ports.signedIn()) return fail("NOT_SIGNED_IN", strings.server.signIn);
   // The server refuses a file without a type, which is what an unknown extension gives.
@@ -657,7 +668,7 @@ export async function uploadToServer(
     ? file
     : new File([file], file.name, { type: "application/octet-stream" });
   return attempt(async () => ({
-    ref: await ports.upload(typed, forDocumentId),
+    ref: await ports.upload(typed, forDocumentId, onProgress),
     mimeType: typed.type,
   }));
 }

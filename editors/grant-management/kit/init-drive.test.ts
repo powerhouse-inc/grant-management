@@ -107,7 +107,10 @@ describe("setUpDrive", () => {
     const value = deps({
       loadDrive: () =>
         new Promise((resolve, reject) => {
-          release = () => (fail ? reject(new Error("down")) : resolve({ nodes: [], icon: APP_ICON_URL }));
+          release = () =>
+            fail
+              ? reject(new Error("down"))
+              : resolve({ nodes: [], icon: APP_ICON_URL });
         }),
     }).value;
     const first = setUpDrive(id, value);

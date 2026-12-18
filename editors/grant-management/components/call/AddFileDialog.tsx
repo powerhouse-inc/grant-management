@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import {
   addFiles,
   CALL_FILE_TYPES,
+  fileStarted,
   nameOfLink,
   NO_FILE_PROGRESS,
 } from "../../lib/call/add-file.js";
@@ -11,7 +12,7 @@ import type { AddFileResult, AddFileStep } from "../../lib/call/add-file.js";
 import { fill } from "../../lib/call/text.js";
 import { isCallLink } from "../../lib/now/add-call.js";
 import { uploadToServer, writeOnServer } from "../../lib/server.js";
-import { Button, Dialog } from "../../ui/components.js";
+import { Button, Dialog, FileDrop } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { Refused } from "./shared.js";
 
@@ -26,10 +27,13 @@ export function AddFileDialog({
   callId,
   hasFiles,
   signedIn,
+  dropped = [],
   onAdded,
   onClose,
 }: {
   callId: string;
+  /** Files dropped on the Call screen, to start with. */
+  dropped?: File[];
   /** False when the call has no file yet, so a reading is asked for by default. */
   hasFiles: boolean;
   signedIn: boolean;
@@ -37,7 +41,8 @@ export function AddFileDialog({
   onClose: () => void;
 }) {
   const [link, setLink] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>(dropped);
+  const [progress, setProgress] = useState<Record<string, number>>();
   const [askReading, setAskReading] = useState(!hasFiles);
   const [step, setStep] = useState<AddFileStep | null>(null);
   const [problem, setProblem] = useState<string>();
@@ -45,15 +50,13 @@ export function AddFileDialog({
 
   const working = step !== null;
   // Once part of it landed, what it was made from stays as it was.
-  const started =
-    failed !== undefined &&
-    (failed.progress.copy !== null || failed.progress.linkAdded);
+  const started = failed !== undefined && fileStarted(failed.progress);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setProblem(undefined);
     const trimmed = link.trim();
-    if (!trimmed && !file) {
+    if (!trimmed && files.length === 0) {
       setProblem(text.addFileNeedOne);
       return;
     }
@@ -67,7 +70,7 @@ export function AddFileDialog({
       callId,
       {
         link: trimmed || null,
-        file,
+        files,
         askReading,
         now: new Date().toISOString(),
       },
@@ -76,6 +79,8 @@ export function AddFileDialog({
         writeCall: writeOnServer,
         newId: generateId,
         onStep: setStep,
+        onProgress: (name, percent) =>
+          setProgress((had) => ({ ...had, [name]: percent })),
       },
       from,
       trimmed ? nameOfLink(trimmed) : undefined,
@@ -114,17 +119,18 @@ export function AddFileDialog({
             onChange={(event) => setLink(event.target.value)}
           />
         </label>
-        <label>
-          {text.addFileUpload}
-          <input
-            type="file"
-            className="gm-file-input"
+        <div className="gm-field" role="group" aria-label={text.addFileUpload}>
+          <span>{text.addFileUpload}</span>
+          <FileDrop
             accept={CALL_FILE_TYPES}
+            multiple
+            files={files}
+            onFiles={setFiles}
             disabled={working || started}
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            {...(progress ? { progress } : {})}
           />
           <span className="gm-note">{strings.now.addCall.fileNote}</span>
-        </label>
+        </div>
         <label className="gm-check">
           <input
             type="checkbox"

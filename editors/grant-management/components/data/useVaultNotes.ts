@@ -1,0 +1,83 @@
+import { useEffect, useMemo, useState } from "react";
+import { vaultQuery } from "../../lib/server.js";
+import {
+  vaultNoteNames,
+  vaultNotesQuery,
+  vaultNotesVariables,
+} from "../../lib/vault-notes.js";
+import type { VaultNoteName } from "../../lib/vault-notes.js";
+import { useDriveDocuments } from "./driveData.js";
+
+const SETTINGS_TYPE = "grant-management/settings";
+/** A note's name doesn't change while a screen is open: each is asked once. */
+const known = new Map<string, VaultNoteName | null>();
+const asking = new Map<string, Promise<void>>();
+const BATCH = 20;
+
+async function ask(driveId: string, ids: string[]): Promise<void> {
+  for (let start = 0; start < ids.length; start += BATCH) {
+    const part = ids.slice(start, start + BATCH);
+    const answer = await vaultQuery(
+      driveId,
+      vaultNotesQuery(part),
+      vaultNotesVariables(driveId, part),
+    ).catch(() => undefined);
+    const names = answer?.ok
+      ? vaultNoteNames(part, answer.value)
+      : new Map<string, VaultNoteName>();
+    for (const id of part) known.set(`${driveId}/${id}`, names.get(id) ?? null);
+  }
+}
+
+/**
+ * The names of the vault notes `ids`, read from the drive's knowledge vault
+ * with the person's own access. A note not read yet, or not readable, is
+ * missing, so the citation keeps its plain label.
+ */
+export function useVaultNotes(
+  ids: readonly (string | null | undefined)[],
+): ReadonlyMap<string, VaultNoteName> {
+  const documents = useDriveDocuments();
+  const driveId = useMemo(() => {
+    const settings = documents?.find(
+      (doc) => doc.header.documentType === SETTINGS_TYPE,
+    );
+    const state = settings?.state as
+      { global?: { vaultDriveId?: unknown } } | undefined;
+    const vaultDriveId = state?.global?.vaultDriveId;
+    return typeof vaultDriveId === "string" ? vaultDriveId : null;
+  }, [documents]);
+  // Keyed by the ids themselves, so a new array of the same ids asks nothing.
+  const key = [...new Set(ids.filter((id): id is string => Boolean(id)))]
+    .sort()
+    .join("\n");
+  const wanted = useMemo(() => (key === "" ? [] : key.split("\n")), [key]);
+  const [, setAnswered] = useState(0);
+
+  useEffect(() => {
+    if (driveId === null) return;
+    const missing = wanted.filter(
+      (id) => !known.has(`${driveId}/${id}`) && !asking.has(`${driveId}/${id}`),
+    );
+    if (missing.length === 0) return;
+    let live = true;
+    const work = ask(driveId, missing);
+    for (const id of missing) asking.set(`${driveId}/${id}`, work);
+    void work.finally(() => {
+      for (const id of missing) asking.delete(`${driveId}/${id}`);
+      if (live) setAnswered((count) => count + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [driveId, wanted]);
+
+  // `known` fills in as answers come; the counter above re-renders.
+  const names = new Map<string, VaultNoteName>();
+  if (driveId === null) return names;
+  for (const id of wanted) {
+    const name = known.get(`${driveId}/${id}`);
+    if (name) names.set(id, name);
+  }
+  return names;
+}

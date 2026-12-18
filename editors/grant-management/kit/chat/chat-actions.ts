@@ -74,6 +74,9 @@ const PERSONS_WORDS = [
   "EXPLAIN_MISSED",
   "SET_LESSON",
   "SET_DETAILS",
+  // A person says they read a call's file themselves; a model can't say it for them.
+  "MARK_FILE_READ",
+  "UNMARK_FILE_READ",
 ] as const;
 
 /** Decisions and permissions beyond the people-only list: always asked. */

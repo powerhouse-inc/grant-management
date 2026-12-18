@@ -143,6 +143,14 @@ _Avoid_: Assessment, evaluation, check
 **Reading check**:
 A person confirming our reading of the call, for one version of the call. Deciding go needs it.
 
+**Left-out file**:
+A file of the call the last reading didn't read whole: it didn't fit in the parts one reading asks, or its part gave no answer. A person can read it and mark it "checked by hand", with who and when; the mark goes when the file gets a new copy.
+_Avoid_: Unread document, skipped file
+
+**Conflict**:
+A detail, such as the funding rate, that two parts of one reading proved with different values. The first part's value is kept; the call keeps the others with their quotes until a person sets the detail.
+_Avoid_: Mismatch, discrepancy
+
 **Decision**:
 A decider's go or no-go, with a reason. It is due on the decide-by date.
 _Avoid_: Approval

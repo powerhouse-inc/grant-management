@@ -52,6 +52,7 @@ export function PageDialog({
     <Dialog
       title={fill(text.pageDialogTitle, { title, page: shown })}
       close={onClose}
+      closeOnOutsideClick
     >
       <div className="gm-stack">
         {quote !== null && (

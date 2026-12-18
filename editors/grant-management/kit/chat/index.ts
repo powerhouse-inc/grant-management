@@ -11,11 +11,7 @@ export {
   CHAT_ACTION_TYPES,
   signerRefusal,
 } from "./chat-actions.js";
-export {
-  chatWay,
-  type ChatWay,
-  type OwnKeyShown,
-} from "./chat-way.js";
+export { chatWay, type ChatWay, type OwnKeyShown } from "./chat-way.js";
 export {
   citeConversation,
   documentsIn,

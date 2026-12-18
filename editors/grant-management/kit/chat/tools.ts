@@ -151,6 +151,12 @@ export const TOOL_REFUSALS = {
   settingsKept:
     "Refused: the settings document is never deleted; change its values instead.",
   driveKept: "Refused: the Grant Management drive itself is never deleted.",
+  applicationKept:
+    "Refused: an application is deleted only while it is being considered or after a no-go. Past that it is a record of what we did; Clean up removes what is due.",
+  personalFileKept:
+    "Refused: a personal file is deleted on the Company screen, which records that the server must erase it. Ask the person to delete it there.",
+  companyKept:
+    "Refused: a company is deleted on the Company screen, which first checks that no application applies as it.",
   noTarget: "Refused: say which record, by its documentId.",
   notCreatable: (type: string) =>
     `Refused: the chat may create ${CREATABLE_TYPES.join(", ")} records, not ${type || "that"}. The drive has one settings document already.`,
@@ -288,6 +294,27 @@ async function changeable(
   return found;
 }
 
+/**
+ * What the chat may not delete although the person may: what a screen deletes
+ * only after a check of its own, or not at all. The screens are the rule.
+ */
+function keptFromChat(target: FoundRecord): string | null {
+  const global = isObject(target.global) ? target.global : {};
+  switch (target.documentType) {
+    case "grant-management/application":
+      return global.stage === "CONSIDERING" || global.stage === "NO_GO"
+        ? null
+        : TOOL_REFUSALS.applicationKept;
+    case "grant-management/evidence":
+      // Unknown counts as personal: deleting one must record the erasure.
+      return global.personal === false ? null : TOOL_REFUSALS.personalFileKept;
+    case "grant-management/company":
+      return TOOL_REFUSALS.companyKept;
+    default:
+      return null;
+  }
+}
+
 function reactorTool(tool: ChatTool, rules: Rules): ChatTool {
   // Writes normally return just a receipt. Check any records returned
   // alongside it through the same path as an ordinary read.
@@ -394,6 +421,8 @@ function reactorTool(tool: ChatTool, rules: Rules): ChatTool {
             return refused(TOOL_REFUSALS.settingsKept);
           if (!target.documentType.startsWith("grant-management/"))
             return refused(TOOL_REFUSALS.outside);
+          const kept = keptFromChat(target);
+          if (kept) return refused(kept);
           return receipt(
             args,
             await tool.callback({ documentId: target.id }, context),

@@ -5,6 +5,10 @@ export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
     globals: true,
+    // Screens show times in the viewer's zone. Tests run as a viewer in the
+    // team's zone, so they pass the same on any machine; a test about another
+    // viewer mocks the zone itself.
+    env: { TZ: "Europe/Ljubljana" },
     coverage: {
       provider: "v8",
       include: [

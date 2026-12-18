@@ -43,7 +43,11 @@ export function PageDialog({
   const marked = found && onQuotedPage ? markQuote(found.text, words) : null;
 
   return (
-    <Dialog title={fill(text.pageTitle, { page: number })} close={onClose}>
+    <Dialog
+      title={fill(text.pageTitle, { page: number })}
+      close={onClose}
+      closeOnOutsideClick
+    >
       <div className="gm-stack">
         {query.problem && (
           <Callout tone="red" role="alert">

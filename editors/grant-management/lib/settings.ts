@@ -254,8 +254,7 @@ export type SettingsNeeds = "PERSON" | "DECIDER";
 export type SettingsWhyNot = "SIGN_IN" | "NOT_LISTED" | "DECIDER";
 
 export type SettingsRight =
-  | { ok: true }
-  | { ok: false; why: SettingsWhyNot; deciders: string[] };
+  { ok: true } | { ok: false; why: SettingsWhyNot; deciders: string[] };
 
 /** The names of the people who may decide and can sign, with an address. */
 export function deciderNames(people: readonly SettingsPerson[]): string[] {
@@ -306,8 +305,7 @@ export function addressTaken(
   if (!wanted) return false;
   return people.some(
     (person) =>
-      person.id !== exceptId &&
-      person.address?.trim().toLowerCase() === wanted,
+      person.id !== exceptId && person.address?.trim().toLowerCase() === wanted,
   );
 }
 
@@ -358,7 +356,8 @@ export function earlierSpending(
  */
 export function erasureReason(why: string): string {
   const text = strings.settings;
-  if (why.startsWith("No erasure connection")) return text.erasureWhyNoConnection;
+  if (why.startsWith("No erasure connection"))
+    return text.erasureWhyNoConnection;
   if (why.startsWith("The server did not confirm the erasure"))
     return text.erasureWhyNotConfirmed;
   return why;

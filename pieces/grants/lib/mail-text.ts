@@ -25,6 +25,7 @@ const LABELS: Partial<Record<string, string>> = {
   EVIDENCE_EXPIRING: "Evidence that expires soon",
   ERASURE_NEEDED: "A file needs an admin to erase it",
   REVIEW_STOPPED: "A review stopped",
+  READING_FAILED: "A call's reading failed",
   CONTRACT_DATE_NEEDED: "A contract retention date is missing",
   QUESTION: "A question for you",
   SUGGESTION: "A suggested call",

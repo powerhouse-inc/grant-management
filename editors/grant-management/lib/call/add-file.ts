@@ -12,15 +12,16 @@ import { GrantCall } from "document-models/grant-call";
 import type { ServerProblem, ServerResult } from "../server.js";
 
 /** The kinds of file the readers take, for a file picker. */
-export const CALL_FILE_TYPES = ".pdf,.docx,.xlsx,.html,.htm,.txt,.zip";
+export const CALL_FILE_TYPES =
+  ".pdf,.docx,.xlsx,.html,.htm,.md,.markdown,.txt,.csv,.json,.zip";
 
 export type AddFileStep = "UPLOAD" | "ADD_FILE" | "ASK_READING";
 
 export type AddFileInput = {
   /** A web link to the file. */
   link: string | null;
-  /** The file itself, to upload. */
-  file: File | null;
+  /** The files themselves, to upload, in the order chosen. */
+  files: File[];
   /** Whether a reading is asked for once the file is in. */
   askReading: boolean;
   /** The time now, as an ISO date-time. */
@@ -31,27 +32,42 @@ export type AddFilePorts = {
   upload(
     file: File,
     callId: string,
+    onProgress?: (percent: number) => void,
   ): Promise<ServerResult<{ ref: string; mimeType: string }>>;
   /** Applies actions to the call on the server, signed by the person. */
   writeCall(callId: string, actions: Action[]): Promise<ServerResult<void>>;
   newId(): string;
   onStep?(step: AddFileStep): void;
+  /** How far each file's upload is, 0 to 100, by its name. */
+  onProgress?(name: string, percent: number): void;
 };
 
-/** What is done already. */
+/** What is done already. Files are known by their name and size. */
 export type FileProgress = {
-  copy: string | null;
+  /** The stored copy of each uploaded file. */
+  copies: Record<string, string>;
+  /** The files added to the call. */
+  added: string[];
   linkAdded: boolean;
-  copyAdded: boolean;
   readingAsked: boolean;
 };
 
 export const NO_FILE_PROGRESS: FileProgress = {
-  copy: null,
+  copies: {},
+  added: [],
   linkAdded: false,
-  copyAdded: false,
   readingAsked: false,
 };
+
+/** How a chosen file is known across a retry. */
+export function fileKey(file: File): string {
+  return `${file.name}|${file.size}`;
+}
+
+/** Whether any part of an add landed, so what it was made from stays. */
+export function fileStarted(progress: FileProgress): boolean {
+  return Object.keys(progress.copies).length > 0 || progress.linkAdded;
+}
 
 export type AddFileResult =
   | { ok: true; progress: FileProgress }
@@ -82,26 +98,36 @@ export async function addFiles(
   /** The name a linked file gets; the link itself unless given. */
   linkName?: string,
 ): Promise<AddFileResult> {
-  const progress = { ...from };
+  const progress: FileProgress = {
+    ...from,
+    copies: { ...from.copies },
+    added: [...from.added],
+  };
   const stop = (step: AddFileStep, problem: ServerProblem): AddFileResult => ({
     ok: false,
     step,
     problem,
-    progress: { ...progress },
+    progress: { ...progress, copies: { ...progress.copies } },
   });
 
-  if (input.file && progress.copy === null) {
-    ports.onStep?.("UPLOAD");
-    const uploaded = await ports.upload(input.file, callId);
+  const toUpload = input.files.filter(
+    (file) => !Object.hasOwn(progress.copies, fileKey(file)),
+  );
+  if (toUpload.length > 0) ports.onStep?.("UPLOAD");
+  for (const file of toUpload) {
+    const uploaded = await ports.upload(file, callId, (percent) =>
+      ports.onProgress?.(file.name, percent),
+    );
     if (!uploaded.ok) return stop("UPLOAD", uploaded.problem);
-    progress.copy = uploaded.value.ref;
+    progress.copies[fileKey(file)] = uploaded.value.ref;
+    ports.onProgress?.(file.name, 100);
   }
 
   // One write for each action, so each one that lands is known.
-  if (
-    (input.link && !progress.linkAdded) ||
-    (input.file && !progress.copyAdded)
-  ) {
+  const toAdd = input.files.filter(
+    (file) => !progress.added.includes(fileKey(file)),
+  );
+  if ((input.link && !progress.linkAdded) || toAdd.length > 0) {
     ports.onStep?.("ADD_FILE");
   }
   if (input.link && !progress.linkAdded) {
@@ -115,16 +141,18 @@ export async function addFiles(
     if (!added.ok) return stop("ADD_FILE", added.problem);
     progress.linkAdded = true;
   }
-  if (input.file && progress.copy !== null && !progress.copyAdded) {
+  for (const file of toAdd) {
+    if (!Object.hasOwn(progress.copies, fileKey(file))) continue;
+    const copy = progress.copies[fileKey(file)];
     const added = await ports.writeCall(callId, [
       GrantCall.actions.addCallFile({
         id: ports.newId(),
-        name: input.file.name,
-        copy: progress.copy as AttachmentRef,
+        name: file.name,
+        copy: copy as AttachmentRef,
       }),
     ]);
     if (!added.ok) return stop("ADD_FILE", added.problem);
-    progress.copyAdded = true;
+    progress.added.push(fileKey(file));
   }
 
   if (input.askReading && !progress.readingAsked) {

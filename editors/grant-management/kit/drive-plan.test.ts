@@ -68,7 +68,9 @@ describe("planDriveSetup", () => {
   });
 
   it("finds a singleton wherever it sits", () => {
-    const plan = planDriveSetup([file("grant-management/settings", "somewhere")]);
+    const plan = planDriveSetup([
+      file("grant-management/settings", "somewhere"),
+    ]);
     expect(plan.singletons.map((s) => s.documentType)).not.toContain(
       "grant-management/settings",
     );

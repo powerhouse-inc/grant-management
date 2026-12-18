@@ -25,9 +25,7 @@ export function undoOf(action: {
   if (!UNDO_ACTION_TYPES.includes(action.type)) return null;
   const input = action.input as { target?: unknown } | null | undefined;
   const context = action.context as
-    | { signer?: { user?: { address?: unknown } } }
-    | null
-    | undefined;
+    { signer?: { user?: { address?: unknown } } } | null | undefined;
   const target = input?.target;
   const address = context?.signer?.user?.address;
   return {

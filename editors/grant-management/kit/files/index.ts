@@ -10,6 +10,11 @@ export {
   mediaTypeOf,
 } from "./kind-of-file.js";
 export { decodeText } from "./decode-text.js";
+export {
+  callDocumentLinks,
+  isDocumentLink,
+  MAX_LINKED_FILES,
+} from "./document-links.js";
 export { normalizeText } from "./normalize-text.js";
 export { PROBLEMS, problemCode } from "./problems.js";
 export type { ProblemCode } from "./problems.js";

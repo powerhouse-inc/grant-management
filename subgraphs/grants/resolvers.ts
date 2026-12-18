@@ -44,7 +44,7 @@ import type {
   SourcesTable,
 } from "../../processors/grants-index/schema.js";
 import { EVIDENCE_FILE_ID } from "../../processors/grants-files/work.js";
-import type { GrantsHost, HostDocument } from "./host.js";
+import type { GrantsHost, HostDocument, JobsSummary } from "./host.js";
 
 export type RuledOutView = {
   callId: string;
@@ -183,7 +183,7 @@ function byCall(applications: (NowApplication | EarlierApplication)[]) {
 export async function grantsNow(
   host: GrantsHost,
   args: { driveId: string },
-): Promise<{ now: string; items: NowItem[] }> {
+): Promise<{ now: string; jobs: JobsSummary; items: NowItem[] }> {
   const { driveId, idsOf, ownOnly } = await driveOf(host, args.driveId);
   const watched = idsOf(APPLICATION_TYPE, EVIDENCE_TYPE, SETTINGS_TYPE);
   const documents = await host.documents([...watched, ...idsOf(COMPANY_TYPE)]);
@@ -196,17 +196,20 @@ export async function grantsNow(
   const callIds = ownOnly(
     applications.flatMap((each) => (each.callId ? [each.callId] : [])),
   );
-  const [calls, sources, undos, missingJobs, outdatedJobs] = await Promise.all([
-    host.documents(callIds),
-    host.sourceRows(driveId),
-    host.undoRows(driveId, watched),
-    host.missingJobs(),
-    host.outdatedJobs(),
-  ]);
+  const [calls, sources, undos, missingJobs, outdatedJobs, jobs] =
+    await Promise.all([
+      host.documents(callIds),
+      host.sourceRows(driveId),
+      host.undoRows(driveId, watched),
+      host.missingJobs(),
+      host.outdatedJobs(),
+      host.jobsSummary(),
+    ]);
   const now = host.now();
 
   return {
     now,
+    jobs,
     items: needsPerson({
       now,
       applications,

@@ -10,6 +10,34 @@ export const strings = {
     company: "Company",
     settings: "Settings",
   },
+  workflows: {
+    pill: {
+      CHECKING: "Checking workflows",
+      UNKNOWN: "Workflows unknown",
+      READY: "Workflows ready",
+      SETUP: "Workflows need setup",
+      LIMITED: "Workflows need attention",
+      STOPPED: "Workflows stopped",
+    },
+    title: "Grant workflows",
+    checking: "Checking how the grant workflows stand…",
+    unknown:
+      "This server didn't say which workflows it has, so the app can't tell whether the jobs run. An admin checks them in Workflow Studio.",
+    ready:
+      "All {planned} grant workflows are set up and switched on. Calls are read, facts found and reminders sent without anyone starting them.",
+    running: "{running} of {planned} grant workflows are switched on.",
+    needsIntro:
+      "The workflows are switched on, but these connections need something filled in before every job can run:",
+    needName: "“{name}” connection",
+    needUnchecked:
+      "Not checked yet. Open it, fill in anything empty, and press “Test connection”.",
+    needsFix:
+      "Open the connection in Workflow Studio, fill it in, then press “Test connection”. The app sees the change within a minute.",
+    adminFixes: "An admin fixes this in Workflow Studio.",
+    openStudio: "Open {name}",
+    noStudio:
+      "This server has no Workflow Studio drive yet. An admin sets the workflows up as SETUP.md describes.",
+  },
   shell: {
     connectLabel: "Connect",
     brandShort: "Grants",
@@ -95,6 +123,39 @@ export const strings = {
     reassure:
       "Signing in again won't change this: an admin has to add your address.",
   },
+  filePreview: {
+    title: "{name}",
+    view: "View",
+    viewNamed: "View {name}",
+    loading: "Opening the file…",
+    failed: "The file couldn't be opened: {reason}",
+    notShown:
+      "This kind of file can't be shown here. Download it to open it on your computer.",
+    tooLarge:
+      "This file is too large to show here. Download it to open it on your computer.",
+    pageNote: "Shown as the funder's page looks, with its scripts turned off.",
+    download: "Download",
+    zipFiles: "Files in this ZIP",
+    zipEmpty: "This ZIP holds no files.",
+    zipPick: "Choose a file to see it.",
+    zipNested: "A ZIP inside a ZIP isn't opened here. Download it to open it.",
+    zoom: "Zoom",
+    zoomIn: "Zoom in",
+    zoomOut: "Zoom out",
+    zoomReset: "Reset zoom, now {percent}%",
+    zoomResetTitle: "Reset zoom",
+  },
+  fileDrop: {
+    drop: "Drop files here",
+    dropOne: "Drop a file here",
+    or: "or",
+    choose: "choose files",
+    chooseOne: "choose a file",
+    dropNow: "Drop to add",
+    remove: "Remove {name}",
+    chosen: "Chosen files",
+    notAccepted: "{names} can't be read here, so it was left out.",
+  },
   common: {
     confirmed: "Confirmed",
     unconfirmed: "Unconfirmed · proposed",
@@ -102,6 +163,7 @@ export const strings = {
     aiEditedNote: "Edited by",
     seenOn: "Seen",
     pageLabel: "Page",
+    vaultFrom: "from",
     funderTime: "Funder time",
     bothTime: "Funder time and ours",
     timeZone: "Time zone",
@@ -319,6 +381,7 @@ export const strings = {
       EVIDENCE_EXPIRING: "Update file",
       ERASURE_NEEDED: "Check erasure",
       REVIEW_STOPPED: "Open review",
+      READING_FAILED: "Open call",
       REQUEST_NOT_FINISHED: "Open to retry",
       QUESTION: "Answer",
       FUNDER_REQUEST: "Respond",
@@ -362,7 +425,7 @@ export const strings = {
       "An operation was undone through Connect revision history. Review the affected item and confirm its current value.",
     addCallTitle: "Add a call",
     addCallByLink: "Call web link",
-    addCallByFile: "Or choose the call's guide as a file",
+    addCallByFile: "Or add the call's files",
     addCallSubmit: "Read call",
     turnDownTitle: "Turn down suggestion",
     turnDownPrompt: "Why should we skip this call?",
@@ -411,6 +474,7 @@ export const strings = {
       ERASURE_NEEDED: "Admin erasure needed",
       CONTRACT_DATE_NEEDED: "Contract date needed",
       REVIEW_STOPPED: "Review stopped",
+      READING_FAILED: "Reading failed",
       QUESTION: "Question for you",
       SUGGESTION: "Suggested call",
       SOURCE_FAILED: "Source failed",
@@ -498,14 +562,15 @@ export const strings = {
     },
     addCall: {
       intro:
-        "Give the call's link, its guide as a file, or both. We keep the file, read it, and start an application to consider.",
+        "Give the call's link, its files, or both. We keep the files, read them, and start an application to consider.",
       companyLabel: "Company that would apply",
       noCompany:
         "Add a company first. An application always belongs to a company.",
       linkInvalid: "Enter a full web link that starts with https://.",
       needOne: "Give a link or choose a file.",
       linkHint: "https://",
-      fileNote: "A PDF, a DOCX, an XLSX, a saved web page or a ZIP of them.",
+      fileNote:
+        "PDF, Word (DOCX), Excel (XLSX), a saved web page, Markdown, text or CSV, or a ZIP of them.",
       retry: "Try again from this step",
       retryNote:
         "Trying again goes on with the call already made, so no second call is created.",
@@ -553,7 +618,7 @@ export const strings = {
     orderNote: "Open calls, by deadline. Suggested calls appear on Now.",
     emptyOpen: "No open call matches these words.",
     emptyOpenNoSearch:
-      "No open calls yet. Watch adds them each day, and you can add one on Now.",
+      "No open calls yet. Watch adds them each day, and you can add one with Add call.",
     emptyRuledOut: "No call is ruled out for a company of this drive.",
     emptyRuledOutSearch: "No ruled-out call matches these words.",
     ruledOutIntro:
@@ -591,7 +656,7 @@ export const strings = {
     title: "Applications",
     subtitle: "Every application of this drive, by stage.",
     empty:
-      "No applications yet. Open a call to consider it, or add a call on Now.",
+      "No applications yet. Open a call to consider it, or add one in Calls.",
     nextLabel: "Next",
     untitled: "Application without a call title yet",
     noCompany: "No company chosen",
@@ -729,6 +794,45 @@ export const strings = {
       "Nobody has read this call's files yet. Ask for a reading under Files.",
     readingFailed:
       "The last reading failed. Check the files, then ask for a reading again.",
+    /** Why the last reading failed, by the reading job's code. Shown on the Call screen and on Now. */
+    readingProblems: {
+      BAD_ANSWER:
+        "The model's answer was cut short or not in the form asked for. A very long call can cause this. Ask for a new reading, or enter the conditions, items and criteria by hand.",
+      NO_ITEMS:
+        "The model found no condition, required item or criterion whose words are on the call's pages. Enter them by hand, or add the file that lists them and ask for a new reading.",
+      NOTHING_TO_READ:
+        "No file of the call has text to read: a link failed, or a file is a scan. Add a copy with text, such as the guide as a PDF or Word file.",
+      REFUSED:
+        "The items the model read couldn't be stored. Ask for a new reading, or enter them by hand.",
+      NOT_READABLE:
+        "The reading wasn't allowed to send the call's files to a model. Check what is kept from models in Settings, or enter the items by hand.",
+      KEPT_TEXT:
+        "A file of the call quotes something kept from models, so nothing was sent. Enter the items by hand.",
+    },
+    readingProblemOther:
+      "The reading stopped without items. Ask for a new reading, or enter the conditions, items and criteria by hand.",
+    leftOutTitle: "Not all of the call was read",
+    leftOutBody:
+      "The AI didn't read these files, or read only their first pages. Read each one yourself, add any condition, requirement or criterion it holds, then mark it checked.",
+    leftOutNone: "Not read",
+    leftOutPartOne: "Only the first page was read",
+    leftOutPart: "Only the first {pages} pages were read",
+    leftOutChecked: "Checked by {by}, {day}",
+    leftOutOpen: "Open",
+    leftOutOpenFor: "Open {name}",
+    leftOutMarkRead: "I checked this file myself",
+    leftOutMarkReadFor: "I checked {name} myself",
+    leftOutMarked: "Marked as checked by you.",
+    leftOutUnmark: "Take back",
+    leftOutUnmarkFor: "Take back the check on {name}",
+    leftOutUnmarked: "The check is taken back. The file counts as not read again.",
+    leftOutAdd: "Add a condition, requirement or criterion",
+    leftOutAllChecked:
+      "Every file the AI didn't read in full was checked by a person.",
+    confirmUnreadOne:
+      "1 file wasn't read in full and nobody has checked it. You can still confirm the reading.",
+    confirmUnreadMany:
+      "{count} files weren't read in full and nobody has checked them. You can still confirm the reading.",
     readByModel: "Read by a model ({model}). A person has to confirm it.",
     readByJob: "Read by a job. A person has to confirm it.",
     readByModelConfirmed: "Read by a model ({model}).",
@@ -737,7 +841,8 @@ export const strings = {
     openPowerBdRecord: "Open the Power BD record",
     noDeadlineRead:
       "No deadline was read from this call. Add the date under Dates if the funder gives one.",
-    deadlineComesWithReading: "The deadline appears here when the reading is done.",
+    deadlineComesWithReading:
+      "The deadline appears here when the reading is done.",
     notKnownYet: "Not known yet",
     ownShareUnknown:
       "Our own share can't be worked out until the call's funding rate and largest grant are known.",
@@ -760,6 +865,24 @@ export const strings = {
     summaryByAi: "Summary written by AI",
     summaryByAiCorrected: "Summary written by AI, corrected by a person",
     detailsByPerson: "A person corrected: {fields}",
+    conflictsTitle: "The call's files disagree",
+    conflictsBody:
+      "The AI kept the value it found first. Compare the quotes, then correct the detail, or save it as it is. The notice goes once a person has set it.",
+    conflictLine: "Files disagree on {detail}: we kept {value} from {source}; {others}.",
+    conflictOther: "{source} says {value}",
+    conflictSource: "{file}, p. {page}",
+    conflictKept: "Kept",
+    conflictRate: "{rate}%",
+    conflictPoints: "{points} points",
+    conflictCorrect: "Correct {detail}",
+    conflictDetails: {
+      amountMin: "the smallest grant",
+      amountMax: "the largest grant",
+      fundingRate: "the funding rate",
+      threshold: "the points needed to pass",
+    },
+    conflictDialogNote:
+      "The call's files disagree on {detail}. Save it as you see it here, changed or not, and it counts as set by you.",
     checkOutdatedTitle: "The call changed since the reading was confirmed",
     checkOutdated:
       "{by} confirmed an earlier version on {day}. Read what changed, then confirm again.",
@@ -852,11 +975,12 @@ export const strings = {
     readingAsked: "A reading was asked for.",
     fetchAsked: "The files were asked for.",
     addFile: "Add a file",
+    dropOnCall: "Drop to add these files to the call",
     addFileTitle: "Add a file of the call",
     addFileNote:
       "Give the link to the funder's text, upload it, or both. Once it is in, it can be fetched and the call read from it.",
     addFileLink: "Link to the file",
-    addFileUpload: "Or upload it",
+    addFileUpload: "Or upload them",
     addFileAskReading: "Read the call once the file is in",
     addFileNeedOne: "Give a link or choose a file.",
     addFileSteps: {
@@ -889,7 +1013,7 @@ export const strings = {
     requestAsked: "Asked for on {when}.",
     requestUsually: {
       READING:
-        "A reading usually takes one to three minutes. You can leave this page: Now says when it's done, or why it stopped.",
+        "A reading takes a few minutes, longer for a call with many files. You can leave this page: Now says when it's done, or why it stopped.",
       FETCH: "Fetching usually takes under a minute.",
       REFRESH: "The checks usually take under a minute.",
       DRAFT:
@@ -970,7 +1094,7 @@ export const strings = {
       'The funder\'s rule is "{call}" and ours is "{ours}". Ours is what drafting and review follow, so make sure the application keeps to the funder\'s words, or set ours to match.',
     aiAdoptTitle: "Set our rule on AI",
     aiAdoptBody:
-      'The funder\'s rule is "{call}". Ours is not set yet, so AI can\'t draft or review this application. Use the funder\'s rule, or set another under Rule details.',
+      "The funder's rule is \"{call}\". Ours is not set yet, so AI can't draft or review this application. Use the funder's rule, or set another under Rule details.",
     aiAdopt: "Use the funder's rule",
     aiOursHoldsTitle: "Our rule holds",
     aiOursHolds: "Our rule for this application counts: {rule}.",
@@ -1400,6 +1524,13 @@ export const strings = {
     callChangedTitle: "The call changed",
     callChanged:
       "We matched version {ours} of the call. The call is now at version {theirs}. Items may have changed.",
+    callChangedItems:
+      "We matched version {ours} of the call. Version {theirs} changed these items; match the call again to update our rows:",
+    callItemChange: {
+      NEW: "Item {number} is new: {text}",
+      CHANGED: "Item {number} changed, so our answer may need redoing: {text}",
+      GONE: "Item {number} was dropped, so our answer is no longer needed: {text}",
+    },
     callMatchAgain: "Match the call again",
     refreshWorking: "Matching the application to its call again…",
     refreshDidNotFinish: "Matching the call again didn't finish.",
@@ -2215,6 +2346,10 @@ export const strings = {
         "This PDF is a scan without text. A person must enter its items by hand.",
       zipDamaged: "This file is damaged and couldn't be opened.",
       zipTooBig: "This file is too big to read.",
+      zipNoReadableFiles:
+        "This ZIP has no file we can read. Put PDF, Word, Excel, web page or text files in it.",
+      zipTooManyFiles:
+        "This ZIP has too many files. Split it into smaller ZIP files.",
       notOffice: "This zip file is neither a Word file nor an Excel file.",
       docxNoText:
         "This Word file has no text. If it holds scans, a person must enter its items by hand.",

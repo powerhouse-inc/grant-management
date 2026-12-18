@@ -13,7 +13,9 @@ import {
   ConditionInput,
   type Criterion,
   CriterionInput,
+  DetailConflictInput,
   FactTestInput,
+  LeftOutFileInput,
   LimitUnit,
   QuoteInput,
   type Requirement,
@@ -24,9 +26,11 @@ import {
 import {
   DuplicateId,
   DuplicateNumber,
+  FileNotFound,
   ItemNotFound,
   MissingWords,
   NoFileToRead,
+  NoSigner,
   NotAsked,
   ReadingTaken,
 } from "../errors.js";
@@ -400,6 +404,52 @@ const answeredRequest = {
   }),
 };
 
+const leftOutOfReading = {
+  leftOut: ph.list(ph.ref(LeftOutFileInput, { required: true }), {
+    description:
+      "The files the reading sent only in part, or not at all, because they didn't fit in one reading.",
+  }),
+};
+
+const conflictsOfReading = {
+  conflicts: ph.list(ph.ref(DetailConflictInput, { required: true }), {
+    description:
+      "The details on which the parts of the reading gave different proven values: the value kept, and the others with their quotes.",
+  }),
+};
+
+type ConflictGiven = InputOf<typeof DetailConflictInput>;
+
+/**
+ * The disagreements of a reading, as the state keeps them. One without
+ * another value is no disagreement. Every value must quote words.
+ */
+function conflictsOf(given: readonly ConflictGiven[] | null | undefined) {
+  const conflicts = (given ?? []).filter((each) => each.others.length > 0);
+  const values = conflicts.flatMap((each) => [each.kept, ...each.others]);
+  if (values.some((each) => !hasWords(each.source))) {
+    throw new MissingWords(
+      "A value of a detail the reading's parts disagreed on quotes no words of the call.",
+    );
+  }
+  const valueOf = (each: ConflictGiven["kept"]) => ({
+    value: each.value,
+    source: toQuote(each.source),
+  });
+  return conflicts.map((each) => ({
+    field: each.field,
+    kept: valueOf(each.kept),
+    others: each.others.map(valueOf),
+  }));
+}
+
+/** The files a reading left out, as the state keeps them. */
+function leftOutOf(
+  given: readonly { fileId: string; pagesRead: number }[] | null | undefined,
+) {
+  return (given ?? []).map(({ fileId, pagesRead }) => ({ fileId, pagesRead }));
+}
+
 /** The value as a list: empty when it's missing. */
 function listOf<Value>(value: Value | null | undefined): Value[] {
   return value == null ? [] : [value];
@@ -461,7 +511,7 @@ export const grantCallReading = grantCallModel.module("reading", {
 
     recordReading: global({
       description:
-        "A job's reading of the call. Items match on their number within their list and keep their id. An item the reading no longer has is marked gone. Items a person corrected or added stay as they are. It closes the request it answers, and leaves open one made while the call was being read.",
+        "A job's reading of the call. Items match on their number within their list and keep their id. An item the reading no longer has is marked gone. Items a person corrected or added stay as they are. It keeps the details its parts disagreed on, replacing the last reading's. It closes the request it answers, and leaves open one made while the call was being read.",
       input: ph.input({
         fields: {
           conditions: ph.list(ph.ref(ConditionInput, { required: true }), {
@@ -478,6 +528,8 @@ export const grantCallReading = grantCallModel.module("reading", {
             description: "The model that read the call.",
           }),
           ...answeredRequest,
+          ...leftOutOfReading,
+          ...conflictsOfReading,
         },
       }),
       errors: [
@@ -497,6 +549,7 @@ export const grantCallReading = grantCallModel.module("reading", {
         assertOneOfEach(requirements, "required items");
         assertOneOfEach(criteria, "criteria");
         assertWords([...conditions, ...requirements, ...criteria]);
+        const conflicts = conflictsOf(input.conflicts);
         assertNewIds(state, [
           ...newIds(state.conditions, conditions),
           ...newIds(state.requirements, requirements),
@@ -511,24 +564,95 @@ export const grantCallReading = grantCallModel.module("reading", {
         if (changed.includes(true)) state.version = version;
         state.reading = "READ";
         state.readWith = input.readWith;
+        state.readingProblem = null;
+        state.leftOut = leftOutOf(input.leftOut);
+        state.conflicts = conflicts;
         closeRequest(state, input.askedAt);
       },
     }),
 
     failReading: global({
       description:
-        "A job reports that the reading didn't finish. With tryAgain the call goes back to not read, so it's read again later. Without, the reading has failed. It closes the request it answers, and leaves open one made while the call was being read. A failure for a request that is no longer open changes nothing: another run answered it first, or a newer request will be answered.",
+        "A job reports that the reading didn't finish. With tryAgain the call goes back to not read, so it's read again later. Without, the reading has failed, and why says why. It closes the request it answers, and leaves open one made while the call was being read. A failure for a request that is no longer open changes nothing: another run answered it first, or a newer request will be answered.",
       input: ph.input({
         fields: {
           tryAgain: ph.Boolean({ required: true }),
+          why: ph.String({
+            description:
+              "The reading job's code for why it failed, such as BAD_ANSWER or NO_ITEMS.",
+          }),
           ...answeredRequest,
+          ...leftOutOfReading,
+          ...conflictsOfReading,
         },
       }),
+      errors: [
+        MissingWords.describe(
+          "A value of a detail the reading's parts disagreed on quotes no words.",
+        ),
+      ],
       reduce(state, input) {
         // Two runs can answer one request at once; the one that answered first stands.
         if (input.askedAt != null && !isOpen(state, input.askedAt)) return;
+        const conflicts =
+          input.conflicts == null ? null : conflictsOf(input.conflicts);
         state.reading = input.tryAgain ? "NOT_READ" : "FAILED";
+        state.readingProblem = input.tryAgain ? null : (input.why ?? null);
+        if (input.leftOut != null) state.leftOut = leftOutOf(input.leftOut);
+        if (conflicts !== null) state.conflicts = conflicts;
         closeRequest(state, input.askedAt);
+      },
+    }),
+
+    markFileRead: global({
+      description:
+        "A person says they read a file of the call themselves, such as one the reading left out, and added what matters by hand. Who comes from the signature, so an unsigned action is refused; a job never runs it. One mark per file: a later one replaces it. The call's version doesn't change.",
+      input: ph.input({
+        fields: {
+          fileId: ph.OID({ required: true }),
+          at: ph.DateTime({ required: true }),
+        },
+      }),
+      errors: [FileNotFound, NoSigner],
+      reduce(state, input, { action, errors }) {
+        if (!state.files.some((file) => file.id === input.fileId)) {
+          throw new errors.FileNotFound(
+            `No file of the call has id ${input.fileId}.`,
+          );
+        }
+        const signer = action.context?.signer?.user.address;
+        if (!signer) {
+          throw new errors.NoSigner(
+            "Sign in to say you read a file of the call.",
+          );
+        }
+        state.filesReadByHand = [
+          ...(state.filesReadByHand ?? []).filter(
+            (mark) => mark.fileId !== input.fileId,
+          ),
+          { fileId: input.fileId, by: signer.toLowerCase(), at: input.at },
+        ];
+      },
+    }),
+
+    unmarkFileRead: global({
+      description:
+        "A person takes back the mark that a file of the call was read by hand, such as one set by mistake. Any signed-in person may, so one person can work alone. Who comes from the signature, so an unsigned action is refused; a job never runs it. Nothing happens when the file has no mark.",
+      input: ph.input({
+        fields: {
+          fileId: ph.OID({ required: true }),
+        },
+      }),
+      errors: [NoSigner],
+      reduce(state, input, { action, errors }) {
+        if (!action.context?.signer?.user.address) {
+          throw new errors.NoSigner(
+            "Sign in to take back a mark on a file of the call.",
+          );
+        }
+        state.filesReadByHand = (state.filesReadByHand ?? []).filter(
+          (mark) => mark.fileId !== input.fileId,
+        );
       },
     }),
 

@@ -64,11 +64,16 @@ export function fitNote(
 /**
  * The details a person set, by the names the details dialog shows. Ids the
  * person never sees, and the AI rule, which has its own mark, are left out.
+ * So is the link while it is still the page the call was added by, which is
+ * also one of its files: adding a call by its link corrects nothing.
  */
 export function personSetDetails(
-  call: Pick<CallState, "setByPerson">,
+  call: Pick<CallState, "setByPerson" | "url" | "files">,
 ): string[] {
+  const addedBy =
+    call.url != null && call.files.some((file) => file.url === call.url);
   return call.setByPerson.flatMap((field) => {
+    if (field === "url" && addedBy) return [];
     const name = DETAIL_NAMES[field];
     return name === undefined ? [] : [name];
   });

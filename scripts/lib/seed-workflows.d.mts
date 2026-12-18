@@ -107,6 +107,11 @@ export function assertPublisherIsNotSwitchboard(
   signer: ActionSigner,
   server: { key: string | null; address: string | null },
 ): void;
+export const STUDIO_EDITOR: string;
+export const NEW_STUDIO: Readonly<{ name: string; slug: string }>;
+export function studioDrives(
+  gql: Gql,
+): Promise<Array<{ id: string; slug: string | null; name: string }>>;
 export function readDocument(
   gql: Gql,
   idOrSlug: string,
@@ -130,6 +135,7 @@ export function createSecret(
   label: string,
   documentId: string,
 ): Promise<string>;
+export function checkConnection(gql: Gql, connectionId: string): Promise<void>;
 export function grantsConnectionConfig(
   settings: WorkflowSettings,
 ): Record<string, unknown>;
@@ -159,6 +165,8 @@ export function seedWorkflows(options: {
   jitterMs?: number;
   force?: boolean;
   unsigned?: boolean;
+  drive?: string;
+  createDrive?: boolean;
 }): Promise<{
   outcome: "skipped" | "exists" | "created";
   workflowsDriveId?: string;

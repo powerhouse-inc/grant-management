@@ -1,3 +1,4 @@
+import { useEditorFileDrop } from "@powerhousedao/reactor-browser";
 import type { GrantsNowItem } from "../../lib/grants-types.js";
 import {
   useAttachments,
@@ -31,6 +32,7 @@ import type {
   ItemCorrection,
   NewDate,
   NewItem,
+  SettledDetail,
 } from "../../lib/call/corrections.js";
 import {
   aimedCutOff,
@@ -93,6 +95,8 @@ import {
 import { stageLabel } from "../../ui/vocabulary.js";
 import { callSteps, type CallStepId } from "../../lib/call/steps.js";
 import { strings } from "../../ui/strings.js";
+import { CALL_FILE_TYPES } from "../../lib/call/add-file.js";
+import { FilePreviewDialog } from "../FilePreviewDialog.js";
 import { AddFileDialog } from "./AddFileDialog.js";
 import { AiRulePanel } from "./AiRulePanel.js";
 import type { CallRuleInput } from "./AiRulePanel.js";
@@ -218,11 +222,18 @@ export function CallScreen(props: CallScreenProps) {
 }
 
 type OpenDialog =
-  | { kind: "DETAILS" }
-  | { kind: "ADD_FILE" }
+  | { kind: "DETAILS"; settle?: SettledDetail }
+  | { kind: "ADD_FILE"; dropped?: File[] }
+  | { kind: "VIEW_FILE"; file: CallState["files"][number] }
   | { kind: "DELETE" }
   | { kind: "DATE"; date: CallDate | null }
-  | { kind: "ITEM"; held: HeldItem | null; startKind: ItemKind }
+  | {
+      kind: "ITEM";
+      held: HeldItem | null;
+      startKind: ItemKind;
+      /** The file a new item's words come from, when the person starts from one. */
+      fileId?: string;
+    }
   | { kind: "JUDGE"; condition: Condition; outcome: Outcome | "" };
 
 function CallView({
@@ -257,6 +268,13 @@ function CallView({
   const signedIn = Boolean(auth.address);
   // Why the call can't be written now. Writes are signed, so they need a person.
   const writeOff = signedIn ? undefined : strings.errors.signInRequired;
+  // Files dropped anywhere on the call open Add a file with them.
+  const { dragProps, isDragOver } = useEditorFileDrop({
+    accept: CALL_FILE_TYPES.split(","),
+    onFiles: (dropped) => {
+      if (writeOff === undefined) setDialog({ kind: "ADD_FILE", dropped });
+    },
+  });
   const decisionRef = useRef<HTMLElement>(null);
 
   const [shownId, setShownId] = useState(applicationId);
@@ -291,6 +309,7 @@ function CallView({
   const judgeRun = useRun();
   const decisionRun = useRun();
   const restoreRun = useRun();
+  const markRun = useRun();
   const deleteRun = useRun();
 
   const applications = useMemo(
@@ -663,6 +682,28 @@ function CallView({
   const correct = (make: () => Action) =>
     correctRun.run(() => thenRefresh(toCall(make)), text.correctionSaved);
 
+  /** A person says they read a file the reading left out. Who comes from the signature. */
+  function markRead(fileId: string) {
+    void markRun.run(
+      () =>
+        toCall(() => GrantCall.actions.markFileRead({ fileId, at: nowIso() })),
+      text.leftOutMarked,
+    );
+  }
+
+  /** A person takes back a mark, such as one set by mistake. */
+  function unmarkRead(fileId: string) {
+    void markRun.run(
+      () => toCall(() => GrantCall.actions.unmarkFileRead({ fileId })),
+      text.leftOutUnmarked,
+    );
+  }
+
+  function openFile(fileId: string) {
+    const file = call.files.find((each) => each.id === fileId);
+    if (file?.copy) setDialog({ kind: "VIEW_FILE", file });
+  }
+
   function restore(id: string) {
     void restoreRun.run(
       () =>
@@ -789,7 +830,15 @@ function CallView({
   };
 
   return (
-    <div className="gm-stack gm-call">
+    <div
+      className="gm-stack gm-call"
+      {...(writeOff === undefined && dialog === null ? dragProps : {})}
+    >
+      {isDragOver && (
+        <div className="gm-drop-overlay" aria-hidden="true">
+          {text.dropOnCall}
+        </div>
+      )}
       <header
         className="gm-stack-sm gm-call-header"
         id="gm-call-overview"
@@ -860,6 +909,7 @@ function CallView({
           >
             <ReadingPanel
               call={call}
+              callId={callId}
               powerBdUrl={found.powerBdUrl ?? null}
               fit={fit}
               check={
@@ -880,10 +930,30 @@ function CallView({
               readingAsked={asked("READING")}
               mayConfirm={may?.CONFIRM_READING ?? null}
               run={readingRun}
+              markRun={markRun}
+              personName={personName}
+              dayOf={ourDay}
               onConfirm={confirm}
               onCorrectDetails={() => {
                 correctRun.setError(undefined);
                 setDialog({ kind: "DETAILS" });
+              }}
+              onMarkRead={markRead}
+              onUnmarkRead={unmarkRead}
+              onAddByHand={(fileId) => {
+                correctRun.setError(undefined);
+                setDialog({
+                  kind: "ITEM",
+                  held: null,
+                  startKind: "CONDITION",
+                  fileId,
+                });
+              }}
+              onOpenFile={openFile}
+              onOpenPage={openPage}
+              onSettleDetail={(settle) => {
+                correctRun.setError(undefined);
+                setDialog({ kind: "DETAILS", settle });
               }}
               writeOff={writeOff}
             />
@@ -922,6 +992,7 @@ function CallView({
               writeOff={writeOff}
               onAddFile={() => setDialog({ kind: "ADD_FILE" })}
               onDownloadCopy={(file) => void downloadCopy(file)}
+              onViewCopy={(file) => setDialog({ kind: "VIEW_FILE", file })}
             />
           </StepSection>
 
@@ -1235,6 +1306,7 @@ function CallView({
       {dialog?.kind === "DETAILS" && (
         <DetailsDialog
           call={call}
+          settle={dialog.settle}
           busy={correctRun.busy}
           refusal={correctRun.error}
           onSave={(correction: DetailsCorrection) =>
@@ -1264,6 +1336,9 @@ function CallView({
         <ItemDialog
           held={dialog.held}
           startKind={dialog.startKind}
+          {...(dialog.fileId === undefined
+            ? {}
+            : { startFileId: dialog.fileId })}
           files={call.files}
           lists={call}
           busy={correctRun.busy}
@@ -1278,11 +1353,21 @@ function CallView({
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog?.kind === "VIEW_FILE" && dialog.file.copy && (
+        <FilePreviewDialog
+          documentId={callId}
+          fileRef={dialog.file.copy}
+          name={dialog.file.name}
+          onDownload={() => void downloadCopy(dialog.file)}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog?.kind === "ADD_FILE" && (
         <AddFileDialog
           callId={callId}
           hasFiles={call.files.length > 0}
           signedIn={signedIn}
+          {...(dialog.dropped ? { dropped: dialog.dropped } : {})}
           onAdded={() => {
             toast?.(text.fileAdded, { type: "success" });
             reload();

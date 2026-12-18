@@ -5,6 +5,7 @@ import type { ServerResult } from "../../server.js";
 import {
   addFiles,
   CALL_FILE_TYPES,
+  fileStarted,
   nameOfLink,
   NO_FILE_PROGRESS,
 } from "../add-file.js";
@@ -51,7 +52,7 @@ describe("adding a file to a call", () => {
     const { ports, sent } = standIn();
     const result = await addFiles(
       "call-1",
-      { link: LINK, file: null, askReading: false, now: NOW },
+      { link: LINK, files: [], askReading: false, now: NOW },
       ports,
       NO_FILE_PROGRESS,
       nameOfLink(LINK),
@@ -69,15 +70,15 @@ describe("adding a file to a call", () => {
     const { ports, sent, steps } = standIn();
     const result = await addFiles(
       "call-1",
-      { link: null, file: guide(), askReading: true, now: NOW },
+      { link: null, files: [guide()], askReading: true, now: NOW },
       ports,
     );
     expect(result).toEqual({
       ok: true,
       progress: {
-        copy: REF,
+        copies: { "guide.pdf|5": REF },
+        added: ["guide.pdf|5"],
         linkAdded: false,
-        copyAdded: true,
         readingAsked: true,
       },
     });
@@ -98,7 +99,7 @@ describe("adding a file to a call", () => {
     const first = standIn("ASK_READING");
     const failed = await addFiles(
       "call-1",
-      { link: LINK, file: guide(), askReading: true, now: NOW },
+      { link: LINK, files: [guide()], askReading: true, now: NOW },
       first.ports,
     );
     expect(failed).toMatchObject({ ok: false, step: "ASK_READING" });
@@ -107,7 +108,7 @@ describe("adding a file to a call", () => {
     const again = standIn();
     const result = await addFiles(
       "call-1",
-      { link: LINK, file: guide(), askReading: true, now: NOW },
+      { link: LINK, files: [guide()], askReading: true, now: NOW },
       again.ports,
       failed.progress,
     );
@@ -122,7 +123,7 @@ describe("adding a file to a call", () => {
     const { ports, sent } = standIn("UPLOAD");
     const result = await addFiles(
       "call-1",
-      { link: null, file: guide(), askReading: true, now: NOW },
+      { link: null, files: [guide()], askReading: true, now: NOW },
       ports,
     );
     expect(result).toMatchObject({ ok: false, step: "UPLOAD" });
@@ -134,6 +135,83 @@ describe("adding a file to a call", () => {
     expect(nameOfLink("https://northwind.example/")).toBe(
       "https://northwind.example/",
     );
-    expect(CALL_FILE_TYPES.split(",")).toContain(".zip");
+    expect(CALL_FILE_TYPES.split(",")).toEqual(
+      expect.arrayContaining([".zip", ".md", ".csv"]),
+    );
+  });
+
+  it("uploads and adds several files, reports each one's progress, and asks for one reading", async () => {
+    const { ports, sent } = standIn();
+    const heard: string[] = [];
+    let uploads = 0;
+    ports.upload = (_file, _callId, onProgress) => {
+      uploads += 1;
+      onProgress?.(50);
+      return Promise.resolve({
+        ok: true,
+        value: { ref: `${REF}-${uploads}`, mimeType: "application/pdf" },
+      });
+    };
+    ports.onProgress = (name, percent) => heard.push(`${name} ${percent}`);
+    const annex = new File(["annex text"], "annex.md", {
+      type: "text/markdown",
+    });
+    const result = await addFiles(
+      "call-1",
+      { link: null, files: [guide(), annex], askReading: true, now: NOW },
+      ports,
+    );
+    expect(result.ok).toBe(true);
+    expect(heard).toEqual([
+      "guide.pdf 50",
+      "guide.pdf 100",
+      "annex.md 50",
+      "annex.md 100",
+    ]);
+    expect(sent.map((action) => action.type)).toEqual([
+      "ADD_CALL_FILE",
+      "ADD_CALL_FILE",
+      "REQUEST_READING",
+    ]);
+    expect(
+      sent.map((action) => (action.input as { name?: string }).name),
+    ).toEqual(["guide.pdf", "annex.md", undefined]);
+  });
+
+  it("goes on after the second of two uploads failed, without sending the first again", async () => {
+    let calls = 0;
+    const first = standIn();
+    first.ports.upload = () => {
+      calls += 1;
+      return Promise.resolve(
+        calls === 2
+          ? {
+              ok: false,
+              problem: { kind: "OFFLINE", message: "Off." },
+            }
+          : { ok: true, value: { ref: REF, mimeType: "application/pdf" } },
+      );
+    };
+    const two = [guide(), new File(["b"], "budget.csv", { type: "text/csv" })];
+    const failed = await addFiles(
+      "call-1",
+      { link: null, files: two, askReading: false, now: NOW },
+      first.ports,
+    );
+    expect(failed).toMatchObject({ ok: false, step: "UPLOAD" });
+    if (failed.ok) return;
+    expect(fileStarted(failed.progress)).toBe(true);
+
+    const again = standIn();
+    const result = await addFiles(
+      "call-1",
+      { link: null, files: two, askReading: false, now: NOW },
+      again.ports,
+      failed.progress,
+    );
+    expect(result.ok).toBe(true);
+    expect(again.uploads()).toBe(1);
+    expect(again.sent).toHaveLength(2);
+    expect(fileStarted(NO_FILE_PROGRESS)).toBe(false);
   });
 });

@@ -8,7 +8,7 @@ import { GrantApplication } from "document-models/grant-application";
 import { GrantCompany } from "document-models/grant-company";
 import { GrantEvidence } from "document-models/grant-evidence";
 import { GrantSettings } from "document-models/grant-settings";
-import { Plus, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { driveIconToSet } from "../kit/app-icon.js";
 import {
   addressNamesRoute,
@@ -49,6 +49,7 @@ import { ApplicationsScreen } from "./applications/ApplicationsScreen.js";
 import { AppShell } from "./AppShell.js";
 import { AgentView } from "./chat/AgentView.js";
 import { ChatDock } from "./chat/ChatDock.js";
+import { WorkflowStatusPill } from "./WorkflowStatusPill.js";
 import { ChatEntry } from "./chat/ChatEntry.js";
 import { ChatHolder } from "./chat/ChatHolder.js";
 import {
@@ -441,6 +442,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
             companyId={activeCompanyId}
             suggesting={settings.suggesting}
             onOpenCall={openCall}
+            onAddCall={() => setAddCallOpen(true)}
           />
         );
       case "call":
@@ -568,16 +570,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
         }
         actions={
           <>
-            <button
-              type="button"
-              className="gs-create"
-              aria-label={strings.shell.addCall}
-              title={strings.shell.addCall}
-              onClick={() => setAddCallOpen(true)}
-            >
-              <Plus aria-hidden />
-              <span>{strings.shell.addCall}</span>
-            </button>
+            <WorkflowStatusPill now={now.data?.grantsNow} />
             <ChatEntry open={chatShown} onToggle={askTheAgent} />
           </>
         }

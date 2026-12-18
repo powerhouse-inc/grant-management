@@ -70,6 +70,9 @@ const WHO: Record<DocumentType, Record<string, string>> = {
     FAIL_READING: "J",
     CORRECT_ITEM: "P",
     ADD_ITEM: "P",
+    // Signed by a person; a job, which signs as the server, is refused here.
+    MARK_FILE_READ: "P",
+    UNMARK_FILE_READ: "P",
     SET_FIT: "J",
     SET_PAST_AWARDS: "J",
     RECORD_CHANGE: "J",
@@ -248,6 +251,18 @@ describe("write", () => {
       expect(w.written).toEqual([]);
     },
   );
+
+  it("refuses to say a person read a call's file, though the server would sign it", async () => {
+    const w = world().put(TYPES.call, "call", COMPANY_DRIVE);
+    await expect(
+      write(w.ports, {
+        do: "RUN",
+        on: { id: "call", type: TYPES.call },
+        actions: [CALL.markFileRead({ fileId: "guide", at: NOW })],
+      }),
+    ).rejects.toThrow("A job can't run MARK_FILE_READ");
+    expect(w.written).toEqual([]);
+  });
 
   it("refuses the whole batch when one action isn't on the list", async () => {
     const w = world().put(TYPES.company, "company", COMPANY_DRIVE);

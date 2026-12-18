@@ -8,19 +8,32 @@ import {
   Bot,
   CircleCheck,
   ExternalLink,
+  Eye,
   FileWarning,
   History,
+  ListPlus,
   Pencil,
+  Scale,
   TriangleAlert,
   UserCheck,
+  UserX,
 } from "lucide-react";
 import { callHistory } from "../../lib/call/changes.js";
+import { detailConflicts } from "../../lib/call/conflicts.js";
+import type { ConflictField, ConflictLine } from "../../lib/call/conflicts.js";
+import type { PageRef } from "../../lib/call/judgements.js";
+import {
+  leftOutFiles,
+  leftOutStatus,
+  unreadConfirmNote,
+} from "../../lib/call/left-out.js";
 import type { Change } from "../../lib/call/changes.js";
 import { personSetDetails, summaryBy } from "../../lib/call/marks.js";
 import type { FitNote } from "../../lib/call/marks.js";
 import type { Allowed } from "../../lib/call/stage-actions.js";
 import { fill } from "../../lib/call/text.js";
 import type { CallState } from "../../lib/call/types.js";
+import { readingFailedText } from "../../lib/now/wording.js";
 import {
   Button,
   Callout,
@@ -29,7 +42,7 @@ import {
 } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { ChangeList } from "./ChangeList.js";
-import { Locked, Refused } from "./shared.js";
+import { Locked, QuoteBlock, Refused } from "./shared.js";
 import type { Run } from "./shared.js";
 
 const text = strings.call;
@@ -48,6 +61,7 @@ export type ReadingCheckShown = {
  */
 export function ReadingPanel({
   call,
+  callId,
   powerBdUrl,
   fit,
   check,
@@ -57,11 +71,21 @@ export function ReadingPanel({
   readingAsked = false,
   mayConfirm,
   run,
+  markRun,
+  personName,
+  dayOf,
   onConfirm,
   onCorrectDetails,
+  onMarkRead,
+  onUnmarkRead,
+  onAddByHand,
+  onOpenFile,
+  onOpenPage,
+  onSettleDetail,
   writeOff,
 }: {
   call: CallState;
+  callId: string;
   /** The Power BD record a migrated lead came from, when any. */
   powerBdUrl: string | null;
   /** Whether a job thought the call suits the company, and why. Never a score. */
@@ -76,8 +100,26 @@ export function ReadingPanel({
   readingAsked?: boolean;
   mayConfirm: Allowed | null;
   run: Run;
+  /** Saves that a person read a left-out file themselves. */
+  markRun: Run;
+  /** A person's name from the address that signed. */
+  personName: (address: string) => string;
+  /** A day as the screen writes it. */
+  dayOf: (at: string) => string;
   onConfirm: () => void;
   onCorrectDetails: () => void;
+  /** The person says they read this left-out file themselves. */
+  onMarkRead: (fileId: string) => void;
+  /** The person takes back a mark, such as one set by mistake. Anyone signed in may, so one person can work alone. */
+  onUnmarkRead: (fileId: string) => void;
+  /** Opens the item dialog with this file as the source. */
+  onAddByHand: (fileId: string) => void;
+  /** Opens our copy of the file, when we hold one. */
+  onOpenFile: (fileId: string) => void;
+  /** Shows a page of a file with the quoted words marked. */
+  onOpenPage: (page: PageRef, words: string) => void;
+  /** Opens the details dialog to settle a detail the call's files disagree on. */
+  onSettleDetail: (field: ConflictField) => void;
   /** Why the call can't be corrected now, such as being signed out. */
   writeOff: string | undefined;
 }) {
@@ -85,6 +127,12 @@ export function ReadingPanel({
   const history = callHistory(call);
   const setByPerson = personSetDetails(call);
   const summary = summaryBy(call);
+  const leftOut = leftOutFiles(call);
+  const unread = leftOut.filter((line) => line.readBy === null);
+  const unreadNote = confirmed ? null : unreadConfirmNote(unread.length);
+  const conflicts = detailConflicts(call);
+  const hasCopy = (fileId: string) =>
+    call.files.some((file) => file.id === fileId && file.copy != null);
 
   return (
     <Panel unconfirmed={!confirmed} className="gm-stack gm-call-reading">
@@ -120,7 +168,80 @@ export function ReadingPanel({
           role="alert"
           icon={<TriangleAlert size={18} aria-hidden />}
         >
-          {text.readingFailed}
+          <p>{text.readingFailed}</p>
+          <p>{readingFailedText(call.readingProblem)}</p>
+        </Callout>
+      )}
+      {unread.length > 0 && (
+        <Callout
+          tone="amber"
+          role="status"
+          icon={<FileWarning size={18} aria-hidden />}
+          title={text.leftOutTitle}
+        >
+          <p>{text.leftOutBody}</p>
+          <LeftOutList
+            lines={leftOut}
+            hasCopy={hasCopy}
+            personName={personName}
+            dayOf={dayOf}
+            markRun={markRun}
+            writeOff={writeOff}
+            onOpenFile={onOpenFile}
+            onMarkRead={onMarkRead}
+            onUnmarkRead={onUnmarkRead}
+          />
+          <Refused message={markRun.error} />
+          <div className="gm-row gm-wrap-row">
+            <Button
+              kind="quiet"
+              onClick={() => onAddByHand(unread[0].fileId)}
+              disabled={writeOff !== undefined}
+              title={writeOff}
+            >
+              <ListPlus size={15} aria-hidden />
+              {text.leftOutAdd}
+            </Button>
+          </div>
+        </Callout>
+      )}
+      {leftOut.length > 0 && unread.length === 0 && (
+        <details className="gm-left-out-done">
+          <summary className="gm-note gm-row gm-wrap-row">
+            <UserCheck size={14} aria-hidden />
+            {text.leftOutAllChecked}
+          </summary>
+          <LeftOutList
+            lines={leftOut}
+            hasCopy={hasCopy}
+            personName={personName}
+            dayOf={dayOf}
+            markRun={markRun}
+            writeOff={writeOff}
+            onOpenFile={onOpenFile}
+            onMarkRead={onMarkRead}
+            onUnmarkRead={onUnmarkRead}
+          />
+          <Refused message={markRun.error} />
+        </details>
+      )}
+      {conflicts.length > 0 && (
+        <Callout
+          tone="amber"
+          role="status"
+          icon={<Scale size={18} aria-hidden />}
+          title={text.conflictsTitle}
+        >
+          <p>{text.conflictsBody}</p>
+          <ConflictList
+            lines={conflicts}
+            call={call}
+            callId={callId}
+            busy={run.busy}
+            writeOff={writeOff}
+            onOpenPage={onOpenPage}
+            onSettleDetail={onSettleDetail}
+          />
         </Callout>
       )}
       {call.reading === "READ" && (
@@ -240,6 +361,9 @@ export function ReadingPanel({
         <p className="gm-note">{text.confirmNeedsApplication}</p>
       )}
       {mayConfirm && <Locked allowed={mayConfirm} />}
+      {unreadNote !== null && hasApplication && !readingRuns && (
+        <p className="gm-note">{unreadNote}</p>
+      )}
       <div className="gm-between">
         <span className="gm-note">
           {readingRuns
@@ -270,5 +394,148 @@ export function ReadingPanel({
         </div>
       </div>
     </Panel>
+  );
+}
+
+/**
+ * The details the call's files disagree on: one sentence each, the quotes
+ * side by side with the kept one marked, and a way to settle the detail.
+ */
+function ConflictList({
+  lines,
+  call,
+  callId,
+  busy,
+  writeOff,
+  onOpenPage,
+  onSettleDetail,
+}: {
+  lines: ConflictLine[];
+  call: CallState;
+  callId: string;
+  busy: boolean;
+  writeOff: string | undefined;
+  onOpenPage: (page: PageRef, words: string) => void;
+  onSettleDetail: (field: ConflictField) => void;
+}) {
+  return (
+    <ul className="gm-conflicts">
+      {lines.map((line) => (
+        <li key={line.field} className="gm-conflict">
+          <p>{line.sentence}</p>
+          <div className="gm-conflict-quotes">
+            <QuoteBlock
+              quote={line.kept.quote}
+              files={call.files}
+              callId={callId}
+              onOpenPage={onOpenPage}
+            >
+              <span className="gm-badge" data-tone="slate">
+                {text.conflictKept}
+              </span>
+            </QuoteBlock>
+            {line.others.map((other) => (
+              <QuoteBlock
+                key={`${other.quote.fileId}:${other.quote.page ?? ""}:${other.value}`}
+                quote={other.quote}
+                files={call.files}
+                callId={callId}
+                onOpenPage={onOpenPage}
+              />
+            ))}
+          </div>
+          <div className="gm-row gm-wrap-row">
+            <Button
+              onClick={() => onSettleDetail(line.field)}
+              disabled={busy || writeOff !== undefined}
+              title={writeOff}
+            >
+              <Pencil size={15} aria-hidden />
+              {fill(text.conflictCorrect, { detail: line.detail })}
+            </Button>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The files a reading left out or read only in part: what was read of each,
+ * or who checked it by hand, with the ways to open it, check it or take the
+ * check back.
+ */
+function LeftOutList({
+  lines,
+  hasCopy,
+  personName,
+  dayOf,
+  markRun,
+  writeOff,
+  onOpenFile,
+  onMarkRead,
+  onUnmarkRead,
+}: {
+  lines: ReturnType<typeof leftOutFiles>;
+  hasCopy: (fileId: string) => boolean;
+  personName: (address: string) => string;
+  dayOf: (at: string) => string;
+  markRun: Run;
+  writeOff: string | undefined;
+  onOpenFile: (fileId: string) => void;
+  onMarkRead: (fileId: string) => void;
+  onUnmarkRead: (fileId: string) => void;
+}) {
+  return (
+    <ul className="gm-left-out">
+      {lines.map((line) => (
+        <li key={line.fileId} className="gm-left-out-line">
+          <span className="gm-left-out-file">
+            <span className="gm-left-out-name">{line.name}</span>
+            <span
+              className="gm-note gm-row"
+              data-checked={line.readBy !== null || undefined}
+            >
+              {line.readBy !== null && <UserCheck size={14} aria-hidden />}
+              {leftOutStatus(line, personName, dayOf)}
+            </span>
+          </span>
+          <span className="gm-row gm-wrap-row">
+            {hasCopy(line.fileId) && (
+              <Button
+                kind="quiet"
+                onClick={() => onOpenFile(line.fileId)}
+                aria-label={fill(text.leftOutOpenFor, { name: line.name })}
+              >
+                <Eye size={15} aria-hidden />
+                {text.leftOutOpen}
+              </Button>
+            )}
+            {line.readBy === null ? (
+              <Button
+                onClick={() => onMarkRead(line.fileId)}
+                disabled={markRun.busy || writeOff !== undefined}
+                title={writeOff}
+                aria-label={fill(text.leftOutMarkReadFor, { name: line.name })}
+              >
+                <UserCheck size={15} aria-hidden />
+                {text.leftOutMarkRead}
+              </Button>
+            ) : (
+              <Button
+                kind="quiet"
+                onClick={() => onUnmarkRead(line.fileId)}
+                disabled={markRun.busy || writeOff !== undefined}
+                title={writeOff}
+                aria-label={fill(text.leftOutUnmarkFor, { name: line.name })}
+              >
+                <UserX size={15} aria-hidden />
+                {text.leftOutUnmark}
+              </Button>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

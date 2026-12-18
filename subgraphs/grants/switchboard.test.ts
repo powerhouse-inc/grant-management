@@ -574,27 +574,78 @@ describe("switchboardHost", () => {
           steps: plan.steps.map((step) => ({
             pieceName: PIECES[step.piece],
             actionName: step.name,
+            connectionId: "conn-grants",
+            reactorConnectionId: "conn-reactor",
           })),
         },
       },
     }));
     const pages = [switchedOn.slice(0, 5), switchedOn.slice(5, -1)];
-    const find = vi.fn(() => {
+    const connections = [
+      {
+        header: { id: "conn-grants" },
+        state: {
+          global: {
+            name: "Grants",
+            status: "ERROR",
+            lastError: "Paste your OpenRouter API key.",
+          },
+        },
+      },
+      {
+        header: { id: "conn-reactor" },
+        state: { global: { name: "Documents", status: "OK" } },
+      },
+    ];
+    const drives = [
+      {
+        header: {
+          slug: "team-flows",
+          name: "Team flows",
+          meta: { preferredEditor: "workflow-studio" },
+        },
+      },
+      {
+        header: {
+          slug: "vault",
+          name: "Vault",
+          meta: { preferredEditor: "knowledge-vault" },
+        },
+      },
+    ];
+    const find = vi.fn(({ type }: { type: string }) => {
+      if (type === "powerhouse/document-drive") {
+        return Promise.resolve({ results: drives, next: undefined });
+      }
+      if (type === "powerhouse/connection") {
+        return Promise.resolve({ results: connections, next: undefined });
+      }
       const [first, second] = pages;
       return Promise.resolve({
         results: first,
         next: () => Promise.resolve({ results: second, next: undefined }),
       });
     });
+    const workflowLooks = () =>
+      find.mock.calls.filter(
+        ([search]) => search.type === "powerhouse/workflow",
+      ).length;
     const withReader = { ...subgraph, readClient: { find } };
     const host = () =>
       switchboardHost(withReader as never, { clients: {} } as never);
 
     expect(await host().missingJobs()).toEqual([WORKFLOWS.at(-1)?.name]);
     expect(find).toHaveBeenCalledWith({ type: "powerhouse/workflow" });
+    expect(await host().jobsSummary()).toEqual({
+      known: true,
+      planned: WORKFLOWS.length,
+      running: WORKFLOWS.length - 1,
+      studios: [{ slug: "team-flows", name: "Team flows" }],
+      needs: [{ name: "Grants", problem: "Paste your OpenRouter API key." }],
+    });
     // A second look within the half minute is served from the first.
     await host().missingJobs();
-    expect(find).toHaveBeenCalledTimes(1);
+    expect(workflowLooks()).toBe(1);
 
     vi.useFakeTimers({ now: Date.now() + 31_000 });
     pages[1] = switchedOn.slice(5);
@@ -603,7 +654,24 @@ describe("switchboardHost", () => {
     } finally {
       vi.useRealTimers();
     }
-    expect(find).toHaveBeenCalledTimes(2);
+    expect(workflowLooks()).toBe(2);
+  });
+
+  it("says it doesn't know how the workflows stand when it can't list them", async () => {
+    const { subgraph } = await createSwitchboard();
+    const find = vi.fn(() => Promise.reject(new Error("no workflow model")));
+    const host = switchboardHost(
+      { ...subgraph, readClient: { find } } as never,
+      { clients: {} } as never,
+    );
+    expect(await host.jobsSummary()).toEqual({
+      known: false,
+      planned: WORKFLOWS.length,
+      running: 0,
+      studios: [],
+      needs: [],
+    });
+    expect(await host.missingJobs()).toEqual([]);
   });
 
   it("names the switched-on workflows that run another version of the grants piece", async () => {
@@ -646,9 +714,11 @@ describe("switchboardHost", () => {
       names: ["Grants: draft"],
       pinned: ["0.0.0-old"],
     });
-    // One look serves both questions.
+    // One look serves both questions: one list each of workflows, drives
+    // and connections.
     await host.missingJobs();
-    expect(find).toHaveBeenCalledTimes(1);
+    expect(find).toHaveBeenCalledTimes(3);
+    expect(find).toHaveBeenCalledWith({ type: "powerhouse/workflow" });
   });
 
   it("says nothing about the workflows when the server can't list them", async () => {

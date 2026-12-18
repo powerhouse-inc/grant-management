@@ -20,6 +20,8 @@ export type Citation = {
 export type CitationLookup = {
   evidenceName(documentId: string): string | null;
   callFileName(fileId: string): string | null;
+  /** A cited vault note's title, with the source it came from, when it can be read. */
+  vaultNoteName?(documentId: string): string | null;
 };
 
 const isWebLink = (url: string) => /^https?:\/\//i.test(url);
@@ -33,7 +35,9 @@ export function citationOf(
       ? lookup.evidenceName(source.documentId)
       : source.kind === "CALL" && source.fileId
         ? lookup.callFileName(source.fileId)
-        : null;
+        : source.kind === "VAULT" && source.documentId
+          ? (lookup.vaultNoteName?.(source.documentId) ?? null)
+          : null;
   const url = source.url?.trim() ?? "";
   return {
     kind: source.kind,

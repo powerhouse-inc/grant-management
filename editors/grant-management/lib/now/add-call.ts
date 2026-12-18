@@ -37,8 +37,8 @@ export type AddCallPerson = {
 export type AddCallInput = {
   /** The call's page or its guide, as a link. */
   link: string | null;
-  /** The call's guide, as a file. */
-  file: File | null;
+  /** The call's guide and other files of it. */
+  files: File[];
   /** Who we would apply as. */
   companyId: string;
   /** The company's folder in the drive, or null for the top level. */
@@ -55,7 +55,10 @@ export type AddCallPorts = {
   upload(
     file: File,
     callId: string,
+    onProgress?: (percent: number) => void,
   ): Promise<ServerResult<{ ref: string; mimeType: string }>>;
+  /** How far each file's upload is, 0 to 100, by its name. */
+  onProgress?(name: string, percent: number): void;
   /** Applies actions to the call on the server, signed by the person. */
   writeCall(callId: string, actions: Action[]): Promise<ServerResult<void>>;
   /** Creates the application in the company's folder and gives its id. */
@@ -102,9 +105,10 @@ export type AddCallResult =
 /** A name for the new documents until the reading gives the call its title. */
 export function nameOfNewCall(input: {
   link: string | null;
-  file: File | null;
+  files: File[];
 }): string {
-  if (input.file) return input.file.name.replace(/\.[a-z0-9]{1,5}$/i, "");
+  if (input.files.length > 0)
+    return input.files[0].name.replace(/\.[a-z0-9]{1,5}$/i, "");
   if (input.link) {
     try {
       const url = new URL(input.link);
@@ -169,7 +173,7 @@ export async function addCall(
 
   const files = await addFiles(
     callId,
-    { link: input.link, file: input.file, askReading: true, now: input.now },
+    { link: input.link, files: input.files, askReading: true, now: input.now },
     { ...ports, onStep: start },
     progress.files,
   );

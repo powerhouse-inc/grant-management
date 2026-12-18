@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { askedItems, fileName, readCall } from "../call.js";
+import { askedItems, changesSince, fileName, readCall } from "../call.js";
+import type { ApplicationState } from "../types.js";
 import { aCall, anApplication, requirement, row } from "./fixtures.js";
 
 describe("readCall", () => {
@@ -265,5 +266,43 @@ describe("fileName", () => {
     expect(fileName(aCall(), "file-guide")).toBe("guide.pdf");
     expect(fileName(aCall(), "file-other")).toBeNull();
     expect(fileName(null, "file-guide")).toBeNull();
+  });
+});
+
+describe("what changed in the call since the rows were matched", () => {
+  it("names new, changed and dropped items after our version, in number order", () => {
+    const view = readCall("call-1", {
+      version: 3,
+      requirements: [
+        { id: "r1", number: "1", text: "Project description", changedIn: 1 },
+        { id: "r2", number: "10", text: "Signed declaration", changedIn: 3 },
+        { id: "r3", number: "2", text: "Budget table", changedIn: 2 },
+        {
+          id: "r4",
+          number: "3",
+          text: "Letter of support",
+          changedIn: 3,
+          gone: true,
+        },
+      ],
+    });
+    expect(view).not.toBeNull();
+    const rows = ["r1", "r3", "r4"].map((askedById) => ({ askedById }));
+    expect(
+      changesSince(view!, {
+        callVersion: 1,
+        rows: rows as unknown as ApplicationState["rows"],
+      }),
+    ).toEqual([
+      { number: "2", text: "Budget table", how: "CHANGED" },
+      { number: "3", text: "Letter of support", how: "GONE" },
+      { number: "10", text: "Signed declaration", how: "NEW" },
+    ]);
+    expect(
+      changesSince(view!, {
+        callVersion: 3,
+        rows: rows as unknown as ApplicationState["rows"],
+      }),
+    ).toEqual([]);
   });
 });

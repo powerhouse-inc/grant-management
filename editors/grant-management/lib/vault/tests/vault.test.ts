@@ -48,7 +48,7 @@ describe("vault topic report", () => {
     ]);
   });
 
-  it("counts only approved knowledge notes, not drafts, archived notes or other graph records", () => {
+  it("counts knowledge notes approved or in review, not drafts, archived notes or other graph records", () => {
     const nodes: VaultNode[] = [
       note("open", ["Hardware"], { status: "CANONICAL" }),
       note("draft", ["Hardware"], { status: "DRAFT" }),
@@ -77,16 +77,17 @@ describe("vault topic report", () => {
       note("wbs", ["Hardware"], { documentType: "bai/wbs", status: "WBS" }),
       note("untyped", ["Hardware"], { documentType: null }),
     ];
-    expect(notesOf(nodes).map((node) => node.documentId)).toEqual(["open"]);
+    expect(notesOf(nodes).map((node) => node.documentId)).toEqual([
+      "open",
+      "review",
+    ]);
     const report = topicReport(nodes, {
       approvedTopics: ["Hardware"],
       keptFromModels: [],
     });
-    expect(report.notes).toBe(1);
-    expect(report.open).toBe(1);
-    expect(report.approved).toEqual([
-      { topic: "Hardware", notes: 1, open: 1 },
-    ]);
+    expect(report.notes).toBe(2);
+    expect(report.open).toBe(2);
+    expect(report.approved).toEqual([{ topic: "Hardware", notes: 2, open: 2 }]);
   });
 
   it("opens nothing while no topic is approved", () => {
@@ -245,7 +246,10 @@ describe("vault query", () => {
     expect(vaultTrouble(problem("OTHER", "Unknown failure."))).toBe("OTHER");
     expect(
       vaultTrouble(
-        problem("OTHER", "The server has no knowledge vault at its graph address."),
+        problem(
+          "OTHER",
+          "The server has no knowledge vault at its graph address.",
+        ),
       ),
     ).toBe("NO_VAULT_HERE");
     expect(

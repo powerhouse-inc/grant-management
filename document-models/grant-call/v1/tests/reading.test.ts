@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { ALICE, BOB, signed } from "../../../../tests/support/signed.js";
 import {
   DuplicateId,
   DuplicateNumber,
+  FileNotFound,
   ItemNotFound,
   MissingWords,
   NoFileToRead,
+  NoSigner,
   NotAsked,
   ReadingTaken,
 } from "../errors.js";
 import {
+  COPY_A,
   COPY_B,
   MONDAY,
   TUESDAY,
@@ -887,5 +891,326 @@ describe("Grant Call v1 reading: one run reads a request", () => {
       askedAt: WEDNESDAY,
       run: "run-2",
     });
+  });
+});
+
+describe("Grant Call v1 reading: what a reading left out, and why it failed", () => {
+  const notes = {
+    id: "file-notes",
+    name: "Open Tools Round 3: national background",
+    url: "https://elsewhere.example/background.pdf",
+  };
+  const leftOut = [
+    { fileId: guide.id, pagesRead: 12 },
+    { fileId: notes.id, pagesRead: 0 },
+  ];
+
+  it("starts with nothing left out and no problem", () => {
+    const document = run(actions.addCallFile(guide));
+    expect(document.state.global.leftOut).toBeNull();
+    expect(document.state.global.readingProblem).toBeNull();
+  });
+
+  it("keeps the files a reading couldn't send whole, and empties them on a reading that sent everything", () => {
+    const asked = run(
+      actions.addCallFile(guide),
+      actions.addCallFile(notes),
+      actions.requestReading({ at: MONDAY }),
+    );
+    const read = run(
+      asked,
+      actions.recordReading({ ...nothingRead, askedAt: MONDAY, leftOut }),
+    );
+    expect(read.state.global.leftOut).toStrictEqual(leftOut);
+    const again = run(
+      read,
+      actions.requestReading({ at: TUESDAY }),
+      actions.recordReading({ ...nothingRead, askedAt: TUESDAY }),
+    );
+    expect(again.state.global.leftOut).toStrictEqual([]);
+  });
+
+  it("says why a reading failed, and forgets it once a reading succeeds", () => {
+    const failed = run(
+      actions.addCallFile(guide),
+      actions.requestReading({ at: MONDAY }),
+      actions.failReading({
+        tryAgain: false,
+        askedAt: MONDAY,
+        why: "BAD_ANSWER",
+        leftOut,
+      }),
+    );
+    expect(failed.state.global.reading).toBe("FAILED");
+    expect(failed.state.global.readingProblem).toBe("BAD_ANSWER");
+    expect(failed.state.global.leftOut).toStrictEqual(leftOut);
+
+    const read = run(
+      failed,
+      actions.requestReading({ at: TUESDAY }),
+      actions.recordReading({ ...nothingRead, askedAt: TUESDAY }),
+    );
+    expect(read.state.global.readingProblem).toBeNull();
+  });
+
+  it("keeps no problem for a reading that will be tried again, or a failure without a reason", () => {
+    const later = run(
+      actions.addCallFile(guide),
+      actions.requestReading({ at: MONDAY }),
+      actions.failReading({
+        tryAgain: true,
+        askedAt: MONDAY,
+        why: "SPENDING_LIMIT",
+      }),
+    );
+    expect(later.state.global.reading).toBe("NOT_READ");
+    expect(later.state.global.readingProblem).toBeNull();
+    const plain = run(
+      actions.addCallFile(guide),
+      actions.requestReading({ at: MONDAY }),
+      actions.failReading({ tryAgain: false }),
+    );
+    expect(plain.state.global.readingProblem).toBeNull();
+    expect(plain.state.global.leftOut).toBeNull();
+  });
+
+  it("changes nothing when a failure answers a request that is no longer open", () => {
+    const document = run(
+      readCall(),
+      actions.requestReading({ at: TUESDAY }),
+      actions.recordReading({ ...nothingRead, askedAt: TUESDAY }),
+      actions.failReading({
+        tryAgain: false,
+        askedAt: TUESDAY,
+        why: "BAD_ANSWER",
+      }),
+    );
+    expect(document.state.global.readingProblem).toBeNull();
+  });
+});
+
+describe("Grant Call v1 reading: a file a person read by hand", () => {
+  const contract = {
+    id: "file-contract",
+    name: "Open Tools Round 3: model contract",
+    url: "https://northwind.example/calls/open-tools-3/contract.docx",
+  };
+  /** A call read without its contract, which didn't fit. */
+  const withContract = () =>
+    run(
+      actions.addCallFile({ ...guide, copy: COPY_A }),
+      actions.addCallFile({ ...contract, copy: COPY_A }),
+      actions.requestReading({ at: MONDAY }),
+      actions.recordReading({
+        ...nothingRead,
+        askedAt: MONDAY,
+        leftOut: [{ fileId: contract.id, pagesRead: 0 }],
+      }),
+    );
+  const mark = (at = TUESDAY) =>
+    actions.markFileRead({ fileId: contract.id, at });
+
+  it("starts with no file read by hand", () => {
+    expect(withContract().state.global.filesReadByHand).toBeNull();
+  });
+
+  it("records who read the file from the signature, and when, without a new call version", () => {
+    const document = withContract();
+    const marked = run(document, signed(mark(), ALICE.toUpperCase()));
+    expect(marked.state.global.filesReadByHand).toStrictEqual([
+      { fileId: contract.id, by: ALICE, at: TUESDAY },
+    ]);
+    expect(marked.state.global.version).toBe(document.state.global.version);
+    // The reading still says what it left out; the screen shows who read it instead.
+    expect(marked.state.global.leftOut).toHaveLength(1);
+  });
+
+  it("lets the same person take back their own mark, alone", () => {
+    const marked = run(withContract(), signed(mark(), ALICE));
+    const unmarked = run(
+      marked,
+      signed(actions.unmarkFileRead({ fileId: contract.id }), ALICE),
+    );
+    expect(unmarked.state.global.filesReadByHand).toStrictEqual([]);
+    expect(unmarked.state.global.version).toBe(marked.state.global.version);
+  });
+
+  it("does nothing when the file has no mark", () => {
+    const unmarked = run(
+      withContract(),
+      signed(actions.unmarkFileRead({ fileId: contract.id }), ALICE),
+    );
+    expect(unmarked.operations.global.at(-1)?.error).toBeUndefined();
+    expect(unmarked.state.global.filesReadByHand).toStrictEqual([]);
+  });
+
+  it("refuses an unsigned take-back, so no job can undo a person's mark", () => {
+    const marked = run(withContract(), signed(mark(), ALICE));
+    const tried = run(marked, actions.unmarkFileRead({ fileId: contract.id }));
+    expect(NoSigner.is(last(tried))).toBe(true);
+    expect(tried.state.global.filesReadByHand).toHaveLength(1);
+  });
+
+  it("refuses an unsigned mark, so no job can say a person read a file", () => {
+    const unsigned = run(withContract(), mark());
+    expect(NoSigner.is(last(unsigned))).toBe(true);
+    expect(unsigned.state.global.filesReadByHand).toBeNull();
+  });
+
+  it("refuses a file the call doesn't have", () => {
+    const missing = run(
+      withContract(),
+      signed(actions.markFileRead({ fileId: "file-9", at: TUESDAY }), ALICE),
+    );
+    expect(FileNotFound.is(last(missing))).toBe(true);
+  });
+
+  it("keeps one mark per file, the latest, and keeps it through a new reading", () => {
+    const document = run(
+      withContract(),
+      signed(mark(), ALICE),
+      signed(mark(WEDNESDAY), BOB),
+      actions.requestReading({ at: WEDNESDAY }),
+      actions.recordReading({
+        ...nothingRead,
+        askedAt: WEDNESDAY,
+        leftOut: [{ fileId: contract.id, pagesRead: 0 }],
+      }),
+    );
+    expect(document.state.global.filesReadByHand).toStrictEqual([
+      { fileId: contract.id, by: BOB, at: WEDNESDAY },
+    ]);
+  });
+
+  it("forgets the mark when the file comes with another copy, and keeps it for the same copy", () => {
+    const marked = run(withContract(), signed(mark(), ALICE));
+    const same = run(
+      marked,
+      actions.setFileCopy({
+        id: contract.id,
+        copy: COPY_A,
+        copiedAt: WEDNESDAY,
+      }),
+    );
+    expect(same.state.global.filesReadByHand).toHaveLength(1);
+    const changed = run(
+      marked,
+      actions.setFileCopy({
+        id: contract.id,
+        copy: COPY_B,
+        copiedAt: WEDNESDAY,
+      }),
+    );
+    expect(changed.state.global.filesReadByHand).toStrictEqual([]);
+  });
+});
+
+describe("Grant Call v1 reading: where the parts of a reading disagreed", () => {
+  const contract = {
+    id: "file-contract",
+    name: "Open Tools Round 3: model contract",
+    url: "https://northwind.example/calls/open-tools-3/contract.docx",
+  };
+  const rate = {
+    field: "fundingRate",
+    kept: { value: 70, source: quote("pays 70% of eligible costs", 2) },
+    others: [
+      {
+        value: 50,
+        source: {
+          fileId: contract.id,
+          page: 31,
+          words: "co-finances 50% of the costs",
+        },
+      },
+    ],
+  };
+  const asked = (at = MONDAY) =>
+    run(
+      actions.addCallFile(guide),
+      actions.addCallFile(contract),
+      actions.requestReading({ at }),
+    );
+
+  it("starts with no disagreement", () => {
+    expect(asked().state.global.conflicts).toBeNull();
+  });
+
+  it("keeps each detail the parts disagreed on, without a new call version, and a new reading replaces them", () => {
+    const read = run(
+      asked(),
+      actions.recordReading({
+        ...nothingRead,
+        askedAt: MONDAY,
+        conflicts: [rate],
+      }),
+    );
+    expect(read.state.global.conflicts).toStrictEqual([rate]);
+    expect(read.state.global.version).toBe(0);
+    const again = run(
+      read,
+      actions.requestReading({ at: TUESDAY }),
+      actions.recordReading({ ...nothingRead, askedAt: TUESDAY }),
+    );
+    expect(again.state.global.conflicts).toStrictEqual([]);
+  });
+
+  it("keeps a failed reading's disagreements when it gives them, and the last ones when it doesn't", () => {
+    const failed = run(
+      asked(),
+      actions.failReading({
+        tryAgain: false,
+        askedAt: MONDAY,
+        why: "NO_ITEMS",
+        conflicts: [rate],
+      }),
+    );
+    expect(failed.state.global.conflicts).toStrictEqual([rate]);
+    const later = run(
+      failed,
+      actions.requestReading({ at: TUESDAY }),
+      actions.failReading({ tryAgain: true, askedAt: TUESDAY }),
+    );
+    expect(later.state.global.conflicts).toStrictEqual([rate]);
+  });
+
+  it("drops a disagreement with no other value", () => {
+    const read = run(
+      asked(),
+      actions.recordReading({
+        ...nothingRead,
+        askedAt: MONDAY,
+        conflicts: [rate, { ...rate, field: "threshold", others: [] }],
+      }),
+    );
+    expect(read.state.global.conflicts).toStrictEqual([rate]);
+  });
+
+  it("refuses a disagreement whose source quotes no words", () => {
+    const read = run(
+      asked(),
+      actions.recordReading({
+        ...nothingRead,
+        askedAt: MONDAY,
+        conflicts: [
+          {
+            ...rate,
+            others: [{ value: 50, source: { ...rate.kept.source, words: " " } }],
+          },
+        ],
+      }),
+    );
+    expect(MissingWords.is(last(read))).toBe(true);
+    expect(read.state.global.conflicts).toBeNull();
+    const failed = run(
+      asked(),
+      actions.failReading({
+        tryAgain: false,
+        askedAt: MONDAY,
+        conflicts: [{ ...rate, kept: { value: 70, source: quote("") } }],
+      }),
+    );
+    expect(MissingWords.is(last(failed))).toBe(true);
+    expect(failed.state.global.reading).toBe("NOT_READ");
   });
 });
