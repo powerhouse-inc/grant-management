@@ -75,6 +75,7 @@ import { strings } from "../../ui/strings.js";
 import { sourceProblems } from "../../ui/vocabulary.js";
 import type { SourceProblem, Tone } from "../../ui/vocabulary.js";
 import { ServerNotice, type Actor } from "../calls/ServerNotice.js";
+import { ServerIdentityWarning } from "../ServerIdentityWarning.js";
 import { useDriveWrite } from "../data/driveData.js";
 import { PowerBdLeadsCard } from "./PowerBdLeadsCard.js";
 import { dispatchTo } from "./dispatch.js";
@@ -138,6 +139,8 @@ type NowScreenProps = {
   hasVault?: boolean;
   /** The signed-in person's address. */
   address: string | undefined;
+  /** The Switchboard's own address, or null when not known. */
+  switchboardAddress?: string | null;
   actor: Actor;
   go: (route: Route) => void;
 };
@@ -162,6 +165,7 @@ export function NowScreen({
   suggesting,
   hasVault = true,
   address,
+  switchboardAddress = null,
   actor,
   go,
 }: NowScreenProps) {
@@ -653,6 +657,12 @@ export function NowScreen({
                     {strings.now.aiLimitNote}
                   </Callout>
                 )}
+
+                <ServerIdentityWarning
+                  people={people}
+                  switchboardAddress={switchboardAddress}
+                  onOpenSettings={() => go({ screen: "settings" })}
+                />
 
                 {groups && (
                   <QueueGroup

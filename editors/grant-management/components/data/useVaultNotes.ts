@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { vaultQuery } from "../../lib/server.js";
 import {
+  SOURCE_TITLES_QUERY,
+  sourceTitles,
+  unnamedSources,
   vaultNoteNames,
   vaultNotesQuery,
   vaultNotesVariables,
+  withSourceTitles,
 } from "../../lib/vault-notes.js";
 import type { VaultNoteName } from "../../lib/vault-notes.js";
 import { useDriveDocuments } from "./driveData.js";
@@ -14,6 +18,30 @@ const known = new Map<string, VaultNoteName | null>();
 const asking = new Map<string, Promise<void>>();
 const BATCH = 20;
 
+/** Each vault's source titles, asked again only when a source isn't among them. */
+const sources = new Map<string, Promise<Map<string, string>>>();
+
+async function readSourceTitles(driveId: string): Promise<Map<string, string>> {
+  const answer = await vaultQuery(driveId, SOURCE_TITLES_QUERY, {
+    driveId,
+  }).catch(() => undefined);
+  return answer?.ok ? sourceTitles(answer.value) : new Map<string, string>();
+}
+
+async function titlesOf(
+  driveId: string,
+  ids: string[],
+): Promise<Map<string, string>> {
+  const cached = sources.get(driveId);
+  if (cached !== undefined) {
+    const titles = await cached;
+    if (ids.every((id) => titles.has(id))) return titles;
+  }
+  const fresh = readSourceTitles(driveId);
+  sources.set(driveId, fresh);
+  return fresh;
+}
+
 async function ask(driveId: string, ids: string[]): Promise<void> {
   for (let start = 0; start < ids.length; start += BATCH) {
     const part = ids.slice(start, start + BATCH);
@@ -22,9 +50,13 @@ async function ask(driveId: string, ids: string[]): Promise<void> {
       vaultNotesQuery(part),
       vaultNotesVariables(driveId, part),
     ).catch(() => undefined);
-    const names = answer?.ok
+    let names = answer?.ok
       ? vaultNoteNames(part, answer.value)
       : new Map<string, VaultNoteName>();
+    const unnamed = unnamedSources(names);
+    if (unnamed.length > 0) {
+      names = withSourceTitles(names, await titlesOf(driveId, unnamed));
+    }
     for (const id of part) known.set(`${driveId}/${id}`, names.get(id) ?? null);
   }
 }

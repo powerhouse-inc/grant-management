@@ -46,3 +46,4 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0042. The EU portal as it really answers](0042-the-eu-portal-as-it-really-answers.md)
 - [0043. A decided application goes back to the vault, once a person approves it](0043-a-decided-application-goes-back-to-the-vault.md)
 - [0044. Four choices after the spec audit](0044-four-choices-after-the-spec-audit.md)
+- [0045. The proof runners drive the app's own jobs](0045-proof-runners-drive-the-app-s-own-jobs.md)

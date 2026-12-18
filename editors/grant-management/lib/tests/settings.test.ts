@@ -18,6 +18,7 @@ import {
   monthSpendingEur,
   personNameByAddress,
   shortAddress,
+  switchboardPerson,
 } from "../settings.js";
 
 const ALICE = "0x1111111111111111111111111111111111111111";
@@ -133,6 +134,21 @@ describe("settings helpers", () => {
     expect(
       settingsRight(nobody, undefined, "DECIDER", { peopleChange: true }),
     ).toMatchObject({ why: "SIGN_IN" });
+  });
+
+  it("finds the person or decider whose address is the Switchboard's", () => {
+    expect(switchboardPerson(ALICE, people)).toEqual(people[0]);
+    expect(switchboardPerson(ALICE.toUpperCase(), people)).toEqual(people[0]);
+    expect(switchboardPerson(` ${BOB.toUpperCase()} `, people)).toEqual(
+      people[1],
+    );
+    expect(people[0]?.mayDecide).toBe(true);
+    expect(
+      switchboardPerson("0x3333333333333333333333333333333333333333", people),
+    ).toBeNull();
+    expect(switchboardPerson(null, people)).toBeNull();
+    expect(switchboardPerson(undefined, people)).toBeNull();
+    expect(switchboardPerson("   ", people)).toBeNull();
   });
 
   it("finds an address another person already has", () => {

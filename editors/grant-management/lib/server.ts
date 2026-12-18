@@ -339,6 +339,30 @@ const SWITCHBOARD_DRIVE_QUERY = `query SwitchboardDrive($id: String!) {
   document(idOrSlug: $id) { document { id preferredEditor name } }
 }`;
 
+const SWITCHBOARD_IDENTITY_QUERY = `query { workflowRuntime { reactorIdentity { address key } } }`;
+
+/**
+ * The address the Switchboard signs its own writes with, read as the signed-in
+ * person. An answer without an address is "not known" (`ok` with null), never
+ * an error the person is shown.
+ */
+export async function readSwitchboardAddress(): Promise<
+  ServerResult<string | null>
+> {
+  return attempt(async () => {
+    const client = ports.client(await ports.graphqlUrl());
+    const found = await client.request<{
+      workflowRuntime?: {
+        reactorIdentity?: { address?: string | null } | null;
+      } | null;
+    }>(SWITCHBOARD_IDENTITY_QUERY);
+    const address = found.workflowRuntime?.reactorIdentity?.address;
+    return typeof address === "string" && address.trim() !== ""
+      ? address.trim()
+      : null;
+  });
+}
+
 /**
  * The knowledge vault drives running on the server, so Settings can list the
  * vaults a person may connect to without opening them in Connect first.

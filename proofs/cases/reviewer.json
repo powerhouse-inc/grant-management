@@ -1,0 +1,205 @@
+[
+  {
+    "id": "declined-river-sensors",
+    "company": "Quarry Lane Labs",
+    "call": {
+      "title": "Smart water pilots",
+      "funder": "Riverside Development Fund",
+      "pages": [
+        "Riverside Development Fund, call for smart water pilots.\nA. Describe the pilot and its results in measurable terms.\nB. Describe who will use the results after the project.\nAward criteria: Excellence, 50 points. Impact, 50 points."
+      ],
+      "items": [
+        {
+          "number": "A",
+          "text": "Describe the pilot and its results in measurable terms."
+        },
+        {
+          "number": "B",
+          "text": "Describe who will use the results after the project."
+        }
+      ],
+      "criteria": [
+        {
+          "number": "I",
+          "name": "Excellence",
+          "maxPoints": 50
+        },
+        {
+          "number": "II",
+          "name": "Impact",
+          "maxPoints": 50
+        }
+      ]
+    },
+    "answers": {
+      "A": "We will place river sensors and see how they work.",
+      "B": "Many people could use the results."
+    },
+    "outcome": "REJECTED",
+    "reasons": [
+      {
+        "text": "The results are not measurable: no targets or baseline.",
+        "signals": ["measurable", "baseline", "target"]
+      },
+      {
+        "text": "No named users take up the results.",
+        "signals": ["user", "uptake", "take up"]
+      }
+    ],
+    "standIn": {
+      "findings": [
+        {
+          "about": "Excellence",
+          "row": null,
+          "words": null,
+          "text": "The pilot names no measurable target or baseline."
+        },
+        {
+          "about": "Impact",
+          "row": null,
+          "words": null,
+          "text": "No named user is committed to take up the results."
+        },
+        {
+          "about": "Budget",
+          "row": null,
+          "words": null,
+          "text": "The budget is missing."
+        }
+      ],
+      "fund": false
+    }
+  },
+  {
+    "id": "funded-tide-gauges",
+    "company": "Fernhill Sensors GmbH",
+    "call": {
+      "title": "Coastal monitoring grants",
+      "funder": "Coastal Innovation Fund",
+      "pages": [
+        "Coastal Innovation Fund, coastal monitoring grants.\nA. Describe the project, its targets and the users of its results."
+      ],
+      "items": [
+        {
+          "number": "A",
+          "text": "Describe the project, its targets and the users of its results."
+        }
+      ]
+    },
+    "answers": {
+      "A": "We install 12 tide gauges in two harbours, cut flood warning time from 40 to 10 minutes, and the harbour authority signed to run them after the project."
+    },
+    "outcome": "FUNDED",
+    "standIn": {
+      "findings": [],
+      "fund": true
+    }
+  },
+  {
+    "id": "funded-soil-trial",
+    "company": "Harbour Gate Analytics d.o.o.",
+    "call": {
+      "title": "Farm data pilots",
+      "funder": "Valley Farming Trust",
+      "pages": [
+        "Valley Farming Trust, farm data pilots.\nA. Describe the trial and how farmers will use it."
+      ],
+      "items": [
+        {
+          "number": "A",
+          "text": "Describe the trial and how farmers will use it."
+        }
+      ]
+    },
+    "answers": {
+      "A": "Forty farms test soil sensors for two seasons; the farmers' cooperative buys the system if water use falls by 15%."
+    },
+    "outcome": "FUNDED",
+    "standIn": {
+      "findings": [],
+      "fund": true
+    }
+  },
+  {
+    "id": "rejected-vague-platform",
+    "company": "Quarry Lane Labs",
+    "call": {
+      "title": "Digital services for towns",
+      "funder": "Riverside Development Fund",
+      "pages": [
+        "Riverside Development Fund, digital services for towns.\nA. Describe the service, its users and its costs."
+      ],
+      "items": [
+        {
+          "number": "A",
+          "text": "Describe the service, its users and its costs."
+        }
+      ]
+    },
+    "answers": {
+      "A": "A platform for everything a town needs."
+    },
+    "outcome": "REJECTED",
+    "standIn": {
+      "findings": [
+        {
+          "about": "Users",
+          "row": null,
+          "words": null,
+          "text": "No user or cost is named."
+        }
+      ],
+      "fund": false
+    }
+  },
+  {
+    "id": "rejected-but-called-fundable",
+    "company": "Fernhill Sensors GmbH",
+    "call": {
+      "title": "Coastal monitoring grants",
+      "funder": "Coastal Innovation Fund",
+      "pages": [
+        "Coastal Innovation Fund, coastal monitoring grants.\nA. Describe the project, its targets and the users of its results."
+      ],
+      "items": [
+        {
+          "number": "A",
+          "text": "Describe the project, its targets and the users of its results."
+        }
+      ]
+    },
+    "answers": {
+      "A": "We map the coast with drones every month and publish the maps."
+    },
+    "outcome": "REJECTED",
+    "standIn": {
+      "findings": [],
+      "fund": true
+    }
+  },
+  {
+    "id": "funded-harbour-heat",
+    "company": "Harbour Gate Analytics d.o.o.",
+    "call": {
+      "title": "Clean harbour grants",
+      "funder": "Coastal Innovation Fund",
+      "pages": [
+        "Coastal Innovation Fund, clean harbour grants.\nA. Describe the project, its targets and the users of its results."
+      ],
+      "items": [
+        {
+          "number": "A",
+          "text": "Describe the project, its targets and the users of its results."
+        }
+      ]
+    },
+    "answers": {
+      "A": "Ferries plug into shore power at three berths; harbour emissions fall by 30% within a year, and the port operator pays for the berths' upkeep after the project."
+    },
+    "outcome": "FUNDED",
+    "standIn": {
+      "findings": [],
+      "fund": true
+    }
+  }
+]

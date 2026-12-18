@@ -63,6 +63,8 @@ npm run test:coverage   # every test; reducers and rules stay at 95% or more
 npm run design          # the design system: types, contrast in both themes, the offline preview
 ```
 
+The spec's acceptance proofs 2 to 5 have runners in `proofs/` ([README](proofs/README.md)). CI runs them on invented cases. A real pass needs the product owner's cases and a model key.
+
 ## Build and publish
 
 ```bash

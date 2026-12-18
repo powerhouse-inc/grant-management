@@ -54,18 +54,31 @@ const eligible = (node: GraphNode): boolean => isVaultNote(node);
 
 const Link = z.object({
   linkType: z.string().nullish(),
+  targetDocumentId: z.string().nullish(),
   targetTitle: z.string().nullish(),
 });
 
-/** The title of the source a note was derived from, or null when it names none. */
-function derivedFrom(links: unknown): string | null {
+/**
+ * The source a note was derived from: its id and the title the link carries.
+ * A vault indexes notes, not sources, so a link to a source usually comes
+ * with no title; `sourceTitles` then names it.
+ */
+function derivedFrom(links: unknown): {
+  id: string | null;
+  title: string | null;
+} {
   const parsed = z.array(Link).safeParse(links);
-  if (!parsed.success) return null;
-  const title = parsed.data
-    .find((link) => link.linkType === "DERIVED_FROM")
-    ?.targetTitle?.trim();
-  return title === undefined || title === "" ? null : title;
+  const link = parsed.success
+    ? parsed.data.find((each) => each.linkType === "DERIVED_FROM")
+    : undefined;
+  const title = link?.targetTitle?.trim() ?? "";
+  const id = link?.targetDocumentId?.trim() ?? "";
+  return { id: id === "" ? null : id, title: title === "" ? null : title };
 }
+
+const SourceRows = z.array(
+  z.object({ documentId: z.string(), title: z.string().nullish() }),
+);
 
 const readNodes = (value: unknown): GraphNode[] => {
   const nodes = z.array(Node).nullish().parse(value);
@@ -416,6 +429,30 @@ export function vaultPort(access: VaultAccess, fetch: Fetch): VaultPort {
     return answer.data;
   }
 
+  /**
+   * Every source's title, by id. A vault older than its source list, or one
+   * that refuses it, names no sources: the notes still count, without them.
+   */
+  async function sourceTitles(driveId: string): Promise<Map<string, string>> {
+    try {
+      const data = await ask(
+        `query GrantsVaultSources($driveId: ID!) {
+  knowledgeGraphSources(driveId: $driveId) { documentId title }
+}`,
+        { driveId },
+      );
+      const rows = SourceRows.parse(data.knowledgeGraphSources ?? []);
+      return new Map(
+        rows.flatMap((row) => {
+          const title = row.title?.trim() ?? "";
+          return title === "" ? [] : [[row.documentId, title] as const];
+        }),
+      );
+    } catch {
+      return new Map();
+    }
+  }
+
   /** The semantic search, or no hits when this vault's schema predates it. */
   async function semantic(
     driveId: string,
@@ -541,12 +578,13 @@ ${fields}
     async notes(driveId, ids) {
       if (!enabled) return [];
       const notes: VaultNote[] = [];
+      const untitled: { note: VaultNote; sourceId: string }[] = [];
       for (let start = 0; start < ids.length; start += BATCH) {
         const batch = ids.slice(start, start + BATCH);
         // Two aliases per note, the note and its links, so a batch is one request.
         const data = await ask(
           `query GrantsVaultNotes($driveId: ID!, ${batch.map((_, i) => `$n${i}: String!`).join(", ")}) {
-${batch.map((_, i) => `  n${i}: knowledgeGraphNodeByDocumentId(driveId: $driveId, documentId: $n${i}) { ${FIELDS} }\n  l${i}: knowledgeGraphForwardLinks(driveId: $driveId, documentId: $n${i}) { linkType targetTitle }`).join("\n")}
+${batch.map((_, i) => `  n${i}: knowledgeGraphNodeByDocumentId(driveId: $driveId, documentId: $n${i}) { ${FIELDS} }\n  l${i}: knowledgeGraphForwardLinks(driveId: $driveId, documentId: $n${i}) { linkType targetDocumentId targetTitle }`).join("\n")}
 }`,
           {
             driveId,
@@ -558,8 +596,19 @@ ${batch.map((_, i) => `  n${i}: knowledgeGraphNodeByDocumentId(driveId: $driveId
           if (node == null) return;
           const parsed = Node.parse(node);
           if (!eligible(parsed)) return;
-          notes.push({ ...toNote(parsed), from: derivedFrom(data[`l${i}`]) });
+          const source = derivedFrom(data[`l${i}`]);
+          const note = { ...toNote(parsed), from: source.title };
+          notes.push(note);
+          if (source.title === null && source.id !== null) {
+            untitled.push({ note, sourceId: source.id });
+          }
         });
+      }
+      if (untitled.length > 0) {
+        const titles = await sourceTitles(driveId);
+        for (const { note, sourceId } of untitled) {
+          note.from = titles.get(sourceId) ?? null;
+        }
       }
       return notes;
     },

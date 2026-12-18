@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ModelFailed } from "../ports.js";
+import type { Fetch } from "../adapters/http.js";
+import { vaultPort } from "../adapters/vault-graphql.js";
 import { DRAFT_TIME_MS, NOTHING_FOUND, draft } from "../jobs/draft.js";
 import { refreshApplication } from "../jobs/refresh-application.js";
 import { askedOf, changeableRows, itemLine } from "../rows.js";
@@ -238,6 +240,88 @@ describe("Draft", () => {
     await draft(w.ports, "application");
     expect(seen).toContain(
       `label="Reviewers wanted measured savings (from ${source})"`,
+    );
+    expect(rowOf(w, ROWS.A).statements[0].sources[0]).toMatchObject({
+      kind: "VAULT",
+      documentId: "n-back",
+    });
+  });
+
+  it("finds an earlier write-back's note through the real vault reader and tells the model how that application fared", async () => {
+    // Feedback 01: a later draft cites notes from an earlier write-back,
+    // with how that application fared. The vault indexes notes, not
+    // sources, so its link to the source has no title; only the vault's
+    // source list names it. This vault answers the way a real one does.
+    const w = asked();
+    w.act(
+      "settings",
+      asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
+      asAlice(SETTINGS.approveTopic({ topic: "grants" })),
+    );
+    const outcome =
+      "Grant application: Harbour Batteries 2026 by Northwind Storage d.o.o., not funded, decided 2026-06-30";
+    const node = {
+      documentId: "n-back",
+      title: "Reviewers wanted measured savings",
+      content: "The reviewers asked for savings measured over a full year.",
+      topics: ["grants"],
+      documentType: "bai/knowledge-note",
+      status: "CANONICAL",
+    };
+    const asks: string[] = [];
+    const answers: Record<string, unknown> = {
+      GrantsVaultSemanticSearch: {
+        knowledgeGraphSemanticSearch: [{ similarity: 0.91, node }],
+      },
+      GrantsVaultSearch: {},
+      GrantsVaultNotes: {
+        n0: node,
+        l0: [
+          {
+            linkType: "DERIVED_FROM",
+            targetDocumentId: "src-back",
+            targetTitle: null,
+          },
+        ],
+      },
+      GrantsVaultSources: {
+        knowledgeGraphSources: [{ documentId: "src-back", title: outcome }],
+      },
+    };
+    const fetch: Fetch = (_url, init) => {
+      const query = (JSON.parse(init.body ?? "{}") as { query: string }).query;
+      const name = /query (\w+)/.exec(query)?.[1] ?? "";
+      asks.push(name);
+      const body = JSON.stringify({ data: answers[name] ?? {} });
+      return Promise.resolve({
+        status: 200,
+        headers: { get: () => null },
+        text: () => Promise.resolve(body),
+        arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
+      });
+    };
+    Object.assign(w.ports, {
+      vault: vaultPort({ url: "https://vault.example/graphql" }, fetch),
+    });
+    let seen = "";
+    w.reply((request) => {
+      seen = request.user;
+      return JSON.stringify({
+        statements: [
+          {
+            text: "We measure the savings over a full year.",
+            from: "note:n-back",
+            page: 1,
+            words: "savings measured over a full year",
+          },
+        ],
+        files: [],
+      });
+    }, answerB);
+    await draft(w.ports, "application");
+    expect(asks).toContain("GrantsVaultSources");
+    expect(seen).toContain(
+      `label="Reviewers wanted measured savings (from ${outcome})"`,
     );
     expect(rowOf(w, ROWS.A).statements[0].sources[0]).toMatchObject({
       kind: "VAULT",

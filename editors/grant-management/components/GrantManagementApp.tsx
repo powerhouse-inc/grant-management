@@ -51,6 +51,7 @@ import {
 import { isIndexedDrive } from "../lib/indexed-drive.js";
 import { hasDeciderWithAddress } from "../lib/settings.js";
 import { useGrantsQuery } from "../lib/use-grants.js";
+import { useSwitchboardAddress } from "../lib/use-switchboard-address.js";
 import { Button, Callout, Panel } from "../ui/components.js";
 import { strings } from "../ui/strings.js";
 import { readServerDrive } from "./access/accessApi.js";
@@ -127,6 +128,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
   const params = useSearchParams();
   const setParams = useSetSearchParams();
   const person = usePerson();
+  const switchboardAddress = useSwitchboardAddress();
   // Where this person last was here, restored before the first render so a
   // return from a vault citation finds the screen and the chat as they were.
   const [opening] = useState(() =>
@@ -452,6 +454,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
             suggesting={settings.suggesting}
             hasVault={settings.vaultDriveId != null}
             address={auth.address}
+            switchboardAddress={switchboardAddress}
             actor={actor}
             go={go}
           />
@@ -540,6 +543,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
           <SettingsScreen
             driveId={driveId}
             settingsDoc={settingsDoc}
+            switchboardAddress={switchboardAddress}
             onOpenCall={(callId) => openCall(callId, null)}
           />
         );

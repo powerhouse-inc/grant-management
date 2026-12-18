@@ -72,6 +72,7 @@
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --passWithNoTests",
+    "proof": "bun proofs/run.ts",
     "lint": "ph-cli generate connect-routes && oxlint --type-aware --type-check",
     "lint:fix": "ph-cli generate connect-routes && oxlint --type-aware --type-check --fix",
     "format": "oxfmt",

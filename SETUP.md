@@ -317,6 +317,75 @@ identity that is separate from every person and every publisher.
    `PH_PRIVACY_DEPLOYMENT_SECRET`). Set `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES`
    only for private or loopback addresses that workflow jobs must reach.
 
+### Refuse retractions, undos and redos
+
+The app never undoes (AGENTS.md). To make the server refuse `RETRACT`, `UNDO`
+and `REDO`, turn on both enforcement flags and give each document a policy
+that denies those operation types.
+
+1. In `powerhouse.config.json`, under `connect.reactor.featureFlags`, set:
+
+   ```json
+   "documentDecisions": true,
+   "authEnforcement": true
+   ```
+
+   `documentDecisions` decides writes from the document stream rather than
+   the meta cache, so a backdated deletion denies the operations that sort
+   after it. `authEnforcement` enforces each document's auth policy at
+   admission, replay and read; it needs `documentDecisions`, and the reactor
+   refuses to boot if its prerequisite is off. Both default to `false`. The
+   Connect and Switchboard host files both read this block, so they agree.
+
+   A Switchboard without host files reads `REACTOR_DOCUMENT_DECISIONS=true`
+   and `REACTOR_AUTH_ENFORCEMENT=true` instead (the literal `true`; any
+   other value is off). With the host files here, `.env` does not override
+   this block, and a contradicting shell variable fails the start.
+
+2. Add a deny grant to each document's auth policy. A policy exists only
+   after an `INITIALIZE_AUTH` action in the `auth` scope, with input
+   `{ "version": 1, "grants": [ ... ] }`; on a signed document it must be
+   signed by the document creator (`SET_GRANT` upserts a grant later). Once
+   a policy exists the default is deny and the last matching grant wins, so
+   keep the allow grants for the actions and people that should still work
+   and put the deny after them:
+
+   ```json
+   {
+     "id": "no-undo",
+     "description": "Refuse retractions, undos and redos",
+     "effect": "deny",
+     "principal": { "anyone": true },
+     "capability": {
+       "can": "execute",
+       "operation": ["RETRACT", "UNDO", "REDO"]
+     }
+   }
+   ```
+
+   Omit `scope` in the capability to cover every scope. New documents undo
+   with `RETRACT`; base-reducer 1 and 2 documents use `UNDO` and `REDO`.
+   Documents with no auth policy stay open and allow everything, even with
+   both flags on.
+
+   **Open step:** the installed 6.3.0-dev.27 docs do not describe the auth
+   scope, `INITIALIZE_AUTH` or the grant shape, and do not say how to add a
+   deny to documents already on a live server; confirm with the Powerhouse
+   team. The grant shape above comes from the installed package types. The
+   Switchboard README also says to run the reactor's `preflight:auth` store
+   check before turning the flags on, but this installed package has no
+   runnable copy of that script; confirm with the Powerhouse team.
+
+3. Check it worked as in ADR 0019 row 5. With both flags on and the deny
+   grant in the document's policy (`state.auth.version` is above `0`),
+   attempt a retraction on a test document: call undo or submit a `RETRACT`
+   (or `UNDO`/`REDO` on a base-reducer 1 or 2 document), as a person and in
+   a workflow action. The server must fail the job with
+   `AuthorizationDeniedError` and store nothing (`job.errorName` is
+   `AuthorizationDeniedError`; the client sees `JobFailedError`). With the
+   flags off or an open policy the same retraction was allowed. Admin
+   overrides and real delegated signers stay unverified.
+
 ### Automatic workflow creation on Switchboard
 
 `hosts/switchboard/host.js` lists
@@ -475,6 +544,7 @@ The knowledge vault is optional. It is provided by
 | `GRANTS_PRICE_IN_EUR_PER_MILLION` / `GRANTS_PRICE_OUT_EUR_PER_MILLION`                   | The main model's prices, for the monthly AI spending limit. OpenRouter tells each request's cost, and the higher of the two counts. Any other provider needs prices, or nothing counts toward the limit. |
 | `GRANTS_REVIEWER_PRICE_IN_EUR_PER_MILLION` / `GRANTS_REVIEWER_PRICE_OUT_EUR_PER_MILLION` | The reviewer model's prices; unset, the main model's count.                                                                                                                                              |
 | `GRANTS_MAX_OUTPUT_TOKENS`                                                               | Sent as `max_tokens` when set.                                                                                                                                                                           |
+| `GRANTS_MODEL_KEY` / `GRANTS_PROOF_TOKEN`                                                | Only for `npm run proof` with the owner's data (`proofs/README.md`): the model key, and a bearer that may read the applications. The app never reads them.                                               |
 | `GRANTS_VAULT_URL`                                                                       | Only for a knowledge vault on another Switchboard: its GraphQL route. Leave unset for the vault on this Switchboard.                                                                                     |
 | `GRANTS_MAIL_FROM`                                                                       | The reminder's sender.                                                                                                                                                                                   |
 | `GRANTS_SMTP_HOST` / `GRANTS_SMTP_PORT` / `GRANTS_SMTP_TLS` / `GRANTS_SMTP_EMAIL`        | The mail server Remind sends through. Signed, no host means no mail connection and no Remind.                                                                                                            |

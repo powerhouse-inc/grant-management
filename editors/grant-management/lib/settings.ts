@@ -68,6 +68,22 @@ export function monthSpendingEur(
   return match ? match.eur : 0;
 }
 
+/**
+ * The listed person or decider whose address is the Switchboard's own, when
+ * one matches without case. Null when no address is known or none matches.
+ */
+export function switchboardPerson(
+  switchboardAddress: string | null | undefined,
+  people: readonly SettingsPerson[],
+): SettingsPerson | null {
+  const wanted = switchboardAddress?.trim().toLowerCase();
+  if (!wanted) return null;
+  return (
+    people.find((person) => person.address?.trim().toLowerCase() === wanted) ??
+    null
+  );
+}
+
 /** Looks up a listed person's name by Ethereum address (case-insensitive). */
 export function personNameByAddress(
   people: readonly SettingsPerson[],

@@ -67,6 +67,7 @@ import { AccessPanel } from "./settings/AccessPanel.js";
 import { PowerBdPanel } from "./settings/PowerBdPanel.js";
 import { SettingsSections } from "./settings/SettingsSections.js";
 import { VaultTopicsPanel } from "./settings/VaultTopicsPanel.js";
+import { ServerIdentityWarning } from "./ServerIdentityWarning.js";
 
 type SettingsDocument = DocumentOf<typeof GrantSettings>;
 type SettingsAction = ActionOf<typeof GrantSettings>;
@@ -91,12 +92,15 @@ type SettingsScreenProps = {
   settingsDoc: SettingsDocument;
   /** Opens a call already in the drive, such as one a Power BD lead became. */
   onOpenCall: (callId: string) => void;
+  /** The Switchboard's own address, or null when not known. */
+  switchboardAddress?: string | null;
 };
 
 export function SettingsScreen({
   driveId,
   settingsDoc,
   onOpenCall,
+  switchboardAddress = null,
 }: SettingsScreenProps) {
   const [liveDoc, dispatch] = useEditorRecord<SettingsDocument, SettingsAction>(
     settingsDoc,
@@ -567,6 +571,11 @@ export function SettingsScreen({
             {strings.settings.addPerson}
           </Button>
         </div>
+
+        <ServerIdentityWarning
+          people={state.people}
+          switchboardAddress={switchboardAddress}
+        />
 
         {peopleBlocked !== undefined && (
           <p className="gm-note">{peopleBlocked}</p>

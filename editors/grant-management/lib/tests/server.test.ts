@@ -5,6 +5,7 @@ import {
   listPowerBdLeads,
   listVaultsOnServer,
   problemOf,
+  readSwitchboardAddress,
   relateToPowerBdOnServer,
   setServerPorts,
   uploadToServer,
@@ -490,6 +491,64 @@ describe("writeOnServer", () => {
     expect(await writeOnServer("call-1", [])).toEqual({
       ok: true,
       value: undefined,
+    });
+  });
+});
+
+describe("readSwitchboardAddress", () => {
+  const ADDRESS = "0x1111111111111111111111111111111111111111";
+
+  it("reads the Switchboard's own address with the runtime query", async () => {
+    const asked: string[] = [];
+    standIn({
+      client: {
+        request: <T>(query: string) => {
+          asked.push(query);
+          return Promise.resolve({
+            workflowRuntime: {
+              reactorIdentity: { address: ADDRESS, key: "did:key:zServer" },
+            },
+          } as T);
+        },
+      },
+    });
+    expect(await readSwitchboardAddress()).toEqual({
+      ok: true,
+      value: ADDRESS,
+    });
+    expect(asked).toEqual([
+      "query { workflowRuntime { reactorIdentity { address key } } }",
+    ]);
+  });
+
+  it("treats an answer without an address as not known", async () => {
+    for (const answer of [
+      {},
+      { workflowRuntime: {} },
+      { workflowRuntime: { reactorIdentity: {} } },
+      { workflowRuntime: { reactorIdentity: { address: null } } },
+      { workflowRuntime: { reactorIdentity: { address: "" } } },
+      { workflowRuntime: { reactorIdentity: { address: "   " } } },
+    ]) {
+      restore?.();
+      standIn({
+        client: {
+          request: <T>() => Promise.resolve(answer as T),
+        },
+      });
+      expect(await readSwitchboardAddress()).toEqual({ ok: true, value: null });
+    }
+  });
+
+  it("passes a failed read through as a problem", async () => {
+    standIn({
+      client: {
+        request: () => Promise.reject(new Error("Failed to fetch")),
+      },
+    });
+    expect(await readSwitchboardAddress()).toMatchObject({
+      ok: false,
+      problem: { kind: "OFFLINE" },
     });
   });
 });

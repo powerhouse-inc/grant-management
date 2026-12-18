@@ -15,3 +15,7 @@ projects-import.js
 # The product specification is private and stays in the tracker, never in Git.
 .scratch/
 .serena/
+
+# The product owner's test data for the proofs (ADR 0045). Real cases never go into Git.
+proofs/owner/*
+!proofs/owner/README.md

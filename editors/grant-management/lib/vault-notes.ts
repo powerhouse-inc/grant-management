@@ -58,10 +58,13 @@ export function vaultNoteNames(
           targetTitle?: unknown;
         }[])
       : [];
-    const source = links.find(
-      (link) =>
-        link.linkType === "DERIVED_FROM" && text(link.targetTitle) !== null,
-    );
+    // A vault indexes notes, not sources, so the link to a source usually
+    // has no title: `withSourceTitles` names it from the source list.
+    const source =
+      links.find(
+        (link) =>
+          link.linkType === "DERIVED_FROM" && text(link.targetTitle) !== null,
+      ) ?? links.find((link) => link.linkType === "DERIVED_FROM");
     names.set(id, {
       title,
       from: text(source?.targetTitle),
@@ -69,6 +72,57 @@ export function vaultNoteNames(
     });
   });
   return names;
+}
+
+/** One query for every source's title in the vault, by id. */
+export const SOURCE_TITLES_QUERY = `query GrantsVaultSources($driveId: ID!) {
+  knowledgeGraphSources(driveId: $driveId) { documentId title }
+}`;
+
+/** The source titles the answer gives, by source id. */
+export function sourceTitles(answer: unknown): Map<string, string> {
+  const titles = new Map<string, string>();
+  const rows =
+    typeof answer === "object" && answer !== null
+      ? (answer as { knowledgeGraphSources?: unknown }).knowledgeGraphSources
+      : undefined;
+  if (!Array.isArray(rows)) return titles;
+  for (const row of rows as unknown[]) {
+    if (typeof row !== "object" || row === null) continue;
+    const found = row as { documentId?: unknown; title?: unknown };
+    const id = text(found.documentId);
+    const title = text(found.title);
+    if (id !== null && title !== null) titles.set(id, title);
+  }
+  return titles;
+}
+
+/** The ids of the sources the names point at but don't name. */
+export function unnamedSources(
+  names: ReadonlyMap<string, VaultNoteName>,
+): string[] {
+  return [
+    ...new Set(
+      [...names.values()].flatMap((name) =>
+        name.from === null && name.fromId !== null ? [name.fromId] : [],
+      ),
+    ),
+  ];
+}
+
+/** The names, with each unnamed source named from `titles` where it can be. */
+export function withSourceTitles(
+  names: ReadonlyMap<string, VaultNoteName>,
+  titles: ReadonlyMap<string, string>,
+): Map<string, VaultNoteName> {
+  return new Map(
+    [...names].map(([id, name]) => [
+      id,
+      name.from === null && name.fromId !== null
+        ? { ...name, from: titles.get(name.fromId) ?? null }
+        : name,
+    ]),
+  );
 }
 
 /** A vault citation in one line: the note, and where it came from. */

@@ -674,8 +674,112 @@ describe("the vault adapter", () => {
     ]);
     const body = JSON.parse(sent[0].body ?? "{}") as { query: string };
     expect(body.query).toContain(
-      "l2: knowledgeGraphForwardLinks(driveId: $driveId, documentId: $n2) { linkType targetTitle }",
+      "l2: knowledgeGraphForwardLinks(driveId: $driveId, documentId: $n2) { linkType targetDocumentId targetTitle }",
     );
+    // Every link had a title or no source, so the source list wasn't asked for.
+    expect(sent).toHaveLength(1);
+  });
+
+  it("names a source from the vault's source list when its link carries no title, asking once", async () => {
+    const outcome =
+      "Grant application: Open Tools Round 3 by Northwind Labs, not funded, decided 2026-05-04";
+    const { fetch, sent } = net(
+      {
+        body: JSON.stringify({
+          data: {
+            n0: node("back-1"),
+            l0: [
+              {
+                linkType: "DERIVED_FROM",
+                targetDocumentId: "src-back",
+                targetTitle: null,
+              },
+            ],
+            n1: node("back-2"),
+            l1: [
+              {
+                linkType: "DERIVED_FROM",
+                targetDocumentId: "src-back",
+                targetTitle: "",
+              },
+            ],
+            n2: node("other"),
+            l2: [
+              {
+                linkType: "DERIVED_FROM",
+                targetDocumentId: "src-gone",
+                targetTitle: null,
+              },
+            ],
+          },
+        }),
+      },
+      {
+        body: JSON.stringify({
+          data: {
+            knowledgeGraphSources: [
+              { documentId: "src-back", title: ` ${outcome} ` },
+              { documentId: "src-untitled", title: null },
+            ],
+          },
+        }),
+      },
+    );
+    const notes = await vaultPort(
+      { url: "https://vault.example/graphql" },
+      fetch,
+    ).notes("vault", ["back-1", "back-2", "other"]);
+    expect(notes.map((note) => [note.id, note.from])).toEqual([
+      ["back-1", outcome],
+      ["back-2", outcome],
+      ["other", null],
+    ]);
+    expect(sent).toHaveLength(2);
+    const second = JSON.parse(sent[1].body ?? "{}") as {
+      query: string;
+      variables: object;
+    };
+    expect(second.query).toContain(
+      "knowledgeGraphSources(driveId: $driveId) { documentId title }",
+    );
+    expect(second.query).not.toContain("mutation");
+    expect(second.variables).toEqual({ driveId: "vault" });
+  });
+
+  it("keeps the notes without their source when the vault has no source list", async () => {
+    const { fetch } = net(
+      {
+        body: JSON.stringify({
+          data: {
+            n0: node("back-1"),
+            l0: [
+              {
+                linkType: "DERIVED_FROM",
+                targetDocumentId: "src-back",
+                targetTitle: null,
+              },
+            ],
+          },
+        }),
+      },
+      {
+        body: JSON.stringify({
+          errors: [
+            {
+              message:
+                'Cannot query field "knowledgeGraphSources" on type "Query".',
+            },
+          ],
+        }),
+      },
+    );
+    const notes = await vaultPort(
+      { url: "https://vault.example/graphql" },
+      fetch,
+    ).notes("vault", ["back-1"]);
+    expect(notes.map((note) => [note.id, note.from])).toEqual([
+      ["back-1", null],
+    ]);
   });
 
   it("finds nothing without a vault address or without words, and asks nobody", async () => {

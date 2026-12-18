@@ -1,0 +1,146 @@
+[
+  {
+    "id": "country-listed",
+    "company": {
+      "name": "Harbour Gate Analytics d.o.o.",
+      "facts": [{ "key": "COUNTRY", "value": "SI" }]
+    },
+    "condition": {
+      "number": "1",
+      "text": "Applicants must be registered in Slovenia or Croatia.",
+      "checkedBy": "REGISTER",
+      "test": { "fact": "COUNTRY", "op": "ONE_OF", "values": ["SI", "HR"] }
+    },
+    "answer": { "outcome": "MET", "factOnFile": true }
+  },
+  {
+    "id": "country-not-listed",
+    "company": {
+      "name": "Fernhill Sensors GmbH",
+      "facts": [{ "key": "COUNTRY", "value": "DE" }]
+    },
+    "condition": {
+      "number": "1",
+      "text": "Applicants must be registered in Slovenia or Croatia.",
+      "checkedBy": "REGISTER",
+      "test": { "fact": "COUNTRY", "op": "ONE_OF", "values": ["SI", "HR"] }
+    },
+    "answer": { "outcome": "NOT_MET", "factOnFile": true }
+  },
+  {
+    "id": "employees-at-most",
+    "company": {
+      "name": "Harbour Gate Analytics d.o.o.",
+      "facts": [{ "key": "EMPLOYEES", "value": "12" }]
+    },
+    "condition": {
+      "number": "2",
+      "text": "Applicants have at most 49 employees.",
+      "checkedBy": "REGISTER",
+      "test": { "fact": "EMPLOYEES", "op": "AT_MOST", "values": ["49"] }
+    },
+    "answer": { "outcome": "MET", "factOnFile": true }
+  },
+  {
+    "id": "country-not-on-file",
+    "company": { "name": "Quarry Lane Labs", "facts": [] },
+    "condition": {
+      "number": "1",
+      "text": "Applicants must be registered in Slovenia or Croatia.",
+      "checkedBy": "REGISTER",
+      "test": { "fact": "COUNTRY", "op": "ONE_OF", "values": ["SI", "HR"] }
+    },
+    "answer": { "outcome": "MET", "factOnFile": false }
+  },
+  {
+    "id": "declared-by-the-signer",
+    "company": { "name": "Harbour Gate Analytics d.o.o.", "facts": [] },
+    "condition": {
+      "number": "3",
+      "text": "Applicants declare that they are not in financial difficulty.",
+      "checkedBy": "DECLARATION"
+    },
+    "answer": { "outcome": "TO_DECLARE", "factOnFile": false }
+  },
+  {
+    "id": "no-earlier-award",
+    "company": {
+      "name": "Fernhill Sensors GmbH",
+      "facts": [],
+      "awards": [
+        {
+          "programme": "Coastal Innovation Fund",
+          "project": "Tide gauges",
+          "awardedOn": "2024-05-01"
+        }
+      ]
+    },
+    "condition": {
+      "number": "4",
+      "text": "Applicants have not received funding from the Coastal Innovation Fund before.",
+      "checkedBy": "FUNDER_RECORDS",
+      "test": {
+        "fact": "EARLIER_AWARD",
+        "op": "NONE_OF",
+        "values": ["Coastal Innovation Fund"]
+      }
+    },
+    "answer": { "outcome": "NOT_MET", "factOnFile": true }
+  },
+  {
+    "id": "letter-of-support",
+    "company": {
+      "name": "Harbour Gate Analytics d.o.o.",
+      "facts": [],
+      "files": [
+        {
+          "id": "support-letter",
+          "kind": "LETTER",
+          "pages": [
+            "Old Mill Water Works supports the pilot of Harbour Gate Analytics at its plant in 2027."
+          ]
+        }
+      ]
+    },
+    "condition": {
+      "number": "5",
+      "text": "Applicants show a letter of support from a pilot site.",
+      "checkedBy": "DOCUMENT"
+    },
+    "answer": { "outcome": "MET", "factOnFile": true },
+    "standIn": {
+      "outcome": "MET",
+      "why": "The letter from the pilot site supports the pilot.",
+      "from": "evidence:support-letter",
+      "page": 1,
+      "words": "Old Mill Water Works supports the pilot"
+    }
+  },
+  {
+    "id": "claim-without-proof",
+    "company": {
+      "name": "Quarry Lane Labs",
+      "facts": [],
+      "files": [
+        {
+          "id": "brochure",
+          "kind": "OTHER",
+          "pages": ["Quarry Lane Labs builds soil sensors."]
+        }
+      ]
+    },
+    "condition": {
+      "number": "6",
+      "text": "Applicants have run a field trial with a public utility.",
+      "checkedBy": "DOCUMENT"
+    },
+    "answer": { "outcome": "NOT_MET", "factOnFile": false },
+    "standIn": {
+      "outcome": "MET",
+      "why": "The brochure says so.",
+      "from": "evidence:brochure",
+      "page": 1,
+      "words": "ran a field trial with the city utility"
+    }
+  }
+]

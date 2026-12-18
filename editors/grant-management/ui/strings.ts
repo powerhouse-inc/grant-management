@@ -3063,6 +3063,9 @@ export const strings = {
     peopleHeading: "People and who may decide",
     peopleNote:
       "Only a decider can change the people list, choose the vault, approve topics, allow kept items again, confirm an erasure, turn suggestions on or change the monthly AI limit.",
+    serverIdentityTitle: "The Switchboard uses {name}'s address",
+    serverIdentityNote:
+      "A job could then act as {name}. Give the Switchboard its own identity, or take that address off the people list.",
     mayDecide: "May decide",
     preparesOnly: "Prepares only",
     addPerson: "Add person",

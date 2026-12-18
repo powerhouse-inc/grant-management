@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  SOURCE_TITLES_QUERY,
+  sourceTitles,
+  unnamedSources,
   vaultNoteLabel,
   vaultNoteNames,
   vaultNotesQuery,
   vaultNotesVariables,
+  withSourceTitles,
 } from "../vault-notes.js";
 
 describe("names of cited vault notes", () => {
@@ -61,5 +65,59 @@ describe("names of cited vault notes", () => {
       "Open Drive Sync work plan",
     );
     expect(vaultNoteNames(["x"], null).size).toBe(0);
+  });
+
+  it("names a source from the vault's source list when its link carries no title, as a write-back's does", () => {
+    // The vault indexes notes, not sources, so its link to a source has no title.
+    const outcome =
+      "Grant application: Open Drive Sync by Northwind, not funded, decided 2026-06-30";
+    const names = vaultNoteNames(["note-a", "note-b", "note-c"], {
+      n0: { title: "Reviewers wanted measured savings" },
+      l0: [
+        {
+          linkType: "DERIVED_FROM",
+          targetDocumentId: "source-back",
+          targetTitle: null,
+        },
+      ],
+      n1: { title: "Northwind has 12 employees" },
+      l1: [
+        {
+          linkType: "DERIVED_FROM",
+          targetDocumentId: "source-gone",
+          targetTitle: " ",
+        },
+      ],
+      n2: { title: "Open Drive Sync work plan" },
+      l2: [],
+    });
+    expect(unnamedSources(names)).toEqual(["source-back", "source-gone"]);
+    expect(SOURCE_TITLES_QUERY).toContain(
+      "knowledgeGraphSources(driveId: $driveId) { documentId title }",
+    );
+    expect(SOURCE_TITLES_QUERY).not.toContain("mutation");
+    const titles = sourceTitles({
+      knowledgeGraphSources: [
+        { documentId: "source-back", title: ` ${outcome} ` },
+        { documentId: "source-blank", title: null },
+        { documentId: null, title: "No id" },
+        null,
+        "not a row",
+      ],
+    });
+    expect([...titles]).toEqual([["source-back", outcome]]);
+    const named = withSourceTitles(names, titles);
+    expect(vaultNoteLabel(named.get("note-a")!, "from")).toBe(
+      `Reviewers wanted measured savings (from ${outcome})`,
+    );
+    expect(named.get("note-a")!.fromId).toBe("source-back");
+    expect(named.get("note-b")).toEqual({
+      title: "Northwind has 12 employees",
+      from: null,
+      fromId: "source-gone",
+    });
+    expect(named.get("note-c")!.from).toBeNull();
+    expect(sourceTitles(null).size).toBe(0);
+    expect(sourceTitles({ knowledgeGraphSources: "no" }).size).toBe(0);
   });
 });
