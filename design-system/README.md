@@ -102,21 +102,21 @@ The [Grant Management icon](app-icon.svg) is a 512 &times; 512 tile with 68-unit
 
 ## Files and regeneration
 
-| File                                                                  | Responsibility                                                                        |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [index.html](index.html)                                              | Offline entry page loading the local stylesheets and `showcase.js`                    |
-| [tokens.css](tokens.css)                                              | Scoped `--gm-*` tokens for color, type, spacing, radius, focus and motion             |
-| [tokens.json](tokens.json)                                            | Generated shared defaults and light/dark token maps                                   |
-| [strings.ts](strings.ts)                                              | Single source for all screen copy so translation stays cheap                          |
-| [vocabulary.ts](vocabulary.ts)                                        | Labels, tones, Lucide icons and descriptions for all domain enums                     |
-| [components.tsx](components.tsx) and [components.css](components.css) | Badges, buttons, segments, dialogs, callouts, citations, deadlines, rows and findings |
-| [shell.tsx](shell.tsx) and [shell.css](shell.css)                     | Connect preview rail, Grant Management sidebar, top bar and responsive drawer         |
-| [screens.tsx](screens.tsx)                                            | Interactive Now, Call, Application, Company and Settings screens with fictional data  |
-| [showcase.tsx](showcase.tsx) and [showcase.css](showcase.css)         | Design browser, theme switch, Foundations, Components and Guidance views              |
-| [build.mjs](build.mjs)                                                | Type-check (`tsc`), 23 contrast checks per theme, `tokens.json` export and Bun bundle |
-| [app-icon.svg](app-icon.svg)                                          | Grant Management 512 &times; 512 SVG mark                                             |
-| [assets/](assets/)                                                    | Local Inter Variable font, sample rail icons and third-party license notices          |
-| [COGNITIVE-AUDIT.md](COGNITIVE-AUDIT.md)                              | Six Minds audit, three concepts considered, decisions and usability test plan         |
+| File                                                                  | Responsibility                                                                                                                          |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [index.html](index.html)                                              | Offline entry page loading the local stylesheets and `showcase.js`                                                                      |
+| [tokens.css](tokens.css)                                              | Scoped `--gm-*` tokens for color, type, spacing, radius, focus and motion                                                               |
+| [tokens.json](tokens.json)                                            | Generated shared defaults and light/dark token maps                                                                                     |
+| [strings.ts](strings.ts)                                              | Single source for all screen copy so translation stays cheap                                                                            |
+| [vocabulary.ts](vocabulary.ts)                                        | Labels, tones, Lucide icons and descriptions for all domain enums                                                                       |
+| [components.tsx](components.tsx) and [components.css](components.css) | Badges, buttons, segments, dialogs, callouts, citations, deadlines, rows, findings and the file preview, where Word files show as pages |
+| [shell.tsx](shell.tsx) and [shell.css](shell.css)                     | Connect preview rail, Grant Management sidebar, top bar and responsive drawer                                                           |
+| [screens.tsx](screens.tsx)                                            | Interactive Now, Call, Application, Company and Settings screens with fictional data                                                    |
+| [showcase.tsx](showcase.tsx) and [showcase.css](showcase.css)         | Design browser, theme switch, Foundations, Components and Guidance views                                                                |
+| [build.mjs](build.mjs)                                                | Type-check (`tsc`), 23 contrast checks per theme, `tokens.json` export and Bun bundle                                                   |
+| [app-icon.svg](app-icon.svg)                                          | Grant Management 512 &times; 512 SVG mark                                                                                               |
+| [assets/](assets/)                                                    | Local Inter Variable font, sample rail icons and third-party license notices                                                            |
+| [COGNITIVE-AUDIT.md](COGNITIVE-AUDIT.md)                              | Six Minds audit, three concepts considered, decisions and usability test plan                                                           |
 
 Run the build from the repository root:
 

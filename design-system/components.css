@@ -2068,6 +2068,140 @@
   overflow-wrap: anywhere;
 }
 
+/* A Word file shown as pages in the preview (DocxView). */
+.grant-management .gm-docx {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gm-2);
+}
+.grant-management .gm-docx__scroll {
+  flex: 1 1 auto;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gm-4);
+  padding: var(--gm-4) var(--gm-3);
+  overflow: auto;
+  border: 1px solid var(--gm-line);
+  border-radius: var(--gm-radius);
+  background: var(--gm-rail);
+}
+.grant-management .gm-docx__page {
+  flex: none;
+}
+/* The sheet stays white in both themes, because the funder's colours assume white paper. */
+.grant-management .gm-docx__sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  background: #fff;
+  color: #1a1a1a;
+  border-radius: 2px;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.14),
+    0 4px 14px rgb(0 0 0 / 0.08);
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+.grant-management .gm-docx__header,
+.grant-management .gm-docx__footer {
+  font-size: 0.88em;
+  color: #3f3f3f;
+}
+.grant-management .gm-docx__header {
+  margin-bottom: 0.5em;
+}
+.grant-management .gm-docx__footer {
+  margin-top: auto;
+  padding-top: 0.5em;
+}
+.grant-management .gm-docx__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.grant-management .gm-docx__paragraph,
+.grant-management .gm-docx__heading {
+  margin-right: 0;
+}
+/* An empty paragraph is a blank line in Word, so it keeps a line's height. */
+.grant-management .gm-docx__paragraph:empty {
+  min-height: 1lh;
+}
+.grant-management .gm-docx__label {
+  white-space: pre;
+}
+.grant-management .gm-docx__tab {
+  display: inline-block;
+  width: 2em;
+}
+.grant-management .gm-docx__link:focus-visible {
+  outline: 2px solid var(--gm-ring);
+  outline-offset: 2px;
+}
+.grant-management .gm-docx__box {
+  margin: 4pt 0 8pt;
+  padding: 6pt 8pt;
+  border: 1px solid #7a7a7a;
+  border-radius: 2px;
+}
+.grant-management .gm-docx__table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.grant-management .gm-docx__cell {
+  padding: 4pt 6pt;
+  overflow-wrap: break-word;
+}
+.grant-management .gm-docx__picture {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+  height: auto;
+}
+.grant-management .gm-docx__note-mark {
+  font-size: 0.75em;
+  line-height: 0;
+}
+.grant-management .gm-docx__notes {
+  padding-top: var(--gm-3);
+  border-top: 1px solid var(--gm-line);
+  color: var(--gm-text);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.grant-management .gm-docx__notes-title {
+  margin: 0 0 var(--gm-2);
+  color: var(--gm-muted);
+  font-size: var(--gm-small);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.grant-management .gm-docx__note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--gm-2);
+  margin-top: var(--gm-2);
+}
+.grant-management .gm-docx__note-label {
+  min-width: 1.5em;
+  color: var(--gm-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.grant-management .gm-docx__note-body {
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .grant-management .gm-docx__scroll {
+    gap: var(--gm-3);
+    padding: var(--gm-3) var(--gm-2);
+  }
+}
+
 /* Zoom in a previewed image (ZoomableImage). */
 .grant-management .gm-zoom {
   flex: 1 1 auto;

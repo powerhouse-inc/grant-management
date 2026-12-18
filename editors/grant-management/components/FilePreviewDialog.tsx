@@ -3,6 +3,8 @@ import { Download, FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { unzipFiles } from "../kit/files/index.js";
 import { fill } from "../lib/application/text.js";
+import { layoutDocx } from "../lib/docx-view.js";
+import type { DocxLayout } from "../lib/docx-view.js";
 import {
   isZipFile,
   PREVIEW_MAX_BYTES,
@@ -14,6 +16,7 @@ import type { PreviewKind } from "../lib/file-preview.js";
 import { Button, Dialog } from "../ui/components.js";
 import { strings } from "../ui/strings.js";
 import { ZoomableImage } from "../ui/ZoomableImage.js";
+import { DocxView } from "./DocxView.js";
 
 const t = strings.filePreview;
 
@@ -23,17 +26,58 @@ type Loaded =
   | { state: "TOO_LARGE" }
   | { state: "READY"; shown: Shown };
 
-/** A file ready to show: its text, or an address of its bytes retyped as its kind. */
+/** A file ready to show: its text, layout, problem, or address of its bytes. */
 type Shown = { kind: PreviewKind; name: string } & (
-  | { text: string; url?: never; zip?: never }
-  | { url: string; text?: never; zip?: never }
-  | { zip: Blob; text?: never; url?: never }
+  | {
+      text: string;
+      url?: never;
+      zip?: never;
+      layout?: never;
+      pictureUrls?: never;
+      problem?: never;
+    }
+  | {
+      url: string;
+      text?: never;
+      zip?: never;
+      layout?: never;
+      pictureUrls?: never;
+      problem?: never;
+    }
+  | {
+      zip: Blob;
+      text?: never;
+      url?: never;
+      layout?: never;
+      pictureUrls?: never;
+      problem?: never;
+    }
+  | {
+      layout: DocxLayout;
+      pictureUrls: Record<string, string>;
+      text?: never;
+      url?: never;
+      zip?: never;
+      problem?: never;
+    }
+  | {
+      problem: string;
+      text?: never;
+      url?: never;
+      zip?: never;
+      layout?: never;
+      pictureUrls?: never;
+    }
 );
 
 function shownText(text: string): string {
   return text.length > PREVIEW_MAX_TEXT
     ? `${text.slice(0, PREVIEW_MAX_TEXT)}\n…`
     : text;
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -50,6 +94,24 @@ async function toShown(
   if (kind === "TEXT")
     return { kind, name, text: shownText(await blob.text()) };
   if (kind === "ZIP") return { kind, name, zip: blob };
+  if (kind === "DOCX") {
+    try {
+      const laidOut = layoutDocx(new Uint8Array(await blob.arrayBuffer()));
+      if (laidOut.layout === null)
+        return { kind, name, problem: laidOut.problem || t.notShown };
+      const pictureUrls: Record<string, string> = {};
+      for (const [key, picture] of Object.entries(laidOut.layout.pictures)) {
+        const url = URL.createObjectURL(
+          new Blob([picture.bytes as BlobPart], { type: picture.type }),
+        );
+        made.push(url);
+        pictureUrls[key] = url;
+      }
+      return { kind, name, layout: laidOut.layout, pictureUrls };
+    } catch (error) {
+      return { kind, name, problem: errorText(error) || t.notShown };
+    }
+  }
   if (kind !== "PDF" && kind !== "IMAGE" && kind !== "PAGE") return null;
   // The blob is retyped, so the browser shows it as this kind and nothing else.
   const url = URL.createObjectURL(
@@ -61,9 +123,9 @@ async function toShown(
 
 /**
  * Shows a file the server keeps, inside the app: a PDF or an image as it is,
- * a saved web page in a sandbox with its scripts off, text, Markdown, CSV or
- * JSON as plain text, and a ZIP as the list of its files, each shown the
- * same way. Anything else is offered for download.
+ * a saved web page in a sandbox with its scripts off, a Word file as pages,
+ * text, Markdown, CSV or JSON as plain text, and a ZIP as the list of its
+ * files, each shown the same way. Anything else is offered for download.
  */
 export function FilePreviewDialog({
   documentId,
@@ -159,8 +221,18 @@ export function FilePreviewDialog({
 
 /** One file, shown as its kind. */
 function FileView({ shown }: { shown: Shown }) {
+  if (shown.problem !== undefined) {
+    return (
+      <p className="gm-note" role="alert">
+        {shown.problem}
+      </p>
+    );
+  }
   if (shown.text !== undefined) {
     return <pre className="gm-preview__text">{shown.text}</pre>;
+  }
+  if (shown.layout !== undefined) {
+    return <DocxView layout={shown.layout} pictureUrls={shown.pictureUrls} />;
   }
   if (shown.url === undefined) return <p className="gm-note">{t.notShown}</p>;
   if (shown.kind === "IMAGE") {
@@ -218,9 +290,19 @@ function ZipView({ blob }: { blob: Blob }) {
       entry.path,
       null,
       made.current,
-    ).then((next) => {
-      if (asked === choice.current) setShown(next);
-    });
+    ).then(
+      (next) => {
+        if (asked === choice.current) setShown(next);
+      },
+      (error: unknown) => {
+        if (asked !== choice.current) return;
+        setShown({
+          kind,
+          name: entry.path,
+          problem: errorText(error) || t.notShown,
+        });
+      },
+    );
   };
 
   useEffect(() => {

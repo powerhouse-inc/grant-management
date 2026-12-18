@@ -166,6 +166,13 @@ export const strings = {
     tooLarge:
       "This file is too large to show here. Download it to open it on your computer.",
     pageNote: "Shown as the funder's page looks, with its scripts turned off.",
+    docxNote:
+      "Shown from the Word file. Fonts and page breaks may look a little different in Word.",
+    docxCut:
+      "Only the first part of this file is shown. Download it to see the whole file.",
+    docxNotes: "Notes",
+    docxPage: "Page {number}",
+    docxPicture: "Picture",
     download: "Download",
     zipFiles: "Files in this ZIP",
     zipEmpty: "This ZIP holds no files.",

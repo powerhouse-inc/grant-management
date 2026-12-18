@@ -11,7 +11,22 @@ describe("how a stored file is shown", () => {
     expect(previewKind("call.HTM", null)).toBe("PAGE");
     expect(previewKind("annex.md", "")).toBe("TEXT");
     expect(previewKind("budget.csv", undefined)).toBe("TEXT");
-    expect(previewKind("form.docx", "application/octet-stream")).toBe("NONE");
+    expect(previewKind("form.docx", "application/octet-stream")).toBe("DOCX");
+    expect(previewKind("template.dotx", null)).toBe("DOCX");
+    expect(
+      previewKind(
+        "form",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      ),
+    ).toBe("DOCX");
+    expect(
+      previewKind(
+        "template",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.template; charset=utf-8",
+      ),
+    ).toBe("DOCX");
+    expect(previewKind("old.doc", "application/msword")).toBe("NONE");
+    expect(previewKind("old.doc", null)).toBe("NONE");
     expect(previewKind("bundle.zip", null)).toBe("ZIP");
     expect(previewKind("bundle", "application/zip")).toBe("ZIP");
   });
@@ -23,6 +38,9 @@ describe("how a stored file is shown", () => {
   it("retypes the bytes so the browser shows them as that kind only", () => {
     expect(previewType("PDF")).toBe("application/pdf");
     expect(previewType("PAGE")).toBe("text/html");
+    expect(previewType("DOCX")).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    );
     expect(previewType("TEXT")).toBe("text/plain");
     expect(previewType("IMAGE", "guide/site-plan.png")).toBe("image/png");
     expect(previewType("IMAGE", "photo", "image/jpeg")).toBe("image/jpeg");

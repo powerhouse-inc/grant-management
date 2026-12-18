@@ -1,5 +1,11 @@
 /** How a stored file is shown in the app, from its type or, failing that, its name. */
-export type PreviewKind = "PDF" | "IMAGE" | "PAGE" | "TEXT" | "ZIP" | "NONE";
+export type PreviewKind =
+  "PDF" | "IMAGE" | "PAGE" | "DOCX" | "TEXT" | "ZIP" | "NONE";
+
+const DOCX_MIME =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const DOTX_MIME =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.template";
 
 /** Files larger than this are offered for download only. */
 export const PREVIEW_MAX_BYTES = 40 * 1024 * 1024;
@@ -15,6 +21,8 @@ const BY_EXTENSION: Record<string, PreviewKind> = {
   webp: "IMAGE",
   html: "PAGE",
   htm: "PAGE",
+  docx: "DOCX",
+  dotx: "DOCX",
   txt: "TEXT",
   text: "TEXT",
   md: "TEXT",
@@ -44,6 +52,7 @@ export function previewKind(
   // SVG can carry scripts: it is never shown inline.
   if (type.startsWith("image/") && type !== "image/svg+xml") return "IMAGE";
   if (type === "text/html" || type === "application/xhtml+xml") return "PAGE";
+  if (type === DOCX_MIME || type === DOTX_MIME) return "DOCX";
   if (type.startsWith("text/") || type === "application/json") return "TEXT";
   if (type === "application/zip" || type === "application/x-zip-compressed")
     return "ZIP";
@@ -82,6 +91,8 @@ export function previewType(
       return "application/pdf";
     case "PAGE":
       return "text/html";
+    case "DOCX":
+      return DOCX_MIME;
     case "TEXT":
       return "text/plain";
     default:
