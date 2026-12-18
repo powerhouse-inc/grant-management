@@ -885,7 +885,7 @@ export const strings = {
       "Last scan {when}: {sources} watched sources listed {listed}, {found} new.",
     callCount: { one: "1 call", many: "{count} calls" },
     suggestionsOff:
-      "Suggestions are off, so no call is put forward here. A person who may decide can turn them on in Settings.",
+      "Suggestions are off, so no call is put forward here. A person who may decide can turn them on in Settings, under “{section}”.",
     noUndoHere:
       "Grant Management can't undo this for you. Open the item and set the value it should have.",
     turnDownNote:
@@ -1806,10 +1806,19 @@ export const strings = {
     deleteCallConfirm: "Delete the call",
     deleteCallKeep: "Keep it",
     deleteRefusedOne:
-      "An application points to this call. Withdraw or delete it first, so it doesn't lose its call.",
+      "An application to this call is still being considered or was turned down. Delete it first with “{button}”, so it doesn't lose its call.",
     deleteRefusedMany:
-      "{count} applications point to this call. Withdraw or delete them first, so they don't lose their call.",
+      "{count} applications to this call are still being considered or were turned down. Delete them first with “{button}”, one at a time, so none loses its call.",
+    deleteKeptOne:
+      "An application to this call has a history that matters, so the call stays with it. Only an application still being considered, or turned down, can be deleted.",
+    deleteKeptMany:
+      "{count} applications to this call have a history that matters, so the call stays with them. Only an application still being considered, or turned down, can be deleted.",
     callDeleted: "The call is deleted.",
+    deleteApplication: "Delete the application",
+    deleteApplicationTitle: "Delete the application for {company}?",
+    deleteApplicationBody:
+      "The application of {company} to this call is deleted for everyone, with its brief, items and judgements. The call stays. This can't be brought back.",
+    applicationDeleted: "The application is deleted. The call stays.",
     historyHeading: "What changed in the call",
     historyEmpty: "Nothing has changed in the call since it was first read.",
     formNumberTaken:

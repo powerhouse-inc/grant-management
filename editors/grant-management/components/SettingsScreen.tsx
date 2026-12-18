@@ -65,6 +65,7 @@ import {
 } from "./data/driveData.js";
 import { AccessPanel } from "./settings/AccessPanel.js";
 import { PowerBdPanel } from "./settings/PowerBdPanel.js";
+import type { SettingsSection } from "../lib/routes.js";
 import { SettingsSections } from "./settings/SettingsSections.js";
 import { VaultTopicsPanel } from "./settings/VaultTopicsPanel.js";
 import { ServerIdentityWarning } from "./ServerIdentityWarning.js";
@@ -94,6 +95,8 @@ type SettingsScreenProps = {
   onOpenCall: (callId: string) => void;
   /** The Switchboard's own address, or null when not known. */
   switchboardAddress?: string | null;
+  /** The part to open on. People when absent. */
+  section?: SettingsSection;
 };
 
 export function SettingsScreen({
@@ -101,6 +104,7 @@ export function SettingsScreen({
   settingsDoc,
   onOpenCall,
   switchboardAddress = null,
+  section,
 }: SettingsScreenProps) {
   const [liveDoc, dispatch] = useEditorRecord<SettingsDocument, SettingsAction>(
     settingsDoc,
@@ -1087,6 +1091,9 @@ export function SettingsScreen({
       )}
 
       <SettingsSections
+        // A link to another part opens on it, even when Settings is open.
+        key={section ?? "people"}
+        initial={section}
         driveId={driveId}
         limitReached={limitReached}
         awaitingErasure={!!state.pendingErasures?.length}

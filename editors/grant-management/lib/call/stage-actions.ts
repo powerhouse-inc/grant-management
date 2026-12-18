@@ -17,7 +17,8 @@ export type CallScreenAction =
   | "EXPLAIN_MISSED"
   | "REOPEN_MISSED"
   | "BAN_AI"
-  | "SET_AI_RULE";
+  | "SET_AI_RULE"
+  | "DELETE_APPLICATION";
 
 /** Who the signed-in person is to this application. */
 export type Who = { signedIn: boolean; listed: boolean; mayDecide: boolean };
@@ -59,6 +60,10 @@ const RULES: Record<CallScreenAction, Rule> = {
   // Anyone can tighten the rule to banned. Any other rule is a decider's.
   BAN_AI: { needs: "ANYONE", stages: "ANY" },
   SET_AI_RULE: { needs: "DECIDER", stages: "ANY" },
+  // Deleting is the drive's, not a reducer's. The Application screen's rule:
+  // only before the work starts, and only by a decider. A considering or
+  // turned-down application opens here, so here is where it is deleted.
+  DELETE_APPLICATION: { needs: "DECIDER", stages: ["CONSIDERING", "NO_GO"] },
 };
 
 /** Who an address is on a people list. Addresses compare without case. */
@@ -96,6 +101,15 @@ export function mayDo(
     return { ok: false, why: "DECIDER" };
   }
   return { ok: true };
+}
+
+/** Whether an application in this stage can still be deleted, by a person who may decide. */
+export function deletableStage(stage: Stage): boolean {
+  return mayDo("DELETE_APPLICATION", stage, {
+    signedIn: true,
+    listed: true,
+    mayDecide: true,
+  }).ok;
 }
 
 /** Every action of the screen, for one stage and one person. */

@@ -277,7 +277,12 @@ function Foundations() {
       <div className="gm-panel gm-stack">
         <h2>Grant Management mark</h2>
         <div className="gm-row">
-          <img src="app-icon.svg" width="56" height="56" alt="Grant Management mark" />
+          <img
+            src="app-icon.svg"
+            width="56"
+            height="56"
+            alt="Grant Management mark"
+          />
           <div>
             <strong>{strings.appName}</strong>
             <p className="gm-note">
@@ -370,7 +375,8 @@ const initialOpenRow: AppRequirementRow = {
   maker: "PERSON",
   source: "Company evidence",
   date: "15 Dec 2026",
-  content: "Attach renewed Portuguese tax clearance certificate before closing.",
+  content:
+    "Attach renewed Portuguese tax clearance certificate before closing.",
 };
 
 const initialConfirmedRow: AppRequirementRow = {
@@ -383,8 +389,7 @@ const initialConfirmedRow: AppRequirementRow = {
   date: "12 Dec 2026",
   confirmedBy: "Tomasz Kowalski",
   confirmedDate: "13 Dec 2026",
-  content:
-    "Total €240,000 · Funder share €168,000 · Own share €72,000.",
+  content: "Total €240,000 · Funder share €168,000 · Own share €72,000.",
 };
 
 const initialNotNeededRow: AppRequirementRow = {
@@ -652,10 +657,7 @@ function Kit({ theme }: { theme: "light" | "dark" }) {
       />
       {finding.state !== "OPEN" && (
         <div>
-          <Button
-            kind="quiet"
-            onClick={() => setFinding(initialFinding)}
-          >
+          <Button kind="quiet" onClick={() => setFinding(initialFinding)}>
             Restore open finding
           </Button>
         </div>
@@ -686,10 +688,10 @@ function Kit({ theme }: { theme: "light" | "dark" }) {
       <h3>Badges and vocabulary</h3>
       <div className="gm-stack-sm ds-badges">
         <div>
-          <span className="gm-note">Badge (solid &amp; dashed)</span>
+          <span className="gm-note">Badge</span>
           <div className="gm-row gm-wrap-row">
             <Badge entry={findingBlocking} />
-            <Badge entry={findingBlocking} dashed labelOverride="Unconfirmed rule" />
+            <Badge entry={findingBlocking} labelOverride="Unconfirmed rule" />
           </div>
         </div>
         <div>
@@ -814,7 +816,10 @@ function Kit({ theme }: { theme: "light" | "dark" }) {
       </div>
 
       {dialogOpen && (
-        <Dialog title="Permanent record check" close={() => setDialogOpen(false)}>
+        <Dialog
+          title="Permanent record check"
+          close={() => setDialogOpen(false)}
+        >
           <div className="gm-stack">
             <p>
               Decisions and confirmations are written as signed records. There
@@ -886,9 +891,9 @@ function Guidance() {
       <div className="gm-panel gm-stack-sm">
         <h2>{strings.showcase.tryFlow}</h2>
         <p>
-          Start on <strong>Now</strong> as Tomasz Kowalski. Open the
-          suggestion <strong>Green Workshop Equipment Grant</strong>. Confirm
-          the reading, enter a reason and select{" "}
+          Start on <strong>Now</strong> as Tomasz Kowalski. Open the suggestion{" "}
+          <strong>Green Workshop Equipment Grant</strong>. Confirm the reading,
+          enter a reason and select{" "}
           <strong>Decide Go &mdash; start application</strong>. Open the new
           application, answer the question, confirm both items, build the
           package, record submission and record the funder&rsquo;s result.

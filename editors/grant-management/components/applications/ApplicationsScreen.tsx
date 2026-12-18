@@ -196,10 +196,7 @@ export function ApplicationsScreen({
                         </VaultLink>
                       )}
                     {suggestion !== null && (
-                      <span
-                        className="gm-badge gm-badge-dashed"
-                        data-tone="purple"
-                      >
+                      <span className="gm-badge" data-tone="purple">
                         <Sparkles size={14} aria-hidden />
                         {text.suggested}
                       </span>

@@ -125,7 +125,7 @@ export function QuoteBlock({
     // Our own team's words: shown as a note, never as the funder's quote.
     return (
       <div className="gm-stack-sm">
-        <span className="gm-badge gm-badge-dashed" data-tone="slate">
+        <span className="gm-badge" data-tone="slate">
           <NotebookPen size={14} aria-hidden />
           {text.powerBdNoteSource}
         </span>

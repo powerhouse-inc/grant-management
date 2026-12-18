@@ -233,10 +233,6 @@
   --gm-icon: 14px;
   line-height: 1.4;
 }
-.gm-badge-dashed {
-  outline: 1.5px dashed var(--ink);
-  outline-offset: -1.5px;
-}
 /* A badge as its icon alone, where a table column repeats it on every line.
    Its words stay for screen readers and on hover; the opened card shows them. */
 .gm-badge.gm-badge-icon {

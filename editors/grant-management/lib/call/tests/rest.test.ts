@@ -474,13 +474,40 @@ describe("the applicant", () => {
   });
 
   it("refuses to delete a call while an application points to it", () => {
-    expect(deleteRefusal(applications, "call-1")).toContain(
-      "2 applications point to this call",
+    expect(deleteRefusal(applications, "call-1")).toBe(
+      "2 applications to this call are still being considered or were turned down. Delete them first with “Delete the application”, one at a time, so none loses its call.",
     );
-    expect(deleteRefusal(applications, "call-2")).toContain(
-      "An application points to this call",
+    expect(deleteRefusal(applications, "call-2")).toBe(
+      "An application to this call is still being considered or was turned down. Delete it first with “Delete the application”, so it doesn't lose its call.",
     );
     expect(deleteRefusal(applications, "call-3")).toBeNull();
+  });
+
+  it("keeps a call whose application has started, and never says to withdraw", () => {
+    const inStage = (
+      each: ApplicationDocument,
+      stage: Stage,
+    ): ApplicationDocument => ({
+      ...each,
+      state: { ...each.state, global: { ...each.state.global, stage } },
+    });
+    const [older, newer] = applications;
+    const started = [inStage(older, "WITHDRAWN"), newer];
+    expect(deleteRefusal(started, "call-1")).toBe(
+      "An application to this call has a history that matters, so the call stays with it. Only an application still being considered, or turned down, can be deleted.",
+    );
+    const bothStarted = [
+      inStage(older, "PREPARING"),
+      inStage(newer, "SUBMITTED"),
+    ];
+    expect(deleteRefusal(bothStarted, "call-1")).toContain(
+      "2 applications to this call have a history that matters",
+    );
+    const turnedDown = [inStage(older, "NO_GO"), newer];
+    expect(deleteRefusal(turnedDown, "call-1")).toContain("Delete them first");
+    for (const each of [started, bothStarted, turnedDown]) {
+      expect(deleteRefusal(each, "call-1")).not.toMatch(/withdraw/i);
+    }
   });
 
   it("finds the application of a call and a company", () => {

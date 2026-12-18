@@ -6,6 +6,7 @@
  */
 import { strings } from "../../ui/strings.js";
 import { aimedCutOff, defaultDecideBy } from "./cut-off.js";
+import { deletableStage } from "./stage-actions.js";
 import { fill } from "./text.js";
 import type {
   AllowedPerson,
@@ -30,18 +31,30 @@ export function applicationsOfCall(
 /**
  * Why the call can't be deleted, or null when it can: an application
  * pointing to it would lose its call, so the call stays while one does.
+ * One still being considered, or turned down, can be deleted first; one
+ * past that keeps its history, and the call with it.
  */
 export function deleteRefusal(
   applications: readonly ApplicationDocument[],
   callId: string,
 ): string | null {
-  const count = applicationsOfCall(applications, callId).length;
-  if (count === 0) return null;
+  const pointing = applicationsOfCall(applications, callId);
+  if (pointing.length === 0) return null;
+  // An application past considering can't be deleted, so its call never can.
+  const kept = pointing.filter(
+    (application) => !deletableStage(application.state.global.stage),
+  ).length;
+  if (kept > 0) {
+    return fill(
+      kept === 1 ? strings.call.deleteKeptOne : strings.call.deleteKeptMany,
+      { count: kept },
+    );
+  }
   return fill(
-    count === 1
+    pointing.length === 1
       ? strings.call.deleteRefusedOne
       : strings.call.deleteRefusedMany,
-    { count },
+    { count: pointing.length, button: strings.call.deleteApplication },
   );
 }
 

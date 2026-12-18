@@ -173,7 +173,7 @@ export function CallsScreen({
             )}
             {row.reading !== "READ" && (
               <span
-                className="gm-badge gm-badge-dashed"
+                className="gm-badge"
                 data-tone={row.reading === "FAILED" ? "red" : "amber"}
               >
                 {row.reading === "FAILED" ? (
@@ -194,7 +194,7 @@ export function CallsScreen({
           {row.summary && (
             <p className="gm-record-summary">
               {row.reading !== "NOT_READ" && (
-                <span className="gm-badge gm-badge-dashed" data-tone="purple">
+                <span className="gm-badge" data-tone="purple">
                   <Bot size={14} aria-hidden />
                   {text.summaryByAi}
                 </span>

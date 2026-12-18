@@ -171,10 +171,7 @@ export function AfterPanel({
                 <div className="gm-stack-sm">
                   <div className="gm-row gm-wrap-row">
                     <MakerBadge value="CODE" />
-                    <span
-                      className="gm-badge gm-badge-dashed"
-                      data-tone="amber"
-                    >
+                    <span className="gm-badge" data-tone="amber">
                       {t.proposedUnconfirmed}
                     </span>
                   </div>
@@ -486,7 +483,7 @@ function RequestCard({
               })}
             </span>
           ) : (
-            <span className="gm-badge gm-badge-dashed" data-tone="amber">
+            <span className="gm-badge" data-tone="amber">
               <Mail size={14} aria-hidden />
               {t.requestOpen}
             </span>

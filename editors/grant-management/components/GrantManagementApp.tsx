@@ -545,6 +545,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
             settingsDoc={settingsDoc}
             switchboardAddress={switchboardAddress}
             onOpenCall={(callId) => openCall(callId, null)}
+            section={route.section}
           />
         );
     }

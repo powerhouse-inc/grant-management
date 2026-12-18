@@ -271,7 +271,7 @@ export function ReadingPanel({
       {call.summary && (
         <div className="gm-stack-sm">
           {summary !== "PERSON" && (
-            <span className="gm-badge gm-badge-dashed" data-tone="purple">
+            <span className="gm-badge" data-tone="purple">
               <Bot size={14} aria-hidden />
               {summary === "AI" ? text.summaryByAi : text.summaryByAiCorrected}
             </span>
@@ -333,7 +333,7 @@ export function ReadingPanel({
       {fit && (
         <div className="gm-stack-sm">
           <p className="gm-note gm-row gm-wrap-row">
-            <span className="gm-badge gm-badge-dashed" data-tone="purple">
+            <span className="gm-badge" data-tone="purple">
               <Bot size={14} aria-hidden />
               {fit.fits ? text.fitYes : text.fitNo}
             </span>

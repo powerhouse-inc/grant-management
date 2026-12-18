@@ -27,6 +27,8 @@ type SectionId = (typeof sections)[number]["id"];
 
 type SettingsSectionsProps = {
   driveId: string;
+  /** The part shown first. People when absent. */
+  initial?: SectionId;
   limitReached: boolean;
   awaitingErasure: boolean;
   panels: Record<Exclude<SectionId, "sources">, ReactNode>;
@@ -34,11 +36,12 @@ type SettingsSectionsProps = {
 
 export function SettingsSections({
   driveId,
+  initial = "people",
   limitReached,
   awaitingErasure,
   panels,
 }: SettingsSectionsProps) {
-  const [active, setActive] = useState<SectionId>("people");
+  const [active, setActive] = useState<SectionId>(initial);
   const prefix = useId();
   const nav = useRef<HTMLElement>(null);
 

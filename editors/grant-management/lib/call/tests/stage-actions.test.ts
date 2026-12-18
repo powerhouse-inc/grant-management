@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionsFor, mayDo, whoIs } from "../stage-actions.js";
+import { actionsFor, deletableStage, mayDo, whoIs } from "../stage-actions.js";
 import type { CallScreenAction, Who } from "../stage-actions.js";
 import type { Stage } from "../types.js";
 
@@ -89,6 +89,26 @@ describe("mayDo", () => {
     expect(mayDo("DECIDE_GO", "CONSIDERING", DECIDER)).toEqual({ ok: true });
   });
 
+  it("deletes an application only before its work starts, and only for a decider", () => {
+    expect(stagesOf("DELETE_APPLICATION")).toEqual(["CONSIDERING", "NO_GO"]);
+    expect(mayDo("DELETE_APPLICATION", "CONSIDERING", PERSON)).toEqual({
+      ok: false,
+      why: "DECIDER",
+    });
+    expect(mayDo("DELETE_APPLICATION", "NO_GO", NOBODY)).toEqual({
+      ok: false,
+      why: "SIGN_IN",
+    });
+    expect(mayDo("DELETE_APPLICATION", "PREPARING", DECIDER)).toEqual({
+      ok: false,
+      why: "STAGE",
+    });
+  });
+
+  it("knows the stages in which an application can still be deleted", () => {
+    expect(STAGES.filter(deletableStage)).toEqual(["CONSIDERING", "NO_GO"]);
+  });
+
   it("says to sign in, or that the person is not on the list", () => {
     expect(mayDo("JUDGE", "CONSIDERING", NOBODY)).toEqual({
       ok: false,
@@ -127,7 +147,8 @@ describe("actionsFor", () => {
     expect(missed.EXPLAIN_MISSED).toEqual({ ok: true });
     expect(missed.REOPEN_MISSED).toEqual({ ok: true });
     expect(missed.DECIDE_GO).toEqual({ ok: false, why: "STAGE" });
-    expect(Object.keys(missed)).toHaveLength(12);
+    expect(missed.DELETE_APPLICATION).toEqual({ ok: false, why: "STAGE" });
+    expect(Object.keys(missed)).toHaveLength(13);
   });
 
   it("offers a decider what the stage allows and nothing else", () => {
@@ -140,6 +161,7 @@ describe("actionsFor", () => {
       "BAN_AI",
       "CONFIRM_READING",
       "DECIDE_GO",
+      "DELETE_APPLICATION",
       "JUDGE",
       "SET_AI_RULE",
       "SYNC_CALL",

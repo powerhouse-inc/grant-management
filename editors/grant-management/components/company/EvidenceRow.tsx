@@ -428,7 +428,7 @@ export function EvidenceRow({
         {proposed.length > 0 ? (
           <div className="gm-co-proposed">
             <div className="gm-stack-sm">
-              <span className="gm-badge gm-badge-dashed" data-tone="amber">
+              <span className="gm-badge" data-tone="amber">
                 <Bot size={14} aria-hidden />
                 {text.proposedDetailsBadge}
               </span>

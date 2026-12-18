@@ -223,7 +223,7 @@ function ConditionCard({
         {judgement ? (
           <ConditionOutcomeBadge value={judgement.outcome} />
         ) : (
-          <span className="gm-badge gm-badge-dashed" data-tone="slate">
+          <span className="gm-badge" data-tone="slate">
             <CircleDashed size={14} aria-hidden />
             {text.notJudged}
           </span>
@@ -235,7 +235,6 @@ function ConditionCard({
           <Badge
             entry={makers[judgement.madeBy]}
             labelOverride={JUDGED_BY[judgement.madeBy]}
-            dashed={judgement.madeBy !== "PERSON"}
           />
         )}
         {!item.applies && (

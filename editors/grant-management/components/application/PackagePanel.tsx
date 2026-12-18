@@ -346,7 +346,7 @@ function PackageLine({
             </span>
           )}
           {stored.outdated ? (
-            <span className="gm-badge gm-badge-dashed" data-tone="amber">
+            <span className="gm-badge" data-tone="amber">
               <TriangleAlert size={14} aria-hidden />
               {t.packageOutdated}
             </span>

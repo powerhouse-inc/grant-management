@@ -634,7 +634,11 @@ export function NowScreen({
                     icon={<Clock3 size={18} aria-hidden />}
                     title={strings.now.kinds.WATCH_NOT_RUN}
                     action={
-                      <Button onClick={() => go({ screen: "settings" })}>
+                      <Button
+                        onClick={() =>
+                          go({ screen: "settings", section: "sources" })
+                        }
+                      >
                         {strings.now.openSettingsAction}
                       </Button>
                     }
@@ -649,7 +653,11 @@ export function NowScreen({
                     icon={<Euro size={18} aria-hidden />}
                     title={strings.now.aiLimitTitle}
                     action={
-                      <Button onClick={() => go({ screen: "settings" })}>
+                      <Button
+                        onClick={() =>
+                          go({ screen: "settings", section: "ai" })
+                        }
+                      >
                         {strings.now.openSettingsAction}
                       </Button>
                     }
@@ -678,7 +686,9 @@ export function NowScreen({
                   action={
                     <Button
                       kind="quiet"
-                      onClick={() => go({ screen: "settings" })}
+                      onClick={() =>
+                        go({ screen: "settings", section: "sources" })
+                      }
                     >
                       {strings.now.settingsLink}
                     </Button>
@@ -780,7 +790,13 @@ export function NowScreen({
             (!suggesting || !layout.failedSources.length || scan) && (
               <footer className="gm-between gm-now-footer">
                 <div className="gm-note">
-                  {!suggesting && <p>{strings.now.suggestionsOff}</p>}
+                  {!suggesting && (
+                    <p>
+                      {fill(strings.now.suggestionsOff, {
+                        section: strings.settings.aiSection,
+                      })}
+                    </p>
+                  )}
                   {nothingFits({
                     suggesting,
                     scan,
@@ -793,7 +809,15 @@ export function NowScreen({
                     <p>{strings.now.noFailedSources}</p>
                   )}
                 </div>
-                <Button kind="quiet" onClick={() => go({ screen: "settings" })}>
+                <Button
+                  kind="quiet"
+                  onClick={() =>
+                    go({
+                      screen: "settings",
+                      section: suggesting ? "sources" : "ai",
+                    })
+                  }
+                >
                   {strings.now.openSettingsAction}
                 </Button>
               </footer>

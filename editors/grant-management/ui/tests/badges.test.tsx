@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
@@ -49,13 +50,27 @@ describe("badges as icons alone, as in a table column", () => {
     },
   );
 
-  it("draws an icon alone as a solid circle, even for a drafted row", () => {
-    const html = renderToStaticMarkup(
-      <RowStateBadge value="DRAFTED" iconOnly />,
+  it("draws every badge as a plain pill, a drafted or unknown one too", () => {
+    for (const badge of [
+      <RowStateBadge key="d" value="DRAFTED" />,
+      <RowStateBadge key="i" value="DRAFTED" iconOnly />,
+      <ConditionOutcomeBadge key="n" value="NOT_KNOWN" />,
+      <ConditionOutcomeBadge key="t" value="TO_DECLARE" />,
+      <MakerBadge key="m" value="MODEL" />,
+    ]) {
+      expect(renderToStaticMarkup(badge)).not.toContain("dashed");
+    }
+  });
+
+  it("has no dashed badge style left", () => {
+    const css = readFileSync(
+      new URL("../../../../design-system/components.css", import.meta.url),
+      "utf8",
     );
-    expect(html).not.toContain("gm-badge-dashed");
-    expect(renderToStaticMarkup(<RowStateBadge value="DRAFTED" />)).toContain(
-      "gm-badge-dashed",
-    );
+    const badgeRules = css
+      .split("}")
+      .filter((rule) => rule.split("{")[0]?.includes(".gm-badge"));
+    expect(badgeRules.length).toBeGreaterThan(0);
+    for (const rule of badgeRules) expect(rule).not.toContain("dashed");
   });
 });

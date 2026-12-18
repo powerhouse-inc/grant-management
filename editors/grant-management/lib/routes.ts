@@ -48,6 +48,17 @@ function readFocus(value: string | null): CallFocus | null {
   return requirementId.trim() === "" ? null : requirementFocus(requirementId);
 }
 
+/** The parts of Settings, in the order its menu shows them. */
+export const SETTINGS_SECTIONS = [
+  "people",
+  "sources",
+  "ai",
+  "privacy",
+  "vault",
+  "powerBd",
+] as const;
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+
 export type Route =
   | { screen: "now" }
   | {
@@ -58,7 +69,11 @@ export type Route =
     }
   | { screen: "applications" }
   | { screen: "company"; companyId: string | null }
-  | { screen: "settings" }
+  | {
+      screen: "settings";
+      /** The part to open on, such as the AI part from a note about AI. People when absent. */
+      section?: SettingsSection;
+    }
   | {
       screen: "call";
       callId: string;
@@ -76,6 +91,7 @@ export const ROUTE_KEYS = [
   "gmShow",
   "gmSearch",
   "gmFocus",
+  "gmSection",
 ];
 
 export const HOME: Route = { screen: "now" };
@@ -100,8 +116,12 @@ export function routeFromParams(params: Record<string, string>): Route {
       return { screen: "applications" };
     case "company":
       return { screen: "company", companyId: filled(params.gmCompany) };
-    case "settings":
-      return { screen: "settings" };
+    case "settings": {
+      const section = SETTINGS_SECTIONS.find(
+        (each) => each === params.gmSection,
+      );
+      return section ? { screen: "settings", section } : { screen: "settings" };
+    }
     case "call": {
       // A call link without its id has nothing to show.
       if (callId === null) return { screen: "calls", show: "open" };
@@ -151,7 +171,7 @@ export function paramsOfRoute(
         gmCompany: route.companyId ?? undefined,
       };
     case "settings":
-      return { ...none, gm: "settings" };
+      return { ...none, gm: "settings", gmSection: route.section };
     case "call":
       return {
         ...none,

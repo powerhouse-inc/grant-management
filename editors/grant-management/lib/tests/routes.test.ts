@@ -36,6 +36,8 @@ const ROUTES: Route[] = [
   { screen: "company", companyId: null },
   { screen: "company", companyId: "company-1" },
   { screen: "settings" },
+  { screen: "settings", section: "ai" },
+  { screen: "settings", section: "sources" },
   { screen: "call", callId: "call-1", applicationId: null },
   { screen: "call", callId: "call-1", applicationId: "app-1" },
   {
@@ -82,6 +84,17 @@ describe("routes", () => {
       gmCompany: undefined,
       gmShow: undefined,
     });
+  });
+
+  it("opens Settings on a part, and on People for a part it doesn't know", () => {
+    expect(paramsOfRoute({ screen: "settings", section: "ai" })).toMatchObject({
+      gm: "settings",
+      gmSection: "ai",
+    });
+    expect(routeFromParams({ gm: "settings", gmSection: "nonsense" })).toEqual({
+      screen: "settings",
+    });
+    expect(routeFromParams({ gm: "settings" })).toEqual({ screen: "settings" });
   });
 
   it("leaves the address clean on Now", () => {

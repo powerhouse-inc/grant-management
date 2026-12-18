@@ -59,16 +59,13 @@ const fillIn = (template: string, values: Record<string, string>) =>
 export function Badge({
   entry,
   labelOverride,
-  dashed,
   iconOnly,
 }: {
   entry: VocabEntry;
   labelOverride?: string;
-  dashed?: boolean;
   /**
    * Shows the icon alone, as in a table column; the words stay for screen
-   * readers and on hover. Always a solid circle, never dashed, so every
-   * table's icons look alike; the opened card shows the dashed badge.
+   * readers and on hover. The opened card shows the words.
    */
   iconOnly?: boolean;
 }) {
@@ -76,11 +73,7 @@ export function Badge({
   const text = labelOverride ?? label;
   return (
     <span
-      className={
-        "gm-badge" +
-        (dashed && !iconOnly ? " gm-badge-dashed" : "") +
-        (iconOnly ? " gm-badge-icon" : "")
-      }
+      className={"gm-badge" + (iconOnly ? " gm-badge-icon" : "")}
       data-tone={tone}
       title={iconOnly ? text : undefined}
     >
@@ -137,13 +130,7 @@ export function RowStateBadge({
   value: RowState;
   iconOnly?: boolean;
 }) {
-  return (
-    <Badge
-      entry={rowStates[value]}
-      dashed={value === "DRAFTED" || value === "ASKED"}
-      iconOnly={iconOnly}
-    />
-  );
+  return <Badge entry={rowStates[value]} iconOnly={iconOnly} />;
 }
 
 export function ConditionOutcomeBadge({
@@ -153,13 +140,7 @@ export function ConditionOutcomeBadge({
   value: ConditionOutcome;
   iconOnly?: boolean;
 }) {
-  return (
-    <Badge
-      entry={conditionOutcomes[value]}
-      dashed={value === "NOT_KNOWN" || value === "TO_DECLARE"}
-      iconOnly={iconOnly}
-    />
-  );
+  return <Badge entry={conditionOutcomes[value]} iconOnly={iconOnly} />;
 }
 
 export function MakerBadge({
@@ -444,7 +425,7 @@ export function ConfirmationMarker({
           {confirmedDate ? ` · ${confirmedDate}` : ""}
         </span>
       ) : (
-        <span className="gm-badge gm-badge-dashed" data-tone="amber">
+        <span className="gm-badge" data-tone="amber">
           <Clock3 size={14} aria-hidden />
           {unconfirmedLabel ?? strings.common.unconfirmed}
         </span>

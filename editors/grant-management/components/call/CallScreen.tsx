@@ -135,7 +135,7 @@ import { JudgeDialog } from "./JudgeDialog.js";
 import { PageDialog } from "./PageDialog.js";
 import { ReadingPanel } from "./ReadingPanel.js";
 import { RequestsBar } from "./RequestsBar.js";
-import { Refused, useNow, useRun } from "./shared.js";
+import { Locked, Refused, useNow, useRun, whyNot } from "./shared.js";
 import { build, sendToApplication, sendToCall } from "./writes.js";
 import type { Refusal } from "./writes.js";
 
@@ -254,6 +254,7 @@ type OpenDialog =
   | { kind: "ADD_FILE"; dropped?: File[] }
   | { kind: "VIEW_FILE"; file: CallState["files"][number] }
   | { kind: "DELETE" }
+  | { kind: "DELETE_APPLICATION" }
   | { kind: "DATE"; date: CallDate | null }
   | {
       kind: "ITEM";
@@ -339,6 +340,7 @@ function CallView({
   const restoreRun = useRun();
   const markRun = useRun();
   const deleteRun = useRun();
+  const deleteApplicationRun = useRun();
 
   const applications = useMemo(
     () => (rawDocuments ?? []).filter(GrantApplication.utils.isDocumentOfType),
@@ -789,6 +791,34 @@ function CallView({
       }, text.callDeleted)
       .then((deleted) => {
         if (deleted) onBack();
+      });
+  }
+
+  // A considering or turned-down application opens on its call, not on its
+  // own screen, so this is where it is deleted. The call stays.
+  const deleteApplicationOff =
+    may !== null && shownApplicationId !== null ? may.DELETE_APPLICATION : null;
+  const offersDeleteApplication =
+    deleteApplicationOff !== null &&
+    (deleteApplicationOff.ok || deleteApplicationOff.why !== "STAGE");
+  const shownCompany = companyName(application?.companyId) ?? text.thisCompany;
+
+  function deleteApplication() {
+    const id = shownApplicationId;
+    if (id === null) return;
+    void deleteApplicationRun
+      .run(async () => {
+        await write.remove(id);
+        return null;
+      }, text.applicationDeleted)
+      .then((deleted) => {
+        if (!deleted) return;
+        setDialog(null);
+        // The screen moves on to the call's next application, if it has one.
+        setShownId(null);
+        setChoice(null);
+        setGoChanged(null);
+        setMovedOn(null);
       });
   }
 
@@ -1344,6 +1374,20 @@ function CallView({
           </StepSection>
 
           <div className="gm-actions">
+            {offersDeleteApplication && (
+              <Button
+                kind="danger"
+                disabled={!deleteApplicationOff.ok || deleteApplicationRun.busy}
+                title={whyNot(deleteApplicationOff)}
+                onClick={() => {
+                  deleteApplicationRun.setError(undefined);
+                  setDialog({ kind: "DELETE_APPLICATION" });
+                }}
+              >
+                <Trash2 size={15} aria-hidden />
+                {text.deleteApplication}
+              </Button>
+            )}
             <Button
               kind="danger"
               disabled={writeOff !== undefined || deleteRun.busy}
@@ -1357,6 +1401,7 @@ function CallView({
               {text.deleteCall}
             </Button>
           </div>
+          {offersDeleteApplication && <Locked allowed={deleteApplicationOff} />}
         </div>
       </div>
 
@@ -1462,6 +1507,38 @@ function CallView({
                     : text.deleteCallConfirm}
                 </Button>
               )}
+            </div>
+          </div>
+        </Dialog>
+      )}
+      {dialog?.kind === "DELETE_APPLICATION" && (
+        <Dialog
+          title={fill(text.deleteApplicationTitle, { company: shownCompany })}
+          close={() => setDialog(null)}
+        >
+          <div className="gm-stack">
+            <p>{fill(text.deleteApplicationBody, { company: shownCompany })}</p>
+            <p className="gm-note">{strings.application.deleteNote}</p>
+            <Refused message={deleteApplicationRun.error} />
+            <div className="gm-actions">
+              <Button
+                onClick={() => setDialog(null)}
+                disabled={deleteApplicationRun.busy}
+              >
+                {text.deleteCallKeep}
+              </Button>
+              <Button
+                kind="danger"
+                disabled={
+                  deleteApplicationRun.busy || deleteApplicationOff?.ok !== true
+                }
+                onClick={deleteApplication}
+              >
+                <Trash2 size={15} aria-hidden />
+                {deleteApplicationRun.busy
+                  ? strings.application.deleting
+                  : text.deleteApplication}
+              </Button>
             </div>
           </div>
         </Dialog>
