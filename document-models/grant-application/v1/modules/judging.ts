@@ -15,7 +15,13 @@ import {
   WrongStage,
 } from "../errors.js";
 import { SourceRefInput } from "../inputs.js";
-import { isBlank, requireStage, toSources } from "../rules.js";
+import {
+  endRequests,
+  endsOpenRequest,
+  isBlank,
+  requireStage,
+  toSources,
+} from "../rules.js";
 import { requireDecider, requirePerson } from "../signer.js";
 
 export const ProposedJudgementInput = ph.input("ProposedJudgementInput", {
@@ -67,10 +73,20 @@ export const grantApplicationJudging = grantApplicationModel.module("judging", {
     }),
 
     finishRefresh: global({
-      description: "A job reports that the refresh is done.",
-      input: ph.input({ fields: {} }),
-      reduce(state) {
-        state.refreshAskedAt = null;
+      description:
+        "A job reports that the refresh is done. It ends the request it answers: with no request open, or with a newer one, nothing changes.",
+      input: ph.input({
+        fields: {
+          askedAt: ph.DateTime({
+            description:
+              "The request this ends: the application's refreshAskedAt when the refresh started. A request made since then stays open. Left out, any open request is ended.",
+          }),
+        },
+      }),
+      reduce(state, input) {
+        if (endsOpenRequest(state.refreshAskedAt, input.askedAt)) {
+          state.refreshAskedAt = null;
+        }
       },
     }),
 
@@ -176,7 +192,7 @@ export const grantApplicationJudging = grantApplicationModel.module("judging", {
 
     decide: global({
       description:
-        "Decide go or no-go, with a reason. Needs a decider. A go needs a checked reading of the call version we last matched, and starts the preparing. A no-go closes the application.",
+        "Decide go or no-go, with a reason. Needs a decider. A go needs a checked reading of the call version we last matched, and starts the preparing. A no-go closes the application and ends its open requests.",
       input: ph.input({
         fields: {
           go: ph.Boolean({ required: true }),
@@ -210,12 +226,13 @@ export const grantApplicationJudging = grantApplicationModel.module("judging", {
         };
         state.stage = input.go ? "PREPARING" : "NO_GO";
         state.closedOn = input.go ? null : input.at;
+        if (!input.go) endRequests(state);
       },
     }),
 
     markMissed: global({
       description:
-        "A job marks the application as missed when its deadline passed without a submission.",
+        "A job marks the application as missed when its deadline passed without a submission. It closes and its open requests end.",
       input: ph.input({ fields: { at: ph.DateTime({ required: true }) } }),
       errors: [WrongStage],
       reduce(state, input) {
@@ -226,6 +243,7 @@ export const grantApplicationJudging = grantApplicationModel.module("judging", {
         );
         state.stage = "MISSED";
         state.closedOn = input.at;
+        endRequests(state);
       },
     }),
 

@@ -52,7 +52,7 @@ import type {
   ApplicationState,
   CallView,
 } from "../../lib/application/types.js";
-import { groupDriveCompanies } from "../../lib/companies.js";
+import { groupDriveCompanies, primaryFactForKey } from "../../lib/companies.js";
 import {
   formatDay,
   formatDayHere,
@@ -247,6 +247,9 @@ function ApplicationView({
           : {
               signers: ours.company.state.global.signers,
               awards: ours.company.state.global.awards,
+              size:
+                primaryFactForKey(ours.company.state.global.facts, "SIZE")
+                  ?.value ?? null,
             },
       people:
         all.find(GrantSettings.utils.isDocumentOfType)?.state.global.people ??

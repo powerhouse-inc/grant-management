@@ -107,15 +107,48 @@ describe("the grants piece", () => {
     expect(Object.keys(grants.triggers())).toEqual([]);
   });
 
-  it("gives every action ten minutes, three attempts and write access", () => {
+  it("never runs a job that asks a model again from the start, and gives it as long as it can take", () => {
     expect(JOB_DEFAULTS).toEqual({
       requireReactor: "write",
       defaultTimeoutSeconds: 600,
       defaultRetry: { maxAttempts: 3 },
     });
-    for (const action of Object.values(grants.actions())) {
-      expect(action).toMatchObject(JOB_DEFAULTS);
-    }
+    /** What the runtime reads from an action, besides its run. */
+    type Settings = {
+      name: string;
+      requireReactor?: string;
+      defaultTimeoutSeconds?: number;
+      defaultRetry?: { maxAttempts?: number };
+    };
+    const limits = Object.fromEntries(
+      Object.values(grants.actions()).map((action) => {
+        const each = action as unknown as Settings;
+        return [
+          each.name,
+          [
+            each.requireReactor,
+            each.defaultTimeoutSeconds,
+            each.defaultRetry?.maxAttempts,
+          ],
+        ];
+      }),
+    );
+    expect(limits).toEqual({
+      "read-call": ["write", 3600, 1],
+      draft: ["write", 3600, 1],
+      suggest: ["write", 3600, 1],
+      review: ["write", 1800, 1],
+      "refresh-application": ["write", 1800, 1],
+      "find-facts": ["write", 900, 1],
+      "read-evidence": ["write", 900, 1],
+      "watch-source": ["write", 900, 1],
+      // These ask no model, so trying the step again costs nothing.
+      "watch-sources": ["write", 600, 3],
+      "watch-open-calls": ["write", 600, 3],
+      results: ["write", 600, 3],
+      "clean-up": ["write", 600, 3],
+      remind: ["write", 600, 3],
+    });
   });
 
   it("checks a connection when someone saves it", async () => {

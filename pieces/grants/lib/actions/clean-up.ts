@@ -22,6 +22,7 @@ export const grantsCleanUpAction = createAction({
         label: "Applications that need the contract's date",
       },
       { key: "kept", label: "Personal files kept" },
+      { key: "failed", label: "Files that could not be cleaned up" },
     ],
   },
   run: (context) => cleanUp(portsFor(context)),

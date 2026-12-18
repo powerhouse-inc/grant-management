@@ -22,6 +22,7 @@ import {
   type ApplicationState,
   type CallState,
 } from "../documents.js";
+import { fingerprint, normalised } from "../fingerprint.js";
 import type { Doc, Ports } from "../ports.js";
 import { isReadable } from "../readable.js";
 import { askedOf, itemLine } from "../rows.js";
@@ -43,22 +44,25 @@ export type ReviewResult = {
   notReviewed: string[];
 };
 
+/**
+ * The list must be there: an answer without it, such as an error the
+ * service passed on, is no review (BAD_ANSWER), and the earlier one stays.
+ * One malformed finding is dropped.
+ */
 const Reviewed = z.object({
-  findings: z
-    .array(
-      z
-        .object({
-          /** What the finding is about, in a few words, such as a criterion's name. */
-          about: z.string().min(1),
-          /** The key of the block of ours it is about. */
-          row: z.string().nullish(),
-          words: z.string().nullish(),
-          text: z.string().min(1),
-        })
-        .nullable()
-        .catch(null),
-    )
-    .catch([]),
+  findings: z.array(
+    z
+      .object({
+        /** What the finding is about, in a few words, such as a criterion's name. */
+        about: z.string().min(1),
+        /** The key of the block of ours it is about. */
+        row: z.string().nullish(),
+        words: z.string().nullish(),
+        text: z.string().min(1),
+      })
+      .nullable()
+      .catch(null),
+  ),
   /** Asked for, so the proof of the reviewer can use it. Never stored. */
   fund: z.boolean().nullish().catch(null),
 });
@@ -73,6 +77,25 @@ const INSTRUCTIONS = [
 ].join("\n");
 
 const rowKey = (rowId: string) => `row:${rowId}`;
+
+/**
+ * The ids of a review's findings. The same fault, on the same row and in the
+ * same words, gets the same id on every review, so a person's dismissal
+ * stays (`recordReview` keeps it). Two that would share an id get a counter.
+ */
+function reviewFindingIds(
+  findings: readonly { check: string; rowId?: string; text: string }[],
+): string[] {
+  const seen = new Map<string, number>();
+  return findings.map((each) => {
+    const base = `review-${each.rowId ?? "all"}-${fingerprint(
+      `${normalised(each.check)}|${normalised(each.text)}`,
+    )}`;
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    return count === 1 ? base : `${base}-${count}`;
+  });
+}
 
 export type Package = {
   material: Material[];
@@ -268,6 +291,8 @@ export async function review(
       BAD_ANSWER: "The reviewer did not return a usable answer.",
       MODEL_REFUSED:
         "The model service refused the review. An admin checks the Grants connection.",
+      MODEL_FAILED:
+        "The model service didn't answer. Ask for the review again in a few minutes.",
     };
     await write(ports, {
       do: "RUN",
@@ -293,17 +318,20 @@ export async function review(
 
   const answer = await askReviewer(ports, application);
   if (!answer.ok) return stop(answer.stopped);
+  const ids = reviewFindingIds(answer.findings);
   try {
     await write(ports, {
       do: "RUN",
       on: application,
       actions: [
         GrantApplication.actions.recordReview({
-          findings: answer.findings.map((each) => ({
-            id: ports.ids.next(),
+          findings: answer.findings.map((each, index) => ({
+            id: ids[index],
             ...each,
           })),
           notReviewed: answer.notReviewed,
+          // A request made while the reviewer read stays open for its own run.
+          askedAt,
         }),
       ],
     });

@@ -22,7 +22,12 @@ import { mayRead } from "../../../editors/grant-management/kit/rules/may-read.js
 import { quoteIsOnPage } from "../../../editors/grant-management/kit/rules/quote-is-on-page.js";
 import { quotesKeptText } from "../../../editors/grant-management/kit/sensitivity/index.js";
 import { TYPES, read, settingsFor, type CompanyDrive } from "./documents.js";
-import { type ModelChoice, ModelRefused, type Ports } from "./ports.js";
+import {
+  type ModelChoice,
+  ModelFailed,
+  ModelRefused,
+  type Ports,
+} from "./ports.js";
 import { limitReached, monthOf } from "./spending.js";
 import { write } from "./write.js";
 
@@ -96,7 +101,9 @@ export type StopReason =
   | "SPENDING_LIMIT"
   | "SAME_MODEL"
   | "BAD_ANSWER"
-  | "MODEL_REFUSED";
+  | "MODEL_REFUSED"
+  /** The service gave no usable answer after the adapter tried again: down, slow or overloaded. */
+  | "MODEL_FAILED";
 
 export type Asked<T> =
   | {
@@ -400,6 +407,23 @@ export async function askModel<T>(
   try {
     reply = await ports.model.complete({ which, system, user });
   } catch (error) {
+    // The adapter already tried again where that may help. Stopping here,
+    // not throwing, keeps the workflow from running the whole job again
+    // and paying for every ask before this one twice more.
+    // A service that stayed down may answer later. A request it refused as
+    // sent, such as one too long, would be refused again: that one ask gave
+    // no answer, as a bad answer gives none, and the next ask may.
+    if (error instanceof ModelFailed) {
+      return error.passing
+        ? stop(
+            "MODEL_FAILED",
+            "The model service gave no usable answer after three tries. Try again in a few minutes.",
+          )
+        : stop(
+            "BAD_ANSWER",
+            "The model service refused the request as it was sent.",
+          );
+    }
     // A refused key, no credit or an unknown model won't change by trying
     // again, so the job stops and the screens say why (feedback: a reading
     // that can't run must say so).

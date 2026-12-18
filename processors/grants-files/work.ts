@@ -14,11 +14,13 @@
 import type { Action } from "document-model";
 import { GrantCall } from "../../document-models/grant-call/index.js";
 import { GrantEvidence } from "../../document-models/grant-evidence/index.js";
+import { documentKey } from "../../editors/grant-management/kit/files/document-links.js";
 import {
   callDocumentLinks,
   decodeHtml,
   isDocumentLink,
   kindOfFile,
+  MAX_LINKED_FILES,
   type FileKind,
   type FileText,
 } from "../../editors/grant-management/kit/files/index.js";
@@ -70,6 +72,22 @@ export type FilesPorts = FetchPorts & {
   wait: (ms: number) => Promise<void>;
   limits?: FetchLimits;
 };
+
+/**
+ * The copy a call holds of a file, with what its pages were read as. Pages
+ * and kind are null when they aren't known, so nothing is compared.
+ */
+export type HeldCopy = {
+  copy: string;
+  kind: FileKind | null;
+  pages: readonly string[] | null;
+};
+
+/** A file the call already has: its id and its link. */
+export type KnownFile = { id: string; url?: string | null };
+
+/** The id prefix of a file the call's page brought (ADR 0028). */
+const LINKED_ID = "linked-";
 
 export type FileOutcome = {
   ref: string | null;
@@ -129,6 +147,29 @@ async function readStored(
   }
 }
 
+/** The text of a file's bytes. Never throws: a failure is the text's problem. */
+async function readBytes(
+  ports: FilesPorts,
+  file: StoredFile | { problem: string },
+  name: string,
+): Promise<FileText> {
+  if ("problem" in file) {
+    return { kind: "UNKNOWN", pages: [], problem: file.problem };
+  }
+  try {
+    return await ports.readFileText(file.bytes, {
+      name,
+      mimeType: file.mimeType,
+    });
+  } catch (error) {
+    return {
+      kind: "UNKNOWN",
+      pages: [],
+      problem: `The file couldn't be read: ${said(error)}`,
+    };
+  }
+}
+
 /** Splits bytes into pages and keeps them. The reader itself never throws. */
 async function split(
   ports: FilesPorts,
@@ -136,23 +177,15 @@ async function split(
   file: StoredFile | { problem: string },
   name: string,
 ): Promise<{ pages: number; problem: string | null }> {
-  let text: FileText;
-  if ("problem" in file) {
-    text = { kind: "UNKNOWN", pages: [], problem: file.problem };
-  } else {
-    try {
-      text = await ports.readFileText(file.bytes, {
-        name,
-        mimeType: file.mimeType,
-      });
-    } catch (error) {
-      text = {
-        kind: "UNKNOWN",
-        pages: [],
-        problem: `The file couldn't be read: ${said(error)}`,
-      };
-    }
-  }
+  return keep(ports, record, await readBytes(ports, file, name));
+}
+
+/** Keeps a file's pages, and says how many were kept. */
+async function keep(
+  ports: FilesPorts,
+  record: Omit<PagesRecord, "kind" | "pages" | "problem">,
+  text: FileText,
+): Promise<{ pages: number; problem: string | null }> {
   let problem = text.problem;
   let pages = text.pages;
   try {
@@ -185,6 +218,43 @@ async function report(
   }
 }
 
+/** Whether any page has words on it. */
+const hasText = (pages: readonly string[]) =>
+  pages.some((page) => page.trim() !== "");
+
+/** Pages as text to compare: spacing and the zero bytes the table can't keep don't count. */
+const comparable = (pages: readonly string[]) =>
+  pages
+    .map((page) => page.replaceAll("\u0000", "").replace(/\s+/g, " ").trim())
+    .join("\f");
+
+/** Sentences stored with a file whose fetch brought nothing better than the copy we hold. */
+const NOT_KEPT = {
+  unreadable: (problem: string) =>
+    `Fetched again, the file couldn't be read, so the copy we hold is kept. ${problem}`,
+  noText: "Fetched again, the file has no text, so the copy we hold is kept.",
+  otherKind: (now: string, held: string) =>
+    `Fetched again, the link gave another kind of file (${now}, not ${held}), so the copy we hold is kept.`,
+};
+
+/**
+ * Why a new fetch mustn't replace the copy we hold, or null when it may. A
+ * held copy with text is never replaced by a file that can't be read, has
+ * no text, or is of another kind, such as a "not found" page served as if
+ * all were well for a PDF's link.
+ */
+function whyNotKept(text: FileText, held: HeldCopy | null): string | null {
+  if (held === null || held.pages === null || !hasText(held.pages)) {
+    return null;
+  }
+  if (text.problem !== null) return NOT_KEPT.unreadable(text.problem);
+  if (!hasText(text.pages)) return NOT_KEPT.noText;
+  if (held.kind !== null && text.kind !== held.kind) {
+    return NOT_KEPT.otherKind(text.kind, held.kind);
+  }
+  return null;
+}
+
 /** A file's id from its link, so the same document is never added twice. */
 function linkedFileId(url: string): string {
   // FNV-1a, twice with different seeds: short, stable and the same everywhere.
@@ -196,7 +266,7 @@ function linkedFileId(url: string): string {
     }
     return h.toString(16).padStart(8, "0");
   };
-  return `linked-${hash(0x811c9dc5)}${hash(0x01000193)}`;
+  return `${LINKED_ID}${hash(0x811c9dc5)}${hash(0x01000193)}`;
 }
 
 /** A linked document's name: the last part of its link. */
@@ -209,27 +279,40 @@ function nameOfLinked(url: string): string {
  * When the fetched file is the call's web page, adds the documents it links
  * to as files of the call (ADR 0028). Each is then fetched like any other
  * file, through the same checks. A file whose link names a document is never
- * a page, so a linked document's own links are never followed.
+ * a page, so a linked document's own links are never followed. A link is
+ * compared without its query and fragment, so a signed or versioned link
+ * adds nothing new, and a call gets at most `MAX_LINKED_FILES` this way,
+ * however often its page changes (ADR 0033).
  */
 async function addLinkedDocuments(
   ports: FilesPorts,
   callId: string,
   file: { url: string },
   fetched: { url: string; bytes: Uint8Array; mimeType: string | null },
-  known: readonly string[],
+  known: readonly KnownFile[],
 ): Promise<void> {
   if (isDocumentLink(file.url) || isDocumentLink(fetched.url)) return;
   if (kindOfFile(fetched.url, fetched.mimeType) !== "HTML") return;
-  const have = new Set([...known, file.url, fetched.url]);
+  const have = new Set(
+    [...known.map((each) => each.url ?? null), file.url, fetched.url].flatMap(
+      (url) => (url === null ? [] : [documentKey(url) ?? url]),
+    ),
+  );
+  let room =
+    MAX_LINKED_FILES -
+    known.filter((each) => each.id.startsWith(LINKED_ID)).length;
   const html = decodeHtml(fetched.bytes, fetched.mimeType);
   for (const link of callDocumentLinks(html, fetched.url)) {
-    if (have.has(link.href)) continue;
-    have.add(link.href);
+    if (room <= 0) return;
+    const key = documentKey(link.href) ?? link.href;
+    if (have.has(key)) continue;
+    have.add(key);
+    room -= 1;
     await report(
       ports,
       callId,
       GrantCall.actions.addCallFile({
-        id: linkedFileId(link.href),
+        id: linkedFileId(key),
         name: nameOfLinked(link.href),
         url: link.href,
       }),
@@ -241,8 +324,12 @@ async function addLinkedDocuments(
  * Fetches a call's file from its link, stores the copy, splits it into
  * pages and reports with `setFileCopy`. A fetch that fails is reported the
  * same way, with the reason and without a copy, so the copy we hold stays.
- * When the file is the call's page, the documents it links to are added to
- * the call first, so the reading waits for them too.
+ * So does a fetch that brings a file that can't be read, has no text, or
+ * is of another kind than the copy we hold. A fetch that brings the same
+ * text keeps the copy we hold and says the text isn't new, so the call
+ * isn't read again (ADR 0033). When the file is the call's page, the
+ * documents it links to are added to the call first, so the reading waits
+ * for them too.
  */
 export async function fetchCallFile(
   ports: FilesPorts,
@@ -252,11 +339,14 @@ export async function fetchCallFile(
     askedAt: string;
     /** False to keep the result off the document, such as on a rebuild. */
     report?: boolean;
-    /** The links of the call's files, so a linked document is added once. */
-    known?: readonly string[];
+    /** The call's files, so a linked document is added once. */
+    known?: readonly KnownFile[];
+    /** The copy the call holds of this file, to compare the new one with. */
+    held?: HeldCopy | null;
   },
 ): Promise<FileOutcome> {
   const { callId, file, askedAt } = input;
+  const held = input.held ?? null;
   const fail = async (problem: string): Promise<FileOutcome> => {
     let kept = true;
     try {
@@ -291,46 +381,85 @@ export async function fetchCallFile(
     }
     return { ref: null, pages: 0, problem, reported };
   };
+  const answer = (
+    copy: string,
+    read: { pages: number; problem: string | null },
+    newText: boolean,
+  ) =>
+    input.report === false
+      ? Promise.resolve(false)
+      : report(
+          ports,
+          callId,
+          GrantCall.actions.setFileCopy({
+            id: file.id,
+            copy: copy as `attachment://v1:${string}`,
+            pages: read.pages,
+            problem: read.problem,
+            copiedAt: ports.now(),
+            newText,
+          }),
+        );
 
   try {
     const fetched = await safeFetch(file.url, ports, ports.limits);
     if (!fetched.ok) return await fail(fetched.problem);
+    const name = readableName(file.name, fetched.url);
+    const text = await readBytes(
+      ports,
+      { bytes: fetched.bytes, mimeType: fetched.mimeType },
+      name,
+    );
+
+    const notKept = whyNotKept(text, held);
+    if (notKept !== null) return await fail(notKept);
+    const record = { documentId: callId, fileId: file.id, askedAt };
+
+    // The same words in other bytes, such as a page's daily token: keep what we hold.
+    if (
+      held?.pages != null &&
+      text.problem === null &&
+      comparable(text.pages) === comparable(held.pages)
+    ) {
+      const read = await keep(
+        ports,
+        { ...record, ref: held.copy },
+        { kind: held.kind ?? text.kind, pages: [...held.pages], problem: null },
+      );
+      if (input.report !== false) {
+        await addLinkedDocuments(
+          ports,
+          callId,
+          file,
+          fetched,
+          input.known ?? [],
+        );
+      }
+      const reported = await answer(held.copy, read, false);
+      return { ref: held.copy, ...read, reported };
+    }
 
     let ref: string;
     try {
       ref = await ports.storeAttachment({
         documentId: callId,
         bytes: fetched.bytes,
-        name: readableName(file.name, fetched.url),
+        name,
         mimeType: fetched.mimeType,
       });
     } catch (error) {
       return await fail(`The file couldn't be stored: ${said(error)}`);
     }
 
-    const read = await split(
-      ports,
-      { documentId: callId, fileId: file.id, ref, askedAt },
-      { bytes: fetched.bytes, mimeType: fetched.mimeType },
-      readableName(file.name, fetched.url),
-    );
+    const read = await keep(ports, { ...record, ref }, text);
     if (input.report !== false) {
       await addLinkedDocuments(ports, callId, file, fetched, input.known ?? []);
     }
-    const reported =
-      input.report === false
-        ? false
-        : await report(
-            ports,
-            callId,
-            GrantCall.actions.setFileCopy({
-              id: file.id,
-              copy: ref as `attachment://v1:${string}`,
-              pages: read.pages,
-              problem: read.problem,
-              copiedAt: ports.now(),
-            }),
-          );
+    const reported = await answer(
+      ref,
+      read,
+      read.pages > 0 && hasText(text.pages),
+    );
     return { ref, ...read, reported };
   } catch (error) {
     /* v8 ignore next 2 -- every step above catches its own failure */
@@ -353,11 +482,15 @@ export async function readCallCopy(
 ): Promise<FileOutcome> {
   const { callId, file, askedAt } = input;
   const stored = await readStored(ports, callId, file.copy);
-  const read = await split(
+  const text = await readBytes(
     ports,
-    { documentId: callId, fileId: file.id, ref: file.copy, askedAt },
     stored,
     readableName(file.name, file.url ?? null),
+  );
+  const read = await keep(
+    ports,
+    { documentId: callId, fileId: file.id, ref: file.copy, askedAt },
+    text,
   );
   const reported =
     input.report === false
@@ -371,6 +504,8 @@ export async function readCallCopy(
             pages: read.pages,
             problem: read.problem,
             copiedAt: ports.now(),
+            // An upload's pages arrive for the first time.
+            newText: read.pages > 0 && hasText(text.pages),
           }),
         );
   return { ref: file.copy, ...read, reported };

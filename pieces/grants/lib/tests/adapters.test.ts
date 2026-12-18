@@ -1,4 +1,4 @@
-import { ModelRefused } from "../ports.js";
+import { ModelFailed, ModelRefused } from "../ports.js";
 import { describe, expect, it, vi } from "vitest";
 import { erasurePort } from "../adapters/erasure-http.js";
 import { mailOutbox } from "../adapters/mail-outbox.js";
@@ -128,23 +128,130 @@ describe("the model adapter", () => {
     },
   );
 
-  it("throws on a refusal, without repeating the body, and on an answer of another shape", async () => {
-    const refused = net({ status: 429, body: "You sent: The data." });
-    await expect(
-      modelPort(CONNECTION, refused.fetch).complete({
-        which: "MAIN",
-        system: "s",
-        user: "The data.",
+  /** Waits nothing, and remembers how long it was asked to wait. */
+  const noWait = () => {
+    const waited: number[] = [];
+    return {
+      waited,
+      wait: (ms: number) => {
+        waited.push(ms);
+        return Promise.resolve();
+      },
+    };
+  };
+  const ask = (port: ReturnType<typeof modelPort>) =>
+    port
+      .complete({ which: "MAIN", system: "s", user: "The data." })
+      .catch((caught: unknown) => caught);
+
+  it("tries a rate limit, a server error or a broken answer again, and answers once one works", async () => {
+    const w = noWait();
+    const flaky = net(
+      {
+        status: 429,
+        body: "You sent: The data.",
+        headers: { "Retry-After": "4" },
+      },
+      { status: 503 },
+      { body: completion() },
+    );
+    const answer = await ask(modelPort(CONNECTION, flaky.fetch, w.wait));
+    expect(answer).toMatchObject({ text: '{"ok":true}' });
+    expect(flaky.sent).toHaveLength(3);
+    // The service's own wait, then ours.
+    expect(w.waited).toEqual([4_000, 10_000]);
+
+    const odd = net({ body: '{"choices": []}' }, { body: completion() });
+    expect(
+      await ask(modelPort(CONNECTION, odd.fetch, noWait().wait)),
+    ).toMatchObject({
+      text: '{"ok":true}',
+    });
+  });
+
+  it("tries a request that failed or timed out again", async () => {
+    const w = noWait();
+    const timedOut = Object.assign(new Error("The operation timed out."), {
+      name: "TimeoutError",
+    });
+    const flaky = net(timedOut, new Error("socket hang up"), {
+      body: completion(),
+    });
+    expect(await ask(modelPort(CONNECTION, flaky.fetch, w.wait))).toMatchObject(
+      {
+        text: '{"ok":true}',
+      },
+    );
+    expect(w.waited).toEqual([2_000, 10_000]);
+  });
+
+  it("gives up after three tries with a failure that says the service may answer later, without the body", async () => {
+    const down = net(
+      { status: 500, body: "You sent: The data." },
+      { status: 502 },
+      { status: 503 },
+    );
+    const error = await ask(modelPort(CONNECTION, down.fetch, noWait().wait));
+    expect(error).toBeInstanceOf(ModelFailed);
+    expect(error).toMatchObject({ status: 503, passing: true });
+    expect(String(error)).toContain("The model endpoint answered 503.");
+    expect(String(error)).not.toContain("The data.");
+    expect(down.sent).toHaveLength(3);
+
+    const silent = net(new Error("a"), new Error("b"), new Error("c"));
+    expect(
+      await ask(modelPort(CONNECTION, silent.fetch, noWait().wait)),
+    ).toMatchObject({
+      status: null,
+      passing: true,
+    });
+  });
+
+  it("waits no longer than half a minute, whatever the service asks", async () => {
+    const w = noWait();
+    const slow = net(
+      { status: 429, headers: { "Retry-After": "3600" } },
+      { body: completion() },
+    );
+    await ask(modelPort(CONNECTION, slow.fetch, w.wait));
+    expect(w.waited).toEqual([30_000]);
+  });
+
+  it("doesn't try a refused request again, and names an unknown model a 400 complains of", async () => {
+    const unknown = net({
+      status: 400,
+      body: JSON.stringify({
+        error: { message: "nope/model-9 is not a valid model ID", code: 400 },
       }),
-    ).rejects.toThrow(/^The model endpoint answered 429\.$/);
-    const odd = net({ body: '{"choices": []}' });
-    await expect(
-      modelPort(CONNECTION, odd.fetch).complete({
-        which: "MAIN",
-        system: "s",
-        user: "u",
-      }),
-    ).rejects.toThrow();
+    });
+    const error = await ask(
+      modelPort(CONNECTION, unknown.fetch, noWait().wait),
+    );
+    expect(error).toBeInstanceOf(ModelRefused);
+    expect(error).toMatchObject({ why: "MODEL_NOT_FOUND", status: 400 });
+    expect(unknown.sent).toHaveLength(1);
+
+    const tooLong = net({
+      status: 400,
+      body: "You sent: The data. It is too long.",
+    });
+    const refused = await ask(
+      modelPort(CONNECTION, tooLong.fetch, noWait().wait),
+    );
+    expect(refused).toBeInstanceOf(ModelFailed);
+    expect(refused).toMatchObject({ status: 400, passing: false });
+    expect(String(refused)).not.toContain("The data.");
+    expect(tooLong.sent).toHaveLength(1);
+  });
+
+  it("gives every request a time limit", async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const { fetch } = net({ body: completion() });
+    await modelPort(CONNECTION, (url, init) => {
+      signals.push(init.signal);
+      return fetch(url, init);
+    }).complete({ which: "MAIN", system: "s", user: "u" });
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
   });
 });
 
@@ -552,7 +659,8 @@ describe("the vault on this Switchboard", () => {
     const { fetch } = net({ body: "{}" });
     const without = vaultPort(
       {
-        inHost: () => Promise.reject(new Error("Unknown subgraph: knowledgeGraph")),
+        inHost: () =>
+          Promise.reject(new Error("Unknown subgraph: knowledgeGraph")),
       },
       fetch,
     );

@@ -6,8 +6,13 @@
  */
 import { z } from "zod";
 import type { Ports } from "../ports.js";
-import { isDay } from "../time.js";
-import { problemOf, type FoundCall, type Reading } from "./found.js";
+import {
+  isCalendarDay,
+  problemOf,
+  webLink,
+  type FoundCall,
+  type Reading,
+} from "./found.js";
 
 export const EU_SEARCH_URL =
   "https://api.tech.ec.europa.eu/search-api/prod/rest/search";
@@ -52,7 +57,7 @@ const first = (values: string[] | null | undefined) =>
 
 const dayIn = (value: string) => {
   const day = value.slice(0, 10);
-  return isDay(day) ? day : null;
+  return isCalendarDay(day) ? day : null;
 };
 
 function toCall(raw: unknown, today: string): FoundCall | null {
@@ -77,11 +82,11 @@ function toCall(raw: unknown, today: string): FoundCall | null {
   return {
     externalId,
     title,
-    // A call for proposals has a page per topic. The other kind gives its own link.
+    // A call for proposals has a page per topic. The other kind gives its own link, when it is one.
     url:
       first(metadata?.type) === "1"
         ? `${TOPIC_PAGE}${encodeURIComponent(externalId.toLowerCase())}`
-        : (url ?? null),
+        : webLink(url),
     funder: "European Commission",
     programme: first(metadata?.callTitle),
     summary: summary?.trim() || null,
@@ -113,6 +118,9 @@ export async function readEuPortal(
   });
   const calls = new Map<string, FoundCall>();
   let seen = 0;
+  let total: number | null = null;
+  // A page shorter than a full one is the last, when the portal gives no total.
+  let lastWasShort = false;
   for (let page = 1; page <= MOST_PAGES; page++) {
     const answer = await ports.web.request({
       url: `${EU_SEARCH_URL}?apiKey=SEDIA&text=***&pageSize=${PAGE_SIZE}&pageNumber=${page}`,
@@ -150,7 +158,10 @@ export async function readEuPortal(
       if (call !== null) calls.set(call.externalId, call);
     }
     seen += results.length;
-    if (results.length === 0 || seen >= (parsed.data.totalResults ?? 0)) break;
+    total = parsed.data.totalResults ?? total;
+    lastWasShort = results.length < PAGE_SIZE;
+    if (results.length === 0) break;
+    if (total !== null ? seen >= total : lastWasShort) break;
   }
   // Results came back, but none could be read: the answer changed shape.
   if (seen > 0 && calls.size === 0) {
@@ -160,5 +171,16 @@ export async function readEuPortal(
       why: "None of the portal's results could be read.",
     };
   }
-  return { ok: true, calls: [...calls.values()] };
+  // An empty page before the total, or a total past the last page: a call left out isn't gone.
+  const complete = total !== null ? seen >= total : lastWasShort;
+  return complete
+    ? { ok: true, calls: [...calls.values()] }
+    : {
+        ok: true,
+        calls: [...calls.values()],
+        incomplete:
+          total === null
+            ? `The portal listed ${seen} calls, and gave more pages than are read.`
+            : `The portal listed ${seen} of the ${total} calls it counts.`,
+      };
 }

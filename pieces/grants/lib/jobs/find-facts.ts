@@ -35,7 +35,10 @@ const USEFUL_KINDS = [
   "CONTRACT",
 ];
 
-const Answer = z.object({ facts: z.array(FoundFact) });
+/** One fact in the wrong shape is dropped; the others stay. */
+const Answer = z.object({
+  facts: z.array(FoundFact.nullable().catch(null)),
+});
 
 export type FindFactsResult = {
   /** Why nothing was done, when nothing was. */
@@ -175,14 +178,22 @@ export async function findFacts(
       ...material,
     ],
     shape: Answer,
-    checkQuotes: (answer, onPage) => ({
-      facts: factsOnPage(answer.facts, onPage),
-    }),
+    checkQuotes: (answer, onPage) => {
+      const shaped = answer.facts.filter((fact) => fact !== null);
+      return {
+        // Those in the wrong shape stay as null, so they are counted.
+        facts: [
+          ...factsOnPage(shaped, onPage),
+          ...answer.facts.filter((fact) => fact === null),
+        ],
+      };
+    },
   });
   if (!asked.ok) return finish({ stopped: asked.stopped, set: 0, dropped: 0 });
 
-  const wanted = asked.answer.facts.filter((fact) =>
-    missing.some((key) => key === fact.key),
+  const wanted = asked.answer.facts.filter(
+    (fact): fact is FoundFact =>
+      fact !== null && missing.some((key) => key === fact.key),
   );
   const proposed = await proposeFacts(ports, company, wanted);
   return finish({

@@ -276,6 +276,39 @@ describe("budgetInput", () => {
     );
   });
 
+  it("takes the rate for the company's size when the call sets rates by size", () => {
+    const call = aCall({
+      amountMax: 60000,
+      fundingRatesBySize: [
+        { size: "SMALL", rate: 45 },
+        { size: "LARGE", rate: 25 },
+      ],
+    });
+    const small = budgetInput(state, call, { ...company, size: "SMALL" });
+    expect(small.call.fundingRate).toBe(45);
+    expect(checkBudget(small)).toMatchObject({
+      maxRequest: 13500,
+      ownShare: 7000,
+    });
+    expect(
+      budgetInput(state, call, { ...company, size: "MEDIUM" }).call.fundingRate,
+    ).toBeNull();
+    expect(budgetInput(state, call, company).call.fundingRate).toBeNull();
+    // The call's one rate wins over its rates by size.
+    expect(
+      budgetInput(
+        state,
+        { ...call, fundingRate: 70 },
+        { ...company, size: "LARGE" },
+      ).call.fundingRate,
+    ).toBe(70);
+    const now = "2026-10-01T09:00:00.000Z";
+    expect(
+      checkInput(state, call, [], { ...company, size: "large" }, now).call
+        .fundingRate,
+    ).toBe(25);
+  });
+
   it("still adds up while the call isn't loaded, and leaves its limits out", () => {
     const input = budgetInput(state, null, null);
     expect(input.call).toEqual({

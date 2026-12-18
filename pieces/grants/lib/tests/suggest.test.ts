@@ -406,7 +406,7 @@ describe("Suggest, step 2: readings", () => {
           name: "Page",
           url: "https://fund.example/a",
         }),
-        CALL.requestReading({ at: "2027-02-28T07:00:00.000Z" }),
+        CALL.requestReading({ at: "2027-03-01T05:30:00.000Z" }),
       )
       .reply({ calls: [] });
     const result = await suggest(w.ports);
@@ -414,7 +414,40 @@ describe("Suggest, step 2: readings", () => {
     expect(w.wrote("with-file")).toEqual(["SET_FIT", "REQUEST_READING"]);
     expect(w.call("with-file").files).toHaveLength(1);
     expect(w.call("no-page").readAskedAt).toBeNull();
-    expect(w.call("asked").readAskedAt).toBe("2027-02-28T07:00:00.000Z");
+    expect(w.call("asked").readAskedAt).toBe("2027-03-01T05:30:00.000Z");
+  });
+
+  it("asks again for a reading no run answered, before any new one, and leaves one a run is reading", async () => {
+    const YESTERDAY = "2027-02-28T07:00:00.000Z";
+    const w = listed(
+      listed(listed(team(), "lost", STORAGE), "being-read", STORAGE),
+      "fresh",
+      STORAGE,
+    );
+    const page = CALL.addCallFile({
+      id: "f1",
+      name: "Page",
+      url: "https://fund.example/a",
+    });
+    // A restart ended the run that read it, or none started.
+    w.act("lost", page, CALL.requestReading({ at: YESTERDAY }))
+      // A run that started ten minutes ago still holds it.
+      .act(
+        "being-read",
+        page,
+        CALL.requestReading({ at: YESTERDAY }),
+        CALL.startReading({
+          askedAt: YESTERDAY,
+          run: "run-1",
+          at: "2027-03-01T05:50:00.000Z",
+        }),
+      )
+      .reply({ calls: [] });
+    const result = await suggest(w.ports);
+    expect(w.call("lost").readAskedAt).toBe(NOW);
+    expect(w.call("being-read").readAskedAt).toBe(YESTERDAY);
+    expect(w.call("fresh").readAskedAt).toBe(NOW);
+    expect(result.readingsAsked).toBe(2);
   });
 });
 
@@ -868,15 +901,129 @@ describe("the words a text is compared by", () => {
 });
 
 describe("Suggest when the server fails or a call changes meanwhile", () => {
-  it("passes the error on, so the step is tried again", async () => {
+  it("reports a server error and goes on, since the step isn't run again", async () => {
     const reading = listed(team(), "storage", STORAGE).reply({ calls: [] });
-    await expect(suggest(brokenOn(reading, "REQUEST_READING"))).rejects.toThrow(
-      "The server is gone.",
-    );
+    expect(await suggest(brokenOn(reading, "REQUEST_READING"))).toMatchObject({
+      ranked: 1,
+      readingsAsked: 0,
+      failures: [{ step: "READ", id: "storage" }],
+    });
     const suggesting = withCall(team()).reply({ calls: [] });
-    await expect(suggest(brokenOn(suggesting, "SET_CALL"))).rejects.toThrow(
-      "The server is gone.",
+    expect(await suggest(brokenOn(suggesting, "SET_CALL"))).toMatchObject({
+      suggested: 0,
+      failed: 1,
+      failures: [{ step: "SUGGEST", id: "call" }],
+    });
+  });
+
+  it("finishes the application a run left without its call, and never makes a second one", async () => {
+    const w = withCall(team()).reply({ calls: [] }, { calls: [] });
+    // The application is created, then the server fails before it gets its call.
+    await suggest(brokenOn(w, "SET_CALL"));
+    expect(w.created).toHaveLength(1);
+    const [orphan] = w.created;
+    expect(w.application(orphan).callId).toBeNull();
+
+    const again = await suggest(w.ports);
+    expect(again).toMatchObject({ suggested: 1, failed: 0 });
+    expect(w.created).toEqual([orphan]);
+    expect(w.application(orphan)).toMatchObject({
+      callId: "call",
+      companyId: "company",
+      people: PEOPLE,
+    });
+    // Once it has its call, the call is taken.
+    expect((await suggest(w.ports)).suggested).toBe(0);
+    expect(w.created).toEqual([orphan]);
+  });
+
+  it("never takes over an empty application a person made", async () => {
+    const w = withCall(team()).reply({ calls: [] });
+    // A person's application is named after the call and the company.
+    await w.ports.writer.create(
+      TYPES.application,
+      COMPANY_DRIVE,
+      "Clean energy storage pilots · Northwind Storage d.o.o.",
     );
+    await suggest(w.ports);
+    expect(w.created).toHaveLength(2);
+    expect(w.application(w.created[0]).callId).toBeNull();
+    expect(w.application(w.created[1]).callId).toBe("call");
+  });
+
+  it("goes on ranking, reading and suggesting when a call goes away midway", async () => {
+    const w = withCall(listed(team(), "gone", STORAGE)).reply({ calls: [] });
+    // The call is deleted after the run listed it.
+    const ports = {
+      ...w.ports,
+      writer: {
+        ...w.ports.writer,
+        execute: (
+          id: string,
+          actions: Parameters<typeof w.ports.writer.execute>[1],
+        ) =>
+          id === "gone"
+            ? Promise.reject(new Error("Document gone not found."))
+            : w.ports.writer.execute(id, actions),
+      },
+    };
+    const result = await suggest(ports);
+    expect(result).toMatchObject({
+      ranked: 1,
+      suggested: 1,
+      failures: [{ step: "RANK", id: "gone" }],
+    });
+    expect(fitOf(w, "call")).toBeDefined();
+    // The model was asked once, and nothing makes the step run again.
+    expect(w.sent).toHaveLength(1);
+  });
+
+  it("goes on with the next company when one company's ranking fails", async () => {
+    const w = listed(team(), "storage", STORAGE);
+    withCompany(w, "other");
+    // The first ask breaks in a way the model adapter doesn't know.
+    w.reply(new Error("socket hang up"), { calls: [] });
+    const result = await suggest(w.ports);
+    expect(result).toMatchObject({
+      ranked: 1,
+      failures: [{ step: "RANK", id: "company" }],
+    });
+    expect(fitOf(w, "storage", "other")).toBeDefined();
+    expect(fitOf(w, "storage")).toBeUndefined();
+  });
+
+  it("goes on with the other drives when one can't be read", async () => {
+    const w = withCall(team())
+      .drive("drive-south", { slug: "power-grants" })
+      .put(
+        TYPES.settings,
+        "settings-south",
+        "drive-south",
+        SETTINGS.setPerson({
+          id: "person-alice",
+          name: "Alice Example",
+          address: PEOPLE[0].address,
+          mayDecide: true,
+        }),
+        asAlice(SETTINGS.setSuggesting({ on: true })),
+      )
+      .reply({ calls: [] });
+    type Query = Parameters<typeof w.ports.documents.find>[0];
+    const ports = {
+      ...w.ports,
+      documents: {
+        ...w.ports.documents,
+        find: (query: Query) =>
+          query.driveId === "drive-south" && query.type !== TYPES.settings
+            ? Promise.reject(new Error("The drive can't be read."))
+            : w.ports.documents.find(query),
+      },
+    };
+    const result = await suggest(ports);
+    expect(result).toMatchObject({
+      suggested: 1,
+      failures: [{ step: "DRIVE", id: "drive-south" }],
+    });
   });
 
   it("goes on when a call refuses a reading", async () => {

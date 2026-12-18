@@ -10,7 +10,11 @@
  * the same call first, then the same programme, then the nearest in words.
  *
  * A source that fails changes nothing. A list of past awards is replaced
- * only by another list, never by nothing.
+ * only by another list, never by nothing, and not while one of the drive's
+ * lists of winners failed, since a list from the others would be thinner.
+ * A server error stops only the drive, source, application or call it
+ * touches; the rest goes on, and the result names what failed (ADR 0035).
+ * Everything the job writes is the same when it runs again.
  */
 import { GrantApplication } from "../../../../document-models/grant-application/index.js";
 import { GrantCall } from "../../../../document-models/grant-call/index.js";
@@ -52,6 +56,12 @@ export type ResultsResult = {
   callsUpdated: number;
   /** Calls not reached before time ran out. */
   callsLeft: number;
+  /**
+   * What the server failed on: a drive that couldn't be read, or a source,
+   * application or call that couldn't be written. Each is tried again the
+   * next run. Left out when nothing failed.
+   */
+  failed?: string[];
 };
 
 /** The stages in which an application waits for the funder's decision. */
@@ -192,42 +202,51 @@ type Read = {
   participants: Participant[];
 };
 
-/** Reads one list of winners and records the check on the source. */
+/**
+ * Reads one list of winners and records the check on the source. What was
+ * read is used even when the check can't be recorded.
+ */
 async function readSource(
   ports: ResultsPorts,
   source: Doc<SourceState>,
   topics: ReadonlySet<string>,
+  failed: string[],
 ): Promise<{ read: Read | null; problem?: Problem }> {
-  const record = (count: number, problem?: Problem) =>
-    write(ports, {
-      do: "RUN",
-      on: source,
-      actions: [
-        GrantSource.actions.recordCheck({
-          at: ports.clock.now(),
-          count,
-          problem,
-        }),
-      ],
-    });
-  const failed = async (problem: Problem) => {
+  const record = async (count: number, problem?: Problem) => {
+    try {
+      await write(ports, {
+        do: "RUN",
+        on: source,
+        actions: [
+          GrantSource.actions.recordCheck({
+            at: ports.clock.now(),
+            count,
+            problem,
+          }),
+        ],
+      });
+    } catch {
+      failed.push(source.id);
+    }
+  };
+  const fails = async (problem: Problem) => {
     await record(0, problem);
     return { read: null, problem };
   };
   // Only CORDIS has a reader. Another list of winners is reported, not guessed at.
   if (source.state.reader !== "CORDIS" || source.state.url == null) {
-    return failed("UNREADABLE");
+    return fails("UNREADABLE");
   }
   let file: { status: number; bytes: Uint8Array };
   try {
     file = await ports.web.file(source.state.url);
   } catch {
-    return failed("UNREACHABLE");
+    return fails("UNREACHABLE");
   }
   const refused = problemOf(file.status);
-  if (refused !== null) return failed(refused);
+  if (refused !== null) return fails(refused);
   const winners = readCordis(file.bytes, topics);
-  if (!winners.ok) return failed(winners.problem);
+  if (!winners.ok) return fails(winners.problem);
   await record(winners.projects.length);
   return { read: winners };
 }
@@ -247,10 +266,15 @@ export async function results(ports: ResultsPorts): Promise<ResultsResult> {
   const drives = await grantsDrives(ports);
   if (drives.length === 0) return { ...result, skipped: "NO_CALLS_DRIVE" };
   const startedAt = Date.parse(ports.clock.now());
+  const failed: string[] = [];
   for (const drive of drives) {
-    await resultsIn(ports, drive.id, result, startedAt);
+    try {
+      await resultsIn(ports, drive.id, result, startedAt, failed);
+    } catch {
+      failed.push(drive.id);
+    }
   }
-  return result;
+  return failed.length === 0 ? result : { ...result, failed };
 }
 
 /** Results for one grants drive. It adds what it did to `result`. */
@@ -259,6 +283,7 @@ async function resultsIn(
   driveId: string,
   result: ResultsResult,
   startedAt: number,
+  failed: string[],
 ): Promise<void> {
   const calls = await all(ports, TYPES.call, driveId);
   const callById = new Map(calls.map((call) => [call.id, call]));
@@ -296,14 +321,32 @@ async function resultsIn(
       source.state.gives === "WINNERS" &&
       source.state.reader != null,
   );
+  // True when a list this job can read failed today, so the past awards would be thinner.
+  let thin = false;
   for (const source of sources) {
-    const { read: found, problem } = await readSource(ports, source, topics);
+    const readable = source.state.reader === "CORDIS" && !!source.state.url;
+    let found: Read | null = null;
+    let problem: Problem | undefined;
+    try {
+      ({ read: found, problem } = await readSource(
+        ports,
+        source,
+        topics,
+        failed,
+      ));
+    } catch {
+      failed.push(source.id);
+      problem = "UNREADABLE";
+    }
     result.sources.push({
       id: source.id,
       winners: found?.projects.length ?? 0,
       ...(problem === undefined ? {} : { problem }),
     });
-    if (found === null) continue;
+    if (found === null) {
+      if (readable) thin = true;
+      continue;
+    }
     projects.push(...found.projects);
     participants.push(...found.participants);
   }
@@ -335,10 +378,11 @@ async function resultsIn(
       });
       result.proposed.push(application.id);
     } catch (error) {
-      // A person recorded the result, or rejected a proposal, a moment ago.
-      if (!(error instanceof WriteRejected)) throw error;
+      // A rejection means a person recorded the result, or rejected a proposal, a moment ago.
+      if (!(error instanceof WriteRejected)) failed.push(application.id);
     }
   }
+  if (thin) return;
 
   const open = calls.filter(
     (call) =>
@@ -357,11 +401,15 @@ async function resultsIn(
     if (JSON.stringify(closest) === JSON.stringify(call.state.pastAwards)) {
       continue;
     }
-    await write(ports, {
-      do: "RUN",
-      on: call,
-      actions: [GrantCall.actions.setPastAwards({ pastAwards: closest })],
-    });
-    result.callsUpdated++;
+    try {
+      await write(ports, {
+        do: "RUN",
+        on: call,
+        actions: [GrantCall.actions.setPastAwards({ pastAwards: closest })],
+      });
+      result.callsUpdated++;
+    } catch {
+      failed.push(call.id);
+    }
   }
 }

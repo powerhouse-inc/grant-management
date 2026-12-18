@@ -5,12 +5,17 @@
  * the detail themselves.
  */
 import { strings } from "../../ui/strings.js";
+import { settledDetailOf } from "./corrections.js";
 import { fill, money, plainAmount, plainNumber } from "./text.js";
 import type { CallQuote, CallState } from "./types.js";
 
 const text = strings.call;
 
-/** The details a reading proves with a quote, so two files can disagree on them. */
+/**
+ * The details a reading proves with a quote, so two files can disagree on
+ * them. A rate for one company size is a detail of its own, such as
+ * fundingRatesBySize.SMALL (ADR 0031).
+ */
 export type ConflictField = keyof typeof text.conflictDetails;
 
 const isConflictField = (field: string): field is ConflictField =>
@@ -42,6 +47,10 @@ function valueText(
   if (field === "fundingRate") {
     return fill(text.conflictRate, { rate: plainNumber(value) });
   }
+  // A rate by size is the most the funder pays.
+  if (field.startsWith("fundingRatesBySize")) {
+    return fill(text.conflictRateUpTo, { rate: plainNumber(value) });
+  }
   if (field === "threshold") {
     return fill(text.conflictPoints, { points: plainNumber(value) });
   }
@@ -61,7 +70,12 @@ export function detailConflicts(
   call: Pick<CallState, "conflicts" | "files" | "setByPerson" | "currency">,
 ): ConflictLine[] {
   return (call.conflicts ?? []).flatMap(({ field, kept, others }) => {
-    if (!isConflictField(field) || call.setByPerson.includes(field)) return [];
+    if (
+      !isConflictField(field) ||
+      call.setByPerson.includes(settledDetailOf(field))
+    ) {
+      return [];
+    }
     const source = (given: {
       value: number;
       source: CallQuote;

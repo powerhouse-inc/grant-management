@@ -291,6 +291,52 @@ describe("How an application moves", () => {
       expect(document.state.global.closedOn).toBeNull();
     }
   });
+
+  it("ends every open request when the application closes, so none is reported late for ever", () => {
+    const asked = (from: Doc, packageId = "pkg-review") =>
+      run(
+        from,
+        alice(actions.setAiRule({ rule: "ALLOWED" })),
+        bob(actions.requestRefresh({ at: at(5) })),
+        bob(actions.requestReview({ packageId, at: at(5) })),
+      );
+    const waiting = (from: Doc) =>
+      run(
+        asked(from),
+        bob(actions.setBrief(brief)),
+        bob(actions.confirmBrief()),
+        bob(actions.requestDraft({ at: at(5) })),
+      );
+    const requests = (document: Doc) => {
+      const { refreshAskedAt, draftAskedAt, reviewAskedAt } =
+        document.state.global;
+      return [refreshAskedAt, draftAskedAt, reviewAskedAt];
+    };
+    expect(requests(waiting(preparing()))).toEqual([at(5), at(5), at(5)]);
+    const closed = [
+      run(
+        waiting(preparing()),
+        alice(actions.decide({ go: false, reason: "Not now.", at: at(6) })),
+      ),
+      run(waiting(preparing()), job(actions.markMissed({ at: at(21) }))),
+      run(waiting(preparing()), alice(actions.withdraw({ at: at(6) }))),
+      run(
+        asked(submitted(), "pkg-submit"),
+        alice(
+          actions.recordResult({ funded: true, decidedOn: at(30), points: [] }),
+        ),
+      ),
+    ];
+    for (const document of closed) {
+      expect(requests(document)).toEqual([null, null, null]);
+    }
+    // A go keeps them: the application stays open.
+    const go = run(
+      asked(considering()),
+      alice(actions.decide({ go: true, reason: "A good fit.", at: at(6) })),
+    );
+    expect(requests(go)).toEqual([at(5), null, at(5)]);
+  });
 });
 
 /** Operations only a listed person does. A decider is a listed person. */
@@ -714,13 +760,21 @@ describe("A ban on AI can't be bypassed", () => {
 
     const banned = run(before, job(actions.setAiRule({ rule: "BANNED" })));
     const state = banned.state.global;
-    expect(modelMarks(banned)).toBe(0);
+    // A model's statement a person edited holds the person's words now. It
+    // stays, still marked as the model's, so the coded check blocks the
+    // final package while the funder bans AI.
+    expect(modelMarks(banned)).toBe(2);
     expect(
-      rowOf(banned, "row-r1").statements.map((each) => each.id),
-    ).toStrictEqual(["s-3"]);
-    expect(rowOf(banned, "row-r1").state).toBe("OPEN");
+      rowOf(banned, "row-r1").statements.map((each) => [each.id, each.madeBy]),
+    ).toStrictEqual([
+      ["s-1", "MODEL"],
+      ["s-2", "MODEL"],
+      ["s-3", "PERSON"],
+    ]);
+    expect(rowOf(banned, "row-r1").state).toBe("CONFIRMED");
     expect(rowOf(banned, "row-r1").evidenceIds).toStrictEqual(["evidence-1"]);
     expect(rowOf(banned, "row-r2").state).toBe("OPEN");
+    expect(rowOf(banned, "row-r2").question).toBeNull();
     expect(state.judgements.map((each) => each.madeBy)).toStrictEqual([
       "CODE",
       "PERSON",
@@ -729,6 +783,21 @@ describe("A ban on AI can't be bypassed", () => {
     expect(state.notReviewed).toStrictEqual([]);
     expect(state.checkedAt).toBeNull();
     expect(state.aiUses).toHaveLength(1);
+  });
+
+  it("removes a model's statement nobody edited, from a confirmed row too, and reopens the row", () => {
+    const confirmed = run(
+      drafting(),
+      draft,
+      bob(actions.confirmRow({ rowId: "row-r1" })),
+    );
+    const banned = run(confirmed, actions.setAiRule({ rule: "BANNED" }));
+    expect(rowOf(banned, "row-r1")).toMatchObject({
+      state: "OPEN",
+      statements: [],
+      evidenceIds: ["evidence-1"],
+    });
+    expect(modelMarks(banned)).toBe(0);
   });
 
   it("leaves a skipped row skipped, and the checks alone when no row held a model's text", () => {

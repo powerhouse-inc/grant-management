@@ -51,6 +51,8 @@ export const JOB_OPERATIONS: Readonly<Record<DocumentType, readonly string[]>> =
     [TYPES.settings]: [
       "RECORD_SPENDING",
       "RECORD_ERASURE_NEEDED",
+      "FINISH_ERASURE_ASK",
+      "RECORD_REMINDER",
       "REPORT_MODEL_PROBLEM",
       "CLEAR_MODEL_PROBLEM",
     ],

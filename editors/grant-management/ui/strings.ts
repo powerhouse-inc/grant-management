@@ -18,6 +18,7 @@ export const strings = {
       SETUP: "Workflows need setup",
       LIMITED: "Workflows need attention",
       STOPPED: "Workflows stopped",
+      OUTDATED: "Workflows outdated",
     },
     title: "Grant workflows",
     checking: "Checking how the grant workflows stand…",
@@ -37,6 +38,35 @@ export const strings = {
     openStudio: "Open {name}",
     noStudio:
       "This server has no Workflow Studio drive yet. An admin sets the workflows up as SETUP.md describes.",
+    runtimeOff:
+      "This server runs no workflows: they are switched off here, or another server runs them. No job starts until an admin switches them on.",
+    serverSaid: "The server said: {detail}",
+    jobProblems: {
+      TRIGGER_FAILED: {
+        title: "Schedule stopped",
+        text: "{workflows} no longer starts on its own.",
+      },
+      ACCESS_DENIED: {
+        title: "No access",
+        text: "The publisher of {workflows} may no longer read or change the grants documents, so its jobs can't run.",
+      },
+      CONNECTION_MISSING: {
+        title: "Connection deleted",
+        text: "Uses a connection that was deleted: {workflows}. Pick a connection for the steps in Workflow Studio and publish, or run the seed again.",
+      },
+      RUNS_FAILING: {
+        title: "Runs failing",
+        text: "The latest runs of {workflows} all failed.",
+      },
+      DUPLICATE: {
+        title: "Jobs run twice",
+        text: "{workflows} are both switched on and both run {detail}. Switch one off.",
+      },
+      PLAN_OUTDATED: {
+        title: "Outdated",
+        text: "Built from an older plan of this app: {workflows}. The next seed run rebuilds and publishes them.",
+      },
+    },
   },
   shell: {
     connectLabel: "Connect",
@@ -44,6 +74,8 @@ export const strings = {
     sidebarLabel: "Grant Management sidebar",
     pagesLabel: "Grant Management pages",
     openMenu: "Open menu",
+    closeMenu: "Close menu",
+    menuLabel: "Grant Management menu",
     collapseSidebar: "Collapse sidebar",
     expandSidebar: "Expand sidebar",
     fullView: "Full view",
@@ -297,6 +329,8 @@ export const strings = {
       DuplicateNumber:
         "Two items would share a number. Give each item its own number.",
       MissingWords: "Every item must quote the call's exact words.",
+      InvalidRate: "Enter each funding rate as a number from 0 to 100.",
+      DuplicateSize: "Give each company size one funding rate.",
       TooMany:
         "The call holds too many past awards. Keep the most relevant ones.",
       WrongValueType:
@@ -808,13 +842,25 @@ export const strings = {
         "The reading wasn't allowed to send the call's files to a model. Check what is kept from models in Settings, or enter the items by hand.",
       KEPT_TEXT:
         "A file of the call quotes something kept from models, so nothing was sent. Enter the items by hand.",
+      MODEL_FAILED:
+        "The AI service didn't answer after three tries, or refused the request. Nothing was changed. Ask for a new reading in a few minutes.",
+      SPENDING_LIMIT:
+        "This month's AI spending limit was reached. Ask for a new reading once the limit allows, or raise it in Settings.",
+      MODEL_REFUSED:
+        "The AI service refused the key, the credit or the model name. An admin checks the Grants connection in Settings, then asks for a new reading.",
+      JOB_FAILED:
+        "The reading stopped on an error on the server. Ask for a new reading. If it stops again, an admin checks the runs of the reading workflow.",
     },
+    /** A new reading failed, and the one before it still holds. */
+    readingAttemptFailed:
+      "The last attempt to read the call again didn't finish. The reading below is the one before it, and it still holds.",
     readingProblemOther:
       "The reading stopped without items. Ask for a new reading, or enter the conditions, items and criteria by hand.",
     leftOutTitle: "Not all of the call was read",
     leftOutBody:
       "The AI didn't read these files, or read only their first pages. Read each one yourself, add any condition, requirement or criterion it holds, then mark it checked.",
     leftOutNone: "Not read",
+    leftOutNoText: "Not read: the file has no text the AI can read",
     leftOutPartOne: "Only the first page was read",
     leftOutPart: "Only the first {pages} pages were read",
     leftOutChecked: "Checked by {by}, {day}",
@@ -825,7 +871,8 @@ export const strings = {
     leftOutMarked: "Marked as checked by you.",
     leftOutUnmark: "Take back",
     leftOutUnmarkFor: "Take back the check on {name}",
-    leftOutUnmarked: "The check is taken back. The file counts as not read again.",
+    leftOutUnmarked:
+      "The check is taken back. The file counts as not read again.",
     leftOutAdd: "Add a condition, requirement or criterion",
     leftOutAllChecked:
       "Every file the AI didn't read in full was checked by a person.",
@@ -853,6 +900,32 @@ export const strings = {
     ownShareCapped: "The grant is held at the call's largest grant.",
     ownShareNothing: "Nothing",
     ownShareFullyFunded: "The funder pays the whole cost.",
+    // Funding rates by company size (ADR 0031): maximum rates, so "up to".
+    ownShareSizeUnknown:
+      "The call's funding rate depends on company size, and the size of {company} isn't set. Set it on the Company screen to work out our own share.",
+    ownShareNoCompanyBySize:
+      "The call's funding rate depends on company size. Choose the company that applies, under step 2, to work out our own share.",
+    ownShareNoRateForSize:
+      "The call sets no funding rate for {size} companies, so our own share can't be worked out.",
+    ownShareNeedsLargest:
+      "Our own share can't be worked out until the call's largest grant is known, or the brief gives the project's cost.",
+    ownShareFromBriefBySize:
+      "As a {size} company, the funder pays up to {rate}% of the project's cost in the brief. We pay at least the other {own}%.",
+    ownShareFromLargestBySize:
+      "For the largest grant, as a {size} company: the funder pays up to {rate}% of the cost and we pay at least the other {own}%.",
+    ownShareFullyFundedBySize:
+      "As a {size} company, the funder may pay up to the whole cost.",
+    ratesBySizeHeading: "Funding rate by company size",
+    rateUpTo: "up to {rate}%",
+    rateOurSize: "Our size",
+    setCompanySize: "Set the company's size",
+    /** A company size inside a sentence, such as "as a small company". */
+    sizeInSentence: {
+      MICRO: "micro",
+      SMALL: "small",
+      MEDIUM: "medium-sized",
+      LARGE: "large",
+    },
     noCurrencyNamed: "The call names no currency.",
     grantRange: "A grant is between {min} and {max}.",
     noCurrency: "{amount} (currency not given)",
@@ -868,11 +941,13 @@ export const strings = {
     conflictsTitle: "The call's files disagree",
     conflictsBody:
       "The AI kept the value it found first. Compare the quotes, then correct the detail, or save it as it is. The notice goes once a person has set it.",
-    conflictLine: "Files disagree on {detail}: we kept {value} from {source}; {others}.",
+    conflictLine:
+      "Files disagree on {detail}: we kept {value} from {source}; {others}.",
     conflictOther: "{source} says {value}",
     conflictSource: "{file}, p. {page}",
     conflictKept: "Kept",
     conflictRate: "{rate}%",
+    conflictRateUpTo: "up to {rate}%",
     conflictPoints: "{points} points",
     conflictCorrect: "Correct {detail}",
     conflictDetails: {
@@ -880,6 +955,12 @@ export const strings = {
       amountMax: "the largest grant",
       fundingRate: "the funding rate",
       threshold: "the points needed to pass",
+      fundingRatesBySize: "the funding rates by company size",
+      "fundingRatesBySize.MICRO": "the funding rate for micro companies",
+      "fundingRatesBySize.SMALL": "the funding rate for small companies",
+      "fundingRatesBySize.MEDIUM":
+        "the funding rate for medium-sized companies",
+      "fundingRatesBySize.LARGE": "the funding rate for large companies",
     },
     conflictDialogNote:
       "The call's files disagree on {detail}. Save it as you see it here, changed or not, and it counts as set by you.",
@@ -920,6 +1001,12 @@ export const strings = {
     fieldCurrency: "Currency",
     fieldFundingRate: "Funding rate, in % of the cost",
     fieldThreshold: "Points needed in all",
+    fieldRatesBySize: "Funding rate by company size, the most in % of the cost",
+    fieldRatesBySizeNote:
+      "Fill these in when the rate depends on company size, and leave the one funding rate empty. Leave a size empty when the call sets no rate for it.",
+    fieldRatesQuote: "The funder's words for a new or changed rate",
+    formRatesQuoteNeeded:
+      "Choose the file and enter the funder's exact words for the rates by size, so each new or changed rate has its source.",
     formLinkNeeded: "Enter a full link that starts with http:// or https://.",
     formCurrencyNeeded: "Enter the currency as three letters, such as EUR.",
     formAmountNeeded: "Enter an amount as a number that is zero or more.",
@@ -1776,6 +1863,10 @@ export const strings = {
     budgetMaxRequest: "Most we can request",
     budgetRate: "({rate}% of eligible costs)",
     budgetNoRate: "The call gives no funding rate",
+    budgetRateUpTo: "(up to {rate}% of eligible costs, for a {size} company)",
+    budgetRateSizeUnknown:
+      "The call's rate depends on company size. Set the company's size on the Company screen.",
+    budgetNoRateForSize: "The call sets no funding rate for {size} companies",
     budgetLimits: "The call's limits",
     budgetNoLimits: "The call gives none",
     budgetMin: "at least {amount}",
@@ -2268,6 +2359,9 @@ export const strings = {
       SPENDING_LIMIT: "this month's AI spending limit is reached.",
       SAME_MODEL: "no other AI model was free to do it.",
       BAD_ANSWER: "the AI model's answer couldn't be used.",
+      MODEL_REFUSED:
+        "the AI service refused the key, the credit or the model name. An admin checks the Grants connection.",
+      MODEL_FAILED: "the AI service didn't answer. Try again in a few minutes.",
     },
     factsStopUnknown: "it ended early.",
     looseEvidenceHeading: "Files not tied to a company",

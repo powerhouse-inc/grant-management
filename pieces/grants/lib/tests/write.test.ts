@@ -150,6 +150,8 @@ const WHO: Record<DocumentType, Record<string, string>> = {
     REPORT_MODEL_PROBLEM: "J",
     CLEAR_MODEL_PROBLEM: "J",
     RECORD_ERASURE_NEEDED: "J",
+    FINISH_ERASURE_ASK: "J",
+    RECORD_REMINDER: "J",
     CONFIRM_ERASURE: "D",
   },
 };

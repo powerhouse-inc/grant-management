@@ -20,6 +20,12 @@ import {
   world,
 } from "./world.js";
 
+/** A ban the funder's own words prove, as a reading writes it. */
+const PROVEN_BAN = CALL.setCallAiRule({
+  rule: "BANNED",
+  source: { fileId: "f1", page: 1, words: "Applicants must be registered" },
+});
+
 const judgementOf = (w: ReturnType<typeof scene>, conditionId: string) =>
   w
     .application("application")
@@ -170,18 +176,40 @@ describe("Refresh application", () => {
     });
   });
 
-  it("leaves a closed application alone, but still closes the request", async () => {
-    const w = scene({ callRule: "ALLOWED" });
-    w.act(
+  it("leaves a request made while it runs open, for the next run", async () => {
+    const w = scene({ callRule: "DISCLOSE" });
+    const later = "2027-03-01T06:05:00.000Z";
+    w.act("application", asAlice(APPLICATION.requestRefresh({ at: NOW })));
+    w.reply(() => {
+      // While the model judges, the person adds a fact and asks again.
+      w.act("application", asAlice(APPLICATION.requestRefresh({ at: later })));
+      return JSON.stringify({
+        judgements: [
+          { condition: "c1", outcome: "NOT_KNOWN", why: "No letter." },
+        ],
+      });
+    });
+    await refreshApplication(w.ports, "application");
+    expect(w.application("application").refreshAskedAt).toBe(later);
+    // The queued run finds the condition asked about on the same material.
+    await refreshApplication(w.ports, "application");
+    expect(w.application("application").refreshAskedAt).toBeNull();
+  });
+
+  it("leaves a closed application alone, whose request closed with it", async () => {
+    // A no-go ends the request itself, so the refresh has nothing to close.
+    const noGo = scene({ callRule: "ALLOWED" });
+    noGo.act(
       "application",
       asAlice(APPLICATION.requestRefresh({ at: NOW })),
       asAlice(APPLICATION.decide({ go: false, reason: "Too small.", at: NOW })),
     );
-    expect(await refreshApplication(w.ports, "application")).toMatchObject({
+    expect(noGo.application("application").refreshAskedAt).toBeNull();
+    expect(await refreshApplication(noGo.ports, "application")).toMatchObject({
       skipped: "CLOSED",
     });
-    expect(w.wrote("application")).toEqual(["FINISH_REFRESH"]);
-    expect(w.sent).toEqual([]);
+    expect(noGo.written).toEqual([]);
+    expect(noGo.sent).toEqual([]);
   });
 });
 
@@ -205,7 +233,7 @@ describe("Refresh application and the funder's ban", () => {
         ],
         evidenceIds: [],
       }),
-    ).act("call", CALL.setCallAiRule({ rule: "BANNED" }));
+    ).act("call", PROVEN_BAN);
 
     const result = await refreshApplication(w.ports, "application");
     expect(result).toMatchObject({ banned: true, judgedByModel: 0 });
@@ -217,6 +245,7 @@ describe("Refresh application and the funder's ban", () => {
 
   it("looks at the ban on every refresh, so a decider's later 'allowed' doesn't last", async () => {
     const w = scene({ stage: "PREPARING", callRule: "BANNED" });
+    w.act("call", PROVEN_BAN);
     await refreshApplication(w.ports, "application");
     expect(w.application("application").aiRule).toBe("BANNED");
 
@@ -231,6 +260,76 @@ describe("Refresh application and the funder's ban", () => {
     await refreshApplication(w.ports, "application");
     expect(w.application("application").aiRule).toBe("BANNED");
     expect(w.sent).toEqual([]);
+  });
+
+  it("copies no ban that no words prove, and keeps what a person confirmed", async () => {
+    const w = scene({
+      stage: "PREPARING",
+      applicationRule: "ALLOWED",
+      callRule: "ALLOWED",
+    });
+    w.act(
+      "application",
+      APPLICATION.draftRow({
+        rowId: ROWS.A,
+        statements: [
+          {
+            id: "s1",
+            text: "We install a 2 MWh battery.",
+            sources: [{ kind: "PERSON", seenAt: NOW }],
+          },
+        ],
+        evidenceIds: [],
+      }),
+      asAlice(
+        APPLICATION.writeRow({
+          rowId: ROWS.A,
+          statements: [
+            {
+              id: "s1",
+              text: "We install a 2 MWh battery at Kranj.",
+              sources: [{ kind: "PERSON", seenAt: NOW }],
+            },
+          ],
+          evidenceIds: [],
+        }),
+      ),
+      asAlice(APPLICATION.confirmRow({ rowId: ROWS.A })),
+    );
+    // A reading that says banned without a quote on any page: a model's guess.
+    w.act("call", CALL.setCallAiRule({ rule: "BANNED" }));
+    const result = await refreshApplication(w.ports, "application");
+    expect(result).toMatchObject({ banned: false, judgedByModel: 0 });
+    expect(w.application("application").aiRule).toBe("ALLOWED");
+    expect(w.wrote("application")).not.toContain("SET_AI_RULE");
+    expect(rowOf(w, ROWS.A)).toMatchObject({
+      state: "CONFIRMED",
+      statements: [{ id: "s1", text: "We install a 2 MWh battery at Kranj." }],
+    });
+    // No model is asked, and the checks block the final package while AI text is left.
+    expect(w.sent).toEqual([]);
+    expect(
+      w
+        .application("application")
+        .findings.filter((each) => each.check === "ai.banned-text"),
+    ).toMatchObject([{ blocks: true, rowId: ROWS.A }]);
+
+    // A ban the funder's words prove is copied; the person's edited words stay.
+    w.act("call", PROVEN_BAN);
+    expect(await refreshApplication(w.ports, "application")).toMatchObject({
+      banned: true,
+    });
+    expect(w.application("application").aiRule).toBe("BANNED");
+    expect(rowOf(w, ROWS.A).statements).toMatchObject([{ id: "s1" }]);
+  });
+
+  it("copies a ban a person set on the call", async () => {
+    const w = scene({ stage: "PREPARING", applicationRule: "ALLOWED" });
+    w.act("call", CALL.correctDetails({ aiRule: { rule: "BANNED" } }));
+    expect(await refreshApplication(w.ports, "application")).toMatchObject({
+      banned: true,
+    });
+    expect(w.application("application").aiRule).toBe("BANNED");
   });
 
   it("proposes no model judgement while the call's rule isn't known", async () => {
@@ -311,34 +410,38 @@ describe("Refresh application, where a model may judge", () => {
     expect(w.wrote("settings")).toEqual(["RECORD_SPENDING"]);
   });
 
-  it("asks the model again about a condition it could only call not known", async () => {
-    const w = scene({ callRule: "DISCLOSE" })
-      .file("letter", { ...OPEN, kind: "LETTER" }, [SUPPORT])
-      .reply(
-        {
-          judgements: [
-            { condition: "c1", outcome: "NOT_KNOWN", why: "No letter yet." },
-          ],
-        },
-        {
-          judgements: [
-            {
-              condition: "c1",
-              outcome: "MET",
-              why: "Proven.",
-              from: "evidence:letter",
-              page: 1,
-              words: "supports the pilot",
-            },
-          ],
-        },
-      );
+  it("asks the model again about a condition it could only call not known, once something changed", async () => {
+    const w = scene({ callRule: "DISCLOSE" }).reply(
+      {
+        judgements: [
+          { condition: "c1", outcome: "NOT_KNOWN", why: "No letter yet." },
+        ],
+      },
+      {
+        judgements: [
+          {
+            condition: "c1",
+            outcome: "MET",
+            why: "Proven.",
+            from: "evidence:letter",
+            page: 1,
+            words: "supports the pilot",
+          },
+        ],
+      },
+    );
     await refreshApplication(w.ports, "application");
     expect(judgementOf(w, "c3")).toMatchObject({
       outcome: "NOT_KNOWN",
       madeBy: "MODEL",
     });
-    // A later refresh, after something changed, settles it.
+    // Nothing changed: the same call and the same material, so no model is asked.
+    const again = await refreshApplication(w.ports, "application");
+    expect(again).toMatchObject({ judgedByModel: 0 });
+    expect(again).not.toHaveProperty("stopped");
+    expect(w.sent).toHaveLength(1);
+    // A later refresh, after a file came, settles it.
+    w.file("letter", { ...OPEN, kind: "LETTER" }, [SUPPORT]);
     await refreshApplication(w.ports, "application");
     expect(w.sent).toHaveLength(2);
     expect(w.sent[1].user).toContain("c1: [3] Applicants show a letter");

@@ -24,12 +24,48 @@ export type FoundCall = {
 export type Problem = NonNullable<SourceState["problem"]>;
 
 export type Reading =
-  | { ok: true; calls: FoundCall[]; fingerprint?: string }
+  | {
+      ok: true;
+      calls: FoundCall[];
+      fingerprint?: string;
+      /**
+       * The ids of the calls the source still shows, listed or not, such as
+       * every link on a page. A call held from it is never closed while it
+       * is shown here.
+       */
+      shown?: string[];
+      /** Why the list is known to stop short, such as a portal that ends before its total. Nothing is closed then. */
+      incomplete?: string;
+    }
   /** The page is the one we last read, so nothing changed and no model was asked. */
   | { ok: true; unchanged: true; fingerprint: string }
   | { ok: false; problem: Problem; why: string }
   /** The model wasn't asked, so the source was not checked. */
   | { ok: false; stopped: string; why: string };
+
+/**
+ * A link a call can keep: an absolute http or https address, in the form
+ * the model's URL check takes. Null for anything else, such as a path
+ * without its site, so one odd link never stops a call from being written.
+ */
+export function webLink(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a day of the form YYYY-MM-DD is on the calendar: no 30 February. */
+export function isCalendarDay(day: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const at = new Date(`${day}T00:00:00.000Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === day;
+}
 
 /** What an HTTP status means for a source, or null when it is fine. */
 export function problemOf(status: number): Problem | null {

@@ -21,10 +21,16 @@ import { GrantsFiles } from "../../processors/grants-files/processor.js";
 import { GrantsIndex } from "../../processors/grants-index/processor.js";
 import {
   connectionNeeds,
+  documentProblems,
   type FoundConnection,
   type FoundWorkflow,
+  grantWorkflowsOn,
+  type JobsProblem,
+  JOBS_PROBLEM_KINDS,
   missingWorkflows,
   outdatedWorkflows,
+  type RuntimeAnswer,
+  runtimeProblems,
   WORKFLOWS,
 } from "../../pieces/grants/lib/workflows.js";
 import type { GrantsHost, HostDocument, JobsSummary } from "./host.js";
@@ -47,17 +53,136 @@ const PACKAGE_NAME = "@powerhousedao/grant-management";
 type OutdatedJobs = { version: string; names: string[]; pinned: string[] };
 type JobsLook = {
   known: boolean;
+  /** The workflow documents, with their ids, for the runtime's look. */
+  found: FoundWorkflow[];
   missing: string[];
   outdated: OutdatedJobs | null;
   studios: JobsSummary["studios"];
   needs: JobsSummary["needs"];
+  problems: JobsProblem[];
 };
 const STUDIO_EDITOR = "workflow-studio";
+/** The name the workflow runtime's subgraph registers under. */
+const RUNTIME_SUBGRAPH = "workflow-runtime";
+/** How many of each workflow's latest runs tell whether its runs keep failing. */
+const RECENT_RUNS = 3;
 
 const jobsSeen = new WeakMap<
   Subgraph,
   { at: number; look: Promise<JobsLook> }
 >();
+
+type RuntimeLook = {
+  runtime: JobsSummary["runtime"];
+  problems: JobsProblem[];
+};
+
+/** The runtime's answers, per caller: it shows each caller only what they may read. */
+const runtimeSeen = new WeakMap<
+  Subgraph,
+  Map<string, { at: number; look: Promise<RuntimeLook> }>
+>();
+
+/** The part of the GraphQL manager the runtime's look uses; older servers lack it. */
+type RuntimeReach = {
+  hasSubgraphHandler?: (name: string) => boolean;
+  getSubgraphByName?: (name: string) => unknown;
+  executeSubgraph?: (
+    name: string,
+    request: {
+      query: string;
+      variables?: Record<string, unknown>;
+      user?: Context["user"];
+    },
+  ) => Promise<{
+    data?: Record<string, unknown> | null;
+    errors?: { message: string }[];
+  }>;
+};
+
+/**
+ * One query for every switched-on grant workflow: the triggers' states,
+ * and for each workflow why its publish got no access and its latest runs.
+ */
+function runtimeQuery(ids: string[]): {
+  query: string;
+  variables: Record<string, string>;
+} {
+  const args = ids.map((_, index) => `$w${index}: String!`).join(", ");
+  const fields = ids
+    .map(
+      (_, index) =>
+        `d${index}: reactorAccessDenial(workflowId: $w${index}) r${index}: runs(workflowId: $w${index}, limit: ${RECENT_RUNS}, excludeTriggerKinds: ["test"]) { status error }`,
+    )
+    .join(" ");
+  return {
+    query: `query GrantsJobsRuntime(${args}) { workflowRuntime { triggerStates { workflowId status lastError } ${fields} } }`,
+    variables: Object.fromEntries(ids.map((id, index) => [`w${index}`, id])),
+  };
+}
+
+/**
+ * How the workflow runtime stands, as the caller may see it. Whether it runs
+ * at all needs no rights. Its triggers, access and runs are read as the
+ * caller, in one query; a caller who may not read the workflows learns
+ * nothing more, and nothing is guessed from it.
+ */
+async function lookAtRuntime(
+  subgraph: Subgraph,
+  user: Context["user"],
+  found: FoundWorkflow[],
+): Promise<RuntimeLook> {
+  const reach = (subgraph as { graphqlManager?: RuntimeReach }).graphqlManager;
+  if (typeof reach?.hasSubgraphHandler !== "function") {
+    return { runtime: "UNKNOWN", problems: [] };
+  }
+  if (!reach.hasSubgraphHandler(RUNTIME_SUBGRAPH)) {
+    // Registered without a handler yet: it is still starting.
+    return {
+      runtime: reach.getSubgraphByName?.(RUNTIME_SUBGRAPH) ? "UNKNOWN" : "OFF",
+      problems: [],
+    };
+  }
+  const watched = grantWorkflowsOn(found);
+  if (watched.length === 0 || typeof reach.executeSubgraph !== "function") {
+    return { runtime: "RUNNING", problems: [] };
+  }
+  try {
+    const ids = watched.map((each) => each.id);
+    const { query, variables } = runtimeQuery(ids);
+    const answer = await reach.executeSubgraph(RUNTIME_SUBGRAPH, {
+      query,
+      variables,
+      ...(user ? { user } : {}),
+    });
+    const data = answer.data?.workflowRuntime as
+      Record<string, unknown> | null | undefined;
+    if (!data || (answer.errors?.length ?? 0) > 0) {
+      return { runtime: "RUNNING", problems: [] };
+    }
+    const parsed: RuntimeAnswer = {
+      triggers: Array.isArray(data.triggerStates)
+        ? (data.triggerStates as RuntimeAnswer["triggers"])
+        : [],
+      denials: Object.fromEntries(
+        ids.map((id, index) => [id, data[`d${index}`] as string | null]),
+      ),
+      runs: Object.fromEntries(
+        ids.map((id, index) => {
+          const runs = data[`r${index}`];
+          return [
+            id,
+            Array.isArray(runs) ? (runs as RuntimeAnswer["runs"][string]) : [],
+          ];
+        }),
+      ),
+    };
+    return { runtime: "RUNNING", problems: runtimeProblems(found, parsed) };
+  } catch {
+    // Not signed in, or not let read the workflows: nothing more to say.
+    return { runtime: "RUNNING", problems: [] };
+  }
+}
 
 let ownVersionRead: Promise<string | null> | undefined;
 
@@ -112,8 +237,10 @@ async function studiosOf(subgraph: Subgraph): Promise<JobsSummary["studios"]> {
   return studios;
 }
 
-/** Every connection document on the server, by what the top bar needs of it. */
-async function connectionsOf(subgraph: Subgraph): Promise<FoundConnection[]> {
+/** Every connection document on the server, by what the top bar needs of it. Null when they can't be listed. */
+async function connectionsOf(
+  subgraph: Subgraph,
+): Promise<FoundConnection[] | null> {
   const found: FoundConnection[] = [];
   let page = await subgraph.readClient.find({ type: CONNECTION_TYPE });
   for (;;) {
@@ -135,20 +262,26 @@ async function lookForJobs(subgraph: Subgraph): Promise<JobsLook> {
   let page = await subgraph.readClient.find({ type: WORKFLOW_TYPE });
   for (;;) {
     for (const document of page.results) {
-      found.push((document.state as { global?: FoundWorkflow }).global ?? {});
+      // One odd document must not make every workflow unknown.
+      const id = (document.header as { id?: unknown } | undefined)?.id;
+      found.push({
+        ...((document.state as { global?: FoundWorkflow }).global ?? {}),
+        ...(typeof id === "string" ? { id } : {}),
+      });
     }
     if (page.next === undefined) break;
     page = await page.next();
   }
   const version = await ownVersion();
   const outdated = version === null ? null : outdatedWorkflows(found, version);
+  // A list that failed is no list: no connection counts as deleted then.
+  const connections = await connectionsOf(subgraph).catch(() => null);
   return {
     known: true,
+    found,
     studios: await studiosOf(subgraph).catch(() => []),
-    needs: connectionNeeds(
-      found,
-      await connectionsOf(subgraph).catch(() => []),
-    ),
+    needs: connectionNeeds(found, connections ?? []),
+    problems: documentProblems(found, connections),
     missing: missingWorkflows(found).map((plan) => plan.name),
     outdated:
       version !== null && outdated && outdated.names.length > 0
@@ -263,13 +396,41 @@ export function switchboardHost(
         at,
         look: lookForJobs(subgraph).catch(() => ({
           known: false,
+          found: [],
           missing: [],
           outdated: null,
           studios: [],
           needs: [],
+          problems: [],
         })),
       };
       jobsSeen.set(subgraph, seen);
+    }
+    return seen.look;
+  };
+
+  /** The runtime's look for this caller, at most once per half minute. */
+  const runtime = (found: FoundWorkflow[]) => {
+    const at = Date.now();
+    const caller = request.user?.address.toLowerCase() ?? "";
+    let byCaller = runtimeSeen.get(subgraph);
+    if (byCaller === undefined) {
+      byCaller = new Map();
+      runtimeSeen.set(subgraph, byCaller);
+    }
+    let seen = byCaller.get(caller);
+    if (seen === undefined || at - seen.at > JOBS_FRESH_MS) {
+      for (const [key, old] of byCaller) {
+        if (at - old.at > JOBS_FRESH_MS) byCaller.delete(key);
+      }
+      seen = {
+        at,
+        look: lookAtRuntime(subgraph, request.user, found).catch(() => ({
+          runtime: "UNKNOWN" as const,
+          problems: [],
+        })),
+      };
+      byCaller.set(caller, seen);
     }
     return seen.look;
   };
@@ -278,14 +439,23 @@ export function switchboardHost(
     now,
     missingJobs: () => jobs().then((look) => look.missing),
     outdatedJobs: () => jobs().then((look) => look.outdated),
-    jobsSummary: () =>
-      jobs().then((look) => ({
+    jobsSummary: async () => {
+      const look = await jobs();
+      const live = await runtime(look.found);
+      return {
         known: look.known,
         planned: WORKFLOWS.length,
         running: look.known ? WORKFLOWS.length - look.missing.length : 0,
         studios: look.studios,
         needs: look.needs,
-      })),
+        runtime: live.runtime,
+        problems: [...live.problems, ...look.problems].sort(
+          (a, b) =>
+            JOBS_PROBLEM_KINDS.indexOf(a.kind) -
+            JOBS_PROBLEM_KINDS.indexOf(b.kind),
+        ),
+      };
+    },
     assertCanRead: async (identifier) => {
       const handle = await subgraph.assertCanRead(identifier, request);
       return subgraph.resolveCanonicalDocumentId(

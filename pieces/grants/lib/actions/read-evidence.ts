@@ -2,7 +2,7 @@ import { createAction, Property } from "@powerhousedao/pieces-framework";
 import { grantsAuth } from "../auth.js";
 import { readEvidence } from "../jobs/read-evidence.js";
 import { portsFor } from "../wire.js";
-import { JOB_DEFAULTS, REFRESH_FIELDS } from "./settings.js";
+import { modelJob, REFRESH_FIELDS } from "./settings.js";
 
 export const grantsReadEvidenceAction = createAction({
   auth: grantsAuth,
@@ -10,7 +10,7 @@ export const grantsReadEvidenceAction = createAction({
   displayName: "Read evidence",
   description:
     "Proposes an evidence file's details and the facts it proves. It stops at a confidential or personal file. Run it when SET_FILE_TEXT is sent to an evidence document.",
-  ...JOB_DEFAULTS,
+  ...modelJob(900),
   props: {
     evidenceId: Property.ShortText({
       displayName: "Evidence",

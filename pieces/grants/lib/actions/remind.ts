@@ -23,6 +23,8 @@ export const grantsRemindAction = createAction({
       { key: "drives", label: "What needs a person, by drive" },
       { key: "mails", label: "Mails to send" },
       { key: "outbox", label: "The mails: from, to, subject, body" },
+      { key: "failed", label: "Applications or drives that failed" },
+      { key: "sentToday", label: "Already mailed today" },
     ],
   },
   run: async (context) => {

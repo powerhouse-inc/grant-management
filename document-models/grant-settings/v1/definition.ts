@@ -54,6 +54,10 @@ const PendingErasure = ph.object("PendingErasure", {
     name: ph.String({ required: true }),
     deletedAt: ph.DateTime({ required: true }),
     why: ph.String({ required: true }),
+    asking: ph.Boolean({
+      description:
+        "True while Clean up is still asking the server to erase the document. It is written before the delete, so a job cut off midway still leaves the reminder.",
+    }),
   },
 });
 
@@ -106,6 +110,10 @@ export const grantSettingsModel = defineDocumentModel({
             description:
               "Set when the model service refused a job, so the screens can say why AI jobs stopped. Cleared when a model answers again.",
           }),
+          remindedOn: ph.Date({
+            description:
+              "The day, in our zone and stored as midnight UTC, that Remind last prepared this drive's mail. No second one is prepared that day.",
+          }),
         },
       }),
       initialValue: {
@@ -118,6 +126,7 @@ export const grantSettingsModel = defineDocumentModel({
         pendingErasures: [],
         spending: [],
         modelProblem: null,
+        remindedOn: null,
       },
     },
   },

@@ -24,7 +24,12 @@ import {
 } from "../kit/init-drive.js";
 import { countOpen } from "../lib/calls/applications.js";
 import { groupDriveCompanies } from "../lib/companies.js";
-import { GRANTS_NOW_QUERY, type GrantsNowData } from "../lib/grants-types.js";
+import {
+  GRANTS_NOW_QUERY,
+  GRANTS_NOW_QUERY_WITHOUT_HEALTH,
+  lacksJobHealth,
+  type GrantsNowData,
+} from "../lib/grants-types.js";
 import {
   ROUTE_KEYS,
   canGoBack,
@@ -284,11 +289,17 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
     settingsDoc !== undefined &&
     hasDeciderWithAddress(settingsDoc.state.global.people);
 
+  // A server older than this app refuses the runtime's health; Now then
+  // goes on without it rather than going blank.
+  const [olderServer, setOlderServer] = useState(false);
   const now = useGrantsQuery<GrantsNowData>(
-    GRANTS_NOW_QUERY,
+    olderServer ? GRANTS_NOW_QUERY_WITHOUT_HEALTH : GRANTS_NOW_QUERY,
     { driveId },
     { skip: !ready, refreshMs: NOW_REFRESH_MS },
   );
+  if (!olderServer && lacksJobHealth(now.problem?.message)) {
+    setOlderServer(true);
+  }
   /** What stops the jobs, so a screen waiting on one can say why. */
   const blocking = useMemo(
     () =>
@@ -456,6 +467,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
             onOpenApplication={(applicationId) =>
               go({ screen: "application", applicationId })
             }
+            onOpenCompany={(companyId) => go({ screen: "company", companyId })}
             onBack={() => back({ screen: "calls", show: "open" })}
           />
         );

@@ -107,6 +107,10 @@ _Avoid_: Due date (for a call)
 **Rolling**:
 A call open all year, with no deadline.
 
+**Funding rate**:
+The share of eligible costs the funder pays, as a percentage. A call gives one rate for everyone, or a **rate by size**: the most it pays a micro, small, medium-sized or large company. A rate by size is a maximum, so the screens say "up to"; the company's size fact picks the one that holds.
+_Avoid_: Aid intensity, co-financing rate
+
 **AI rule**:
 What the funder says about AI in an application: banned, must be disclosed, allowed, or not stated. From strictest: banned, not stated, must be disclosed, allowed.
 
@@ -144,7 +148,7 @@ _Avoid_: Assessment, evaluation, check
 A person confirming our reading of the call, for one version of the call. Deciding go needs it.
 
 **Left-out file**:
-A file of the call the last reading didn't read whole: it didn't fit in the parts one reading asks, or its part gave no answer. A person can read it and mark it "checked by hand", with who and when; the mark goes when the file gets a new copy.
+A file of the call the last reading didn't read whole: it didn't fit in the parts one reading asks, or its part gave no answer. A person can read it and mark it "checked by hand", with who and when; the mark goes when the file gets new text.
 _Avoid_: Unread document, skipped file
 
 **Conflict**:

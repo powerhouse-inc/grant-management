@@ -4,6 +4,10 @@
  * file into pages, with `SET_FILE_TEXT`. It stops before anything is opened
  * when the file is confidential, personal, a CV, an employment form or not
  * labelled yet.
+ *
+ * It reads each file once: the details it proposes record the file's ref, so
+ * an event the runtime hands over again, after its day of dedupe, asks no
+ * model. A run that stopped records nothing, so the next event reads.
  */
 import { z } from "zod";
 import { GrantEvidence } from "../../../../document-models/grant-evidence/index.js";
@@ -36,20 +40,22 @@ const Quoted = z.object({
   words: z.string().min(1),
 });
 
+/** One malformed detail or fact is dropped; the rest of the answer stays. */
 const Answer = z.object({
   /** A short name for the file. We give it, so it needs no quote. */
-  title: z.string().nullish(),
-  issuer: Quoted.nullish(),
-  issuedOn: Quoted.nullish(),
-  validUntil: Quoted.nullish(),
-  signedBy: Quoted.nullish(),
+  title: z.string().nullish().catch(null),
+  issuer: Quoted.nullish().catch(null),
+  issuedOn: Quoted.nullish().catch(null),
+  validUntil: Quoted.nullish().catch(null),
+  signedBy: Quoted.nullish().catch(null),
   /** The key of the one company the file is about, from the block "companies". */
   company: z.string().nullish(),
-  facts: z.array(FoundFact),
+  facts: z.array(FoundFact.nullable().catch(null)),
 });
 
 export type ReadEvidenceResult = {
-  skipped?: "NO_EVIDENCE" | "NO_TEXT";
+  /** READ_ALREADY: a model read this file before, and its event came again. */
+  skipped?: "NO_EVIDENCE" | "NO_TEXT" | "READ_ALREADY";
   stopped?: StopReason;
   /** The detail fields that were proposed. */
   proposed: string[];
@@ -74,25 +80,29 @@ type Details = {
   signedBy?: string;
 };
 
-/** Proposes the details. If the dates contradict each other or a person's, it proposes the rest. */
+/**
+ * Proposes the details, and records that the file was read. If the dates
+ * contradict each other or a person's, it proposes the rest.
+ */
 async function proposeDetails(
   ports: Pick<Ports, "writer">,
   evidence: Doc<EvidenceState>,
   details: Details,
+  readFrom: string,
 ): Promise<string[]> {
   const without = { ...details };
   delete without.issuedOn;
   delete without.validUntil;
   for (const attempt of [details, without]) {
-    const fields = Object.keys(attempt);
-    if (fields.length === 0) return [];
     try {
       await write(ports, {
         do: "RUN",
         on: evidence,
-        actions: [GrantEvidence.actions.proposeDetails(attempt)],
+        actions: [
+          GrantEvidence.actions.proposeDetails({ ...attempt, readFrom }),
+        ],
       });
-      return fields;
+      return Object.keys(attempt);
     } catch (error) {
       if (!(error instanceof WriteRejected)) throw error;
     }
@@ -123,7 +133,13 @@ export async function readEvidence(
     ).allowed;
   // The job stops here for a private file. `askModel` would refuse it too.
   if (!allowed) return nothing({ stopped: "NOT_READABLE" });
-  if ((pages ?? 0) === 0) return nothing({ skipped: "NO_TEXT" });
+  const ref = evidence.state.file?.ref ?? null;
+  if ((pages ?? 0) === 0 || ref === null) {
+    return nothing({ skipped: "NO_TEXT" });
+  }
+  if (evidence.state.detailsReadFrom === ref) {
+    return nothing({ skipped: "READ_ALREADY" });
+  }
 
   const driveId = await ports.documents.driveOf(evidence.id);
   const companies =
@@ -165,7 +181,9 @@ export async function readEvidence(
         validUntil: kept(answer.validUntil),
         signedBy: kept(answer.signedBy),
         facts: factsOnPage(
-          answer.facts.filter((fact) => fact.from === key),
+          answer.facts.filter(
+            (fact): fact is FoundFact => fact !== null && fact.from === key,
+          ),
           onPage,
         ),
       };
@@ -185,13 +203,16 @@ export async function readEvidence(
   if (issuedOn !== null) details.issuedOn = issuedOn;
   const validUntil = day(answer.validUntil);
   if (validUntil !== null) details.validUntil = validUntil;
-  const proposed = await proposeDetails(ports, evidence, details);
 
+  // The facts go first: the details record that the file was read, so a
+  // failed write before them leaves the next attempt to read it again.
+  const found = answer.facts.filter((fact): fact is FoundFact => fact !== null);
   const company = companies.find((each) => each.id === answer.company);
   const facts =
     company === undefined
-      ? { set: 0, dropped: answer.facts.length }
-      : await proposeFacts(ports, company, answer.facts);
+      ? { set: 0, dropped: found.length }
+      : await proposeFacts(ports, company, found);
+  const proposed = await proposeDetails(ports, evidence, details, ref);
 
   const refresh = await refreshWhere(
     ports,

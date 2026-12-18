@@ -140,6 +140,11 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
     /( is already numbered |^Two .+ are numbered )/,
   ],
   [{ name: "MissingWords" }, /quotes no words of the call/],
+  [
+    { name: "InvalidRate" },
+    /^The funding rate for \S+ companies, .+, is not between 0% and 100%/,
+  ],
+  [{ name: "DuplicateSize" }, /^Two funding rates are given for \S+ companies/],
   [{ name: "TooMany" }, /^A call keeps at most \S+ past awards/],
   [
     { name: "ConfirmedFactDiffers" },

@@ -193,6 +193,28 @@ describe("Grant Evidence v1 details", () => {
     expect(document.state.global.validUntil).toBe("2027-02-01T00:00:00.000Z");
   });
 
+  it("records which file a job read, and only when the job says", () => {
+    const read = reducer(
+      withFile(),
+      actions.proposeDetails({ readFrom: pdf("aaa").ref }),
+    );
+    expect(read.state.global.detailsReadFrom).toBe(pdf("aaa").ref);
+    expect(read.state.global.title).toBeNull();
+    // A proposal without it, as one stored before it existed, leaves it alone.
+    const again = reducer(read, actions.proposeDetails({ title: "Extract" }));
+    expect(again.state.global.detailsReadFrom).toBe(pdf("aaa").ref);
+    // A refused proposal records nothing.
+    const refused = reducer(
+      withFile(),
+      actions.proposeDetails({
+        issuedOn: "2027-02-01T00:00:00.000Z",
+        validUntil: "2026-11-01T00:00:00.000Z",
+        readFrom: pdf("aaa").ref,
+      }),
+    );
+    expect(refused.state.global.detailsReadFrom).toBeNull();
+  });
+
   it("keeps a person's fields when a job proposes again", () => {
     let document = reducer(
       withFile(),

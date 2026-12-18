@@ -182,7 +182,7 @@ export const grantApplicationSetup = grantApplicationModel.module("setup", {
 
     setAiRule: global({
       description:
-        "Set what may be done with AI on this application. Anyone, and any job, can ban it. Any other rule needs a decider. A ban before submission removes everything a model wrote and reopens those rows. While answering a request, it does so for the rows of open requests.",
+        "Set what may be done with AI on this application. Anyone, and any job, can ban it. Any other rule needs a decider. A ban before submission removes what a model wrote, except a statement a person edited, and reopens those rows. While answering a request, it does so for the rows of open requests.",
       input: ph.input({
         fields: { rule: ph.ref(AiRuleKind, { required: true }) },
       }),

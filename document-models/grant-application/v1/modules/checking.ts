@@ -15,7 +15,7 @@ import {
   PackageOutdated,
   ReasonRequired,
 } from "../errors.js";
-import { isBlank, requireAi } from "../rules.js";
+import { endsOpenRequest, isBlank, requireAi } from "../rules.js";
 import { requirePerson } from "../signer.js";
 
 export const CheckFindingInput = ph.input("CheckFindingInput", {
@@ -127,7 +127,7 @@ export const grantApplicationChecking = grantApplicationModel.module(
 
       recordReview: global({
         description:
-          "A job stores the reviewing model's findings and what the model was not shown. They replace the earlier review. Every finding is stored as the model's and never blocks. Refused when the AI rule does not allow it.",
+          "A job stores the reviewing model's findings and what the model was not shown. They replace the earlier review. Every finding is stored as the model's and never blocks. A finding that comes back with the id of one a person dismissed stays dismissed, with the reason. It ends the request it answers: a request made since then stays open. Refused when the AI rule does not allow it.",
         input: ph.input({
           fields: {
             findings: ph.list(ph.ref(ReviewFindingInput, { required: true }), {
@@ -136,27 +136,52 @@ export const grantApplicationChecking = grantApplicationModel.module(
             notReviewed: ph.list(ph.PHID({ required: true }), {
               required: true,
             }),
+            askedAt: ph.DateTime({
+              description:
+                "The request this answers: the application's reviewAskedAt when the review started. A request made since then stays open. Left out, any open request is ended.",
+            }),
           },
         }),
         errors: [AiNotAllowed],
         reduce(state, input) {
           requireAi(state);
-          const reviewed = input.findings.map((each) => ({
-            id: each.id,
-            from: "MODEL" as const,
-            check: each.check,
-            blocks: false,
-            rowId: each.rowId ?? null,
-            quote: each.quote ?? null,
-            text: each.text,
-            state: "OPEN" as const,
-            because: null,
-          }));
+          const dismissed = new Map(
+            state.findings
+              .filter(
+                (each) => each.from === "MODEL" && each.state === "DISMISSED",
+              )
+              .map((each) => [each.id, each.because]),
+          );
+          const reviewed = input.findings.map((each) => {
+            const reason = dismissed.get(each.id);
+            return {
+              id: each.id,
+              from: "MODEL" as const,
+              check: each.check,
+              blocks: false,
+              rowId: each.rowId ?? null,
+              quote: each.quote ?? null,
+              text: each.text,
+              state:
+                reason === undefined
+                  ? ("OPEN" as const)
+                  : ("DISMISSED" as const),
+              because: reason ?? null,
+            };
+          });
           state.findings = [
             ...state.findings.filter((each) => each.from !== "MODEL"),
             ...reviewed,
           ];
           state.notReviewed = [...input.notReviewed];
+          // A late review of an older request leaves a newer one open, and
+          // its stop reason, if any, to the run that answers it.
+          if (
+            input.askedAt != null &&
+            !endsOpenRequest(state.reviewAskedAt, input.askedAt)
+          ) {
+            return;
+          }
           state.reviewAskedAt = null;
           state.reviewStopped = null;
         },
@@ -186,13 +211,7 @@ export const grantApplicationChecking = grantApplicationModel.module(
               "Say why the review ended without findings.",
             );
           }
-          const open = state.reviewAskedAt ?? null;
-          if (open === null) return;
-          // Two servers may write a time differently, so the instants are compared.
-          const newer =
-            input.askedAt != null &&
-            Date.parse(input.askedAt) !== Date.parse(open);
-          if (newer) return;
+          if (!endsOpenRequest(state.reviewAskedAt, input.askedAt)) return;
           state.reviewAskedAt = null;
           state.reviewStopped = { at: input.at, why: input.why };
         },

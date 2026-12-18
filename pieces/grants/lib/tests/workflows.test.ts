@@ -4,7 +4,10 @@ import { TYPES } from "../documents.js";
 import { REFRESH_WRITES } from "../jobs/refresh-application.js";
 import {
   PIECES,
+  PLAN_VARIABLE,
   WORKFLOWS,
+  planFingerprint,
+  replacedWorkflows,
   retiredWorkflows,
   workflowActions,
   type PlannedWorkflow,
@@ -156,12 +159,31 @@ describe("the workflows of the jobs", () => {
           body: "{{steps.eachMail.output.item.body}}",
         },
       ],
+      [
+        "sendFailed",
+        "core",
+        "assert",
+        {
+          value: "{{steps.eachMail.output.item.to}}: {{steps.send.error}}",
+          allowEmpty: true,
+        },
+      ],
     ]);
     expect(remind.edges).toEqual([
       { from: "trigger", to: "remind", port: "next" },
       { from: "remind", to: "eachMail", port: "next" },
       { from: "eachMail", to: "send", port: "each" },
+      // A mail that can't be sent ends its own turn of the loop, not the run.
+      { from: "send", to: "sendFailed", port: "error" },
     ]);
+    // A busy mail server gets two more tries.
+    expect(remind.steps.find((step) => step.key === "send")?.retry).toEqual({
+      maxAttempts: 3,
+      backoff: "EXPONENTIAL",
+      initialDelaySeconds: 30,
+      maxDelaySeconds: 120,
+      retryOn: [],
+    });
     // No other workflow reaches outside through another piece.
     expect(
       WORKFLOWS.filter((each) =>
@@ -210,6 +232,15 @@ describe("the workflows of the jobs", () => {
         "watch-source",
         { sourceId: "{{steps.eachSource.output.item}}" },
       ],
+      [
+        "sourceFailed",
+        "core",
+        "assert",
+        {
+          value: "{{steps.eachSource.output.item}}: {{steps.source.error}}",
+          allowEmpty: true,
+        },
+      ],
       ["openCalls", "grants", "watch-open-calls", {}],
       ["suggest", "grants", "suggest", {}],
       ["results", "grants", "results", {}],
@@ -228,9 +259,12 @@ describe("the workflows of the jobs", () => {
       "results>cleanUp",
     ]);
     expect(ofPort("each")).toEqual(["eachSource>source"]);
-    // Each job's failure leads to the job that follows it.
+    // Each job's failure leads to the job that follows it, and a source's
+    // failure to the note that ends its turn of the loop.
     expect(ofPort("error")).toEqual([
       "sources>openCalls",
+      "source>sourceFailed",
+      "eachSource>openCalls",
       "openCalls>suggest",
       "suggest>results",
       "results>cleanUp",
@@ -334,6 +368,15 @@ describe("the operations that publish a workflow", () => {
         },
       },
       {
+        type: "SET_VARIABLE",
+        input: {
+          id: "id-4",
+          key: PLAN_VARIABLE,
+          value: planFingerprint(byKey("find-facts")),
+          description: expect.stringContaining("plan") as string,
+        },
+      },
+      {
         type: "PUBLISH_WORKFLOW",
         input: { publishedAt: "2027-03-01T06:00:00.000Z" },
       },
@@ -354,7 +397,7 @@ describe("the operations that publish a workflow", () => {
     const loop = actions.find((each) => each.input.key === "eachSource")?.input;
     expect(loop).not.toHaveProperty("connectionId");
     expect(loop).not.toHaveProperty("reactorConnectionId");
-    // Steps are id-2 (sources) to id-8 (cleanUp).
+    // Steps are id-2 (sources) to id-9 (cleanUp); id-5 notes a failed source.
     expect(
       actions
         .filter((each) => each.type === "ADD_EDGE")
@@ -363,14 +406,16 @@ describe("the operations that publish a workflow", () => {
       ["id-1", "id-2", "next"],
       ["id-2", "id-3", "next"],
       ["id-3", "id-4", "each"],
-      ["id-3", "id-5", "next"],
-      ["id-5", "id-6", "next"],
+      ["id-3", "id-6", "next"],
       ["id-6", "id-7", "next"],
       ["id-7", "id-8", "next"],
-      ["id-2", "id-5", "error"],
-      ["id-5", "id-6", "error"],
+      ["id-8", "id-9", "next"],
+      ["id-2", "id-6", "error"],
+      ["id-4", "id-5", "error"],
+      ["id-3", "id-6", "error"],
       ["id-6", "id-7", "error"],
       ["id-7", "id-8", "error"],
+      ["id-8", "id-9", "error"],
     ]);
   });
 
@@ -516,8 +561,18 @@ describe("the workflows the morning one replaced", () => {
     ).toEqual(["w", "s", "r", "c"]);
   });
 
-  it("names none while the morning workflow is missing or off, so the jobs keep running", () => {
-    expect(retiredWorkflows(old)).toEqual([]);
+  it("names none while the morning workflow is off, so the old ones keep doing the work", () => {
     expect(retiredWorkflows([...old, morningFound("DISABLED")])).toEqual([]);
+    // Which are the old ones doesn't hang on the morning workflow.
+    expect(replacedWorkflows(old).map((each) => each.id)).toEqual([
+      "w",
+      "s",
+      "r",
+      "c",
+    ]);
+  });
+
+  it("names none while there is no morning workflow, so the jobs keep running", () => {
+    expect(retiredWorkflows(old)).toEqual([]);
   });
 });

@@ -2,7 +2,7 @@ import { createAction, Property } from "@powerhousedao/pieces-framework";
 import { grantsAuth } from "../auth.js";
 import { refreshApplication } from "../jobs/refresh-application.js";
 import { portsFor } from "../wire.js";
-import { JOB_DEFAULTS } from "./settings.js";
+import { modelJob } from "./settings.js";
 
 export const grantsRefreshApplicationAction = createAction({
   auth: grantsAuth,
@@ -10,7 +10,7 @@ export const grantsRefreshApplicationAction = createAction({
   displayName: "Refresh application",
   description:
     "Brings one application up to date with its call and its company: the funder's ban on AI, the rows, the deadline, the judgements code can make and the coded checks. Where AI may judge, a model judges the conditions nobody has judged. Run it when SET_CALL or REQUEST_REFRESH is sent to an application.",
-  ...JOB_DEFAULTS,
+  ...modelJob(1800),
   props: {
     applicationId: Property.ShortText({
       displayName: "Application",

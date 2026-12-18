@@ -177,21 +177,90 @@ describe("the EU portal reader", () => {
     ).toEqual(["CALL-1", "CALL-2", "CALL-3"]);
   });
 
-  it("stops at an empty page, whatever the total says", async () => {
+  it("stops at an empty page, and says the list stopped short of the total", async () => {
     const w = world();
     w.webAnswers.push(page([result()], 500), page([], 500));
     expect(await readEuPortal(w.ports)).toMatchObject({
       ok: true,
       calls: [{}],
+      incomplete: "The portal listed 1 of the 500 calls it counts.",
     });
     expect(w.webRequests).toHaveLength(2);
   });
 
-  it("gives up after forty pages of a total that never ends", async () => {
+  it("gives up after forty pages of a total that never ends, and says so", async () => {
     const w = world();
     for (let n = 0; n < 45; n++) w.webAnswers.push(page([result()], 1e9));
-    await readEuPortal(w.ports);
+    const read = await readEuPortal(w.ports);
+    expect(read).toMatchObject({ ok: true });
+    expect("incomplete" in read ? read.incomplete : null).toContain(
+      "The portal listed 40 of",
+    );
     expect(w.webRequests).toHaveLength(40);
+  });
+
+  it("reads on while the portal gives no total, until a page comes back short", async () => {
+    const w = world();
+    const numbered = (from: number, count: number) =>
+      Array.from({ length: count }, (_, n) =>
+        result({
+          metadata: {
+            identifier: [`CALL-${from + n}`],
+            title: [`Call ${from + n}`],
+          },
+        }),
+      );
+    const untotalled = (results: unknown[]) => () => ({
+      status: 200,
+      text: JSON.stringify({ results }),
+    });
+    w.webAnswers.push(
+      untotalled(numbered(1, 100)),
+      untotalled(numbered(101, 3)),
+    );
+    const reading = await readEuPortal(w.ports);
+    expect(w.webRequests).toHaveLength(2);
+    expect(reading).not.toHaveProperty("incomplete");
+    expect("calls" in reading && reading.calls).toHaveLength(103);
+  });
+
+  it("leaves out a link that isn't a web address, and a day the calendar doesn't have", async () => {
+    const w = world();
+    w.webAnswers.push(
+      page([
+        result({
+          reference: "B",
+          url: "/topic-details/b.json",
+          metadata: {
+            title: ["Relative link"],
+            type: ["8"],
+            deadlineDate: ["2027-02-30T00:00:00.000+0100", "2027-06-10"],
+          },
+        }),
+        result({
+          reference: "C",
+          url: "javascript:alert(1)",
+          metadata: { title: ["Script link"], type: ["8"] },
+        }),
+        result({
+          reference: "D",
+          url: "https://example.org/data/topic d.json",
+          metadata: { title: ["Spaced link"], type: ["8"] },
+        }),
+      ]),
+    );
+    expect(await readEuPortal(w.ports)).toMatchObject({
+      ok: true,
+      calls: [
+        {
+          externalId: "B",
+          url: null,
+          dates: [{ kind: "CUT_OFF", day: "2027-06-10" }],
+        },
+        { externalId: "C", url: null },
+        { externalId: "D", url: "https://example.org/data/topic%20d.json" },
+      ],
+    });
   });
 
   it("gives an empty list when the portal lists nothing", async () => {

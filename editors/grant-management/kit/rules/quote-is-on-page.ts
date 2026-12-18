@@ -10,7 +10,9 @@
  * - footnote marks such as "[6]" or "¹", which a model leaves out;
  * - letter case and the way an accented letter is encoded;
  * - words left out with an ellipsis, when every part is on the page, in
- *   order, and long enough to prove something.
+ *   order, and long enough to prove something;
+ * - the full stop, comma, semicolon or colon a quote starts or ends with,
+ *   so "up to 45% of costs." is on a page that lists "up to 45% of costs,".
  *
  * Every letter, digit and other punctuation still counts: "pravocasno" is
  * not "pravočasno", and "5" is not "3". Words that run on from a page onto
@@ -24,6 +26,8 @@ const FOOTNOTES = /\[\d{1,3}\]|[¹²³⁰-⁹]+/g;
 /** List bullets, including those Word draws from a symbol font. */
 const BULLETS = /[•●▪◦‣∙■□\uf0a7\uf0b7\uf0d8\uf076]/g;
 const ELLIPSIS = /…|\.{3,}/;
+/** The punctuation a quote starts or ends with, which a model changes as it cuts a list or a sentence. */
+const EDGES = /^[.,;:]+|[.,;:]+$/g;
 /** The least a part of a quote around an ellipsis must hold, so "je … in" proves nothing. */
 const PART_LEAST = 8;
 
@@ -66,11 +70,11 @@ function startsOn(parts: string[], page: string, next: string | undefined) {
 
 /** The quote as the parts it must be found as, or null when it proves nothing. */
 function partsOf(words: string): string[][] | null {
-  const whole = comparable(words.replace(/…/g, "..."));
+  const whole = comparable(words.replace(/…/g, "...")).replace(EDGES, "");
   if (whole.replace(/\./g, "") === "") return null;
   const parts = words
     .split(ELLIPSIS)
-    .map(comparable)
+    .map((part) => comparable(part).replace(EDGES, ""))
     .filter((part) => part !== "");
   const ways = [[whole]];
   if (parts.length > 1 && parts.every((part) => part.length >= PART_LEAST)) {

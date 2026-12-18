@@ -226,6 +226,7 @@ function pastAward(value: Json): CallState["pastAwards"][number] | null {
 }
 
 type DetailConflict = NonNullable<CallState["conflicts"]>[number];
+type SizeRate = NonNullable<CallState["fundingRatesBySize"]>[number];
 
 /** A value a part of the reading gave, with its quote; null when either is missing. */
 function detailValue(value: unknown): DetailConflict["kept"] | null {
@@ -244,6 +245,18 @@ function conflict(value: Json): DetailConflict | null {
     : [];
   if (field === null || kept === null || others.length === 0) return null;
   return { field, kept, others };
+}
+
+const SIZES = ["MICRO", "SMALL", "MEDIUM", "LARGE"] as const;
+
+/** A rate the call sets for one company size, with its quote; null when any of them is missing. */
+function sizeRate(value: Json): SizeRate | null {
+  const size = SIZES.find((each) => each === value.size);
+  const rate = number(value.rate);
+  const source = quote(value.source);
+  return size === undefined || rate === null || source === null
+    ? null
+    : { size, rate, source };
 }
 
 /** The call's state, or null when the answer isn't a call. */
@@ -267,6 +280,9 @@ export function readCallState(state: unknown): CallState | null {
     amountMax: number(state.amountMax),
     currency: text(state.currency),
     fundingRate: number(state.fundingRate),
+    fundingRatesBySize: Array.isArray(state.fundingRatesBySize)
+      ? objects(state.fundingRatesBySize).map(sizeRate).filter(present)
+      : null,
     aiRule:
       rule === undefined
         ? null
@@ -309,7 +325,11 @@ export function readCallState(state: unknown): CallState | null {
       isObject(state.readingBy) &&
       typeof state.readingBy.askedAt === "string" &&
       typeof state.readingBy.run === "string"
-        ? { askedAt: state.readingBy.askedAt, run: state.readingBy.run }
+        ? {
+            askedAt: state.readingBy.askedAt,
+            run: state.readingBy.run,
+            at: text(state.readingBy.at),
+          }
         : null,
     version: number(state.version) ?? 0,
     fits: objects(state.fits).map(fit).filter(present),

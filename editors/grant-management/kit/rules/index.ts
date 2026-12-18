@@ -17,3 +17,4 @@ export * from "./finding-id.js";
 export * from "./finding-text.js";
 export * from "./files-used-by.js";
 export * from "./vault-note.js";
+export * from "./funding-rate.js";

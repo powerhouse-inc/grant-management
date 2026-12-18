@@ -41,9 +41,27 @@ export function isDocumentLink(href: string): boolean {
 }
 
 /**
+ * What names one document whatever its link carries after the path: the
+ * link without its query and fragment. A site that signs its links, or adds
+ * `?v=2`, gives the same document a new link on every visit. Null for a
+ * link that isn't http or https.
+ */
+export function documentKey(href: string): string | null {
+  try {
+    const url = new URL(href);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The documents a call's page links to, made absolute against `pageUrl`,
- * once each and in the page's order, at most `limit`. Links in the site's
- * header, navigation and footer are left out, and so is anything hidden.
+ * once each and in the page's order, at most `limit`. Two links that differ
+ * only in their query or fragment are one document, the first one. Links in
+ * the site's header, navigation and footer are left out, and so is anything
+ * hidden.
  */
 export function callDocumentLinks(
   html: string,
@@ -52,7 +70,15 @@ export function callDocumentLinks(
 ): HtmlLink[] {
   const root = parse(html, { comment: false });
   for (const part of root.querySelectorAll(SITE_PARTS)) part.remove();
+  const seen = new Set<string>();
   return readHtml(root.toString(), pageUrl)
-    .links.filter((link) => isDocumentLink(link.href))
+    .links.filter((link) => {
+      const key = documentKey(link.href);
+      if (key === null || seen.has(key) || !isDocumentLink(link.href)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    })
     .slice(0, limit);
 }

@@ -9,6 +9,11 @@
  * still waits for. `REQUEST_FILE_READING` reads an evidence file. It answers
  * through the models' own operations, `setFileCopy` and `setFileText`.
  *
+ * A fetch never trades a good copy for a worse one, and says whether its
+ * text is new, so only new words ask for a reading (ADR 0033). A report that
+ * didn't arrive is sent again: on a later delivery, and from the `files`
+ * table whenever the call is touched and its file still lacks it.
+ *
  * The factory builds one for every Grant Management drive (ADR 0023), each
  * with its drive's own namespace. The host gives every processor the
  * documents of every drive, so this one acts only for documents its own
@@ -31,7 +36,9 @@ import {
   deletedDocumentId,
   RelationalDbProcessor,
 } from "@powerhousedao/shared/processors";
-import type { OperationWithContext } from "document-model";
+import type { Action, OperationWithContext } from "document-model";
+import { GrantCall } from "../../document-models/grant-call/index.js";
+import type { FileKind } from "../../editors/grant-management/kit/files/index.js";
 import { up } from "./migrations.js";
 import type { DB } from "./schema.js";
 import {
@@ -40,6 +47,7 @@ import {
   readCallCopy,
   readEvidenceFile,
   type FilesPorts,
+  type HeldCopy,
   type PagesRecord,
 } from "./work.js";
 
@@ -49,7 +57,13 @@ export const DRIVE_TYPE = "powerhouse/document-drive";
 
 /** The operations this processor answers or tidies up after, by document type. */
 const HANDLED: Readonly<Partial<Record<string, readonly string[]>>> = {
-  [CALL_TYPE]: ["ADD_CALL_FILE", "REQUEST_FETCH", "SET_FILE_COPY"],
+  [CALL_TYPE]: [
+    "ADD_CALL_FILE",
+    "REQUEST_FETCH",
+    "SET_FILE_COPY",
+    // The reading waits for every file, so asking for one is when a lost report matters.
+    "REQUEST_READING",
+  ],
   [EVIDENCE_TYPE]: ["REQUEST_FILE_READING", "SET_FILE"],
 };
 
@@ -58,6 +72,12 @@ export const RECHECK_MS = 60_000;
 
 /** Whose a document is: this processor's drive's, another drive's, or nobody's yet. */
 type Holder = "ours" | "other" | "unknown";
+
+/** What a file of a call will show once a report this processor sent arrives. */
+type Expected = { copy?: string; problem: string | null };
+
+const fileKey = (documentId: string, fileId: string) =>
+  `${documentId}\u0000${fileId}`;
 
 type CallFile = {
   id: string;
@@ -121,12 +141,25 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
   /** When a delivery last looked at the waiting documents, in ms. */
   private lastRecheck = Number.NEGATIVE_INFINITY;
 
+  /**
+   * The reports sent that a call doesn't show yet. A state delivered before
+   * one arrives is older than what we know, so its file is left alone.
+   */
+  private readonly awaiting = new Map<string, Expected>();
+
+  /** The reports that couldn't be sent, by file, the latest of each. Tried again on a later delivery. */
+  private readonly unsent = new Map<
+    string,
+    { documentId: string; action: Action }
+  >();
+
   async onOperations(operations: OperationWithContext[]): Promise<void> {
     if (this.ports !== null) {
       const now = Date.parse(this.ports.now());
       if (now - this.lastRecheck >= RECHECK_MS) {
         this.lastRecheck = now;
         await this.recheckPending();
+        await this.sendUnsent();
       }
     }
     for (const entry of operations) {
@@ -224,15 +257,15 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
         await this.answerFetch(documentId, state, input.at);
         return false;
       }
-      const file = state.files.find((each) => each.id === input.id);
-      // A refused operation left no file behind.
-      if (file === undefined) return false;
-      await this.settle(
-        documentId,
-        file,
-        operation.timestampUtcMs,
-        state.files,
-      );
+      // Every file, so one whose report was lost is brought to rest too.
+      for (const file of state.files) {
+        await this.settle(
+          documentId,
+          file,
+          operation.timestampUtcMs,
+          state.files,
+        );
+      }
       return false;
     }
 
@@ -413,8 +446,55 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
       const file = state.files.find((each) => each.id === fileId);
       if (file?.url == null) continue;
       if (await this.answered(callId, file.id, askedAt)) continue;
-      await this.fetch(callId, file, askedAt, state.files);
+      await this.fetch(
+        callId,
+        file,
+        askedAt,
+        state.files,
+        await this.heldCopy(callId, file, askedAt),
+      );
     }
+  }
+
+  /**
+   * The copy the call holds of a file, with the pages it was read into, to
+   * compare a new fetch with. When the pages are of another copy, they are
+   * built again from the call's copy first. A copy we reported that the
+   * state doesn't show yet is the one the call will hold.
+   */
+  private async heldCopy(
+    callId: string,
+    file: CallFile,
+    askedAt: string,
+  ): Promise<HeldCopy | null> {
+    let row = await this.held(callId, file.id);
+    const copy =
+      this.isAwaited(callId, file) && row?.ref != null
+        ? row.ref
+        : (file.copy ?? null);
+    if (copy === null) return null;
+    if (row?.ref !== copy) {
+      await readCallCopy(this.withPages(), {
+        callId,
+        file: { ...file, copy },
+        askedAt: row?.asked_at ?? askedAt,
+        report: false,
+      });
+      row = await this.held(callId, file.id);
+    }
+    if (row?.ref !== copy) return { copy, kind: null, pages: null };
+    const pages = await this.relationalDb
+      .selectFrom("pages")
+      .select("text")
+      .where("document_id", "=", callId)
+      .where("file_id", "=", file.id)
+      .orderBy("page")
+      .execute();
+    return {
+      copy,
+      kind: (row.kind ?? null) as FileKind | null,
+      pages: pages.map((page) => page.text),
+    };
   }
 
   /**
@@ -461,7 +541,9 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
 
   /**
    * Brings one file of a call to rest: fetched if it never was, its copy
-   * read if the pages are missing. A file that was handled is left alone.
+   * read if the pages are missing, and what we hold sent again if the call
+   * never got it. A file that was handled is left alone, and so is one
+   * whose last report the state doesn't show yet.
    */
   private async settle(
     callId: string,
@@ -470,13 +552,21 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
     files: readonly CallFile[],
   ): Promise<void> {
     if (this.ports === null) return;
+    if (this.isAwaited(callId, file)) return;
     const held = await this.held(callId, file.id);
     const copy = file.copy ?? null;
     if (copy === null) {
-      // Fetched once already, or it failed and the call says so.
-      if (held !== undefined || file.problem != null || file.url == null)
+      if (file.url == null) return;
+      if (held === undefined) {
+        // Never fetched here. One the call says failed is left for a request to fetch.
+        if (file.problem == null)
+          await this.fetch(callId, file, askedAt, files);
         return;
-      await this.fetch(callId, file, askedAt, files);
+      }
+      // Fetched once already. A copy, or a failure the call doesn't show, was never reported.
+      if (held.ref !== null || file.problem == null) {
+        await this.resend(callId, file.id, held);
+      }
       return;
     }
     if (held?.ref === copy) return;
@@ -494,20 +584,121 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
     file: CallFile,
     askedAt: string,
     files: readonly CallFile[],
+    held: HeldCopy | null = null,
   ): Promise<void> {
     if (this.ports === null) return;
     await fetchCallFile(this.withPages(), {
       callId,
       file: { id: file.id, name: file.name, url: file.url as string },
       askedAt,
-      known: files.flatMap((each) => (each.url == null ? [] : [each.url])),
+      known: files.map((each) => ({ id: each.id, url: each.url })),
+      held,
     });
+  }
+
+  /** Sends again what the `files` table holds for a file whose report the call never got. */
+  private async resend(
+    callId: string,
+    fileId: string,
+    held: { ref: string | null; pages: number; problem: string | null },
+  ): Promise<void> {
+    const action =
+      held.ref === null
+        ? GrantCall.actions.setFileCopy({
+            id: fileId,
+            problem: held.problem ?? "The file couldn't be fetched.",
+            copiedAt: (this.ports as GrantsFilesPorts).now(),
+          })
+        : GrantCall.actions.setFileCopy({
+            id: fileId,
+            copy: held.ref as `attachment://v1:${string}`,
+            pages: held.pages,
+            problem: held.problem,
+            copiedAt: (this.ports as GrantsFilesPorts).now(),
+            // The call never had this file's text.
+            newText: held.pages > 0 && held.problem === null,
+          });
+    try {
+      await this.dispatch(callId, [action]);
+    } catch (error) {
+      this.fail(`the report on ${callId}/${fileId}`, error);
+    }
+  }
+
+  /**
+   * Sends actions through the host, and remembers what a report should
+   * show once it arrives, or the report that couldn't be sent.
+   */
+  private async dispatch(documentId: string, actions: Action[]): Promise<void> {
+    const reports = actions.flatMap((action) =>
+      action.type === "SET_FILE_COPY"
+        ? [
+            {
+              action,
+              input: action.input as {
+                id: string;
+                copy?: string | null;
+                problem?: string | null;
+              },
+            },
+          ]
+        : [],
+    );
+    try {
+      await (this.ports as GrantsFilesPorts).dispatch(documentId, actions);
+    } catch (error) {
+      for (const { action, input } of reports) {
+        this.unsent.set(fileKey(documentId, input.id), { documentId, action });
+      }
+      throw error;
+    }
+    for (const { input } of reports) {
+      const key = fileKey(documentId, input.id);
+      this.unsent.delete(key);
+      if (input.copy != null) {
+        this.awaiting.set(key, {
+          copy: input.copy,
+          problem: input.problem ?? null,
+        });
+      } else if (input.problem != null) {
+        this.awaiting.set(key, { problem: input.problem });
+      }
+    }
+  }
+
+  /** Sends again, in order, the reports that couldn't be sent. */
+  private async sendUnsent(): Promise<void> {
+    for (const [key, { documentId, action }] of [...this.unsent]) {
+      // A later report of the same file may have gone out meanwhile.
+      if (this.unsent.get(key)?.action !== action) continue;
+      try {
+        await this.dispatch(documentId, [action]);
+      } catch (error) {
+        this.fail(`the report on ${documentId}`, error);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Whether this state is older than the last report we sent on the file:
+   * it doesn't show it yet. Once it does, the report has arrived.
+   */
+  private isAwaited(documentId: string, file: CallFile): boolean {
+    const key = fileKey(documentId, file.id);
+    const expected = this.awaiting.get(key);
+    if (expected === undefined) return false;
+    const shown =
+      (expected.copy === undefined || (file.copy ?? null) === expected.copy) &&
+      (file.problem ?? null) === expected.problem;
+    if (shown) this.awaiting.delete(key);
+    return !shown;
   }
 
   private held(documentId: string, fileId: string) {
     return this.relationalDb
       .selectFrom("files")
-      .select(["ref", "asked_at"])
+      .select(["ref", "kind", "pages", "problem", "asked_at"])
       .where("document_id", "=", documentId)
       .where("file_id", "=", fileId)
       .executeTakeFirst();
@@ -531,6 +722,7 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
   private withPages(): FilesPorts {
     return {
       ...(this.ports as GrantsFilesPorts),
+      dispatch: (documentId, actions) => this.dispatch(documentId, actions),
       savePages: (record) => this.savePages(record),
     };
   }

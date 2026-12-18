@@ -173,12 +173,39 @@ export function touch(state: ApplicationState): void {
 }
 
 /**
- * Remove what a model wrote in a row: its statements, edited ones too, and
- * its question. The row reopens, unless it is not needed. Returns whether
- * anything was removed.
+ * An application that closes ends every request still open: no job answers
+ * a closed application, and no person can ask again to end one.
+ */
+export function endRequests(state: ApplicationState): void {
+  state.refreshAskedAt = null;
+  state.draftAskedAt = null;
+  state.reviewAskedAt = null;
+}
+
+/**
+ * True when a job's report ends the open request: the request it names by
+ * `askedAt` is the one open, or it names none. Two servers may write a time
+ * differently, so the instants are compared.
+ */
+export function endsOpenRequest(
+  open: string | null | undefined,
+  askedAt: string | null | undefined,
+): boolean {
+  if (open == null) return false;
+  return askedAt == null || Date.parse(askedAt) === Date.parse(open);
+}
+
+/**
+ * Remove what a model wrote in a row that no person changed: its statements
+ * and its question. A model's statement a person edited stays, because it
+ * holds the person's words now; it stays marked as the model's, so the coded
+ * check still blocks the final package while the funder bans AI. The row
+ * reopens, unless it is not needed. Returns whether anything was removed.
  */
 function removeModelText(row: Row): boolean {
-  const kept = row.statements.filter((each) => each.madeBy !== "MODEL");
+  const kept = row.statements.filter(
+    (each) => each.madeBy !== "MODEL" || each.edited,
+  );
   if (kept.length === row.statements.length && row.question == null) {
     return false;
   }
@@ -189,8 +216,8 @@ function removeModelText(row: Row): boolean {
 }
 
 /**
- * Apply a ban on AI. Before submission, everything a model wrote goes:
- * statements, questions, judgements and review findings. While answering a
+ * Apply a ban on AI. Before submission, what a model wrote goes: statements
+ * no person edited, questions, judgements and review findings. While answering a
  * request, the same goes for the rows of open requests. What was already
  * sent stays as it is.
  */

@@ -17,6 +17,7 @@ describe("Grant Evidence v1", () => {
       validUntil: null,
       signedBy: null,
       readAskedAt: null,
+      detailsReadFrom: null,
       pages: null,
       problem: null,
       setByPerson: [],

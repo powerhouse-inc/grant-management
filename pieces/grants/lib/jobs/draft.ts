@@ -67,24 +67,26 @@ export type DraftResult = {
   dropped: number;
 };
 
+/**
+ * The lists must be there: an answer without them is no answer (BAD_ANSWER),
+ * and leaves the row as it was. One malformed statement or file is dropped.
+ */
 const Drafted = z.object({
-  statements: z
-    .array(
-      z
-        .object({
-          text: z.string().min(1),
-          /** The key of the block the statement rests on. */
-          from: z.string(),
-          page: z.number().int().nullish(),
-          words: z.string().min(1),
-        })
-        .nullable()
-        .catch(null),
-    )
-    .catch([]),
-  /** The keys of the files that are what the item asks for. */
-  files: z.array(z.string()).catch([]),
-  question: z.string().nullish(),
+  statements: z.array(
+    z
+      .object({
+        text: z.string().min(1),
+        /** The key of the block the statement rests on. */
+        from: z.string(),
+        page: z.number().int().nullish(),
+        words: z.string().min(1),
+      })
+      .nullable()
+      .catch(null),
+  ),
+  /** The keys of the files that are what the item asks for. Left out for an answer in words. */
+  files: z.array(z.string().nullable().catch(null)).nullish(),
+  question: z.string().nullish().catch(null),
 });
 type Drafted = z.infer<typeof Drafted>;
 
@@ -148,6 +150,8 @@ export async function draft(
   if (application.state.draftAskedAt == null) {
     return { ...result, skipped: "NOT_ASKED" };
   }
+  // The request this run answers. A click made while it runs stays open.
+  const askedAt = application.state.draftAskedAt;
   const on = { id: application.id, type: TYPES.application };
   const finish = async (
     stopped?: DraftResult["stopped"],
@@ -155,7 +159,7 @@ export async function draft(
     await write(ports, {
       do: "RUN",
       on,
-      actions: [GrantApplication.actions.finishDraft({})],
+      actions: [GrantApplication.actions.finishDraft({ askedAt })],
     });
     return stopped === undefined ? result : { ...result, stopped };
   };
@@ -278,7 +282,8 @@ export async function draft(
         reply.stopped === "AI_RULE" ||
         reply.stopped === "SPENDING_LIMIT" ||
         reply.stopped === "SAME_MODEL" ||
-        reply.stopped === "MODEL_REFUSED"
+        reply.stopped === "MODEL_REFUSED" ||
+        reply.stopped === "MODEL_FAILED"
       ) {
         return finish(reply.stopped);
       }
@@ -310,17 +315,25 @@ export async function draft(
     const sent = new Set(evidence.map((each) => `evidence:${each.id}`));
     const files =
       asked.kind === "DOCUMENT"
-        ? [...new Set(reply.answer.files)]
-            .filter((key) => sent.has(key))
+        ? [...new Set(reply.answer.files ?? [])]
+            .filter((key): key is string => key !== null && sent.has(key))
             .map((key) => key.slice("evidence:".length))
         : [];
     const theirs = reply.answer.question?.trim() ?? "";
-    const question =
-      theirs !== ""
-        ? theirs
-        : statements.length === 0 && files.length === 0
-          ? NOTHING_FOUND
-          : undefined;
+    // A draft that brings no text and no file never replaces what the row
+    // holds: the model's earlier text, a file, or a person's answer. Only a
+    // question of the model's own still goes to a row that holds an answer,
+    // and the person's answer stays beside it until they answer again.
+    const empty = statements.length === 0 && files.length === 0;
+    if (
+      empty &&
+      (row.statements.length > 0 ||
+        row.evidenceIds.length > 0 ||
+        (row.answer != null && theirs === ""))
+    ) {
+      continue;
+    }
+    const question = theirs !== "" ? theirs : empty ? NOTHING_FOUND : undefined;
     try {
       await write(ports, {
         do: "RUN",

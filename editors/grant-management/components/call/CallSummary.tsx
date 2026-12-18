@@ -1,8 +1,15 @@
-import { ArrowRight, CircleCheck, TriangleAlert } from "lucide-react";
+import {
+  ArrowRight,
+  Building2,
+  CircleCheck,
+  TriangleAlert,
+} from "lucide-react";
 import { useMemo } from "react";
 import { askedItems, readCall } from "../../lib/application/call.js";
 import { nextThing } from "../../lib/application/rows.js";
 import type { NextThing } from "../../lib/application/rows.js";
+import type { FundingRateFor } from "../../kit/rules/funding-rate.js";
+import { ownShareNote, sizeRateLines } from "../../lib/call/own-share.js";
 import type { OwnShare } from "../../lib/call/own-share.js";
 import { fill, money, plainAmount, storedDay } from "../../lib/call/text.js";
 import type { ApplicationState, CallState } from "../../lib/call/types.js";
@@ -44,10 +51,12 @@ export function CallSummary({
   confirmed,
   deadline,
   share,
+  rate,
   aiOffered,
   excluded,
   reading = false,
   onOpen,
+  onSetSize,
 }: {
   call: CallState;
   application: ApplicationState | null;
@@ -55,17 +64,25 @@ export function CallSummary({
   confirmed: boolean;
   deadline: ListDeadline | null;
   share: OwnShare | null;
+  /** Which funding rate holds for the company: the call's one rate, or the rate for its size. */
+  rate: FundingRateFor;
   aiOffered: boolean;
   excluded: boolean;
   /** A reading runs, so a missing deadline may still come. */
   reading?: boolean;
   onOpen: () => void;
+  /** Opens the company, where its size is set. Absent when no company is chosen. */
+  onSetSize?: () => void;
 }) {
   const { currency } = call;
   // Without a currency the card shows plain numbers and says so once.
   const noCurrency = (currency ?? "").trim() === "";
   const amount = (value: number) =>
     noCurrency ? plainAmount(value) : money(value, currency);
+  const note = ownShareNote(share, rate, company);
+  const rates = sizeRateLines(rate);
+  // The call's rate depends on the company's size, and nobody has set it yet.
+  const sizeMissing = rate.kind === "SIZE_UNKNOWN";
   const step = useMemo(() => {
     if (!application) return "";
     if (application.stage === "CONSIDERING" && !confirmed)
@@ -167,17 +184,22 @@ export function CallSummary({
               </dd>
             </div>
           </dl>
+          {sizeMissing ? (
+            <Callout
+              tone="amber"
+              icon={<TriangleAlert size={18} aria-hidden />}
+            >
+              <p>{note}</p>
+              {onSetSize && (
+                <Button onClick={onSetSize}>
+                  <Building2 size={15} aria-hidden />
+                  {text.setCompanySize}
+                </Button>
+              )}
+            </Callout>
+          ) : null}
           <p className="gm-note">
-            {share === null
-              ? text.ownShareUnknown
-              : share.rate >= 100
-                ? text.ownShareFullyFunded
-                : fill(
-                    share.basis === "BRIEF"
-                      ? text.ownShareFromBrief
-                      : text.ownShareFromLargest,
-                    { rate: share.rate, own: 100 - share.rate },
-                  )}
+            {sizeMissing ? "" : note}
             {share?.capped ? ` ${text.ownShareCapped}` : ""}
             {call.amountMin != null || call.amountMax != null
               ? ` ${fill(text.grantRange, {
@@ -193,6 +215,30 @@ export function CallSummary({
               : ""}
             {noCurrency && share !== null ? ` ${text.noCurrencyNamed}` : ""}
           </p>
+          {rates.length > 0 ? (
+            <div className="gm-stack-sm">
+              <h3>{text.ratesBySizeHeading}</h3>
+              <dl className="gm-stack-sm gm-call-rates">
+                {rates.map((line) => (
+                  <div
+                    key={line.size}
+                    className="gm-between"
+                    data-ours={line.ours || undefined}
+                  >
+                    <dt>
+                      {line.name}
+                      {line.ours ? (
+                        <span className="gm-badge" data-tone="slate">
+                          {text.rateOurSize}
+                        </span>
+                      ) : null}
+                    </dt>
+                    <dd className="gm-money">{line.rate}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : null}
         </div>
       </Panel>
     </aside>

@@ -49,9 +49,18 @@ describe("Grant Application v1 judging: refresh", () => {
     ]) {
       const asked = run(document, bob(actions.requestRefresh({ at: at(6) })));
       expect(asked.state.global.refreshAskedAt).toBe(at(6));
-      const done = run(asked, job(actions.finishRefresh()));
+      const done = run(asked, job(actions.finishRefresh({})));
       expect(done.state.global.refreshAskedAt).toBeNull();
     }
+  });
+
+  it("ends only the request it answers, so a click during a run stays open", () => {
+    const asked = run(preparing(), bob(actions.requestRefresh({ at: at(6) })));
+    const again = run(asked, bob(actions.requestRefresh({ at: at(7) })));
+    const end = (askedAt: string) => job(actions.finishRefresh({ askedAt }));
+    expect(run(again, end(at(6))).state.global.refreshAskedAt).toBe(at(7));
+    expect(run(asked, end(at(6))).state.global.refreshAskedAt).toBeNull();
+    expect(run(preparing(), end(at(6))).state.global.refreshAskedAt).toBeNull();
   });
 
   it("does not refresh a closed application", () => {

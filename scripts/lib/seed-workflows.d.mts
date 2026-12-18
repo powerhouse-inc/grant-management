@@ -112,6 +112,7 @@ export const NEW_STUDIO: Readonly<{ name: string; slug: string }>;
 export function studioDrives(
   gql: Gql,
 ): Promise<Array<{ id: string; slug: string | null; name: string }>>;
+export function isLoopbackUrl(url: string): boolean;
 export function readDocument(
   gql: Gql,
   idOrSlug: string,
@@ -177,6 +178,13 @@ export function seedWorkflows(options: {
   createdWorkflows?: string[];
   /** Workflows moved onto the grants piece the server holds. */
   repinned?: string[];
+  /** Workflows rebuilt on the current plan and published again. */
+  rebuilt?: string[];
+  /** Workflows left as they are: the server's pieces can't run the plan. */
+  held?: string[];
+  /** Workflows whose rebuild was refused; they run as they were. */
+  failed?: string[];
+  /** Old schedule workflows switched off, because the morning one runs their jobs. */
   retired?: string[];
   missing?: string[];
   turnedOn?: boolean;

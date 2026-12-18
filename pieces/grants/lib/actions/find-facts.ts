@@ -2,7 +2,7 @@ import { createAction, Property } from "@powerhousedao/pieces-framework";
 import { grantsAuth } from "../auth.js";
 import { findFacts } from "../jobs/find-facts.js";
 import { portsFor } from "../wire.js";
-import { JOB_DEFAULTS, REFRESH_FIELDS } from "./settings.js";
+import { modelJob, REFRESH_FIELDS } from "./settings.js";
 
 export const grantsFindFactsAction = createAction({
   auth: grantsAuth,
@@ -10,7 +10,7 @@ export const grantsFindFactsAction = createAction({
   displayName: "Find facts",
   description:
     "Looks for a company's missing facts in the evidence and vault notes a model may read. Run it when REQUEST_FACTS is sent to a company.",
-  ...JOB_DEFAULTS,
+  ...modelJob(900),
   props: {
     companyId: Property.ShortText({
       displayName: "Company",

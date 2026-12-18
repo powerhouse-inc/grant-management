@@ -13,8 +13,15 @@
  * number and text. A part whose answer is cut short is left out; a stop
  * that holds for every part, such as the monthly limit, ends the reading
  * with what the parts before it gave.
+ *
+ * A new reading keeps what people built on (ADR 0032): an item or a date
+ * the call holds stays while the funder's words for it are still there, or
+ * while the part that holds them wasn't read; a model's new wording of an
+ * unchanged item is no change. Only the run that holds the claim writes,
+ * and every way a run can end lets go of the request.
  */
 import { z } from "zod";
+import { quoteIsOnPage } from "../../../../editors/grant-management/kit/rules/quote-is-on-page.js";
 import { GrantCall } from "../../../../document-models/grant-call/index.js";
 import {
   askModel,
@@ -32,6 +39,7 @@ import {
 import {
   leftOutAfter,
   planReading,
+  type FileToRead,
   type LeftOut,
   type PartFile,
 } from "../call-material.js";
@@ -67,40 +75,77 @@ const from = {
   words: z.string().min(1),
 };
 
-const QuotedNumber = z.object({ value: z.number(), ...from });
+/** A number the model may write as text, such as "20000". */
+const Num = z.union([
+  z.number(),
+  z
+    .string()
+    .trim()
+    .regex(/^-?\d+(\.\d+)?$/)
+    .transform(Number),
+]);
 
-/** A detail of an item that may be missing. A value of the wrong shape is dropped, not the item. */
+const QuotedNumber = z.object({ value: Num, ...from });
+
+/** A detail that may be missing. A value of the wrong shape is dropped, not the item or the answer. */
 const maybe = <T extends z.ZodType>(detail: T) => detail.nullish().catch(null);
+
+/** A list in which an item of the wrong shape becomes null, so one bad item doesn't lose the rest. */
+const listOf = <T extends z.ZodType>(item: T) =>
+  z.array(item.nullable().catch(null));
 
 const AI_RULES = ["NOT_STATED", "ALLOWED", "DISCLOSE", "BANNED"] as const;
 
+/** A company's size, as a company's SIZE fact gives it. */
+const SIZES = ["MICRO", "SMALL", "MEDIUM", "LARGE"] as const;
+type Size = (typeof SIZES)[number];
+
+/** The highest rate a call allows for one company size. */
+const SizeRate = z.object({ size: z.enum(SIZES), value: z.number(), ...from });
+
+const FactDate = z.object({
+  kind: z.enum(["OPENS", "CUT_OFF", "RESULT"]),
+  day: z.string(),
+  time: maybe(z.string()),
+  timeZone: maybe(z.string()),
+  ...from,
+});
+type FactDate = z.infer<typeof FactDate>;
+
+/**
+ * The details of a call. The rule on AI must be there: an answer without
+ * one isn't an answer to this ask. Every other detail of the wrong shape is
+ * dropped on its own, as an item's details are, so one sloppy value doesn't
+ * lose the answer (ADR 0032).
+ */
 const Facts = z.object({
   aiRule: z.object({
-    rule: z.enum(AI_RULES),
-    from: z.string().nullish(),
-    page: z.number().int().nullish(),
-    words: z.string().nullish(),
+    rule: z
+      .string()
+      .transform((rule) => rule.trim().toUpperCase())
+      .pipe(z.enum(AI_RULES)),
+    from: maybe(z.string()),
+    page: maybe(Page),
+    words: maybe(z.string()),
   }),
-  title: z.string().nullish(),
-  funder: z.string().nullish(),
-  programme: z.string().nullish(),
-  summary: z.string().nullish(),
-  languages: z.array(z.string()).nullish(),
-  rolling: z.boolean().nullish(),
-  currency: z.string().nullish(),
-  amountMin: QuotedNumber.nullish(),
-  amountMax: QuotedNumber.nullish(),
-  fundingRate: QuotedNumber.nullish(),
-  threshold: QuotedNumber.nullish(),
-  dates: z.array(
-    z.object({
-      kind: z.enum(["OPENS", "CUT_OFF", "RESULT"]),
-      day: z.string(),
-      time: z.string().nullish(),
-      timeZone: z.string().nullish(),
-      ...from,
-    }),
-  ),
+  title: maybe(z.string()),
+  funder: maybe(z.string()),
+  programme: maybe(z.string()),
+  summary: maybe(z.string()),
+  languages: maybe(listOf(z.string())),
+  rolling: maybe(z.boolean()),
+  currency: maybe(z.string()),
+  amountMin: maybe(QuotedNumber),
+  amountMax: maybe(QuotedNumber),
+  fundingRate: maybe(QuotedNumber),
+  /** One entry per size. An entry of the wrong shape is dropped, and a list of the wrong shape is none. */
+  fundingRatesBySize: z
+    .array(SizeRate.nullable().catch(null))
+    .nullish()
+    .catch(null),
+  threshold: maybe(QuotedNumber),
+  /** A date of the wrong shape, such as one of a kind we don't know, is dropped. */
+  dates: maybe(listOf(FactDate)),
 });
 
 const Condition = z.object({
@@ -156,10 +201,6 @@ const Criterion = z.object({
   ...from,
 });
 
-/** A list in which an item of the wrong shape becomes null, so one bad item doesn't lose the rest. */
-const listOf = <T extends z.ZodType>(item: T) =>
-  z.array(item.nullable().catch(null));
-
 const Items = z.object({
   conditions: listOf(Condition),
   requirements: listOf(Requirement),
@@ -168,9 +209,13 @@ const Items = z.object({
 
 export type ReadCallResult = {
   skipped?: "NO_CALL" | "NOT_ASKED" | "FILES_NOT_READY" | "ALREADY_READING";
-  /** Why the reading ended without items. */
-  stopped?: StopReason | "NOTHING_TO_READ" | "NO_ITEMS" | "REFUSED";
-  /** READ, FAILED, or NOT_READ when the reading will be tried again. */
+  /**
+   * Why the reading ended without items. TAKEN_OVER: another run read the
+   * call while this one asked, so this one wrote nothing more.
+   */
+  stopped?:
+    StopReason | "NOTHING_TO_READ" | "NO_ITEMS" | "REFUSED" | "TAKEN_OVER";
+  /** READ, FAILED, or NOT_READ when the reading will be tried again. A call read before stays READ. */
   reading?: CallState["reading"];
   aiRule?: (typeof AI_RULES)[number];
   items: number;
@@ -192,13 +237,28 @@ export type ReadCallResult = {
   stoppedEarly?: StopReason;
   /** The details on which two parts gave different proven values. The first part's stands, and the call keeps each disagreement. */
   conflicts?: string[];
-  /** When no item was kept: the first quotes thrown away, and why. */
+  /** The first quotes thrown away, of details, dates or items, and why. */
   missed?: MissedQuote[];
+  /** How many dates the reading gave whose quotes were on their pages. */
+  dates?: number;
+  /** Items the call held that this reading didn't give, kept because their words are still there or weren't read. */
+  keptHeld?: number;
+  /** Writes of details or dates the call refused; the reading went on without them. */
+  refused?: string[];
   refresh: Refreshed;
 };
 
-/** A file has arrived when we hold a copy of it, and failed when it has a problem. */
-const settled = (file: CallFile) => file.problem != null || file.copy != null;
+/**
+ * A file has arrived when we hold a copy of it and the files processor has
+ * reported on it, and failed when it has a problem. A copy a person uploaded
+ * waits for its pages: until then the reading would leave it out.
+ */
+const settled = (file: CallFile) =>
+  file.problem != null ||
+  (file.copy != null && (file.pages != null || file.copiedAt != null));
+
+/** How long a fetch of the files may run before a reading stops waiting for it (ADR 0015). */
+const FETCH_LASTS_MS = 3600 * 1000;
 
 const keyOfFile = (fileId: string) => `file:${fileId}`;
 
@@ -245,7 +305,8 @@ async function askFacts(
       `"summary": two or three sentences in English about who can apply and what is funded.`,
       `"languages": the languages an application may be written in, as two-letter codes. "rolling": true when the call is open all year with no deadline.`,
       `"currency": the three-letter code of the currency of the amounts.`,
-      `"amountMin", "amountMax" (the least and most one application can receive), "fundingRate" (the share of costs the funder pays, as a percentage: 70 for 70%), "threshold" (the points needed to pass): each {"value", "from", "page", "words"}, or null when the call doesn't say.`,
+      `"amountMin", "amountMax" (the least and most one application can receive), "fundingRate" (the share of costs the funder pays, as a percentage: 70 for 70%, when one rate holds for every applicant), "threshold" (the points needed to pass): each {"value", "from", "page", "words"}, or null when the call doesn't say.`,
+      `"fundingRatesBySize": when the share the funder pays depends on the company's size, the highest rate for each size, one entry per size: {"size", "value", "from", "page", "words"}. "size" is MICRO, SMALL, MEDIUM or LARGE; "value" is the percentage. When one rate covers several sizes, such as "micro and small companies up to 45%", give an entry for each of those sizes with the same value and the same words. Then "fundingRate" is null. An empty list when the call doesn't set rates by size.`,
       `"dates": every date the call gives for opening (OPENS), for a deadline (CUT_OFF) and for results (RESULT). Each {"kind", "day", "time", "timeZone", "from", "page", "words"}. "day" is YYYY-MM-DD. "time" is HH:MM on a 24-hour clock, or null when the call gives a day without a time. "timeZone" is the funder's zone, such as Europe/Vienna.`,
     ].join("\n"),
     material,
@@ -272,8 +333,13 @@ async function askFacts(
         amountMin: kept(answer.amountMin),
         amountMax: kept(answer.amountMax),
         fundingRate: kept(answer.fundingRate),
+        fundingRatesBySize: (answer.fundingRatesBySize ?? []).filter(
+          (each) => kept(each) !== null,
+        ),
         threshold: kept(answer.threshold),
-        dates: answer.dates.filter((date) => kept(date) !== null),
+        dates: (answer.dates ?? []).filter(
+          (date) => date !== null && kept(date) !== null,
+        ),
       };
     },
   });
@@ -376,25 +442,26 @@ type AiRuleAnswer = FactsAnswer["aiRule"];
 const BY_STRICTNESS = ["BANNED", "DISCLOSE", "ALLOWED"] as const;
 
 /**
- * One rule on AI from every part's. A ban in any part wins, with its quote
- * when a part proved it, because a ban holds even without proof. Otherwise
- * a proven rule beats a part that says nothing, the strictest first. A rule
- * no part proves is no rule.
+ * One rule on AI from every part's. A proven rule wins, the strictest
+ * first, so a proven ban in any part wins. A ban no part proves is a
+ * model's guess: it loses to a rule another part proves, and stands only
+ * when no part proves any rule (ADR 0032). Any other rule no part proves
+ * is no rule.
  */
 function mergeAiRule(rules: AiRuleAnswer[], files: CallFile[]): AiRuleAnswer {
   const proven = (rule: AiRuleAnswer) =>
     rule.words != null &&
     rule.words !== "" &&
     fileIdOf(rule.from, files) !== null;
-  const bans = rules.filter((rule) => rule.rule === "BANNED");
-  if (bans.length > 0) return bans.find(proven) ?? bans[0];
   for (const strictness of BY_STRICTNESS) {
     const found = rules.find(
       (rule) => rule.rule === strictness && proven(rule),
     );
     if (found !== undefined) return found;
   }
-  return { rule: "NOT_STATED" };
+  return rules.some((rule) => rule.rule === "BANNED")
+    ? { rule: "BANNED" }
+    : { rule: "NOT_STATED" };
 }
 
 /** The quoted numbers of the details, which a part proves with its words. */
@@ -404,10 +471,26 @@ type Quoted = z.infer<typeof QuotedNumber>;
 
 /** A detail two parts gave different proven values for: the first part's, and the others once each. */
 type Conflict = {
-  field: (typeof QUOTED)[number];
+  /** A quoted detail, or the rate for one size, such as fundingRatesBySize.SMALL. */
+  field: (typeof QUOTED)[number] | `fundingRatesBySize.${Size}`;
   kept: Quoted;
   others: Quoted[];
 };
+
+/** The first of the proven values, and the other values once each, in the parts' order. */
+function firstAndOthers(given: Quoted[]): {
+  first: Quoted | null;
+  others: Quoted[];
+} {
+  return {
+    first: given.at(0) ?? null,
+    others: given.filter(
+      (each, index) =>
+        each.value !== given[0].value &&
+        given.findIndex((other) => other.value === each.value) === index,
+    ),
+  };
+}
 
 /** A disagreement as the call keeps it (ADR 0030). */
 type CallConflict = NonNullable<
@@ -437,18 +520,30 @@ function mergeFacts(
   const quoted = Object.fromEntries(
     QUOTED.map((field) => {
       const given = answers.flatMap((answer) => answer[field] ?? []);
-      const others = given.filter(
-        (each, index) =>
-          each.value !== given[0].value &&
-          given.findIndex((other) => other.value === each.value) === index,
-      );
-      if (others.length > 0) conflicts.push({ field, kept: given[0], others });
-      return [field, given.at(0) ?? null];
+      const { first: kept, others } = firstAndOthers(given);
+      if (kept !== null && others.length > 0) {
+        conflicts.push({ field, kept, others });
+      }
+      return [field, kept];
     }),
   ) as Pick<FactsAnswer, (typeof QUOTED)[number]>;
+  // Each size on its own, as a detail of its own: the first proven rate wins.
+  const fundingRatesBySize = SIZES.flatMap((size) => {
+    const given = answers.flatMap((answer) =>
+      (answer.fundingRatesBySize ?? []).filter(
+        (each): each is z.infer<typeof SizeRate> => each?.size === size,
+      ),
+    );
+    const { first: kept, others } = firstAndOthers(given);
+    if (kept === null) return [];
+    if (others.length > 0) {
+      conflicts.push({ field: `fundingRatesBySize.${size}`, kept, others });
+    }
+    return [{ ...kept, size }];
+  });
   const seen = new Set<string>();
   const dates = answers
-    .flatMap((answer) => answer.dates)
+    .flatMap((answer) => (answer.dates ?? []).filter(present))
     .filter((date) => {
       const key = `${date.kind}|${date.day}|${date.time ?? ""}`;
       if (seen.has(key)) return false;
@@ -469,6 +564,7 @@ function mergeFacts(
       rolling: first(answers.map((answer) => answer.rolling)),
       currency: first(answers.map((answer) => answer.currency)),
       ...quoted,
+      fundingRatesBySize,
       dates,
     },
     conflicts,
@@ -479,6 +575,8 @@ function mergeFacts(
 const ENDS_THE_READING: readonly StopReason[] = [
   "SPENDING_LIMIT",
   "MODEL_REFUSED",
+  // The adapter already tried three times: the next part would wait as long.
+  "MODEL_FAILED",
   "NOT_READABLE",
   "AI_RULE",
   "SAME_MODEL",
@@ -525,11 +623,20 @@ async function askEachPart<R extends { ok: true } | Stopped>(
 
 const present = <T>(value: T | null): value is T => value !== null;
 
-/** The details worth storing. A value that can't be right is left out. */
-function detailsOf(answer: FactsAnswer) {
+/** The amounts the call holds, and which of them a person set. */
+type HeldAmounts = Pick<CallState, "amountMin" | "amountMax" | "setByPerson">;
+
+/**
+ * The details worth storing. A value that can't be right is left out: a
+ * lowest amount above the highest, and an amount that would cross the one
+ * the call keeps, which the call would refuse (ADR 0032).
+ */
+function detailsOf(answer: FactsAnswer, held: HeldAmounts) {
   const text = (value: string | null | undefined) => value?.trim() || undefined;
   const amount = (quoted: { value: number } | null | undefined) =>
-    quoted != null && quoted.value >= 0 ? quoted.value : undefined;
+    quoted != null && Number.isFinite(quoted.value) && quoted.value >= 0
+      ? quoted.value
+      : undefined;
   let amountMin = amount(answer.amountMin);
   let amountMax = amount(answer.amountMax);
   if (
@@ -540,8 +647,18 @@ function detailsOf(answer: FactsAnswer) {
     amountMin = undefined;
     amountMax = undefined;
   }
+  // As the call sees it: a person's amount stays, and a missing one is left alone.
+  const sets = (field: "amountMin" | "amountMax", value: number | undefined) =>
+    value !== undefined && !held.setByPerson.includes(field);
+  const lowest = sets("amountMin", amountMin) ? amountMin : held.amountMin;
+  const highest = sets("amountMax", amountMax) ? amountMax : held.amountMax;
+  if (lowest != null && highest != null && lowest > highest) {
+    if (sets("amountMin", amountMin)) amountMin = undefined;
+    if (sets("amountMax", amountMax)) amountMax = undefined;
+  }
   const rate = amount(answer.fundingRate);
   const languages = (answer.languages ?? [])
+    .filter(present)
     .map((language) => language.trim().toLowerCase())
     .filter(Boolean);
   const currency = text(answer.currency)?.toUpperCase();
@@ -566,6 +683,59 @@ function detailsOf(answer: FactsAnswer) {
   ) as Partial<typeof details>;
 }
 
+/** A rate for a company size as the call keeps it (ADR 0031). */
+type CallSizeRate = NonNullable<
+  Parameters<typeof GrantCall.actions.recordReading>[0]["fundingRatesBySize"]
+>[number];
+
+/** The rates by size worth storing: one per size, a rate from 0 to 100, from a file of the call. */
+function ratesOf(answer: FactsAnswer, files: CallFile[]): CallSizeRate[] {
+  return (answer.fundingRatesBySize ?? []).flatMap((each) => {
+    const fileId = each === null ? null : fileIdOf(each.from, files);
+    if (each === null || fileId === null) return [];
+    if (!(each.value >= 0 && each.value <= 100)) return [];
+    return [
+      {
+        size: each.size,
+        rate: each.value,
+        source: { fileId, page: each.page ?? null, words: each.words },
+      },
+    ];
+  });
+}
+
+/**
+ * The rates this reading gives, and each rate the call holds for a size it
+ * doesn't give while its words are still in the call's text: a re-reading
+ * that misses a rate takes nothing away, as with items (ADR 0032). A rate
+ * whose file wasn't loaded stays, because nothing shows its words are gone.
+ */
+function ratesWithHeld(
+  read: CallSizeRate[],
+  held: readonly CallSizeRate[] | null | undefined,
+  loaded: readonly FileToRead[],
+): CallSizeRate[] {
+  const kept = (held ?? []).filter((rate) => {
+    if (read.some((each) => each.size === rate.size)) return false;
+    const file = loaded.find((each) => each.id === rate.source.fileId);
+    return (
+      file === undefined || quoteIsOnPage(rate.source.words, null, file.pages)
+    );
+  });
+  return [
+    ...read,
+    ...kept.map(({ size, rate, source }) => ({
+      size,
+      rate,
+      source: {
+        fileId: source.fileId,
+        page: source.page ?? null,
+        words: source.words,
+      },
+    })),
+  ];
+}
+
 /**
  * The disagreements the call keeps. One whose kept value isn't stored, such
  * as a lowest amount above the highest, is left out: nothing was kept.
@@ -573,8 +743,13 @@ function detailsOf(answer: FactsAnswer) {
 function conflictsToKeep(
   conflicts: Conflict[],
   details: ReturnType<typeof detailsOf>,
+  rates: CallSizeRate[],
   files: CallFile[],
 ): CallConflict[] {
+  const stored = (field: Conflict["field"]) =>
+    field.startsWith("fundingRatesBySize.")
+      ? rates.find((each) => `fundingRatesBySize.${each.size}` === field)?.rate
+      : details[field as (typeof QUOTED)[number]];
   const valueOf = (quoted: Quoted): CallConflict["kept"] | null => {
     const fileId = fileIdOf(quoted.from, files);
     if (fileId === null) return null;
@@ -587,7 +762,7 @@ function conflictsToKeep(
     const keptValue = valueOf(kept);
     const otherValues = others.map(valueOf).filter(present);
     if (
-      details[field] !== kept.value ||
+      stored(field) !== kept.value ||
       keptValue === null ||
       otherValues.length === 0
     ) {
@@ -597,10 +772,17 @@ function conflictsToKeep(
   });
 }
 
+/** A day as YYYY-MM-DD that the calendar has: not 30 February. */
+function isRealDay(day: string): boolean {
+  if (!isDay(day)) return false;
+  const time = Date.parse(midnightUtc(day));
+  return Number.isFinite(time) && new Date(time).toISOString().startsWith(day);
+}
+
 function datesOf(answer: FactsAnswer, files: CallFile[]): WantedDate[] {
-  return answer.dates.flatMap((date) => {
+  return (answer.dates ?? []).filter(present).flatMap((date: FactDate) => {
     const fileId = fileIdOf(date.from, files);
-    if (!isDay(date.day) || fileId === null) return [];
+    if (!isRealDay(date.day) || fileId === null) return [];
     const zone =
       date.timeZone != null && isZone(date.timeZone) ? date.timeZone : null;
     const timed = zone !== null && date.time != null && isTime(date.time);
@@ -619,25 +801,253 @@ function datesOf(answer: FactsAnswer, files: CallFile[]): WantedDate[] {
   });
 }
 
+/** A quote as the call keeps it. */
+type QuoteHeld = { fileId: string; page?: number | null; words: string };
+
+/** What the reading can tell about the funder's words, from the pages it loaded. */
+type Words = {
+  /** The words are on the page the quote names, as a reading checks a quote. */
+  onItsPage: (source: QuoteHeld) => boolean;
+  /**
+   * The call no longer has them: their file was read whole this time, and
+   * the words are on none of its pages. A quote without words goes only
+   * when every file was read whole.
+   */
+  gone: (source: QuoteHeld | null | undefined) => boolean;
+};
+
+/**
+ * What the funder's words still say, after a pass of the reading.
+ * @param answered which parts gave their answer in that pass
+ * @param everyFile whether every file of the call was loaded
+ */
+function wordsAfter(
+  loaded: FileToRead[],
+  parts: PartFile[][],
+  answered: readonly boolean[],
+  everyFile: boolean,
+): Words {
+  const notWhole = new Set(
+    leftOutAfter(loaded, parts, answered).map((each) => each.fileId),
+  );
+  const fileOf = (id: string) => loaded.find((file) => file.id === id);
+  return {
+    onItsPage: (source) => {
+      const file = fileOf(source.fileId);
+      return (
+        file !== undefined &&
+        quoteIsOnPage(source.words, source.page, file.pages)
+      );
+    },
+    gone: (source) => {
+      if (source == null) return everyFile && notWhole.size === 0;
+      const file = fileOf(source.fileId);
+      // Page numbers move when a file is split again, so any page will do.
+      return (
+        file !== undefined &&
+        !notWhole.has(file.id) &&
+        !quoteIsOnPage(source.words, null, file.pages)
+      );
+    },
+  };
+}
+
+/** Whether two quotes are the same words, as a quote is checked against its page. */
+const sameWords = (a: string, b: string) =>
+  quoteIsOnPage(a, null, [b]) && quoteIsOnPage(b, null, [a]);
+
+/** An item the call holds: its number, its marks and its quote. */
+type Held = {
+  number: string;
+  corrected: boolean;
+  gone: boolean;
+  source: QuoteHeld;
+};
+
+/**
+ * One list of the reading, brought up against what the call holds, so a
+ * thin or reworded reading doesn't take away what people built on (ADR
+ * 0032):
+ * - An item the call holds under the same number stays as it is when its
+ *   words are still on its page and the reading quotes the same words or
+ *   gives the same text. A model's new wording is no change.
+ * - Otherwise an item the call holds under another number, which the reading doesn't
+ *   use, and which quotes the same words in the same file, is this item:
+ *   a model numbers a call's items its own way from one reading to the
+ *   next. It stays as it is, under the number people know.
+ * - An item the call holds that the reading lacks stays, unless its file
+ *   was read whole and its words are gone from it, or another item of the
+ *   list quotes the same words, which makes it the same item twice.
+ * A person's items and items already gone are left to the reducer.
+ * @returns what to record, and how many held items the reading lacked and kept
+ */
+function againstHeld<
+  Item extends { number: string; source: QuoteHeld },
+  H extends Held,
+>(
+  read: Item[],
+  held: H[],
+  asRead: (item: H) => Item,
+  textOf: (item: Item) => string,
+  words: Words,
+): { items: Item[]; keptHeld: number } {
+  const ours = held.filter((item) => !item.corrected && !item.gone);
+  const quotesAlike = (a: QuoteHeld, b: QuoteHeld) =>
+    a.fileId === b.fileId && sameWords(a.words, b.words);
+  const readNumbers = new Set(read.map((item) => item.number));
+  const renumbered = new Set<H>();
+  const items = read.map((item) => {
+    const before = ours.find((each) => each.number === item.number);
+    if (before !== undefined && words.onItsPage(before.source)) {
+      const was = asRead(before);
+      if (
+        sameWords(was.source.words, item.source.words) ||
+        plain(textOf(was)) === plain(textOf(item))
+      ) {
+        return was;
+      }
+    }
+    const same = ours.find(
+      (each) =>
+        each.number !== item.number &&
+        !readNumbers.has(each.number) &&
+        !renumbered.has(each) &&
+        quotesAlike(each.source, item.source),
+    );
+    if (same === undefined) return item;
+    renumbered.add(same);
+    return asRead(same);
+  });
+  const numbers = new Set(items.map((item) => item.number));
+  const kept = ours.filter(
+    (item) =>
+      !numbers.has(item.number) &&
+      !items.some((each) => quotesAlike(each.source, item.source)) &&
+      !words.gone(item.source),
+  );
+  return { items: [...items, ...kept.map(asRead)], keptHeld: kept.length };
+}
+
+type Recorded = Parameters<typeof GrantCall.actions.recordReading>[0];
+
+/** A condition the call holds, as a reading gives it. */
+const conditionAsRead = (
+  held: CallState["conditions"][number],
+): Recorded["conditions"][number] => ({
+  id: held.id,
+  number: held.number,
+  text: held.text,
+  appliesTo: held.appliesTo,
+  checkedBy: held.checkedBy,
+  group: held.group ?? undefined,
+  test: held.test ?? undefined,
+  source: held.source,
+});
+
+/** A required item the call holds, as a reading gives it. */
+const requirementAsRead = (
+  held: CallState["requirements"][number],
+): Recorded["requirements"][number] => ({
+  id: held.id,
+  number: held.number,
+  text: held.text,
+  kind: held.kind,
+  mandatory: held.mandatory,
+  formFileId: held.formFileId ?? undefined,
+  limit: held.limit ?? undefined,
+  limitUnit: held.limitUnit ?? undefined,
+  copies: held.copies ?? undefined,
+  maxAgeDays: held.maxAgeDays ?? undefined,
+  formats: [...held.formats],
+  source: held.source,
+});
+
+/** A criterion the call holds, as a reading gives it. */
+const criterionAsRead = (
+  held: CallState["criteria"][number],
+): Recorded["criteria"][number] => ({
+  id: held.id,
+  number: held.number,
+  name: held.name,
+  maxPoints: held.maxPoints ?? undefined,
+  threshold: held.threshold ?? undefined,
+  source: held.source,
+});
+
+const NONE: Refreshed = { refreshed: [], failed: [] };
+
 export async function readCall(
   ports: Ports,
   callId: string,
   /** The workflow run, so a second run for the same request stops before the model. */
   runId: string = ports.ids.next(),
 ): Promise<ReadCallResult> {
-  const none: Refreshed = { refreshed: [], failed: [] };
   const call = await read(ports, TYPES.call, callId);
   if (call === null)
-    return { skipped: "NO_CALL", items: 0, dropped: 0, refresh: none };
-  const { files, readAskedAt, sourceId, fetchWaitsFor } = call.state;
+    return { skipped: "NO_CALL", items: 0, dropped: 0, refresh: NONE };
+  const { files, readAskedAt, fetchWaitsFor, fetchAskedAt } = call.state;
   if (readAskedAt == null) {
-    return { skipped: "NOT_ASKED", items: 0, dropped: 0, refresh: none };
+    return { skipped: "NOT_ASKED", items: 0, dropped: 0, refresh: NONE };
   }
-  // A fetch that is still running may bring a newer text, so the reading waits for it.
-  if (fetchWaitsFor.length > 0 || !files.every(settled)) {
-    return { skipped: "FILES_NOT_READY", items: 0, dropped: 0, refresh: none };
+  const now = ports.clock.now();
+  // A fetch that is still running may bring a newer text, so the reading
+  // waits for it. One an hour old won't answer any more (ADR 0015).
+  const fetching =
+    fetchWaitsFor.length > 0 &&
+    !(
+      fetchAskedAt != null &&
+      Date.parse(now) - Date.parse(fetchAskedAt) >= FETCH_LASTS_MS
+    );
+  if (fetching || !files.every(settled)) {
+    return { skipped: "FILES_NOT_READY", items: 0, dropped: 0, refresh: NONE };
   }
 
+  const run = (...actions: CallAction[]) =>
+    write(ports, { do: "RUN", on: call, actions });
+  // A file's arrival and the request can each start a run; the first to
+  // claim reads. A claim an hour old was left by a run that has ended.
+  try {
+    await run(
+      GrantCall.actions.startReading({
+        askedAt: readAskedAt,
+        run: runId,
+        at: now,
+      }),
+    );
+  } catch (error) {
+    if (!(error instanceof WriteRejected)) throw error;
+    return { skipped: "ALREADY_READING", items: 0, dropped: 0, refresh: NONE };
+  }
+  try {
+    return await readClaimed(ports, call, readAskedAt, runId);
+  } catch (error) {
+    // Whatever stopped it, the claim and the request don't stay open, and
+    // the call says the reading failed (ADR 0032). The step still fails,
+    // so its run says what went wrong.
+    try {
+      await run(
+        GrantCall.actions.failReading({
+          tryAgain: false,
+          why: "JOB_FAILED",
+          askedAt: readAskedAt,
+          run: runId,
+        }),
+      );
+    } catch {
+      // The error that stopped the reading is the one to report.
+    }
+    throw error;
+  }
+}
+
+/** The reading itself, once this run holds the claim on the request. */
+async function readClaimed(
+  ports: Ports,
+  call: Doc<CallState>,
+  readAskedAt: string,
+  runId: string,
+): Promise<ReadCallResult> {
+  const { files, sourceId } = call.state;
   const run = (...actions: CallAction[]) =>
     write(ports, { do: "RUN", on: call, actions });
   const refresh = () =>
@@ -646,14 +1056,22 @@ export async function readCall(
   let leftOut: LeftOut[] | undefined;
   /** The details its parts disagreed on. Known once the details are merged. */
   let conflicts: CallConflict[] | undefined;
-  /** Ends a reading that gave no items. With `tryAgain` the call goes back to not read. */
+  /** The funding rates by company size. Known once the details are merged. */
+  let fundingRatesBySize: CallSizeRate[] | undefined;
+  /** The writes of details or dates the call refused. */
+  const refused: string[] = [];
+  /** Ends a reading that gave no items. With `tryAgain` a call not read goes back to not read. */
   const fail = async (
     stopped: NonNullable<ReadCallResult["stopped"]>,
     more: Partial<ReadCallResult> = {},
   ): Promise<ReadCallResult> => {
-    // Our limit or our model account stopped it, not the call, so it's read again later.
+    // Our limit, our model account or the model service stopped it, not the
+    // call, so it's read again later: a call not read goes back to not read,
+    // and on a read call the request stays open (ADR 0032).
     const tryAgain =
-      stopped === "SPENDING_LIMIT" || stopped === "MODEL_REFUSED";
+      stopped === "SPENDING_LIMIT" ||
+      stopped === "MODEL_REFUSED" ||
+      stopped === "MODEL_FAILED";
     await run(
       GrantCall.actions.failReading({
         tryAgain,
@@ -661,34 +1079,55 @@ export async function readCall(
         askedAt: readAskedAt,
         leftOut,
         conflicts,
+        fundingRatesBySize,
+        run: runId,
       }),
     );
     return {
       stopped,
-      reading: tryAgain ? "NOT_READ" : "FAILED",
+      // A call read before keeps that reading, and the reason beside it.
+      reading:
+        call.state.reading === "READ"
+          ? "READ"
+          : tryAgain
+            ? "NOT_READ"
+            : "FAILED",
       items: 0,
       dropped: 0,
       ...(leftOut === undefined ? {} : { leftOut }),
+      ...(refused.length > 0 ? { refused } : {}),
       ...more,
       refresh: await refresh(),
     };
   };
-
-  // A file's arrival and the request can each start a run; the first to claim reads.
-  try {
-    await run(
-      GrantCall.actions.startReading({ askedAt: readAskedAt, run: runId }),
-    );
-  } catch (error) {
-    if (!(error instanceof WriteRejected)) throw error;
-    return { skipped: "ALREADY_READING", items: 0, dropped: 0, refresh: none };
-  }
+  /** The call as it is now, or null when another run took the request over. */
+  const stillOurs = async () => {
+    const now = await read(ports, TYPES.call, call.id);
+    return now?.state.readingBy?.run === runId ? now : null;
+  };
+  const takenOver = (more: Partial<ReadCallResult> = {}): ReadCallResult => ({
+    stopped: "TAKEN_OVER",
+    items: 0,
+    dropped: 0,
+    ...more,
+    refresh: NONE,
+  });
+  /** Writes details or dates; one the call refuses is left out, and the reading goes on. */
+  const tolerated = async (type: string, actions: CallAction[]) => {
+    if (actions.length === 0) return;
+    try {
+      await run(...actions);
+    } catch (error) {
+      if (!(error instanceof WriteRejected)) throw error;
+      refused.push(type);
+    }
+  };
 
   const readable = files.filter(
     (file) => file.copy != null && (file.pages ?? 0) > 0,
   );
   if (readable.length === 0) return fail("NOTHING_TO_READ");
-  const loaded = [];
+  const loaded: FileToRead[] = [];
   for (const file of readable) {
     loaded.push({
       id: file.id,
@@ -697,6 +1136,7 @@ export async function readCall(
       pages: await ports.pages.read(call.id, file.id, file.pages ?? 0),
     });
   }
+  const everyFile = loaded.length === files.length;
   // A reading asks in bounded parts, the call's own page and guides first (ADR 0029, 0030).
   const plan = planReading(loaded, call.state.url);
   leftOut = plan.leftOut;
@@ -727,6 +1167,10 @@ export async function readCall(
     factsAnswered.map((each) => each.answer),
     files,
   );
+  // Another run may have read the call while this one asked: then this
+  // one's answer is the older, and it stores nothing (ADR 0032).
+  const afterFacts = await stillOurs();
+  if (afterFacts === null) return takenOver();
 
   // The rule on AI goes in first, on its own, before anything else is stored.
   const { rule, from: ruleKey, page, words } = facts.answer.aiRule;
@@ -744,22 +1188,46 @@ export async function readCall(
     }),
   );
 
-  const details = detailsOf(facts.answer);
-  conflicts = conflictsToKeep(facts.conflicts, details, files);
+  const details = detailsOf(facts.answer, afterFacts.state);
+  fundingRatesBySize = ratesWithHeld(
+    ratesOf(facts.answer, files),
+    afterFacts.state.fundingRatesBySize,
+    loaded,
+  );
+  conflicts = conflictsToKeep(
+    facts.conflicts,
+    details,
+    fundingRatesBySize,
+    files,
+  );
   if (Object.keys(details).length > 0) {
-    await run(GrantCall.actions.setCallDetails(details));
+    await tolerated("SET_CALL_DETAILS", [
+      GrantCall.actions.setCallDetails(details),
+    ]);
   }
   const source =
     sourceId == null ? null : await read(ports, TYPES.source, sourceId);
   const role =
     source?.state.reader === PORTAL_READER ? READING_OF_PORTAL_CALL : READING;
+  const wantedDates = datesOf(facts.answer, files);
+  // A date the answer left out goes only when the call no longer gives it.
+  const factWords = wordsAfter(
+    loaded,
+    plan.parts,
+    factsPass.answered.map((each) => each !== null),
+    everyFile,
+  );
   const dates = planDates(
-    call.state.dates,
-    datesOf(facts.answer, files),
+    afterFacts.state.dates,
+    wantedDates,
     role,
     () => ports.ids.next(),
+    (date) => factWords.gone(date.source),
   );
-  await run(...dates.set.map((date) => GrantCall.actions.setCallDate(date)));
+  await tolerated(
+    "SET_CALL_DATE",
+    dates.set.map((date) => GrantCall.actions.setCallDate(date)),
+  );
 
   // The parts from a stop that holds for every part on aren't asked for their items either.
   const itemsPass = await askEachPart(factsPass.endedAt, (index) =>
@@ -808,7 +1276,11 @@ export async function readCall(
     wrongShape: itemsWrongShape,
     repeated: given - kept - itemsWrongShape - itemsNotOnPage,
   };
+  // What a run threw away is kept in its result, so a thin reading explains itself.
+  const missedOf = (items: { missed: MissedQuote[] }[]) =>
+    [...factsAnswered, ...items].flatMap((each) => each.missed).slice(0, 3);
   const parts = {
+    dates: wantedDates.length,
     parts: count,
     partsRead: partRead.filter(Boolean).length,
     ...(stoppedEarly === undefined ? {} : { stoppedEarly }),
@@ -823,11 +1295,15 @@ export async function readCall(
       aiRule,
       dropped,
       ...counts,
-      missed: answered.flatMap((each) => each.missed).slice(0, 3),
+      missed: missedOf(answered),
       ...parts,
     });
   }
 
+  const beforeRecord = await stillOurs();
+  if (beforeRecord === null) {
+    return takenOver({ aiRule, dropped, ...counts, ...parts });
+  }
   const sourceOf = (item: {
     from: string;
     page?: number | null;
@@ -838,45 +1314,76 @@ export async function readCall(
     page: item.page ?? null,
     words: item.words,
   });
+  const itemWords = wordsAfter(loaded, plan.parts, partRead, everyFile);
+  const held = beforeRecord.state;
+  const toRecord = {
+    conditions: againstHeld(
+      conditions.map((item) => ({
+        id: ports.ids.next(),
+        number: item.number.trim(),
+        text: item.text,
+        appliesTo: item.appliesTo,
+        checkedBy: item.checkedBy,
+        group: item.group?.trim() || undefined,
+        test: item.test ?? undefined,
+        source: sourceOf(item),
+      })),
+      held.conditions,
+      conditionAsRead,
+      (item) => item.text,
+      itemWords,
+    ),
+    requirements: againstHeld(
+      requirements.map((item) => ({
+        id: ports.ids.next(),
+        number: item.number.trim(),
+        text: item.text,
+        kind: item.kind,
+        mandatory: item.mandatory,
+        formFileId: fileIdOf(item.form, files) ?? undefined,
+        limit: item.limit ?? undefined,
+        limitUnit: item.limitUnit ?? undefined,
+        copies: item.copies ?? undefined,
+        maxAgeDays: item.maxAgeDays ?? undefined,
+        formats: item.formats ?? [],
+        source: sourceOf(item),
+      })),
+      held.requirements,
+      requirementAsRead,
+      (item) => item.text,
+      itemWords,
+    ),
+    criteria: againstHeld(
+      criteria.map((item) => ({
+        id: ports.ids.next(),
+        number: item.number.trim(),
+        name: item.name,
+        maxPoints: item.maxPoints ?? undefined,
+        threshold: item.threshold ?? undefined,
+        source: sourceOf(item),
+      })),
+      held.criteria,
+      criterionAsRead,
+      (item) => item.name,
+      itemWords,
+    ),
+  };
+  const keptHeld =
+    toRecord.conditions.keptHeld +
+    toRecord.requirements.keptHeld +
+    toRecord.criteria.keptHeld;
   try {
     await run(
       GrantCall.actions.recordReading({
-        conditions: conditions.map((item) => ({
-          id: ports.ids.next(),
-          number: item.number.trim(),
-          text: item.text,
-          appliesTo: item.appliesTo,
-          checkedBy: item.checkedBy,
-          group: item.group?.trim() || undefined,
-          test: item.test ?? undefined,
-          source: sourceOf(item),
-        })),
-        requirements: requirements.map((item) => ({
-          id: ports.ids.next(),
-          number: item.number.trim(),
-          text: item.text,
-          kind: item.kind,
-          mandatory: item.mandatory,
-          formFileId: fileIdOf(item.form, files) ?? undefined,
-          limit: item.limit ?? undefined,
-          limitUnit: item.limitUnit ?? undefined,
-          copies: item.copies ?? undefined,
-          maxAgeDays: item.maxAgeDays ?? undefined,
-          formats: item.formats ?? [],
-          source: sourceOf(item),
-        })),
-        criteria: criteria.map((item) => ({
-          id: ports.ids.next(),
-          number: item.number.trim(),
-          name: item.name,
-          maxPoints: item.maxPoints ?? undefined,
-          threshold: item.threshold ?? undefined,
-          source: sourceOf(item),
-        })),
+        conditions: toRecord.conditions.items,
+        requirements: toRecord.requirements.items,
+        criteria: toRecord.criteria.items,
         readWith: answered[0].model,
         askedAt: readAskedAt,
         leftOut,
         conflicts,
+        fundingRatesBySize,
+        run: runId,
       }),
     );
   } catch (error) {
@@ -891,6 +1398,9 @@ export async function readCall(
     ...counts,
     leftOut,
     ...parts,
+    keptHeld,
+    ...(refused.length > 0 ? { refused } : {}),
+    ...(dropped > 0 ? { missed: missedOf(answered) } : {}),
     refresh: await refresh(),
   };
 }

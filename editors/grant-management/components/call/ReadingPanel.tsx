@@ -172,6 +172,16 @@ export function ReadingPanel({
           <p>{readingFailedText(call.readingProblem)}</p>
         </Callout>
       )}
+      {call.reading === "READ" && call.readingProblem != null && (
+        <Callout
+          tone="amber"
+          role="status"
+          icon={<TriangleAlert size={18} aria-hidden />}
+        >
+          <p>{text.readingAttemptFailed}</p>
+          <p>{readingFailedText(call.readingProblem)}</p>
+        </Callout>
+      )}
       {unread.length > 0 && (
         <Callout
           tone="amber"

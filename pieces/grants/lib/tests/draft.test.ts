@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ModelFailed } from "../ports.js";
 import { DRAFT_TIME_MS, NOTHING_FOUND, draft } from "../jobs/draft.js";
 import { refreshApplication } from "../jobs/refresh-application.js";
 import { askedOf, changeableRows, itemLine } from "../rows.js";
@@ -336,6 +337,116 @@ describe("Draft", () => {
   });
 });
 
+describe("Draft never takes away what a row holds", () => {
+  it("treats an answer without its lists as no answer, and keeps a person's answer", async () => {
+    const w = asked().reply(
+      { statements: [], files: [], question: "Which site hosts the pilot?" },
+      answerB,
+    );
+    await draft(w.ports, "application");
+    w.act(
+      "application",
+      asAlice(
+        APPLICATION.answerQuestion({
+          rowId: ROWS.A,
+          answer: "Site Kranj, 2 MWh, owned by us.",
+        }),
+      ),
+      asAlice(APPLICATION.requestDraft({ at: NOW })),
+    );
+    // A weak or garbled answer, without the lists asked for.
+    w.reply("{}");
+    const before = w.written.length;
+    const result = await draft(w.ports, "application");
+    expect(result).toMatchObject({ drafted: 0, asked: 0 });
+    expect(rowOf(w, ROWS.A)).toMatchObject({
+      state: "OPEN",
+      question: "Which site hosts the pilot?",
+      answer: "Site Kranj, 2 MWh, owned by us.",
+    });
+    expect(w.written.slice(before).map((each) => each.action.type)).toEqual([
+      "RECORD_SPENDING",
+      "LOG_AI_USE",
+      "FINISH_DRAFT",
+    ]);
+  });
+
+  it("asks the model's own next question after an answer, and keeps the answer until the next", async () => {
+    const w = asked().reply(
+      { statements: [], files: [], question: "Which site hosts the pilot?" },
+      answerB,
+    );
+    await draft(w.ports, "application");
+    w.act(
+      "application",
+      asAlice(APPLICATION.answerQuestion({ rowId: ROWS.A, answer: "Kranj." })),
+      asAlice(APPLICATION.requestDraft({ at: NOW })),
+    );
+    w.reply({ statements: [], files: [], question: "How big is it?" });
+    expect(await draft(w.ports, "application")).toMatchObject({ asked: 1 });
+    expect(rowOf(w, ROWS.A)).toMatchObject({
+      state: "ASKED",
+      question: "How big is it?",
+      answer: "Kranj.",
+    });
+  });
+
+  it("keeps the row's text and the person's answer when the model brings nothing", async () => {
+    const w = asked().reply(answerA, answerB);
+    await draft(w.ports, "application");
+    w.act(
+      "application",
+      asAlice(APPLICATION.confirmRow({ rowId: ROWS.A })),
+      asAlice(APPLICATION.reopenRow({ rowId: ROWS.A })),
+      asAlice(APPLICATION.requestDraft({ at: NOW })),
+    );
+    const before = rowOf(w, ROWS.A).statements;
+    w.reply({ statements: [], files: [], question: null });
+    const result = await draft(w.ports, "application");
+    expect(result).toMatchObject({ drafted: 0, asked: 0, left: 3 });
+    expect(rowOf(w, ROWS.A)).toMatchObject({
+      state: "OPEN",
+      question: null,
+      statements: before,
+    });
+
+    // A row with a person's answer and nothing else keeps it too.
+    const answered = asked().reply(
+      { statements: [], files: [], question: "Which site?" },
+      answerB,
+    );
+    await draft(answered.ports, "application");
+    answered.act(
+      "application",
+      asAlice(APPLICATION.answerQuestion({ rowId: ROWS.A, answer: "Kranj." })),
+      asAlice(APPLICATION.requestDraft({ at: NOW })),
+    );
+    answered.reply({ statements: [], files: [], question: null });
+    await draft(answered.ports, "application");
+    expect(rowOf(answered, ROWS.A)).toMatchObject({
+      state: "OPEN",
+      question: "Which site?",
+      answer: "Kranj.",
+    });
+  });
+
+  it("leaves a request made while it drafts open, for the next run", async () => {
+    const w = asked();
+    const later = "2027-03-01T06:05:00.000Z";
+    w.reply(() => {
+      // While the model thinks, the person asks again, say after adding a file.
+      w.act("application", asAlice(APPLICATION.requestDraft({ at: later })));
+      return JSON.stringify(answerA);
+    }, answerB);
+    await draft(w.ports, "application");
+    expect(w.application("application").draftAskedAt).toBe(later);
+    // The queued second run finds the request, and ends it.
+    const second = await draft(w.ports, "application");
+    expect(second).not.toHaveProperty("skipped");
+    expect(w.application("application").draftAskedAt).toBeNull();
+  });
+});
+
 describe("Draft writes no model text where AI isn't allowed", () => {
   it.each(["BANNED", "NOT_STATED"] as const)(
     "writes nothing and finishes when the application says %s",
@@ -478,6 +589,14 @@ describe("Draft stops cleanly", () => {
     const result = await draft(w.ports, "application");
     expect(result).toMatchObject({ stopped: "SPENDING_LIMIT", drafted: 0 });
     expect(w.sent).toEqual([]);
+    expect(w.application("application").draftAskedAt).toBeNull();
+  });
+
+  it("stops at the first row the model service fails on, without asking for the others", async () => {
+    const w = asked().reply(new ModelFailed(null, true), answerB);
+    const result = await draft(w.ports, "application");
+    expect(result).toMatchObject({ stopped: "MODEL_FAILED", drafted: 0 });
+    expect(w.sent).toHaveLength(1);
     expect(w.application("application").draftAskedAt).toBeNull();
   });
 

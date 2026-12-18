@@ -19,6 +19,7 @@ export const grantsResultsAction = createAction({
       { key: "proposed", label: "Applications with a proposed result" },
       { key: "callsUpdated", label: "Calls whose past awards changed" },
       { key: "callsLeft", label: "Calls left for the next run" },
+      { key: "failed", label: "Drives, sources or calls that failed" },
     ],
   },
   run: (context) => results(portsFor(context)),

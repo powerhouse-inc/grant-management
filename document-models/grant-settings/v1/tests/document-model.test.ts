@@ -15,6 +15,7 @@ describe("Grant Settings v1", () => {
       spending: [],
       modelProblem: null,
       pendingErasures: [],
+      remindedOn: null,
     });
   });
 });

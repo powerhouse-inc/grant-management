@@ -212,20 +212,54 @@ describe("Grant Call v1 details", () => {
       RULES.map((to, toRank) => ({ from, to, stricter: toRank > fromRank })),
     ),
   )(
-    "lets a job replace $from with $to only when stricter: $stricter",
+    "lets a job's quoted $to replace a quoted $from only when stricter: $stricter",
     ({ from, to, stricter }) => {
       const document = run(
-        actions.setCallAiRule({ rule: from }),
+        actions.setCallAiRule({ rule: from, source: quote("The old rule.") }),
         actions.setCallAiRule({ rule: to, source: quote("The new rule.") }),
       );
       expect(last(document)?.error).toBeUndefined();
       expect(document.state.global.aiRule?.rule).toBe(stricter ? to : from);
       expect(document.state.global.aiRule?.source).toStrictEqual(
-        stricter ? quote("The new rule.") : null,
+        quote(stricter ? "The new rule." : "The old rule."),
       );
       expect(document.state.global.version).toBe(stricter ? 2 : 1);
     },
   );
+
+  it.each(RULES.flatMap((from) => RULES.map((to) => ({ from, to }))))(
+    "lets a quoted $to replace $from that no words proved, so a reading that missed the rule doesn't hold it",
+    ({ from, to }) => {
+      const document = run(
+        actions.setCallAiRule({ rule: from }),
+        actions.setCallAiRule({ rule: to, source: quote("The rule.") }),
+      );
+      expect(document.state.global.aiRule).toStrictEqual({
+        rule: to,
+        source: quote("The rule."),
+      });
+    },
+  );
+
+  it.each(RULES.flatMap((from) => RULES.map((to) => ({ from, to }))))(
+    "never lets $to without words replace a quoted $from",
+    ({ from, to }) => {
+      const quoted = run(
+        actions.setCallAiRule({ rule: from, source: quote("The rule.") }),
+      );
+      const after = run(quoted, actions.setCallAiRule({ rule: to }));
+      expect(last(after)?.error).toBeUndefined();
+      expect(after.state.global).toStrictEqual(quoted.state.global);
+    },
+  );
+
+  it("still lets a stricter rule without words replace one without words", () => {
+    const document = run(
+      actions.setCallAiRule({ rule: "DISCLOSE" }),
+      actions.setCallAiRule({ rule: "NOT_STATED" }),
+    );
+    expect(document.state.global.aiRule?.rule).toBe("NOT_STATED");
+  });
 
   it("lets a person set any rule on AI, and a job's weaker reading leave it alone", () => {
     const loosened = run(
@@ -308,19 +342,32 @@ describe("Grant Call v1 details", () => {
   );
 
   it("lets a person set the rule back after a job's ban, until a job reads the ban again", () => {
+    const ban = quote("Proposals written with AI tools are not accepted.", 9);
     const corrected = run(
       actions.correctDetails({ aiRule: { rule: "ALLOWED" } }),
-      actions.setCallAiRule({ rule: "BANNED" }),
+      actions.setCallAiRule({ rule: "BANNED", source: ban }),
       actions.correctDetails({ aiRule: { rule: "DISCLOSE" } }),
     );
     expect(corrected.state.global.aiRule?.rule).toBe("DISCLOSE");
     expect(corrected.state.global.setByPerson).toStrictEqual(["aiRule"]);
     expect(corrected.state.global.version).toBe(3);
 
-    const readAgain = run(corrected, actions.setCallAiRule({ rule: "BANNED" }));
+    const readAgain = run(
+      corrected,
+      actions.setCallAiRule({ rule: "BANNED", source: ban }),
+    );
     expect(readAgain.state.global.aiRule?.rule).toBe("BANNED");
     expect(readAgain.state.global.setByPerson).toStrictEqual([]);
     expect(readAgain.state.global.version).toBe(4);
+  });
+
+  it("keeps a person's rule against a ban no words prove: a model's guess can't overrule a person", () => {
+    const byPerson = run(
+      actions.correctDetails({ aiRule: { rule: "DISCLOSE" } }),
+    );
+    const guessed = run(byPerson, actions.setCallAiRule({ rule: "BANNED" }));
+    expect(last(guessed)?.error).toBeUndefined();
+    expect(guessed.state.global).toStrictEqual(byPerson.state.global);
   });
 
   it("raises the version when a person changes only the rule's source", () => {

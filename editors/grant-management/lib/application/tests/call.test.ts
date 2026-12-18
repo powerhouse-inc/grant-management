@@ -21,12 +21,31 @@ describe("readCall", () => {
       amountMin: null,
       amountMax: null,
       fundingRate: null,
+      fundingRatesBySize: [],
       currency: null,
       files: [],
       cutOffs: [],
       requirements: [],
       criteria: [],
     });
+  });
+
+  it("reads the funding rates a call sets by company size, without their quotes", () => {
+    const source = { fileId: "file-guide", page: 3, words: "small up to 45%" };
+    expect(
+      readCall("call-1", {
+        fundingRatesBySize: [
+          { size: "SMALL", rate: 45, source },
+          { size: "LARGE", rate: 25, source },
+          { size: "HUGE", rate: 5, source },
+          { size: "MEDIUM", rate: "35" },
+          "45%",
+        ],
+      })?.fundingRatesBySize,
+    ).toEqual([
+      { size: "SMALL", rate: 45 },
+      { size: "LARGE", rate: 25 },
+    ]);
   });
 
   it("reads the deadlines the call still gives, the earliest first", () => {

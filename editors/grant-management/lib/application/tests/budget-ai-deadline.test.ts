@@ -7,9 +7,49 @@ import {
   rowsHoldAiText,
   shownAiRule,
 } from "../ai.js";
-import { followStored, lineInput, liveBudget } from "../budget.js";
+import {
+  budgetRateWords,
+  followStored,
+  lineInput,
+  liveBudget,
+} from "../budget.js";
 import { deadlineInfo, deadlinePassed } from "../deadline.js";
 import { NOW, aCall, anApplication, row, statement } from "./fixtures.js";
+
+describe("budgetRateWords", () => {
+  const bySize = aCall({
+    fundingRatesBySize: [
+      { size: "MICRO", rate: 45 },
+      { size: "SMALL", rate: 45 },
+    ],
+  });
+  const company = { signers: [], awards: [] };
+
+  it("names the call's one rate", () => {
+    expect(budgetRateWords(aCall({ fundingRate: 70 }), company)).toBe(
+      "(70% of eligible costs)",
+    );
+  });
+
+  it("names the most the funder pays for the company's size", () => {
+    expect(budgetRateWords(bySize, { ...company, size: "SMALL" })).toBe(
+      "(up to 45% of eligible costs, for a small company)",
+    );
+  });
+
+  it("says why there is no rate: the company's size, a size the call sets none for, or none at all", () => {
+    expect(budgetRateWords(bySize, company)).toBe(
+      "The call's rate depends on company size. Set the company's size on the Company screen.",
+    );
+    expect(budgetRateWords(bySize, { ...company, size: "LARGE" })).toBe(
+      "The call sets no funding rate for large companies",
+    );
+    expect(budgetRateWords(aCall(), company)).toBe(
+      "The call gives no funding rate",
+    );
+    expect(budgetRateWords(null, null)).toBe("The call gives no funding rate");
+  });
+});
 
 describe("liveBudget", () => {
   const state = anApplication({

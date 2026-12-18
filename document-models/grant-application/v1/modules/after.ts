@@ -25,6 +25,7 @@ import { PointsInput } from "../inputs.js";
 import {
   applyBan,
   type ApplicationState,
+  endRequests,
   findRow,
   isLater,
   requireStage,
@@ -265,7 +266,7 @@ export const grantApplicationAfter = grantApplicationModel.module("after", {
 
     recordResult: global({
       description:
-        "A decider records the funder's decision. The application closes on the day of the decision. A rejection needs its reason.",
+        "A decider records the funder's decision. The application closes on the day of the decision and its open requests end. A rejection needs its reason.",
       input: ph.input({
         fields: {
           funded: ph.Boolean({ required: true }),
@@ -313,6 +314,7 @@ export const grantApplicationAfter = grantApplicationModel.module("after", {
         };
         state.stage = "DECIDED";
         state.closedOn = input.decidedOn;
+        endRequests(state);
       },
     }),
 

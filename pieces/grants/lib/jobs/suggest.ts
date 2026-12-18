@@ -8,7 +8,9 @@
  *    scores every one from the call's conditions, the company's facts and
  *    its past awards. A model may then adjust the best of them.
  * 2. For the ten best calls nobody has read, it adds the call's page as a
- *    file and asks for a reading, paid by the drive.
+ *    file and asks for a reading, paid by the drive. A request no run
+ *    answered, because a restart ended the run or the model service
+ *    stopped a re-reading, is asked again first (ADR 0032).
  * 3. From the calls already read, it creates applications for those that
  *    fit and fail no condition, until five wait for a decision.
  * 4. A drive whose `suggesting` is off gets none of the three.
@@ -17,10 +19,18 @@
  * The score only orders calls. No sentence a model wrote is stored: the
  * reason of a fit is always code's own words, so a suggestion never carries
  * a model's text into an application.
+ *
+ * The step is never run again, since that would pay for the ranking twice.
+ * So a server error stops only what it touches: a drive that can't be read,
+ * one fit, one reading or one suggestion. The rest goes on, and the result
+ * lists what failed. A suggestion is created and then tied to its call. When
+ * the second write failed, the next run finishes the empty application
+ * instead of making another (ADR 0035).
  */
 import { z } from "zod";
 import { GrantApplication } from "../../../../document-models/grant-application/index.js";
 import { GrantCall } from "../../../../document-models/grant-call/index.js";
+import { CLAIM_LASTS_SECONDS } from "../../../../document-models/grant-call/v1/modules/reading.js";
 import { pickCutOff } from "../../../../editors/grant-management/kit/index/call-row.js";
 import {
   ruledOut,
@@ -40,6 +50,7 @@ import {
   TYPES,
   all,
   companyDrives,
+  grantsDrives,
   type ApplicationState,
   type CallState,
   type CompanyDrive,
@@ -57,6 +68,29 @@ import { WriteRejected, write } from "../write.js";
 export const MOST_WAITING = 5;
 /** At most this many readings are asked for in one drive in one run. */
 export const MOST_READINGS = 10;
+/**
+ * A request for a reading no run has answered in this long is asked again:
+ * the files a reading waits for are fetched within an hour, and a run that
+ * claims it ends within its step limit (CLAIM_LASTS_SECONDS).
+ */
+export const STALE_REQUEST_MS = (CLAIM_LASTS_SECONDS + 3600) * 1000;
+
+/** Whether the call's open request for a reading has gone unanswered too long. */
+export function staleRequest(
+  call: Pick<CallState, "readAskedAt" | "readingBy">,
+  now: string,
+): boolean {
+  const asked = call.readAskedAt;
+  if (asked == null) return false;
+  const at = Date.parse(now);
+  if (at - Date.parse(asked) < STALE_REQUEST_MS) return false;
+  // A run that claimed it lately is still reading.
+  const claimed = call.readingBy?.at ?? null;
+  return (
+    claimed == null || at - Date.parse(claimed) >= CLAIM_LASTS_SECONDS * 1000
+  );
+}
+
 /** A model adjusts at most this many calls for one company in one run. */
 export const MOST_REFINED = 40;
 const BATCH = 20;
@@ -81,12 +115,38 @@ export type SuggestResult = {
   stopped?: StopReason;
   readingsAsked: number;
   /** Why a drive had no reading asked for: it reached its spending limit. */
-  noReadings?: "SPENDING_LIMIT" | "MODEL_REFUSED";
+  noReadings?: "SPENDING_LIMIT" | "MODEL_REFUSED" | "MODEL_FAILED";
   suggested: number;
   /** Suggestions that couldn't be created. */
   failed: number;
+  /** What the server failed on. The rest went on. Left out when nothing failed. */
+  failures?: Failure[];
   refresh: Refreshed;
 };
+
+/**
+ * One thing a server error stopped: a drive that couldn't be read, a call
+ * whose fit or reading couldn't be written, or a call no suggestion could
+ * be made for. Each is tried again the next day.
+ */
+export type Failure = {
+  step: "DRIVE" | "RANK" | "READ" | "SUGGEST";
+  id: string;
+};
+
+/** The name a suggestion gets in the drive. A person's application also names the company. */
+const suggestionName = (call: CallState) => call.title ?? "A suggested call";
+
+/**
+ * An application this job created whose call was never set: the server
+ * failed between the two writes. Nothing else can have written to it,
+ * since every other operation needs the people that `setCall` brings.
+ */
+const isUnfinished = ({ state }: Doc<ApplicationState>) =>
+  state.callId == null &&
+  state.companyId == null &&
+  state.people.length === 0 &&
+  state.stage === "CONSIDERING";
 
 const same = (a: string, b: string) => {
   const left = a.trim().toLowerCase();
@@ -266,6 +326,12 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
     suggested: 0,
     failed: 0,
   };
+  const failures: Failure[] = [];
+  const fail = (step: Failure["step"], id: string) => {
+    if (!failures.some((each) => each.step === step && each.id === id)) {
+      failures.push({ step, id });
+    }
+  };
   const now = ports.clock.now();
   const startedAt = Date.parse(now);
   const drives = await companyDrives(ports);
@@ -274,14 +340,18 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
   const teams: Team[] = [];
   for (const drive of drives) {
     if (!drive.settings.state.suggesting) continue;
-    const calls = await all(ports, TYPES.call, drive.driveId);
-    teams.push({
-      ...drive,
-      companies: await all(ports, TYPES.company, drive.driveId),
-      applications: await all(ports, TYPES.application, drive.driveId),
-      calls: new Map(calls.map((call) => [call.id, call])),
-      ranked: [],
-    });
+    try {
+      const calls = await all(ports, TYPES.call, drive.driveId);
+      teams.push({
+        ...drive,
+        companies: await all(ports, TYPES.company, drive.driveId),
+        applications: await all(ports, TYPES.application, drive.driveId),
+        calls: new Map(calls.map((call) => [call.id, call])),
+        ranked: [],
+      });
+    } catch {
+      fail("DRIVE", drive.driveId);
+    }
   }
   // The calls of the team's own drive that people can still apply to, as they are now.
   const liveCalls = async (team: Team) =>
@@ -312,114 +382,141 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
     // 1. Rank what is new or changed, for each team from its own calls.
     for (const team of teams) {
       const settings = team.settings.state;
-      const calls = await liveCalls(team);
+      let calls: Doc<CallState>[];
+      try {
+        calls = await liveCalls(team);
+      } catch {
+        fail("DRIVE", team.driveId);
+        continue;
+      }
       for (const company of team.companies) {
-        const others = othersOf(team, company.id);
-        const pending = calls
-          .filter((call) => {
-            const held = call.state.fits.find(
-              (fit) => fit.companyId === company.id,
+        // A server error stops only this company's ranking. It is ranked again the next day.
+        try {
+          const others = othersOf(team, company.id);
+          const pending = calls
+            .filter((call) => {
+              const held = call.state.fits.find(
+                (fit) => fit.companyId === company.id,
+              );
+              return (
+                held === undefined || held.callVersion < call.state.version
+              );
+            })
+            .map((call) => ({
+              call,
+              fit: codedFit(call, company.state, others),
+              refined: false,
+            }))
+            .toSorted(
+              (a, b) =>
+                b.fit.score - a.fit.score || a.call.id.localeCompare(b.call.id),
             );
-            return held === undefined || held.callVersion < call.state.version;
-          })
-          .map((call) => ({
-            call,
-            fit: codedFit(call, company.state, others),
-            refined: false,
-          }))
-          .toSorted(
-            (a, b) =>
-              b.fit.score - a.fit.score || a.call.id.localeCompare(b.call.id),
-          );
 
-        // A call code rules out, and one kept from models, is never sent.
-        const toRefine = pending
-          .filter(
-            (each) =>
-              each.fit.score > 0 &&
-              !settings.keptFromModels.some(
-                (kept) => kept.documentId === each.call.id,
-              ),
-          )
-          .slice(0, MOST_REFINED);
-        if (toRefine.length > 0 && result.stopped === undefined) {
-          const open = await sendable(ports, company, team.driveId, settings);
-          const profile: Material = {
-            kind: "OURS",
-            key: "company",
-            label: "The company",
-            text: [
-              companyName(company),
-              ...open.facts
-                .filter((fact) => PROFILE_FACTS.includes(fact.key))
-                .map((fact) => `${fact.key}: ${fact.value}`),
-              ...open.awards.map(
-                (award) => `Won before: ${award.programme}, ${award.project}`,
-              ),
-            ].join("\n"),
-          };
-          for (let at = 0; at < toRefine.length; at += BATCH) {
-            if (Date.parse(ports.clock.now()) - startedAt > RANK_TIME_MS) break;
-            const batch = toRefine.slice(at, at + BATCH);
-            const reply = await askModel(ports, {
-              purpose: "RANK",
-              about: company.id,
-              instructions: INSTRUCTIONS,
-              material: [
-                profile,
-                ...batch.map((each, index): Material => ({
-                  kind: "CALL_FILE",
-                  callId: each.call.id,
-                  fileId: `c${index + 1}`,
-                  name: "A call",
-                  pages: [callText(each.call.state)],
-                })),
-              ],
-              shape: Ranked,
-              // A ranking quotes nothing.
-              checkQuotes: (answer) => answer,
-            });
-            if (!reply.ok) {
-              result.stopped = reply.stopped;
+          // A call code rules out, and one kept from models, is never sent.
+          const toRefine = pending
+            .filter(
+              (each) =>
+                each.fit.score > 0 &&
+                !settings.keptFromModels.some(
+                  (kept) => kept.documentId === each.call.id,
+                ),
+            )
+            .slice(0, MOST_REFINED);
+          if (toRefine.length > 0 && result.stopped === undefined) {
+            const open = await sendable(ports, company, team.driveId, settings);
+            const profile: Material = {
+              kind: "OURS",
+              key: "company",
+              label: "The company",
+              text: [
+                companyName(company),
+                ...open.facts
+                  .filter((fact) => PROFILE_FACTS.includes(fact.key))
+                  .map((fact) => `${fact.key}: ${fact.value}`),
+                ...open.awards.map(
+                  (award) => `Won before: ${award.programme}, ${award.project}`,
+                ),
+              ].join("\n"),
+            };
+            for (let at = 0; at < toRefine.length; at += BATCH) {
+              if (Date.parse(ports.clock.now()) - startedAt > RANK_TIME_MS)
+                break;
+              const batch = toRefine.slice(at, at + BATCH);
+              const reply = await askModel(ports, {
+                purpose: "RANK",
+                about: company.id,
+                instructions: INSTRUCTIONS,
+                material: [
+                  profile,
+                  ...batch.map((each, index): Material => ({
+                    kind: "CALL_FILE",
+                    callId: each.call.id,
+                    fileId: `c${index + 1}`,
+                    name: "A call",
+                    pages: [callText(each.call.state)],
+                  })),
+                ],
+                shape: Ranked,
+                // A ranking quotes nothing.
+                checkQuotes: (answer) => answer,
+              });
+              if (!reply.ok) {
+                result.stopped = reply.stopped;
+                break;
+              }
+              for (const said of reply.answer.calls) {
+                const found = /^file:c(\d+)$/.exec(said?.call ?? "");
+                const each =
+                  found === null ? undefined : batch[Number(found[1]) - 1];
+                // An answer for a call that wasn't asked about, or a second one, is dropped.
+                if (said === null || each === undefined || each.refined)
+                  continue;
+                each.fit = refinedFit(each.fit, said);
+                each.refined = true;
+              }
+            }
+          }
+
+          for (const [index, each] of pending.entries()) {
+            if (Date.parse(ports.clock.now()) - startedAt > RANK_TIME_MS) {
+              result.unranked += pending.length - index;
               break;
             }
-            for (const said of reply.answer.calls) {
-              const found = /^file:c(\d+)$/.exec(said?.call ?? "");
-              const each =
-                found === null ? undefined : batch[Number(found[1]) - 1];
-              // An answer for a call that wasn't asked about, or a second one, is dropped.
-              if (said === null || each === undefined || each.refined) continue;
-              each.fit = refinedFit(each.fit, said);
-              each.refined = true;
+            try {
+              await write(ports, {
+                do: "RUN",
+                on: each.call,
+                actions: [
+                  GrantCall.actions.setFit({
+                    companyId: company.id,
+                    ...each.fit,
+                    callVersion: each.call.state.version,
+                  }),
+                ],
+              });
+            } catch {
+              // The call changed or went away meanwhile. It is ranked again the next day.
+              fail("RANK", each.call.id);
+              continue;
             }
+            result.ranked++;
+            if (each.refined) result.refined++;
           }
-        }
-
-        for (const [index, each] of pending.entries()) {
-          if (Date.parse(ports.clock.now()) - startedAt > RANK_TIME_MS) {
-            result.unranked += pending.length - index;
-            break;
-          }
-          await write(ports, {
-            do: "RUN",
-            on: each.call,
-            actions: [
-              GrantCall.actions.setFit({
-                companyId: company.id,
-                ...each.fit,
-                callVersion: each.call.state.version,
-              }),
-            ],
-          });
-          result.ranked++;
-          if (each.refined) result.refined++;
+        } catch {
+          fail("RANK", company.id);
         }
       }
     }
 
     // 2. Have each team's ten best unread calls read, paid by that team's drive.
     for (const team of teams) {
-      const ranked = await liveCalls(team);
+      let ranked: Doc<CallState>[];
+      try {
+        ranked = await liveCalls(team);
+      } catch {
+        fail("DRIVE", team.driveId);
+        continue;
+      }
       team.ranked = ranked;
       const settings = team.settings.state;
       if (limitReached(settings, now)) {
@@ -427,8 +524,11 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
         continue;
       }
       // Every reading would be refused the same way.
-      if (result.stopped === "MODEL_REFUSED") {
-        result.noReadings = "MODEL_REFUSED";
+      if (
+        result.stopped === "MODEL_REFUSED" ||
+        result.stopped === "MODEL_FAILED"
+      ) {
+        result.noReadings = result.stopped;
         continue;
       }
       const watching = new Set(team.companies.map((company) => company.id));
@@ -439,19 +539,28 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
             .filter((fit) => fit.fits && watching.has(fit.companyId))
             .map((fit) => fit.score),
         );
-      const unread = ranked
-        .filter(
-          (call) =>
-            call.state.reading === "NOT_READ" &&
-            call.state.readAskedAt == null &&
-            (call.state.files.length > 0 || call.state.url != null) &&
-            best(call) >= 0 &&
-            !settings.keptFromModels.some(
-              (kept) => kept.documentId === call.id,
-            ),
-        )
-        .toSorted((a, b) => best(b) - best(a) || a.id.localeCompare(b.id))
-        .slice(0, MOST_READINGS);
+      const kept = (call: Doc<CallState>) =>
+        settings.keptFromModels.some((each) => each.documentId === call.id);
+      // A request someone made and no run answered comes first, fit or not.
+      const stale = ranked.filter(
+        (call) =>
+          call.state.files.length > 0 &&
+          staleRequest(call.state, now) &&
+          !kept(call),
+      );
+      const unread = [
+        ...stale,
+        ...ranked
+          .filter(
+            (call) =>
+              call.state.reading === "NOT_READ" &&
+              call.state.readAskedAt == null &&
+              (call.state.files.length > 0 || call.state.url != null) &&
+              best(call) >= 0 &&
+              !kept(call),
+          )
+          .toSorted((a, b) => best(b) - best(a) || a.id.localeCompare(b.id)),
+      ].slice(0, MOST_READINGS);
       for (const call of unread) {
         const { files, url } = call.state;
         try {
@@ -473,7 +582,10 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
           });
           result.readingsAsked++;
         } catch (error) {
-          if (!(error instanceof WriteRejected)) throw error;
+          // A call that refuses was asked already, or is being read.
+          if (!(error instanceof WriteRejected)) {
+            fail("READ", call.id);
+          }
         }
       }
     }
@@ -536,6 +648,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
         (a, b) =>
           b.fit.score - a.fit.score || a.call.id.localeCompare(b.call.id),
       );
+      const unfinished = team.applications.filter(isUnfinished);
 
       for (const each of candidates.slice(
         0,
@@ -552,12 +665,18 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
                 timeZone: picked.timeZone,
               };
         try {
-          const id = await write(ports, {
-            do: "CREATE",
-            type: TYPES.application,
-            driveId: team.driveId,
-            name: each.call.state.title ?? "A suggested call",
-          });
+          const name = suggestionName(each.call.state);
+          // One a failed run left without its call is finished, not made again.
+          const left = unfinished.findIndex((one) => one.name === name);
+          const id =
+            left === -1
+              ? await write(ports, {
+                  do: "CREATE",
+                  type: TYPES.application,
+                  driveId: team.driveId,
+                  name,
+                })
+              : unfinished.splice(left, 1)[0].id;
           await write(ports, {
             do: "RUN",
             on: { id, type: TYPES.application },
@@ -575,18 +694,32 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
           });
           result.suggested++;
         } catch (error) {
-          if (!(error instanceof WriteRejected)) throw error;
           result.failed++;
+          if (!(error instanceof WriteRejected)) {
+            fail("SUGGEST", each.call.id);
+          }
         }
       }
     }
   }
 
-  // 5. Bring every open application up to date, by code only, in case a change was missed.
-  const refresh = await refreshWhere(ports, () => true, undefined, {
-    byCode: true,
-  });
-  return { ...result, refresh };
+  // 5. Bring every open application up to date, by code only, in case a
+  // change was missed. Drive by drive, so one that can't be read stops no other.
+  const refresh: Refreshed = { refreshed: [], failed: [] };
+  for (const drive of await grantsDrives(ports)) {
+    try {
+      const done = await refreshWhere(ports, () => true, drive.id, {
+        byCode: true,
+      });
+      refresh.refreshed.push(...done.refreshed);
+      refresh.failed.push(...done.failed);
+    } catch {
+      fail("DRIVE", drive.id);
+    }
+  }
+  return failures.length === 0
+    ? { ...result, refresh }
+    : { ...result, failures, refresh };
 }
 
 /** The facts that say what a company is and does. Numbers and addresses aren't needed to rank. */

@@ -3,12 +3,13 @@
  * `checkBudget`, worked out again on every change, each finding at the
  * place it concerns.
  */
-import { checkBudget } from "../../kit/rules/index.js";
+import { checkBudget, fundingRateFor } from "../../kit/rules/index.js";
 import type { BudgetResult, CodeFinding } from "../../kit/rules/index.js";
 import { budgetInput } from "./checks.js";
 import type { CompanyFacts } from "./checks.js";
 import { budgetPlace } from "./findings.js";
-import { parseAmount } from "./text.js";
+import { strings } from "../../ui/strings.js";
+import { fill, parseAmount } from "./text.js";
 import type { ApplicationState, CallView } from "./types.js";
 
 export type LiveBudget = {
@@ -34,6 +35,37 @@ export function liveBudget(
       (each) => budgetPlace(each.check) === "BUDGET",
     ),
   };
+}
+
+/**
+ * The words beside the most we may ask for: the rate it rests on, or why
+ * there is none. A rate by company size is the most the funder pays, so it
+ * says "up to" (ADR 0031).
+ */
+export function budgetRateWords(
+  call: Pick<CallView, "fundingRate" | "fundingRatesBySize"> | null,
+  company: CompanyFacts | null,
+): string {
+  const t = strings.application;
+  const found =
+    call === null ? null : fundingRateFor(call, company?.size ?? null);
+  switch (found?.kind) {
+    case "ONE":
+      return fill(t.budgetRate, { rate: found.rate });
+    case "BY_SIZE":
+      return fill(t.budgetRateUpTo, {
+        rate: found.rate,
+        size: strings.call.sizeInSentence[found.size],
+      });
+    case "SIZE_UNKNOWN":
+      return t.budgetRateSizeUnknown;
+    case "NO_RATE_FOR_SIZE":
+      return fill(t.budgetNoRateForSize, {
+        size: strings.call.sizeInSentence[found.size],
+      });
+    default:
+      return t.budgetNoRate;
+  }
 }
 
 export type LineForm = {

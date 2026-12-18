@@ -7,7 +7,9 @@ import { lineOf, reminderMail } from "../mail-text.js";
 import { CUT_OFF, PEOPLE, ROWS, brokenOn, scene, submit } from "./scene.js";
 import {
   APPLICATION,
+  CALL,
   COMPANY_DRIVE,
+  DAY,
   EVIDENCE,
   NOW,
   OPEN,
@@ -335,21 +337,46 @@ describe("Remind sends mail only when something needs a person", () => {
   });
 });
 
+/** A call whose one cut-off passed on 20 February. */
+function pastCall(w: World, id = "past-call"): World {
+  return w.put(
+    TYPES.call,
+    id,
+    COMPANY_DRIVE,
+    CALL.setCallDetails({ title: "Clean energy storage pilots" }),
+    CALL.setCallDate({
+      id: "d1",
+      kind: "CUT_OFF",
+      at: "2027-02-20T00:00:00.000Z",
+      timeKnown: false,
+      timeZone: "Europe/Brussels",
+      gone: false,
+    }),
+  );
+}
+
 describe("Remind marks missed applications", () => {
   const passed = { ...CUT_OFF, at: "2027-02-20T00:00:00.000Z" };
-  const application = (w: World, id: string, cutOff?: typeof CUT_OFF) =>
-    w.put(
+  const application = (
+    w: World,
+    id: string,
+    cutOff?: typeof CUT_OFF,
+    callId = cutOff === passed ? "past-call" : "call",
+  ) => {
+    if (callId === "past-call" && !w.entries.has(callId)) pastCall(w);
+    return w.put(
       TYPES.application,
       id,
       COMPANY_DRIVE,
       APPLICATION.setCall({
-        callId: "call",
+        callId,
         companyId: "company",
         role: "ALONE",
         people: PEOPLE,
         cutOff,
       }),
     );
+  };
 
   it("marks an application whose deadline passed before it was sent, and reminds to explain", async () => {
     const w = application(withMail(scene()), "late", passed);
@@ -390,6 +417,36 @@ describe("Remind marks missed applications", () => {
       at: "2027-03-01T00:00:00.000Z",
     });
     expect((await remind(w.ports)).missed).toEqual([]);
+  });
+
+  it("goes by the call's own deadline, which may have moved since the application was refreshed", async () => {
+    // The application still holds 20 February; the call moved the cut-off to 10 June.
+    const w = application(withMail(scene()), "moved", passed, "call");
+    const result = await remind(w.ports);
+    expect(result.missed).toEqual([]);
+    expect(w.application("moved").stage).toBe("CONSIDERING");
+    expect(w.wrote("moved")).toEqual([]);
+  });
+
+  it("marks nothing when the call no longer has a deadline", async () => {
+    const w = application(withMail(scene()), "late", passed);
+    w.act(
+      "past-call",
+      CALL.setCallDate({
+        id: "d1",
+        kind: "CUT_OFF",
+        at: "2027-02-20T00:00:00.000Z",
+        timeKnown: false,
+        timeZone: "Europe/Brussels",
+        gone: true,
+      }),
+    );
+    expect((await remind(w.ports)).missed).toEqual([]);
+  });
+
+  it("goes by the application's deadline when its call is gone", async () => {
+    const w = application(withMail(scene()), "late", passed, "deleted-call");
+    expect((await remind(w.ports)).missed).toEqual(["late"]);
   });
 
   it("gives way when a person closes the application at the same moment", async () => {
@@ -479,23 +536,125 @@ describe("the words of the reminder", () => {
 });
 
 describe("Remind when the server fails", () => {
-  it("passes the error on, so the step is tried again", async () => {
-    const w = withMail(scene()).put(
+  const late = (w: World, id: string) =>
+    w.put(
       TYPES.application,
-      "late",
+      id,
       COMPANY_DRIVE,
       APPLICATION.setCall({
-        callId: "call",
+        callId: "past-call",
         companyId: "company",
         role: "ALONE",
         people: PEOPLE,
         cutOff: { ...CUT_OFF, at: "2027-02-20T00:00:00.000Z" },
       }),
     );
-    await expect(remind(brokenOn(w, "MARK_MISSED"))).rejects.toThrow(
-      "The server is gone.",
+
+  it("goes on with the other applications and still sends the mail", async () => {
+    const w = late(
+      late(pastCall(failedSource(withMail(scene()))), "late-1"),
+      "late-2",
     );
-    expect(w.mails).toEqual([]);
+    let broken = false;
+    const ports = {
+      ...w.ports,
+      writer: {
+        ...w.ports.writer,
+        execute: (
+          id: string,
+          actions: Parameters<typeof w.ports.writer.execute>[1],
+        ) => {
+          if (!broken && actions[0]?.type === "MARK_MISSED") {
+            broken = true;
+            return Promise.reject(new Error("The server is gone."));
+          }
+          return w.ports.writer.execute(id, actions);
+        },
+      },
+    };
+    const result = await remind(ports);
+    expect(result).toMatchObject({
+      missed: ["late-2"],
+      failed: ["late-1"],
+      mails: 1,
+    });
+    expect(w.application("late-1").stage).toBe("CONSIDERING");
+    // Marked the next day.
+    w.now = "2027-03-02T06:00:00.000Z";
+    expect((await remind(w.ports)).missed).toEqual(["late-1"]);
+  });
+
+  it("sends the other drives their mail when one drive can't be read", async () => {
+    const w = failedSource(withMail(scene()))
+      .drive("drive-a", { slug: "southwind" })
+      .put(
+        TYPES.settings,
+        "settings-2",
+        "drive-a",
+        SETTINGS.setPerson({
+          id: "person-dana",
+          name: "Dana Example",
+          address: CAROL,
+          email: "dana@southwind.example",
+          mayDecide: true,
+        }),
+      );
+    // The drive listed first can't have its sources read.
+    type Query = Parameters<typeof w.ports.documents.find>[0];
+    const ports = {
+      ...w.ports,
+      documents: {
+        ...w.ports.documents,
+        find: (query: Query) =>
+          query.driveId === "drive-a" &&
+          (query.type === TYPES.source || query.type === TYPES.application)
+            ? Promise.reject(new Error("The drive can't be read."))
+            : w.ports.documents.find(query),
+      },
+    };
+    const result = await remind(ports);
+    expect(result.failed).toEqual(["drive-a"]);
+    expect(result.drives).toEqual([
+      { driveId: "drive-a", items: 0, sentTo: 0, failed: true },
+      { driveId: COMPANY_DRIVE, items: 1, sentTo: 2 },
+    ]);
+    expect(w.mails).toHaveLength(1);
+  });
+});
+
+describe("Remind prepares one mail a day for a drive", () => {
+  it("prepares none when the step runs again the same day", async () => {
+    const w = failedSource(withMail(scene()));
+    expect((await remind(w.ports)).mails).toBe(1);
+    expect(w.settings("settings").remindedOn).toBe(DAY);
+    const again = await remind(w.ports);
+    expect(again).toMatchObject({
+      mails: 0,
+      drives: [
+        { driveId: COMPANY_DRIVE, items: 1, sentTo: 0, sentToday: true },
+      ],
+    });
+    expect(w.mails).toHaveLength(1);
+    // The next day it reminds again.
+    w.now = "2027-03-02T07:30:00.000Z";
+    expect((await remind(w.ports)).mails).toBe(1);
+    expect(w.mails).toHaveLength(2);
+    expect(w.settings("settings").remindedOn).toBe("2027-03-02T00:00:00.000Z");
+  });
+
+  it("records no day when no mail went out, so a later run that day may still send one", async () => {
+    const w = withMail(scene());
+    await remind(w.ports);
+    expect(w.settings("settings").remindedOn ?? null).toBeNull();
+    failedSource(w);
+    expect((await remind(w.ports)).mails).toBe(1);
+  });
+
+  it("still hands over the mail when the day can't be recorded", async () => {
+    const w = failedSource(withMail(scene()));
+    const result = await remind(brokenOn(w, "RECORD_REMINDER"));
+    expect(result.mails).toBe(1);
+    expect(w.mails).toHaveLength(1);
   });
 });
 

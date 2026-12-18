@@ -21,12 +21,15 @@ import {
   type Requirement,
   RequirementInput,
   RequirementKind,
+  SizeRateInput,
   grantCallModel,
 } from "../definition.js";
 import {
   DuplicateId,
   DuplicateNumber,
+  DuplicateSize,
   FileNotFound,
+  InvalidRate,
   ItemNotFound,
   MissingWords,
   NoFileToRead,
@@ -34,7 +37,7 @@ import {
   NotAsked,
   ReadingTaken,
 } from "../errors.js";
-import { hasWords, same, toQuote } from "../values.js";
+import { hasWords, same, sizeRatesOf, toQuote } from "../values.js";
 
 /** What every item carries besides its content. */
 type Marks = {
@@ -375,7 +378,15 @@ function closeRequest(
     answered != null &&
     state.readAskedAt != null &&
     Date.parse(state.readAskedAt) !== Date.parse(answered);
-  // The claim on the answered request ends with it; a claim on a newer one stays.
+  releaseClaim(state, answered);
+  if (!newer) state.readAskedAt = null;
+}
+
+/** The claim on the answered request ends with it; a claim on a newer one stays. */
+function releaseClaim(
+  state: { readingBy?: { askedAt: string; run: string } | null },
+  answered: string | null | undefined,
+): void {
   const claim = state.readingBy ?? null;
   if (
     claim !== null &&
@@ -383,8 +394,47 @@ function closeRequest(
   ) {
     state.readingBy = null;
   }
-  if (!newer) state.readAskedAt = null;
 }
+
+/**
+ * How long a claim holds: the step limit of the reading job. A run's step
+ * ends by then, finished or not, so a claim older than this is left by a
+ * run that is gone, such as one a server restart stopped (ADR 0032).
+ */
+export const CLAIM_LASTS_SECONDS = 3600;
+
+type Claim = { askedAt: string; run: string; at?: string | null };
+
+/**
+ * Whether a claim is older than a step can run, at the time a new run
+ * gives. A claim made before claims kept their time counts from its
+ * request, which came before it. Without a time, no claim is too old.
+ */
+function outlived(claim: Claim, at: string | null | undefined): boolean {
+  if (at == null) return false;
+  const since = Date.parse(claim.at ?? claim.askedAt);
+  return Date.parse(at) - since >= CLAIM_LASTS_SECONDS * 1000;
+}
+
+/**
+ * Whether a job's answer may change the call: always when it names no run,
+ * as stored operations didn't, and otherwise only while its run holds the
+ * claim. A run whose claim another run took, or that another run already
+ * answered, is late.
+ */
+function holdsClaim(
+  state: { readingBy?: Claim | null },
+  run: string | null | undefined,
+): boolean {
+  return run == null || state.readingBy?.run === run;
+}
+
+const runOfAnswer = {
+  run: ph.String({
+    description:
+      "The workflow run that answers, as it claimed the request with startReading. Given, the answer changes nothing unless that run still holds the claim. Left out, as before.",
+  }),
+};
 
 /** Whether the request asked at this time is still the open one. */
 function isOpen(
@@ -417,6 +467,17 @@ const conflictsOfReading = {
       "The details on which the parts of the reading gave different proven values: the value kept, and the others with their quotes.",
   }),
 };
+
+const ratesOfReading = {
+  fundingRatesBySize: ph.list(ph.ref(SizeRateInput, { required: true }), {
+    description:
+      "The highest funding rate for each company size, when the call sets one by size: one per size, each with its quote. Left alone when a person set them.",
+  }),
+};
+
+/** Whether a reading may replace the rates by size: not when a person set them. */
+const readingSetsRates = (state: { setByPerson: string[] }) =>
+  !state.setByPerson.includes("fundingRatesBySize");
 
 type ConflictGiven = InputOf<typeof DetailConflictInput>;
 
@@ -475,7 +536,7 @@ export const grantCallReading = grantCallModel.module("reading", {
 
     startReading: global({
       description:
-        "A reading job claims the open request before it asks a model, so two runs started by different operations don't both read the call. The same run may claim again when its step is retried.",
+        "A reading job claims the open request before it asks a model, so two runs started by different operations don't both read the call. The same run may claim again when its step is retried. A run that gives the time may take a claim an hour old, because the run that held it has ended.",
       input: ph.input({
         fields: {
           askedAt: ph.DateTime({
@@ -485,6 +546,10 @@ export const grantCallReading = grantCallModel.module("reading", {
           run: ph.String({
             required: true,
             description: "The id of the workflow run.",
+          }),
+          at: ph.DateTime({
+            description:
+              "When the run claims, by the server's clock. Left out, no claim is too old to take, as before.",
           }),
         },
       }),
@@ -499,19 +564,23 @@ export const grantCallReading = grantCallModel.module("reading", {
         if (
           claim !== null &&
           Date.parse(claim.askedAt) === Date.parse(input.askedAt) &&
-          claim.run !== input.run
+          claim.run !== input.run &&
+          !outlived(claim, input.at)
         ) {
           throw new errors.ReadingTaken(
             "Another run already reads this request.",
           );
         }
-        state.readingBy = { askedAt: input.askedAt, run: input.run };
+        // A claim without a time keeps the shape stored operations gave it.
+        const next: Claim = { askedAt: input.askedAt, run: input.run };
+        if (input.at != null) next.at = input.at;
+        state.readingBy = next as NonNullable<typeof state.readingBy>;
       },
     }),
 
     recordReading: global({
       description:
-        "A job's reading of the call. Items match on their number within their list and keep their id. An item the reading no longer has is marked gone. Items a person corrected or added stay as they are. It keeps the details its parts disagreed on, replacing the last reading's. It closes the request it answers, and leaves open one made while the call was being read.",
+        "A job's reading of the call. Items match on their number within their list and keep their id. An item the reading no longer has is marked gone. Items a person corrected or added stay as they are. It keeps the details its parts disagreed on, and the funding rates by company size unless a person set them, replacing the last reading's. It closes the request it answers, and leaves open one made while the call was being read. With run, a reading from a run that no longer holds the claim changes nothing.",
       input: ph.input({
         fields: {
           conditions: ph.list(ph.ref(ConditionInput, { required: true }), {
@@ -530,6 +599,8 @@ export const grantCallReading = grantCallModel.module("reading", {
           ...answeredRequest,
           ...leftOutOfReading,
           ...conflictsOfReading,
+          ...ratesOfReading,
+          ...runOfAnswer,
         },
       }),
       errors: [
@@ -540,8 +611,12 @@ export const grantCallReading = grantCallModel.module("reading", {
         DuplicateId.describe(
           "A new item's id is already used by another item of the call.",
         ),
+        InvalidRate,
+        DuplicateSize,
       ],
       reduce(state, input) {
+        // A late run's reading is older than the one that took its place.
+        if (!holdsClaim(state, input.run)) return;
         const conditions = input.conditions.map(readCondition);
         const requirements = input.requirements.map(readRequirement);
         const criteria = input.criteria.map(readCriterion);
@@ -550,6 +625,7 @@ export const grantCallReading = grantCallModel.module("reading", {
         assertOneOfEach(criteria, "criteria");
         assertWords([...conditions, ...requirements, ...criteria]);
         const conflicts = conflictsOf(input.conflicts);
+        const rates = sizeRatesOf(input.fundingRatesBySize);
         assertNewIds(state, [
           ...newIds(state.conditions, conditions),
           ...newIds(state.requirements, requirements),
@@ -567,13 +643,14 @@ export const grantCallReading = grantCallModel.module("reading", {
         state.readingProblem = null;
         state.leftOut = leftOutOf(input.leftOut);
         state.conflicts = conflicts;
+        if (readingSetsRates(state)) state.fundingRatesBySize = rates;
         closeRequest(state, input.askedAt);
       },
     }),
 
     failReading: global({
       description:
-        "A job reports that the reading didn't finish. With tryAgain the call goes back to not read, so it's read again later. Without, the reading has failed, and why says why. It closes the request it answers, and leaves open one made while the call was being read. A failure for a request that is no longer open changes nothing: another run answered it first, or a newer request will be answered.",
+        "A job reports that the reading didn't finish. With tryAgain the call goes back to not read, so it's read again later. Without, the reading has failed, and why says why. Disagreements and funding rates by company size it gives replace the last ones; left out, the last ones stay. It closes the request it answers, and leaves open one made while the call was being read. A failure for a request that is no longer open changes nothing: another run answered it first, or a newer request will be answered. With run, a failure from a run that no longer holds the claim changes nothing, and a call already read stays read: the reading that stands keeps its items and what it left out, and why says why the attempt after it failed. With tryAgain too, that request stays open and only the claim ends, so a later run reads the call again.",
       input: ph.input({
         fields: {
           tryAgain: ph.Boolean({ required: true }),
@@ -584,23 +661,48 @@ export const grantCallReading = grantCallModel.module("reading", {
           ...answeredRequest,
           ...leftOutOfReading,
           ...conflictsOfReading,
+          ...ratesOfReading,
+          ...runOfAnswer,
         },
       }),
       errors: [
         MissingWords.describe(
-          "A value of a detail the reading's parts disagreed on quotes no words.",
+          "A value of a detail the reading's parts disagreed on, or a funding rate for a company size, quotes no words.",
         ),
+        InvalidRate,
+        DuplicateSize,
       ],
       reduce(state, input) {
         // Two runs can answer one request at once; the one that answered first stands.
         if (input.askedAt != null && !isOpen(state, input.askedAt)) return;
+        if (!holdsClaim(state, input.run)) return;
         const conflicts =
           input.conflicts == null ? null : conflictsOf(input.conflicts);
-        state.reading = input.tryAgain ? "NOT_READ" : "FAILED";
-        state.readingProblem = input.tryAgain ? null : (input.why ?? null);
-        if (input.leftOut != null) state.leftOut = leftOutOf(input.leftOut);
+        const rates =
+          input.fundingRatesBySize == null
+            ? null
+            : sizeRatesOf(input.fundingRatesBySize);
+        // A failed attempt doesn't hide a good reading (ADR 0032).
+        const keepsReading = input.run != null && state.reading === "READ";
+        if (keepsReading) {
+          state.readingProblem = input.why ?? null;
+        } else {
+          state.reading = input.tryAgain ? "NOT_READ" : "FAILED";
+          state.readingProblem = input.tryAgain ? null : (input.why ?? null);
+          if (input.leftOut != null) state.leftOut = leftOutOf(input.leftOut);
+        }
+        // They go with the details the attempt already stored.
         if (conflicts !== null) state.conflicts = conflicts;
-        closeRequest(state, input.askedAt);
+        if (rates !== null && readingSetsRates(state)) {
+          state.fundingRatesBySize = rates;
+        }
+        // Our limit or the model service stopped a re-reading, not the call:
+        // the request stays open, so a later run reads the text it was for.
+        if (keepsReading && input.tryAgain) {
+          releaseClaim(state, input.askedAt);
+        } else {
+          closeRequest(state, input.askedAt);
+        }
       },
     }),
 

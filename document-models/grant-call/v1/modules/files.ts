@@ -1,13 +1,45 @@
 /**
  * The call's files: the texts the funder publishes, by link or as a copy we
- * hold. A processor fetches them and reports each copy here. A different
- * copy of a file of a call we've already read asks for a new reading. A
+ * hold. A processor fetches them and reports each copy here. New text in a
+ * file of a call we've read, or are reading, asks for a new reading. A
  * request to fetch the files again stays open until every file it waits for
  * has answered, so a fetch that stalls can be seen.
  */
 import { ph } from "document-model";
 import { grantCallModel } from "../definition.js";
 import { DuplicateId, FileNotFound, NoFile } from "../errors.js";
+
+type Report = { copy?: string | null; newText?: boolean | null };
+
+/**
+ * Whether a reported copy brings text the call didn't have. A report that
+ * says so decides, but the same copy reported again, once its pages are
+ * known, brings nothing new. An older report, without the flag, counts a
+ * copy that differs from the one we hold.
+ */
+function bringsNewText(
+  file: { copy?: string | null; pages?: number | null },
+  input: Report,
+): boolean {
+  const differs = file.copy !== input.copy;
+  if (input.newText == null) return differs;
+  return input.newText && (differs || file.pages == null);
+}
+
+/**
+ * Whether new text asks for a reading: on a call already read, and, for a
+ * report that says whether its text is new, also while a reading is asked
+ * for or under way, since that reading may have taken the old text.
+ */
+function asksReading(
+  state: { reading: string; readAskedAt?: string | null },
+  input: Report,
+): boolean {
+  return (
+    state.reading === "READ" ||
+    (input.newText != null && state.readAskedAt != null)
+  );
+}
 
 export const grantCallFiles = grantCallModel.module("files", {
   description: "The funder's texts, as links and as the copies we hold",
@@ -52,7 +84,7 @@ export const grantCallFiles = grantCallModel.module("files", {
 
     setFileCopy: global({
       description:
-        "Record what fetching a file brought: its copy and how many pages have text, or the problem. Without a copy, the copy we hold stays. A copy that differs from the one we hold, on a call already read, asks for a new reading, and forgets that a person read the file. Either way the file has answered a requested fetch, and the request is closed once no file is left to answer.",
+        "Record what fetching a file brought: its copy and how many pages have text, or the problem. Without a copy, the copy we hold stays. New text asks for a new reading of a call already read, or of one whose reading is asked for or under way, and forgets that a person read the file. A report that says whether the text is new (newText) decides by that; an older report, without it, counts a copy that differs from the one we hold, and asks only on a call already read. Either way the file has answered a requested fetch, and the request is closed once no file is left to answer.",
       input: ph.input({
         fields: {
           id: ph.OID({ required: true }),
@@ -60,6 +92,10 @@ export const grantCallFiles = grantCallModel.module("files", {
           pages: ph.Int(),
           problem: ph.String(),
           copiedAt: ph.DateTime({ required: true }),
+          newText: ph.Boolean({
+            description:
+              "Whether the copy brings text the call didn't have: it has text, and that text differs from the text of the copy we held. The files processor compares them, so a page whose bytes change every day without its text asks for no reading.",
+          }),
         },
       }),
       errors: [FileNotFound],
@@ -78,14 +114,14 @@ export const grantCallFiles = grantCallModel.module("files", {
           file.problem = input.problem ?? file.problem;
           return;
         }
-        if (file.copy !== input.copy && state.reading === "READ") {
-          state.readAskedAt = input.copiedAt;
-        }
-        // A person read the copy we held, not this one.
-        if (file.copy !== input.copy && state.filesReadByHand != null) {
-          state.filesReadByHand = state.filesReadByHand.filter(
-            (mark) => mark.fileId !== file.id,
-          );
+        if (bringsNewText(file, input)) {
+          if (asksReading(state, input)) state.readAskedAt = input.copiedAt;
+          // A person read the text we held, not this one.
+          if (state.filesReadByHand != null) {
+            state.filesReadByHand = state.filesReadByHand.filter(
+              (mark) => mark.fileId !== file.id,
+            );
+          }
         }
         file.copy = input.copy;
         file.copiedAt = input.copiedAt;

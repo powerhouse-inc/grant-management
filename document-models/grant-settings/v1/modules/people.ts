@@ -1,6 +1,7 @@
 /**
  * The people who work on grants. Only a decider changes the list, except
- * that anyone who can write to the drive adds the first decider.
+ * that anyone who can write to the drive adds the first decider. Remind
+ * records the day it last prepared their mail.
  */
 import { ph } from "document-model";
 import { grantSettingsModel } from "../definition.js";
@@ -60,6 +61,23 @@ export const grantSettingsPeople = grantSettingsModel.module("people", {
           );
         }
         state.people = people;
+      },
+    }),
+
+    recordReminder: global({
+      description:
+        "Remind records the day it prepared this drive's mail, so a second run that day prepares none. An earlier day never replaces a later one.",
+      input: ph.input({
+        fields: {
+          on: ph.Date({
+            required: true,
+            description: "The day in our zone, as midnight UTC.",
+          }),
+        },
+      }),
+      reduce(state, input) {
+        const held = state.remindedOn ?? null;
+        if (held === null || input.on > held) state.remindedOn = input.on;
       },
     }),
   }),

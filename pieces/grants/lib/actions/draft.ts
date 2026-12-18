@@ -2,7 +2,7 @@ import { createAction, Property } from "@powerhousedao/pieces-framework";
 import { grantsAuth } from "../auth.js";
 import { draft } from "../jobs/draft.js";
 import { portsFor } from "../wire.js";
-import { JOB_DEFAULTS } from "./settings.js";
+import { modelJob } from "./settings.js";
 
 export const grantsDraftAction = createAction({
   auth: grantsAuth,
@@ -10,7 +10,7 @@ export const grantsDraftAction = createAction({
   displayName: "Draft",
   description:
     "Fills the open rows of an application from its confirmed brief, the company's facts, and the evidence and vault notes a model may read, or asks one question for a row. Every statement keeps its source. It writes nothing unless a decider allowed AI, and nothing when the funder bans it. Run it when REQUEST_DRAFT is sent to an application.",
-  ...JOB_DEFAULTS,
+  ...modelJob(3600),
   props: {
     applicationId: Property.ShortText({
       displayName: "Application",

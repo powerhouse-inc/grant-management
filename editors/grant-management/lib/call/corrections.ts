@@ -5,6 +5,8 @@
  * fields that changed, because a field a person set is left alone by every
  * later reading.
  */
+import { COMPANY_SIZES } from "../../kit/rules/funding-rate.js";
+import type { CompanySizeValue } from "../../kit/rules/funding-rate.js";
 import { inZone } from "../../kit/rules/zones.js";
 import { strings } from "../../ui/strings.js";
 import type { GrantCall } from "document-models/grant-call";
@@ -241,6 +243,12 @@ export type DetailsForm = {
   currency: string;
   fundingRate: string;
   threshold: string;
+  /** The highest rate for each company size, in %. Empty when the call sets none for it. */
+  ratesBySize: Record<CompanySizeValue, string>;
+  /** Where the call gives the rates by size, for a rate a person adds or changes. */
+  ratesFileId: string;
+  ratesPage: string;
+  ratesWords: string;
 };
 
 /** The details a person can settle when the call's files disagree on them. */
@@ -248,7 +256,20 @@ export type SettledDetail =
   | "amountMin"
   | "amountMax"
   | "fundingRate"
-  | "threshold";
+  | "threshold"
+  | "fundingRatesBySize";
+
+/**
+ * The detail a disagreement settles. A rate for one company size, such as
+ * fundingRatesBySize.SMALL, is settled with all the rates by size.
+ */
+export function settledDetailOf(
+  field: SettledDetail | `fundingRatesBySize.${CompanySizeValue}`,
+): SettledDetail {
+  return field.startsWith("fundingRatesBySize.")
+    ? "fundingRatesBySize"
+    : (field as SettledDetail);
+}
 
 type Details = Pick<
   CallState,
@@ -265,7 +286,11 @@ type Details = Pick<
   | "currency"
   | "fundingRate"
   | "threshold"
+  | "fundingRatesBySize"
+  | "files"
 >;
+
+type SizeRate = NonNullable<CallState["fundingRatesBySize"]>[number];
 
 const shown = (value: string | number | null | undefined) =>
   value == null ? "" : String(value);
@@ -285,8 +310,81 @@ export function detailsFormOf(call: Details): DetailsForm {
     currency: shown(call.currency),
     fundingRate: shown(call.fundingRate),
     threshold: shown(call.threshold),
+    ...ratesFormOf(call),
   };
 }
+
+/** The rates by size in the form, with the first rate's quote to start a new one from. */
+function ratesFormOf(
+  call: Pick<Details, "fundingRatesBySize" | "files">,
+): Pick<
+  DetailsForm,
+  "ratesBySize" | "ratesFileId" | "ratesPage" | "ratesWords"
+> {
+  const rates = call.fundingRatesBySize ?? [];
+  const rateOf = (size: CompanySizeValue) =>
+    shown(rates.find((each) => each.size === size)?.rate);
+  const first = rates.at(0)?.source;
+  return {
+    ratesBySize: {
+      MICRO: rateOf("MICRO"),
+      SMALL: rateOf("SMALL"),
+      MEDIUM: rateOf("MEDIUM"),
+      LARGE: rateOf("LARGE"),
+    },
+    ratesFileId: first?.fileId ?? call.files.at(0)?.id ?? "",
+    ratesPage: shown(first?.page),
+    ratesWords: first?.words ?? "",
+  };
+}
+
+/**
+ * The rates by size a form holds, smallest size first. An unchanged rate
+ * keeps its quote; a new or changed one takes the form's quote, which must
+ * name a file and quote words.
+ */
+function ratesOfForm(
+  held: readonly SizeRate[],
+  form: DetailsForm,
+): Built<SizeRate[]> {
+  const rates: SizeRate[] = [];
+  for (const size of COMPANY_SIZES) {
+    const rate = numberOf(form.ratesBySize[size], "DECIMAL");
+    if (isAmbiguous(rate)) return refuse(rate.ambiguous);
+    if (rate === undefined || (rate !== null && rate > 100)) {
+      return refuse(text.formRateNeeded);
+    }
+    if (rate === null) continue;
+    const kept = held.find((each) => each.size === size && each.rate === rate);
+    if (kept !== undefined) {
+      rates.push(kept);
+      continue;
+    }
+    const words = form.ratesWords.trim();
+    if (words === "" || form.ratesFileId === "") {
+      return refuse(text.formRatesQuoteNeeded);
+    }
+    const page = readNumber(form.ratesPage, "WHOLE");
+    if (!page.ok || page.value === 0) return refuse(text.formPageNeeded);
+    rates.push({
+      size,
+      rate,
+      source: { fileId: form.ratesFileId, page: page.value, words },
+    });
+  }
+  return built(rates);
+}
+
+const sameRates = (a: readonly SizeRate[], b: readonly SizeRate[]) =>
+  a.length === b.length &&
+  a.every(
+    (each, index) =>
+      each.size === b[index].size &&
+      each.rate === b[index].rate &&
+      each.source.fileId === b[index].source.fileId &&
+      (each.source.page ?? null) === (b[index].source.page ?? null) &&
+      each.source.words === b[index].source.words,
+  );
 
 function isWebLink(value: string): boolean {
   try {
@@ -353,6 +451,13 @@ export function detailsCorrection(
   }
   if (sends("fundingRate", fundingRate === (held.fundingRate ?? null))) {
     correction.fundingRate = fundingRate;
+  }
+
+  const heldRates = held.fundingRatesBySize ?? [];
+  const rates = ratesOfForm(heldRates, form);
+  if (!rates.ok) return rates;
+  if (sends("fundingRatesBySize", sameRates(rates.value, heldRates))) {
+    correction.fundingRatesBySize = rates.value;
   }
 
   const threshold = numberOf(form.threshold, "DECIMAL");

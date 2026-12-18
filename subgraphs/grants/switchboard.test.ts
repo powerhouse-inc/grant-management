@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs";
-import { PIECES, WORKFLOWS } from "../../pieces/grants/lib/workflows.js";
+import {
+  PIECES,
+  PLAN_VARIABLE,
+  planFingerprint,
+  WORKFLOWS,
+} from "../../pieces/grants/lib/workflows.js";
 import {
   ForbiddenError,
   type ReadableFilter,
@@ -567,8 +572,10 @@ describe("switchboardHost", () => {
   it("names the planned workflows the server lacks, over every page, and looks again after a while", async () => {
     const { subgraph } = await createSwitchboard();
     const switchedOn = WORKFLOWS.map((plan) => ({
+      header: { id: `wf-${plan.key}` },
       state: {
         global: {
+          name: plan.name,
           status: "ENABLED",
           trigger: { config: plan.trigger.config },
           steps: plan.steps.map((step) => ({
@@ -577,6 +584,7 @@ describe("switchboardHost", () => {
             connectionId: "conn-grants",
             reactorConnectionId: "conn-reactor",
           })),
+          variables: [{ key: PLAN_VARIABLE, value: planFingerprint(plan) }],
         },
       },
     }));
@@ -642,6 +650,9 @@ describe("switchboardHost", () => {
       running: WORKFLOWS.length - 1,
       studios: [{ slug: "team-flows", name: "Team flows" }],
       needs: [{ name: "Grants", problem: "Paste your OpenRouter API key." }],
+      // A server that doesn't say whether it runs workflows isn't called off.
+      runtime: "UNKNOWN",
+      problems: [],
     });
     // A second look within the half minute is served from the first.
     await host().missingJobs();
@@ -657,6 +668,220 @@ describe("switchboardHost", () => {
     expect(workflowLooks()).toBe(2);
   });
 
+  describe("the workflow runtime", () => {
+    /** The plan as the seed builds it now, switched on, with its connections. */
+    const docs = () =>
+      WORKFLOWS.map((plan) => ({
+        header: { id: `wf-${plan.key}` },
+        state: {
+          global: {
+            name: plan.name,
+            status: "ENABLED",
+            trigger: { config: plan.trigger.config },
+            steps: plan.steps.map((step) => ({
+              pieceName: PIECES[step.piece],
+              actionName: step.name,
+              ...(step.piece === "core"
+                ? {}
+                : {
+                    connectionId:
+                      step.piece === "smtp" ? "conn-mail" : "conn-grants",
+                  }),
+            })),
+            variables: [{ key: PLAN_VARIABLE, value: planFingerprint(plan) }],
+          },
+        },
+      }));
+    const connection = (id: string) => ({
+      header: { id },
+      state: { global: { name: id, status: "OK" } },
+    });
+    const reader = (
+      workflows: ReturnType<typeof docs>,
+      connections = ["conn-grants", "conn-mail"].map(connection),
+    ) => ({
+      find: ({ type }: { type: string }) =>
+        Promise.resolve({
+          results:
+            type === "powerhouse/workflow"
+              ? workflows
+              : type === "powerhouse/connection"
+                ? connections
+                : [],
+          next: undefined,
+        }),
+    });
+    const ALICE = {
+      address: "0xAA",
+      chainId: 1,
+      networkId: "eip155",
+      appKey: "did:key:zA",
+    };
+
+    it("says stopped when this Switchboard runs no workflows, without asking it anything", async () => {
+      const { subgraph } = await createSwitchboard();
+      const executeSubgraph = vi.fn();
+      const host = switchboardHost(
+        {
+          ...subgraph,
+          readClient: reader(docs()),
+          graphqlManager: {
+            hasSubgraphHandler: () => false,
+            getSubgraphByName: () => undefined,
+            executeSubgraph,
+          },
+        } as never,
+        { clients: {}, user: ALICE } as never,
+      );
+      expect(await host.jobsSummary()).toMatchObject({
+        known: true,
+        running: WORKFLOWS.length,
+        runtime: "OFF",
+        problems: [],
+      });
+      expect(executeSubgraph).not.toHaveBeenCalled();
+    });
+
+    it("reads triggers, access and runs as the caller, in one query per half minute, and names what's wrong", async () => {
+      const { subgraph } = await createSwitchboard();
+      const executeSubgraph = vi.fn(
+        (_name: string, request: { variables: Record<string, string> }) => {
+          const data: Record<string, unknown> = {
+            triggerStates: [
+              {
+                workflowId: "wf-morning",
+                status: "ERROR",
+                lastError: "Schedule fire failed",
+              },
+            ],
+          };
+          Object.entries(request.variables).forEach(([name, id]) => {
+            const index = name.slice(1);
+            data[`d${index}`] =
+              id === "wf-review" ? "The publisher may not write." : null;
+            data[`r${index}`] =
+              id === "wf-draft"
+                ? [{ status: "FAILED", error: "MODEL_FAILED" }]
+                : [{ status: "SUCCEEDED", error: null }];
+          });
+          return Promise.resolve({ data: { workflowRuntime: data } });
+        },
+      );
+      const withRuntime = {
+        ...subgraph,
+        readClient: reader(docs()),
+        graphqlManager: { hasSubgraphHandler: () => true, executeSubgraph },
+      };
+      const host = (user = ALICE) =>
+        switchboardHost(withRuntime as never, { clients: {}, user } as never);
+
+      const summary = await host().jobsSummary();
+      expect(summary.runtime).toBe("RUNNING");
+      expect(summary.problems).toEqual([
+        {
+          kind: "TRIGGER_FAILED",
+          workflows: ["Grants: morning"],
+          detail: "Schedule fire failed",
+        },
+        {
+          kind: "ACCESS_DENIED",
+          workflows: ["Grants: review"],
+          detail: "The publisher may not write.",
+        },
+        {
+          kind: "RUNS_FAILING",
+          workflows: ["Grants: draft"],
+          detail: "MODEL_FAILED",
+        },
+      ]);
+      expect(executeSubgraph).toHaveBeenCalledTimes(1);
+      const [name, request] = executeSubgraph.mock.calls[0] as unknown as [
+        string,
+        { query: string; variables: Record<string, string>; user: unknown },
+      ];
+      expect(name).toBe("workflow-runtime");
+      expect(request.user).toEqual(ALICE);
+      expect(request.query).toMatch(/^query GrantsJobsRuntime/);
+      expect(Object.values(request.variables).sort()).toEqual(
+        WORKFLOWS.map((plan) => `wf-${plan.key}`).sort(),
+      );
+
+      // The same caller within the half minute is served from the first look;
+      // another caller is asked for, since each sees only what they may read.
+      await host().jobsSummary();
+      expect(executeSubgraph).toHaveBeenCalledTimes(1);
+      await host({ ...ALICE, address: "0xBB" }).jobsSummary();
+      expect(executeSubgraph).toHaveBeenCalledTimes(2);
+    });
+
+    it("says nothing more when the caller may not read the workflows", async () => {
+      const { subgraph } = await createSwitchboard();
+      for (const executeSubgraph of [
+        () => Promise.reject(new Error("Authentication required")),
+        () =>
+          Promise.resolve({
+            data: null,
+            errors: [{ message: "Forbidden: to read this document" }],
+          }),
+      ]) {
+        const host = switchboardHost(
+          {
+            ...subgraph,
+            readClient: reader(docs()),
+            graphqlManager: { hasSubgraphHandler: () => true, executeSubgraph },
+          } as never,
+          { clients: {} } as never,
+        );
+        expect(await host.jobsSummary()).toMatchObject({
+          runtime: "RUNNING",
+          problems: [],
+        });
+      }
+    });
+
+    it("names a deleted connection, a second copy of a job and a workflow built from an older plan", async () => {
+      const { subgraph } = await createSwitchboard();
+      const workflows = docs();
+      workflows.push({
+        header: { id: "wf-old-suggest" },
+        state: {
+          global: {
+            name: "Grants: suggest",
+            status: "ENABLED",
+            trigger: { config: { mode: "cron", cron: "0 7 * * *" } },
+            steps: [
+              {
+                pieceName: PIECES.grants,
+                actionName: "suggest",
+                connectionId: "conn-grants",
+              },
+            ],
+            variables: [],
+          },
+        },
+      });
+      const host = switchboardHost(
+        {
+          ...subgraph,
+          readClient: reader(workflows, [connection("conn-grants")]),
+        } as never,
+        { clients: {} } as never,
+      );
+      expect((await host.jobsSummary()).problems).toEqual([
+        {
+          kind: "CONNECTION_MISSING",
+          workflows: ["Grants: remind"],
+          detail: "conn-mail",
+        },
+        {
+          kind: "DUPLICATE",
+          workflows: ["Grants: morning", "Grants: suggest"],
+          detail: "suggest",
+        },
+      ]);
+    });
+  });
+
   it("says it doesn't know how the workflows stand when it can't list them", async () => {
     const { subgraph } = await createSwitchboard();
     const find = vi.fn(() => Promise.reject(new Error("no workflow model")));
@@ -670,6 +895,8 @@ describe("switchboardHost", () => {
       running: 0,
       studios: [],
       needs: [],
+      runtime: "UNKNOWN",
+      problems: [],
     });
     expect(await host.missingJobs()).toEqual([]);
   });

@@ -260,6 +260,26 @@ describe("quoteIsOnPage on text as calls print it", () => {
     expect(quoteIsOnPage("…", 1, pages)).toBe(false);
   });
 
+  it("ignores the full stop, comma, semicolon or colon a quote starts or ends with", () => {
+    const list = [
+      "The fund pays: - large companies: up to 25% of eligible costs, - medium-sized companies: up to 35% of eligible costs, - micro and small companies: up to 45% of eligible costs.",
+    ];
+    // A model ends a line it cuts from a list with a full stop, or starts one with the list's colon.
+    expect(
+      quoteIsOnPage("large companies: up to 25% of eligible costs.", 1, list),
+    ).toBe(true);
+    expect(quoteIsOnPage(": up to 35% of eligible costs", 1, list)).toBe(true);
+    expect(
+      quoteIsOnPage("micro and small companies: up to 45%;", 1, list),
+    ).toBe(true);
+    // Inside the quote it still counts, and so does every number.
+    expect(quoteIsOnPage("up to 25%. of eligible", 1, list)).toBe(false);
+    expect(
+      quoteIsOnPage("large companies: up to 20% of eligible costs.", 1, list),
+    ).toBe(false);
+    expect(quoteIsOnPage(".,;:", 1, list)).toBe(false);
+  });
+
   it("still refuses a different letter, a different number or words that aren't there", () => {
     expect(quoteIsOnPage("zaposluje najmanj tri (3) osebe", 1, pages)).toBe(
       true,

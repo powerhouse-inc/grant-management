@@ -5,9 +5,10 @@ import { toCheckFindings } from "../../../../editors/grant-management/kit/rules/
  * other jobs run it at their end, in their own step.
  *
  * In order: it copies the call's ban on AI, every time and not only when the
- * ban is new. It matches the rows and the deadline to the call. It judges by
- * code every condition that carries a test. It runs the coded checks. Last,
- * where AI may judge, a model judges the conditions nobody has judged yet.
+ * ban is new, when the funder's words prove it or a person set it. It
+ * matches the rows and the deadline to the call. It judges by code every
+ * condition that carries a test. It runs the coded checks. Last, where AI
+ * may judge, a model judges the conditions nobody has judged yet.
  *
  * It takes no refresh port, so a refresh can't start another one, and none
  * of the operations it writes starts a workflow.
@@ -33,6 +34,7 @@ import {
   type CompanyState,
 } from "../documents.js";
 import { companyName } from "../facts.js";
+import { fingerprint } from "../fingerprint.js";
 import type { Doc, Ports, RefreshOptions } from "../ports.js";
 import {
   factBlocks,
@@ -86,7 +88,7 @@ type Proposal = {
 
 export type RefreshResult = {
   skipped?: "NO_APPLICATION" | "NO_CALL" | "CLOSED";
-  /** The call bans AI, and the ban was copied onto the application. */
+  /** The call bans AI in words that prove it, or a person set the ban, so it was copied onto the application. */
   banned: boolean;
   /** The rows or the deadline were matched to the call. */
   synced: boolean;
@@ -417,10 +419,20 @@ const isSource = (key: string) =>
   key.startsWith("note:");
 
 /**
+ * The id of a model's judgement. It names the condition and what the model
+ * was asked on: the call's version and the facts, files and notes it was
+ * sent. So a refresh can tell that a model already called a condition not
+ * known on the same material, and doesn't pay to ask again.
+ */
+const modelJudgementId = (conditionId: string, basis: string) =>
+  `judge-${conditionId}-${basis}`;
+
+/**
  * Has a model judge the conditions nobody has judged yet, and again those a
  * model could only call not known: a refresh follows a change, such as a new
- * fact, that may settle them. A judgement of met or not met is kept only with
- * words that are on the page it names.
+ * fact, that may settle them. A condition already called not known on the
+ * same call version and the same material is not asked again. A judgement
+ * of met or not met is kept only with words that are on the page it names.
  */
 async function judgeByModel(
   ports: RefreshPorts,
@@ -428,7 +440,7 @@ async function judgeByModel(
   call: Doc<CallState>,
   company: Doc<CompanyState>,
 ): Promise<{ judged: number; stopped?: StopReason }> {
-  const open = call.state.conditions.filter(
+  const unsettled = call.state.conditions.filter(
     (condition) =>
       !condition.gone &&
       appliesToRole(condition.appliesTo, application.state.role) &&
@@ -438,7 +450,7 @@ async function judgeByModel(
           !(each.madeBy === "MODEL" && each.outcome === "NOT_KNOWN"),
       ),
   );
-  if (open.length === 0) return { judged: 0 };
+  if (unsettled.length === 0) return { judged: 0 };
   // Until the call is read, nobody knows whether its funder bans AI.
   if (call.state.aiRule == null) return { judged: 0, stopped: "AI_RULE" };
 
@@ -456,6 +468,25 @@ async function judgeByModel(
     companyName(company),
     MOST_NOTES,
   );
+  const basis = fingerprint(
+    JSON.stringify([
+      call.state.version,
+      facts.map((each) => [each.id, each.key, each.year ?? null, each.value]),
+      evidence.map((each) => [
+        each.id,
+        each.state.file?.ref ?? null,
+        each.state.pages ?? null,
+      ]),
+      notes,
+    ]),
+  );
+  const open = unsettled.filter(
+    (condition) =>
+      !application.state.judgements.some(
+        (each) => each.id === modelJudgementId(condition.id, basis),
+      ),
+  );
+  if (open.length === 0) return { judged: 0 };
   const keys = new Map(open.map((each, index) => [`c${index + 1}`, each]));
   const material: Material[] = [
     {
@@ -545,7 +576,7 @@ async function judgeByModel(
     if (each === null || condition === undefined) continue;
     if (proposals.some((made) => made.conditionId === condition.id)) continue;
     proposals.push({
-      id: ports.ids.next(),
+      id: modelJudgementId(condition.id, basis),
       conditionId: condition.id,
       outcome: each.outcome,
       why: each.why,
@@ -586,10 +617,11 @@ export async function refreshApplication(
       (typeof GrantApplication.actions)[keyof typeof GrantApplication.actions]
     >[]
   ) => write(ports, { do: "RUN", on, actions });
-  /** Closes the request a person made, when one is open. */
+  /** Closes the request a person made, when one is open. One made while it ran stays open. */
   const finish = async (result: RefreshResult): Promise<RefreshResult> => {
-    if (first.state.refreshAskedAt != null) {
-      await run(GrantApplication.actions.finishRefresh({}));
+    const askedAt = first.state.refreshAskedAt;
+    if (askedAt != null) {
+      await run(GrantApplication.actions.finishRefresh({ askedAt }));
     }
     return result;
   };
@@ -606,7 +638,17 @@ export async function refreshApplication(
   // the call's rule is new: a decider's "allowed", or a ban that was taken
   // back, can't open what the funder closed. An application that holds the
   // ban already is left alone, so a daily refresh adds nothing to its history.
-  const banned = call.state.aiRule?.rule === "BANNED";
+  // Only a ban the funder's words prove, or one a person set, is copied: a
+  // reading keeps a ban even when its quote isn't found, and a model's guess
+  // must not take a model's text out of every open application of the call.
+  // A guessed ban still stops every model, because `askModel` reads the
+  // call's own rule, and the coded check blocks the final package while AI
+  // text is left.
+  const callRule = call.state.aiRule ?? null;
+  const callBans = callRule?.rule === "BANNED";
+  const banned =
+    callBans &&
+    (callRule.source != null || call.state.setByPerson.includes("aiRule"));
   if (banned && first.state.aiRule !== "BANNED") {
     await run(GrantApplication.actions.setAiRule({ rule: "BANNED" }));
   }
@@ -660,7 +702,7 @@ export async function refreshApplication(
   let judged: { judged: number; stopped?: StopReason } = { judged: 0 };
   if (
     options.byCode !== true &&
-    !banned &&
+    !callBans &&
     FOLLOWS_CALL.includes(stage) &&
     company !== null
   ) {

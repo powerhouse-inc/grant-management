@@ -11,7 +11,12 @@ import type {
   RuleAward,
   RuleEvidence,
 } from "../../kit/rules/index.js";
-import { checkBudget, rowText } from "../../kit/rules/index.js";
+import {
+  checkBudget,
+  fundingRateFor,
+  rateIn,
+  rowText,
+} from "../../kit/rules/index.js";
 import type {
   ApplicationState,
   CallView,
@@ -26,6 +31,8 @@ export type EvidenceEntry = { id: string; state: EvidenceState };
 export type CompanyFacts = {
   signers: readonly { name: string }[];
   awards: readonly { id: string; programme: string; project: string }[];
+  /** The company's SIZE fact, for a call that sets its rate by size. */
+  size?: string | null;
 };
 
 const NO_COMPANY: CompanyFacts = { signers: [], awards: [] };
@@ -50,6 +57,13 @@ export function ruleEvidence(
   }
   return byId;
 }
+
+/** The funding rate that holds for the company: the call's one rate, else the rate for its size (ADR 0031). */
+const rateForCompany = (
+  call: Pick<CallView, "fundingRate" | "fundingRatesBySize"> | null,
+  company: CompanyFacts | null,
+): number | null =>
+  call === null ? null : rateIn(fundingRateFor(call, company?.size));
 
 const awardsOf = (company: CompanyFacts): RuleAward[] =>
   company.awards.map((each) => ({
@@ -142,7 +156,7 @@ export function checkInput(
       })),
       amountMin: call.amountMin,
       amountMax: call.amountMax,
-      fundingRate: call.fundingRate,
+      fundingRate: rateForCompany(call, company),
     },
     evidence: ruleEvidence(evidence),
     company: {
@@ -165,7 +179,7 @@ export function budgetInput(
     call: {
       amountMin: call?.amountMin ?? null,
       amountMax: call?.amountMax ?? null,
-      fundingRate: call?.fundingRate ?? null,
+      fundingRate: rateForCompany(call, company),
     },
     projectName: state.brief?.name ?? null,
     awards: awardsOf(company ?? NO_COMPANY),

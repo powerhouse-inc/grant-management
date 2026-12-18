@@ -949,3 +949,28 @@ describe("needsPerson: a reading of a call that failed", () => {
     );
   });
 });
+
+it("reports a late request only while its application is open", () => {
+  // A draft asked for, whose job crashed; the application closed since.
+  const late = { draftAskedAt: "2027-03-01T06:00:00.000Z" };
+  expect(
+    keys({
+      applications: [application("open", { ...late, stage: "PREPARING" })],
+    }),
+  ).toEqual(["REQUEST_NOT_FINISHED:open:DRAFT"]);
+  for (const stage of ["NO_GO", "MISSED", "WITHDRAWN", "DECIDED"] as const) {
+    expect(
+      kinds({
+        applications: [
+          application("closed", {
+            ...late,
+            refreshAskedAt: late.draftAskedAt,
+            reviewAskedAt: late.draftAskedAt,
+            stage,
+            missedWhy: "Too late.",
+          }),
+        ],
+      }),
+    ).toEqual([]);
+  }
+});

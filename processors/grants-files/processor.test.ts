@@ -573,6 +573,320 @@ describe("GrantsFiles: a call's files", () => {
   });
 });
 
+describe("GrantsFiles: a file fetched again", () => {
+  const FIRST = "Who may apply\fWhat to send";
+  const LATER = "2027-03-02T06:00:05.000Z";
+
+  /** A call whose guide was fetched once, and read. */
+  async function readGuide() {
+    const { processor, store, world } = await createProcessor();
+    world.pdf(GUIDE_URL, FIRST);
+    const call = callWithGuide(world);
+    const id = call.header.id;
+    await processor.onOperations(delivery(call));
+    let read = world.calls.get(id) as typeof call;
+    for (const action of [
+      GrantCall.actions.requestReading({ at: NOW }),
+      GrantCall.actions.recordReading({
+        conditions: [],
+        requirements: [],
+        criteria: [],
+        readWith: "reader-model-1",
+        askedAt: NOW,
+      }),
+    ]) {
+      read = GrantCall.reducer(read, action);
+    }
+    world.calls.set(id, read);
+    expect(read.state.global).toMatchObject({
+      reading: "READ",
+      readAskedAt: null,
+    });
+    return { processor, store, world, id, copy: refOf(bytesOf(FIRST)) };
+  }
+
+  /** Asks for the call's files again, as Watch does each morning, and delivers the request. */
+  async function fetchAgain(
+    processor: GrantsFiles,
+    world: ReturnType<typeof createWorld>,
+    id: string,
+    at: string,
+  ) {
+    const asked = GrantCall.reducer(
+      world.calls.get(id) as ReturnType<typeof newCall>,
+      GrantCall.actions.requestFetch({ at }),
+    );
+    world.calls.set(id, asked);
+    await processor.onOperations(delivery(asked).slice(-1));
+    return (world.calls.get(id) as ReturnType<typeof newCall>).state.global;
+  }
+
+  it("keeps the copy and pages it holds when the link gives a file it can't read, one without text, or another kind of file", async () => {
+    const { processor, store, world, id, copy } = await readGuide();
+    const pages = await pagesOf(store, id);
+    const stored = world.store.size;
+
+    world.pdf(GUIDE_URL, "SCAN of a notice");
+    let call = await fetchAgain(
+      processor,
+      world,
+      id,
+      "2027-03-02T06:00:00.000Z",
+    );
+    expect(call.files[0]).toMatchObject({
+      copy,
+      pages: 2,
+      problem:
+        "Fetched again, the file couldn't be read, so the copy we hold is kept. guide.pdf is a scan without text.",
+    });
+    expect(call.fetchAskedAt).toBeNull();
+
+    world.pdf(GUIDE_URL, " \f\n");
+    call = await fetchAgain(processor, world, id, "2027-03-03T06:00:00.000Z");
+    expect(call.files[0]).toMatchObject({
+      copy,
+      problem:
+        "Fetched again, the file has no text, so the copy we hold is kept.",
+    });
+
+    // A "not found" page, served as if all were well.
+    const read = world.ports.readFileText;
+    world.ports.readFileText = (bytes, hint) =>
+      (hint.mimeType ?? "").startsWith("text/html")
+        ? Promise.resolve({
+            kind: "HTML" as const,
+            pages: ["Page not found. Back to the home page."],
+            problem: null,
+          })
+        : read(bytes, hint);
+    world.web.set(
+      GUIDE_URL,
+      () =>
+        new Response(bytesOf("<html><p>Page not found.</p></html>"), {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+    );
+    call = await fetchAgain(processor, world, id, "2027-03-04T06:00:00.000Z");
+    expect(call.files[0]).toMatchObject({
+      copy,
+      problem:
+        "Fetched again, the link gave another kind of file (HTML, not PDF), so the copy we hold is kept.",
+    });
+
+    expect(call.readAskedAt).toBeNull();
+    expect(await pagesOf(store, id)).toEqual(pages);
+    expect(world.store.size).toBe(stored);
+    expect(processor.lastFailure).toBeNull();
+
+    // The funder's new edition replaces it, and the call is read again.
+    world.ports.readFileText = read;
+    world.pdf(GUIDE_URL, `${FIRST}\fAn annex`);
+    world.setNow(LATER);
+    call = await fetchAgain(processor, world, id, "2027-03-05T06:00:00.000Z");
+    expect(call.files[0]).toMatchObject({
+      copy: refOf(bytesOf(`${FIRST}\fAn annex`)),
+      pages: 3,
+      problem: null,
+    });
+    expect(call.readAskedAt).toBe(LATER);
+    expect(await pagesOf(store, id)).toHaveLength(3);
+  });
+
+  it("keeps the copy it holds, and asks for no reading, when the link gives the same text in other bytes", async () => {
+    const { processor, store, world, id, copy } = await readGuide();
+    const pages = await pagesOf(store, id);
+    const changedBytes = "Who may apply \fWhat  to send\n";
+    world.pdf(GUIDE_URL, changedBytes);
+    world.setNow(LATER);
+
+    const call = await fetchAgain(
+      processor,
+      world,
+      id,
+      "2027-03-02T06:00:00.000Z",
+    );
+
+    expect(call.files[0]).toMatchObject({
+      copy,
+      pages: 2,
+      problem: null,
+      copiedAt: LATER,
+    });
+    expect(call.readAskedAt).toBeNull();
+    expect(call.fetchAskedAt).toBeNull();
+    expect(world.store.has(refOf(bytesOf(changedBytes)))).toBe(false);
+    expect(await pagesOf(store, id)).toEqual(pages);
+    expect(world.sent.at(-1)?.action.input).toMatchObject({
+      copy,
+      newText: false,
+    });
+  });
+
+  it("compares with the copy the call holds even when its pages must be built again first", async () => {
+    const { processor, store, world, id, copy } = await readGuide();
+    // An admin's rebuild emptied the tables, and the first thing delivered is the morning's request.
+    await processor.clear();
+    world.pdf(GUIDE_URL, "SCAN of a notice");
+
+    const call = await fetchAgain(
+      processor,
+      world,
+      id,
+      "2027-03-02T06:00:00.000Z",
+    );
+
+    expect(call.files[0]?.copy).toBe(copy);
+    expect(call.files[0]?.problem).toContain("the copy we hold is kept");
+    expect(await pagesOf(store, id)).toHaveLength(2);
+  });
+
+  it("tells the call that a first copy brings new text", async () => {
+    const { world } = await readGuide();
+    expect(world.sent[0].action.input).toMatchObject({ newText: true });
+  });
+
+  it("has a call read again when an upload's pages arrive after a reading that went without them", async () => {
+    const { processor, world, id } = await readGuide();
+    const bytes = bytesOf("Annex B\fDeclaration of honour");
+    const copy = refOf(bytes) as `attachment://v1:${string}`;
+    world.store.set(copy, { bytes, mimeType: "application/pdf" });
+    // A person uploads an annex. The reading ran before its pages were split.
+    let call = world.calls.get(id) as ReturnType<typeof newCall>;
+    for (const action of [
+      GrantCall.actions.addCallFile({
+        id: "file-annex",
+        name: "annex.pdf",
+        copy,
+      }),
+      GrantCall.actions.requestReading({ at: LATER }),
+      GrantCall.actions.recordReading({
+        conditions: [],
+        requirements: [],
+        criteria: [],
+        readWith: "reader-model-1",
+        askedAt: LATER,
+      }),
+    ]) {
+      call = GrantCall.reducer(call, action);
+    }
+    world.calls.set(id, call);
+    expect(call.state.global.readAskedAt).toBeNull();
+    world.setNow("2027-03-02T06:01:00.000Z");
+
+    await processor.onOperations(delivery(call).slice(-3, -2));
+
+    const after = (world.calls.get(id) as typeof call).state.global;
+    expect(after.files[1]).toMatchObject({ copy, pages: 2 });
+    expect(after.readAskedAt).toBe("2027-03-02T06:01:00.000Z");
+  });
+});
+
+describe("GrantsFiles: a report that didn't arrive", () => {
+  const ANNEX_URL = "https://northwind.example/calls/open-tools-3/annex.pdf";
+
+  it("sends it again from what it holds once the call is touched, without fetching again", async () => {
+    const { processor, world } = await createProcessor();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    world.pdf(GUIDE_URL, "Who may apply\fWhat to send");
+    world.failDispatch(true);
+    const call = callWithGuide(world);
+    const id = call.header.id;
+    await processor.onOperations(delivery(call));
+    expect(fileOf(world, id)).toMatchObject({ copy: null, problem: null });
+
+    // Asking for a reading touches the call. While the reactor is still down, nothing changes.
+    const touch = GrantCall.reducer(
+      world.calls.get(id) as typeof call,
+      GrantCall.actions.requestReading({ at: "2027-03-01T09:20:00.000Z" }),
+    );
+    await processor.onOperations(delivery(touch).slice(-1));
+    expect(processor.lastFailure).toContain("the reactor is down");
+
+    // The reading waits for the guide. Asking for it again touches the call.
+    world.failDispatch(false);
+    const asked = GrantCall.reducer(
+      world.calls.get(id) as typeof call,
+      GrantCall.actions.requestReading({ at: "2027-03-01T09:30:00.000Z" }),
+    );
+    world.calls.set(id, asked);
+    await processor.onOperations(delivery(asked).slice(-1));
+
+    expect(fileOf(world, id)).toMatchObject({
+      copy: refOf(bytesOf("Who may apply\fWhat to send")),
+      pages: 2,
+      problem: null,
+    });
+    expect(world.fetched).toEqual([GUIDE_URL]);
+  });
+
+  it("sends a failure it holds again too", async () => {
+    const { processor, world } = await createProcessor();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    world.web.set(GUIDE_URL, () => new Response("gone", { status: 404 }));
+    world.failDispatch(true);
+    const call = callWithGuide(world);
+    await processor.onOperations(delivery(call));
+    world.failDispatch(false);
+    await processor.onOperations(delivery(call));
+
+    expect(fileOf(world, call.header.id)).toMatchObject({
+      copy: null,
+      problem: "The server answered with an error (404).",
+    });
+    expect(world.fetched).toHaveLength(1);
+  });
+
+  it("tries it again on a later delivery for any document", async () => {
+    const { processor, world } = await createProcessor();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    world.pdf(GUIDE_URL, "Who may apply");
+    world.failDispatch(true);
+    const call = callWithGuide(world);
+    await processor.onOperations(delivery(call));
+
+    // Still down a minute later: it waits for the next delivery after that.
+    world.setNow(new Date(Date.parse(NOW) + RECHECK_MS).toISOString());
+    await processor.onOperations([]);
+    expect(fileOf(world, call.header.id)).toMatchObject({ copy: null });
+    expect(processor.lastFailure).toContain("the reactor is down");
+
+    world.failDispatch(false);
+    world.setNow(new Date(Date.parse(NOW) + 2 * RECHECK_MS).toISOString());
+    await processor.onOperations([]);
+
+    expect(fileOf(world, call.header.id)).toMatchObject({
+      copy: refOf(bytesOf("Who may apply")),
+      pages: 1,
+    });
+  });
+
+  it("fetches and reports each file once when the states of one delivery don't show its reports yet", async () => {
+    const { processor, world } = await createProcessor();
+    world.pdf(GUIDE_URL, "Who may apply");
+    world.pdf(ANNEX_URL, "Annex A");
+    let call = callWithGuide(world);
+    call = GrantCall.reducer(
+      call,
+      GrantCall.actions.addCallFile({
+        id: "file-annex",
+        name: "Annex",
+        url: ANNEX_URL,
+      }),
+    );
+    world.calls.set(call.header.id, call);
+
+    // Both operations come with the state before either report.
+    await processor.onOperations(delivery(call));
+    await processor.onOperations(delivery(call));
+
+    expect(world.fetched).toEqual([GUIDE_URL, ANNEX_URL]);
+    expect(world.sent.map((each) => each.action.type)).toEqual([
+      "SET_FILE_COPY",
+      "SET_FILE_COPY",
+    ]);
+  });
+});
+
 describe("GrantsFiles: evidence", () => {
   function evidenceWith(
     world: ReturnType<typeof createWorld>,
@@ -1627,6 +1941,66 @@ describe("GrantsFiles: the documents a call's page links to", () => {
     expect(files).toHaveLength(before + 1);
     expect(files.filter((file) => file.url === ANNEX)).toHaveLength(1);
     expect(files.at(-1)?.copy).not.toBeNull();
+  });
+
+  it("adds no document again whose link changes only in its query or fragment", async () => {
+    const { world, html } = linkedWorld();
+    const signedForm = (version: number) =>
+      pageHtml(
+        `<a href="files/form-1.docx?v=${version}&sig=s${version}#top">Form</a>`,
+      );
+    html(PAGE_URL, signedForm(1));
+    const { processor } = await createProcessor(world);
+    const call = callAddedByLink(world);
+    const id = call.header.id;
+    await processor.onOperations(delivery(call));
+    expect(filesOf(world, id)).toHaveLength(2);
+
+    for (const [version, at] of [
+      [2, "2027-03-02T06:00:00.000Z"],
+      [3, "2027-03-03T06:00:00.000Z"],
+    ] as const) {
+      html(PAGE_URL, signedForm(version));
+      const asked = GrantCall.reducer(
+        world.calls.get(id) as typeof call,
+        GrantCall.actions.requestFetch({ at }),
+      );
+      world.calls.set(id, asked);
+      await processor.onOperations(delivery(asked).slice(-1));
+    }
+
+    expect(filesOf(world, id).map((file) => file.name)).toEqual([
+      PAGE_URL,
+      "form-1.docx",
+    ]);
+  });
+
+  it("adds at most fifteen documents to a call, however often its page changes", async () => {
+    const { world, html } = linkedWorld();
+    const annexes = (from: number) =>
+      pageHtml(
+        Array.from(
+          { length: 15 },
+          (_, n) => `<a href="files/annex-${from + n}.pdf">Annex</a>`,
+        ).join(""),
+      );
+    html(PAGE_URL, annexes(1));
+    const { processor } = await createProcessor(world);
+    const call = callAddedByLink(world);
+    const id = call.header.id;
+    await processor.onOperations(delivery(call));
+    expect(filesOf(world, id)).toHaveLength(16);
+
+    html(PAGE_URL, annexes(16));
+    const asked = GrantCall.reducer(
+      world.calls.get(id) as typeof call,
+      GrantCall.actions.requestFetch({ at: "2027-03-02T06:00:00.000Z" }),
+    );
+    world.calls.set(id, asked);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await processor.onOperations(delivery(asked).slice(-1));
+
+    expect(filesOf(world, id)).toHaveLength(16);
   });
 
   it("follows no links from a document, even one that turns out to be a page", async () => {

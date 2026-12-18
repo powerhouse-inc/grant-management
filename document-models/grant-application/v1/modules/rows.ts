@@ -28,6 +28,7 @@ import {
 } from "../errors.js";
 import { CutOffInput, StatementInput } from "../inputs.js";
 import {
+  endsOpenRequest,
   findRow,
   hasContent,
   isAskedFor,
@@ -299,7 +300,7 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
 
     draftRow: global({
       description:
-        "A job stores a model's draft of one row, or the question it needs answered. Every statement is stored as the model's and needs a source. Refused when the AI rule does not allow it, and on a row that is confirmed or holds a statement a person wrote or edited. Evidence is added, never removed.",
+        "A job stores a model's draft of one row, or the question it needs answered. Every statement is stored as the model's and needs a source. Refused when the AI rule does not allow it, and on a row that is confirmed or holds a statement a person wrote or edited. Evidence is added, never removed. A new question keeps a person's answer to the earlier one until they answer again.",
       input: ph.input({
         fields: {
           rowId: ph.OID({ required: true }),
@@ -354,8 +355,9 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
         if (question === null) {
           row.state = hasContent(row) ? "DRAFTED" : "OPEN";
         } else {
+          // A person's answer to an earlier question stays: it is their
+          // words, and the next answer replaces it.
           row.question = question;
-          row.answer = null;
           row.state = "ASKED";
         }
         touch(state);
@@ -363,10 +365,20 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
     }),
 
     finishDraft: global({
-      description: "A job reports that the drafting is done.",
-      input: ph.input({ fields: {} }),
-      reduce(state) {
-        state.draftAskedAt = null;
+      description:
+        "A job reports that the drafting is done. It ends the request it answers: with no request open, or with a newer one, nothing changes.",
+      input: ph.input({
+        fields: {
+          askedAt: ph.DateTime({
+            description:
+              "The request this ends: the application's draftAskedAt when the drafting started. A request made since then stays open. Left out, any open request is ended.",
+          }),
+        },
+      }),
+      reduce(state, input) {
+        if (endsOpenRequest(state.draftAskedAt, input.askedAt)) {
+          state.draftAskedAt = null;
+        }
       },
     }),
 

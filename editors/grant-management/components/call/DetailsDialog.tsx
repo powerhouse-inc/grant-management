@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { COMPANY_SIZES } from "../../kit/rules/funding-rate.js";
+import type { CompanySizeValue } from "../../kit/rules/funding-rate.js";
 import {
   detailsCorrection,
   detailsFormOf,
@@ -13,7 +15,7 @@ import { fill } from "../../lib/call/text.js";
 import type { CallState, CallStatus } from "../../lib/call/types.js";
 import { Button, Dialog } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
-import { callStatuses } from "../../ui/vocabulary.js";
+import { callStatuses, companySizes } from "../../ui/vocabulary.js";
 import { Refused } from "./shared.js";
 
 const text = strings.call;
@@ -40,7 +42,8 @@ export function DetailsDialog({
   onSave: (correction: DetailsCorrection) => Promise<boolean>;
   onClose: () => void;
 }) {
-  const [form, setForm] = useState<DetailsForm>(() => detailsFormOf(call));
+  const [held] = useState<DetailsForm>(() => detailsFormOf(call));
+  const [form, setForm] = useState<DetailsForm>(held);
   const [problem, setProblem] = useState<string>();
 
   function set<Field extends keyof DetailsForm>(
@@ -49,6 +52,20 @@ export function DetailsDialog({
   ) {
     setForm((before) => ({ ...before, [field]: value }));
   }
+
+  function setRate(size: CompanySizeValue, value: string) {
+    setForm((before) => ({
+      ...before,
+      ratesBySize: { ...before.ratesBySize, [size]: value },
+    }));
+  }
+
+  // The funder's words are asked for only once a rate by size is new or changed.
+  const rateChanged = COMPANY_SIZES.some(
+    (size) =>
+      form.ratesBySize[size].trim() !== "" &&
+      form.ratesBySize[size].trim() !== held.ratesBySize[size],
+  );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -204,6 +221,63 @@ export function DetailsDialog({
             />
           </label>
         </div>
+        <fieldset className="gm-call-fieldset">
+          <legend>{text.fieldRatesBySize}</legend>
+          <p className="gm-note">{text.fieldRatesBySizeNote}</p>
+          <div className="gm-call-grid">
+            {COMPANY_SIZES.map((size) => (
+              <label key={size}>
+                {companySizes[size][0]}
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={form.ratesBySize[size]}
+                  onChange={(e) => setRate(size, e.target.value)}
+                />
+              </label>
+            ))}
+          </div>
+          {rateChanged ? (
+            <div className="gm-stack-sm">
+              <strong>{text.fieldRatesQuote}</strong>
+              <div className="gm-call-grid">
+                <label>
+                  {text.fieldQuoteFile}
+                  <select
+                    value={form.ratesFileId}
+                    onChange={(e) => set("ratesFileId", e.target.value)}
+                  >
+                    {call.files.length === 0 ? (
+                      <option value="">{text.noFiles}</option>
+                    ) : null}
+                    {call.files.map((file) => (
+                      <option key={file.id} value={file.id}>
+                        {file.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {text.fieldQuotePage}
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={form.ratesPage}
+                    onChange={(e) => set("ratesPage", e.target.value)}
+                  />
+                </label>
+              </div>
+              <label>
+                {text.fieldQuoteWords}
+                <textarea
+                  rows={2}
+                  value={form.ratesWords}
+                  onChange={(e) => set("ratesWords", e.target.value)}
+                />
+              </label>
+            </div>
+          ) : null}
+        </fieldset>
         <div className="gm-actions">
           <Button onClick={onClose} disabled={busy}>
             {strings.common.cancel}

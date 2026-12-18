@@ -183,19 +183,59 @@
 .gs-side small::before {
   content: attr(data-count);
 }
+/* The labelled icon rail: collapsed by the person, or a tablet-wide frame
+   (editors/grant-management/lib/sidebar.ts). Each screen keeps its name under
+   its icon, and a count sits on the icon's corner. */
 .gs-collapsed .gs-side {
-  width: 58px;
+  width: 84px;
+  padding: 0 4px 8px;
 }
-.gs-collapsed .gs-side :is(strong, img, small, span) {
+.gs-collapsed .gs-brand :is(strong, img, .gm-brand-mark) {
   display: none;
 }
-.gs-collapsed .gs-brand,
-.grant-management .gs-collapsed .gm-nav {
+.gs-collapsed .gs-brand {
   justify-content: center;
   padding: 0;
 }
 .gs-collapsed .gs-brand button {
   margin: 0;
+}
+.grant-management .gs-collapsed .gs-side .gm-nav {
+  position: relative;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 6px 0;
+  font-size: var(--gm-caption);
+  letter-spacing: -0.01em;
+  --gm-icon: 18px;
+}
+.grant-management .gs-collapsed .gs-side .gm-nav[aria-current] {
+  font-weight: 600;
+}
+.gs-collapsed .gs-side .gm-nav span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gs-collapsed .gs-side small {
+  position: absolute;
+  top: 4px;
+  left: calc(50% + 5px);
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin: 0;
+  border-radius: 99px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--gm-slate);
+  background: var(--gm-slate-bg);
+  box-shadow: 0 0 0 1.5px var(--gm-surface);
 }
 .grant-management .gs-launch {
   display: flex;
@@ -270,6 +310,42 @@
   flex: 1;
   padding-top: 8px;
   border: 0;
+}
+/* The live app's phone sidebar: a native modal dialog from the left edge. */
+.gs-side-drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  margin: 0;
+  padding: 0;
+  width: min(300px, 86vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  color: var(--gm-text);
+  background: var(--gm-surface);
+  box-shadow: var(--gm-shadow);
+  overscroll-behavior: contain;
+  animation: gs-drawer-in var(--gm-enter) var(--gm-ease);
+}
+.gs-side-drawer::backdrop {
+  background: var(--gm-overlay);
+}
+.gs-side-drawer .gs-side {
+  width: 100%;
+  height: 100%;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+.grant-management .gs-side-drawer .gm-nav,
+.gs-side-drawer .gs-brand button {
+  min-height: 44px;
+  min-width: 44px;
+}
+@keyframes gs-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
 }
 @container body (max-width: 640px) {
   .gs-bar {

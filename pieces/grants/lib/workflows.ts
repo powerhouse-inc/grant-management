@@ -28,10 +28,23 @@ type Block = {
   config: Record<string, unknown>;
 };
 
+/** A step's own retry, as the workflow document stores it. */
+export type RetryPolicy = {
+  /** Attempts, not retries: 1 is no retry. */
+  maxAttempts: number;
+  backoff: "FIXED" | "EXPONENTIAL";
+  initialDelaySeconds: number;
+  maxDelaySeconds: number;
+  /** Empty: every error is tried again. */
+  retryOn: string[];
+};
+
 export type PlannedStep = Block & {
   /** How later steps name it: `{{steps.<key>.output…}}`. */
   key: string;
   title: string;
+  /** Overrides the action's own retry. Without it the action's applies. */
+  retry?: RetryPolicy;
 };
 
 export type PlannedWorkflow = {
@@ -102,6 +115,30 @@ const READ_CALL_POLICY = {
   maxParallelRuns: 4,
 } as const;
 
+/**
+ * A step in a loop's body that a failed step's `error` edge leads to. It
+ * always passes and keeps what failed in the run, so the loop goes on with
+ * the next item instead of the whole run failing (ADR 0036).
+ */
+function noteFailure(key: string, title: string, what: string): PlannedStep {
+  return {
+    key,
+    title,
+    piece: "core",
+    name: "assert",
+    config: { value: what, allowEmpty: true },
+  };
+}
+
+/** A mail server that is busy for a moment gets two more tries. */
+const MAIL_RETRY: RetryPolicy = {
+  maxAttempts: 3,
+  backoff: "EXPONENTIAL",
+  initialDelaySeconds: 30,
+  maxDelaySeconds: 120,
+  retryOn: [],
+};
+
 export const WORKFLOWS: PlannedWorkflow[] = [
   onOperation({
     key: "find-facts",
@@ -125,7 +162,7 @@ export const WORKFLOWS: PlannedWorkflow[] = [
     key: "morning",
     name: "Grants: morning",
     description:
-      "Every morning at 07:00 Central European time, one job after another: reads each source, has the files of calls with an open application fetched again, ranks calls and suggests applications, compares the lists of winners with our submitted applications, and deletes the personal files that are due. A job that fails is reported and the next one still runs.",
+      "Every morning at 07:00 Central European time, one job after another: reads each source, has the files of calls with an open application fetched again, ranks calls and suggests applications, compares the lists of winners with our submitted applications, and deletes the personal files that are due. A job or a source that fails is reported and the rest still run.",
     trigger: {
       piece: "core",
       name: "schedule",
@@ -153,6 +190,11 @@ export const WORKFLOWS: PlannedWorkflow[] = [
         name: "watch-source",
         config: { sourceId: "{{steps.eachSource.output.item}}" },
       },
+      noteFailure(
+        "sourceFailed",
+        "Note a source that couldn't be read",
+        "{{steps.eachSource.output.item}}: {{steps.source.error}}",
+      ),
       {
         key: "openCalls",
         title: "Fetch files of open applications' calls",
@@ -192,6 +234,9 @@ export const WORKFLOWS: PlannedWorkflow[] = [
       { from: "results", to: "cleanUp", port: "next" },
       // A job that fails still lets the next one run; the run shows which failed.
       { from: "sources", to: "openCalls", port: "error" },
+      // One source that fails ends its own turn of the loop, not the run.
+      { from: "source", to: "sourceFailed", port: "error" },
+      { from: "eachSource", to: "openCalls", port: "error" },
       { from: "openCalls", to: "suggest", port: "error" },
       { from: "suggest", to: "results", port: "error" },
       { from: "results", to: "cleanUp", port: "error" },
@@ -262,7 +307,7 @@ export const WORKFLOWS: PlannedWorkflow[] = [
     key: "remind",
     name: "Grants: remind",
     description:
-      "Every morning at 08:30 Central European time: marks missed applications, then sends one mail for each company drive where something needs a person. The mail piece sends what the first step hands over.",
+      "Every morning at 08:30 Central European time: marks missed applications, then sends one mail for each company drive where something needs a person. The mail piece sends what the first step hands over; a mail it can't send is tried three times, and the others still go.",
     trigger: {
       piece: "core",
       name: "schedule",
@@ -296,12 +341,20 @@ export const WORKFLOWS: PlannedWorkflow[] = [
           body_type: "plain_text",
           body: "{{steps.eachMail.output.item.body}}",
         },
+        retry: MAIL_RETRY,
       },
+      noteFailure(
+        "sendFailed",
+        "Note a mail that couldn't be sent",
+        "{{steps.eachMail.output.item.to}}: {{steps.send.error}}",
+      ),
     ],
     edges: [
       { from: "trigger", to: "remind", port: "next" },
       { from: "remind", to: "eachMail", port: "next" },
       { from: "eachMail", to: "send", port: "each" },
+      // One mail that can't be sent doesn't stop the others.
+      { from: "send", to: "sendFailed", port: "error" },
     ],
     policy: QUEUED,
   },
@@ -326,14 +379,102 @@ export type PublishOptions = {
 export type WorkflowAction = { type: string; input: Record<string, unknown> };
 
 /**
- * The operations that build one workflow, publish it and turn it on, in the
- * order they must be sent to a new `powerhouse/workflow` document.
+ * The workflow variable that names the plan a workflow was built from. The
+ * seed compares it with the plan's fingerprint and rebuilds a workflow whose
+ * plan changed, and the top bar says "built from an older plan" until then
+ * (ADR 0036). A run can read it as `variables.grantsPlan`, and nothing does.
  */
-export function workflowActions(
+export const PLAN_VARIABLE = "grantsPlan";
+
+const isSchedule = (block: Block) =>
+  block.piece === "core" && block.name === "schedule";
+
+/** JSON with its keys sorted, so equal plans give equal text. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonical(record[key])}`)
+      .join(",")}}`;
+  }
+  // JSON.stringify gives nothing for undefined, which a plan may hold.
+  return value === undefined ? "null" : JSON.stringify(value);
+}
+
+/** A short hash of a text (cyrb53). Not for secrets: it only tells plans apart. */
+function hashOf(text: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const char = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ char, 2654435761);
+    h2 = Math.imul(h2 ^ char, 1597334677);
+  }
+  h1 =
+    Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^
+    Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 =
+    Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^
+    Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+/**
+ * What a workflow runs, as one short text: its trigger, its steps with their
+ * settings, its edges and its policy. Names, descriptions, piece versions and
+ * connections are left out: versions move by repinning, connections are each
+ * server's own, and a schedule's hour is the admin's to change.
+ */
+export function planFingerprint(plan: PlannedWorkflow): string {
+  return `plan-${hashOf(
+    canonical({
+      trigger: {
+        piece: plan.trigger.piece,
+        name: plan.trigger.name,
+        config: isSchedule(plan.trigger) ? null : plan.trigger.config,
+      },
+      steps: plan.steps.map((step) => ({
+        key: step.key,
+        piece: step.piece,
+        name: step.name,
+        config: step.config,
+        retry: step.retry ?? null,
+      })),
+      edges: plan.edges,
+      policy: plan.policy,
+    }),
+  )}`;
+}
+
+/** What a rebuild keeps of a workflow that is already there. */
+type Kept = {
+  triggerId?: string;
+  /** A schedule's own hour and zone, when the admin changed them. */
+  triggerConfig?: Record<string, unknown>;
+  triggerReactorConnectionId?: string;
+  /** Each step's connections, by its key. */
+  stepConnections: Map<
+    string,
+    { connectionId?: string; reactorConnectionId?: string }
+  >;
+  variableId?: string;
+};
+
+/**
+ * The operations that set a workflow's trigger, steps, edges, policy and
+ * plan fingerprint, for `workflowActions` and `rebuildActions` alike.
+ */
+function planOperations(
   plan: PlannedWorkflow,
   options: PublishOptions,
+  kept: Kept = { stepConnections: new Map() },
 ): WorkflowAction[] {
-  const ids = new Map<string, string>([["trigger", options.newId()]]);
+  const ids = new Map<string, string>([
+    ["trigger", kept.triggerId ?? options.newId()],
+  ]);
   for (const step of plan.steps) ids.set(step.key, options.newId());
   const idOf = (key: string) => {
     const id = ids.get(key);
@@ -351,47 +492,55 @@ export function workflowActions(
   /**
    * Our own blocks sign in to the model and write documents. The reactor's
    * read and write documents. The mail piece signs in to the mail server
-   * and never touches a document.
+   * and never touches a document. A rebuild keeps a connection the admin
+   * chose, while it still exists.
    */
-  const connections = (block: Block) => {
+  const connections = (
+    block: Block,
+    own: { connectionId?: string; reactorConnectionId?: string } = {},
+  ) => {
     if (block.piece === "core") return {};
     if (block.piece === "smtp") {
       return {
-        connectionId: needed(
-          options.mailConnectionId,
-          "the mail piece's connection",
-        ),
+        connectionId:
+          own.connectionId ??
+          needed(options.mailConnectionId, "the mail piece's connection"),
       };
     }
     return {
       ...(block.piece === "grants"
-        ? { connectionId: options.connectionId }
+        ? { connectionId: own.connectionId ?? options.connectionId }
         : {}),
-      reactorConnectionId: options.reactorConnectionId,
+      reactorConnectionId:
+        own.reactorConnectionId ?? options.reactorConnectionId,
     };
   };
-  const block = (each: Block) => ({
+  const block = (
+    each: Block,
+    own?: { connectionId?: string; reactorConnectionId?: string },
+  ) => ({
     pieceName: PIECES[each.piece],
     pieceVersion:
       each.piece === "smtp"
         ? needed(options.versions.smtp, "the mail piece's version")
         : options.versions[each.piece],
     config: each.config,
-    ...connections(each),
+    ...connections(each, own),
   });
 
+  const trigger = block(plan.trigger, {
+    ...(kept.triggerReactorConnectionId !== undefined
+      ? { reactorConnectionId: kept.triggerReactorConnectionId }
+      : {}),
+  });
   return [
-    { type: "SET_WORKFLOW_NAME", input: { name: plan.name } },
-    {
-      type: "SET_WORKFLOW_DESCRIPTION",
-      input: { description: plan.description },
-    },
     {
       type: "SET_TRIGGER",
       input: {
         id: idOf("trigger"),
         triggerName: plan.trigger.name,
-        ...block(plan.trigger),
+        ...trigger,
+        config: kept.triggerConfig ?? trigger.config,
       },
     },
     ...plan.steps.map((step) => ({
@@ -401,7 +550,8 @@ export function workflowActions(
         key: step.key,
         name: step.title,
         actionName: step.name,
-        ...block(step),
+        ...block(step, kept.stepConnections.get(step.key)),
+        ...(step.retry ? { retry: { ...step.retry } } : {}),
       },
     })),
     ...plan.edges.map((edge) => ({
@@ -414,29 +564,187 @@ export function workflowActions(
       },
     })),
     { type: "SET_POLICY", input: { ...plan.policy } },
+    {
+      type: "SET_VARIABLE",
+      input: {
+        id: kept.variableId ?? options.newId(),
+        key: PLAN_VARIABLE,
+        value: planFingerprint(plan),
+        description:
+          "Which plan of the Grant Management package this workflow was built from. The seed rebuilds the workflow when the plan changes.",
+      },
+    },
+  ];
+}
+
+/**
+ * The operations that build one workflow, publish it and turn it on, in the
+ * order they must be sent to a new `powerhouse/workflow` document.
+ */
+export function workflowActions(
+  plan: PlannedWorkflow,
+  options: PublishOptions,
+): WorkflowAction[] {
+  return [
+    { type: "SET_WORKFLOW_NAME", input: { name: plan.name } },
+    {
+      type: "SET_WORKFLOW_DESCRIPTION",
+      input: { description: plan.description },
+    },
+    ...planOperations(plan, options),
     { type: "PUBLISH_WORKFLOW", input: { publishedAt: options.publishedAt } },
     { type: "SET_WORKFLOW_STATUS", input: { status: "ENABLED" } },
   ];
 }
+
+/** A workflow document's state, as far as a rebuild reads it. */
+export type InstalledWorkflow = {
+  trigger?: {
+    id?: string | null;
+    pieceName?: string | null;
+    triggerName?: string | null;
+    config?: unknown;
+    reactorConnectionId?: string | null;
+  } | null;
+  steps?:
+    | {
+        id: string;
+        key?: string | null;
+        connectionId?: string | null;
+        reactorConnectionId?: string | null;
+      }[]
+    | null;
+  variables?: { id: string; key?: string | null; value?: unknown }[] | null;
+  published?: {
+    variables?: { key?: string | null; value?: unknown }[] | null;
+  } | null;
+};
+
+/**
+ * The plan fingerprint a workflow runs: its published one, or its draft's
+ * while it has never been published. Null when it has none, as a workflow
+ * made before fingerprints has not.
+ */
+export function installedFingerprint(state: {
+  variables?: { key?: string | null; value?: unknown }[] | null;
+  published?: {
+    variables?: { key?: string | null; value?: unknown }[] | null;
+  } | null;
+}): string | null {
+  const variables = state.published
+    ? state.published.variables
+    : state.variables;
+  const entry = (variables ?? []).find((each) => each.key === PLAN_VARIABLE);
+  return typeof entry?.value === "string" ? entry.value : null;
+}
+
+/**
+ * The operations that bring a workflow the seed made earlier onto the
+ * current plan, in two parts: `draft` replaces its steps, edges, policy and
+ * fingerprint; `publish` publishes it, empty when it was never published.
+ * Send `publish` only once every `draft` action applied, so a refused action
+ * never publishes half a workflow.
+ *
+ * It keeps the workflow's name, description and status, its trigger's id, a
+ * schedule's hour and zone, and each step's connections while `exists` says
+ * the connection is still there. Everything else comes from the plan.
+ */
+export function rebuildActions(
+  state: InstalledWorkflow,
+  plan: PlannedWorkflow,
+  options: PublishOptions & { exists?: (connectionId: string) => boolean },
+): { draft: WorkflowAction[]; publish: WorkflowAction[] } {
+  const exists = options.exists ?? (() => true);
+  const live = (id: string | null | undefined) =>
+    typeof id === "string" && id !== "" && exists(id) ? id : undefined;
+  const trigger = state.trigger ?? null;
+  const sameTrigger =
+    trigger !== null &&
+    trigger.pieceName === PIECES[plan.trigger.piece] &&
+    trigger.triggerName === plan.trigger.name;
+  const triggerConfig = trigger?.config;
+  const stepConnections: Kept["stepConnections"] = new Map();
+  for (const step of state.steps ?? []) {
+    if (typeof step.key !== "string") continue;
+    const connectionId = live(step.connectionId);
+    const reactorConnectionId = live(step.reactorConnectionId);
+    stepConnections.set(step.key, {
+      ...(connectionId !== undefined ? { connectionId } : {}),
+      ...(reactorConnectionId !== undefined ? { reactorConnectionId } : {}),
+    });
+  }
+  const triggerReactor = sameTrigger
+    ? live(trigger.reactorConnectionId)
+    : undefined;
+  const kept: Kept = {
+    ...(typeof trigger?.id === "string" && trigger.id !== ""
+      ? { triggerId: trigger.id }
+      : {}),
+    ...(sameTrigger &&
+    isSchedule(plan.trigger) &&
+    triggerConfig !== null &&
+    typeof triggerConfig === "object" &&
+    !Array.isArray(triggerConfig)
+      ? { triggerConfig: triggerConfig as Record<string, unknown> }
+      : {}),
+    ...(triggerReactor !== undefined
+      ? { triggerReactorConnectionId: triggerReactor }
+      : {}),
+    stepConnections,
+    ...(() => {
+      const id = (state.variables ?? []).find(
+        (each) => each.key === PLAN_VARIABLE,
+      )?.id;
+      return typeof id === "string" ? { variableId: id } : {};
+    })(),
+  };
+  return {
+    draft: [
+      // Removing a step removes its edges with it.
+      ...(state.steps ?? []).map((step) => ({
+        type: "REMOVE_STEP",
+        input: { id: step.id },
+      })),
+      ...planOperations(plan, options, kept),
+    ],
+    publish: state.published
+      ? [
+          {
+            type: "PUBLISH_WORKFLOW",
+            input: { publishedAt: options.publishedAt },
+          },
+        ]
+      : [],
+  };
+}
+
+type FoundStep = {
+  pieceName?: string | null;
+  actionName?: string | null;
+  pieceVersion?: string | null;
+  connectionId?: string | null;
+  reactorConnectionId?: string | null;
+};
 
 /** What the Switchboard holds of one workflow, as far as the check needs. */
 export type FoundWorkflow = {
   id?: string;
   name?: string | null;
   status?: string | null;
-  trigger?: { config?: Record<string, unknown> | null } | null;
-  steps?:
-    | {
-        pieceName?: string | null;
-        actionName?: string | null;
-        pieceVersion?: string | null;
-        connectionId?: string | null;
-        reactorConnectionId?: string | null;
-      }[]
-    | null;
+  trigger?: {
+    config?: Record<string, unknown> | null;
+    connectionId?: string | null;
+    reactorConnectionId?: string | null;
+  } | null;
+  steps?: FoundStep[] | null;
+  variables?: { key?: string | null; value?: unknown }[] | null;
   published?: {
-    steps?:
-      { pieceName?: string | null; pieceVersion?: string | null }[] | null;
+    trigger?: {
+      connectionId?: string | null;
+      reactorConnectionId?: string | null;
+    } | null;
+    steps?: FoundStep[] | null;
+    variables?: { key?: string | null; value?: unknown }[] | null;
   } | null;
 };
 
@@ -503,6 +811,18 @@ function signature(
   return `${startsOn}|${actions.toSorted().join(",")}`;
 }
 
+/** The grants jobs a found workflow runs, in its draft. */
+const grantsJobsOf = (workflow: FoundWorkflow) =>
+  (workflow.steps ?? []).flatMap((step) =>
+    step.pieceName === PIECES.grants && step.actionName
+      ? [step.actionName]
+      : [],
+  );
+
+/** The grants jobs a plan runs. */
+const plannedJobs = (plan: PlannedWorkflow) =>
+  plan.steps.flatMap((step) => (step.piece === "grants" ? [step.name] : []));
+
 /**
  * The planned workflows the Switchboard has no switched-on copy of. A copy
  * counts by what starts it and which grants jobs it runs, so a renamed or
@@ -535,6 +855,247 @@ export function missingWorkflows(found: FoundWorkflow[]): PlannedWorkflow[] {
         ),
       ),
   );
+}
+
+/** A switched-on workflow that runs at least one grants job. */
+const runsJobs = (each: FoundWorkflow) =>
+  each.status === "ENABLED" &&
+  (each.steps ?? []).some((step) => step.pieceName === PIECES.grants);
+
+const nameOf = (each: FoundWorkflow) => each.name?.trim() || each.id || "";
+
+/** The switched-on workflows that run grants jobs and have an id. */
+export function grantWorkflowsOn(
+  found: FoundWorkflow[],
+): (FoundWorkflow & { id: string })[] {
+  return found.filter(
+    (each): each is FoundWorkflow & { id: string } =>
+      runsJobs(each) && typeof each.id === "string" && each.id !== "",
+  );
+}
+
+/** The plan a found workflow is a copy of: the same start and the same grants jobs. */
+export function planOf(found: FoundWorkflow): PlannedWorkflow | undefined {
+  const own = signature(found.trigger?.config, grantsJobsOf(found));
+  return WORKFLOWS.find(
+    (plan) => signature(plan.trigger.config, plannedJobs(plan)) === own,
+  );
+}
+
+/**
+ * The switched-on grant workflows built from another plan than this
+ * package's, by name: their steps, edges or settings are older, so a fix
+ * to the plan hasn't reached them. The seed rebuilds them (ADR 0036).
+ */
+export function outdatedPlans(found: FoundWorkflow[]): string[] {
+  return found
+    .filter(runsJobs)
+    .filter((each) => {
+      const plan = planOf(each);
+      return (
+        plan !== undefined &&
+        installedFingerprint(each) !== planFingerprint(plan)
+      );
+    })
+    .map(nameOf)
+    .filter(Boolean)
+    .sort();
+}
+
+/** What starts a workflow, finely enough to tell two copies of one apart. */
+function startOf(each: FoundWorkflow): string {
+  const config = each.trigger?.config;
+  if (typeof config?.actionType !== "string") return "schedule";
+  const type =
+    typeof config.documentType === "string" ? config.documentType : "";
+  return `${type}:${config.actionType}`;
+}
+
+/**
+ * Switched-on workflows that start on the same thing and run the same
+ * grants job, so the job runs twice, such as an old "Grants: suggest" beside
+ * "Grants: morning". Each group names its workflows and the jobs they share.
+ */
+export function duplicateWorkflows(
+  found: FoundWorkflow[],
+): { workflows: string[]; jobs: string[] }[] {
+  const on = found.filter(runsJobs);
+  const runners = new Map<string, Set<number>>();
+  on.forEach((each, index) => {
+    for (const job of new Set(grantsJobsOf(each))) {
+      const key = `${startOf(each)}|${job}`;
+      runners.set(key, (runners.get(key) ?? new Set()).add(index));
+    }
+  });
+  const groups = new Map<string, { workflows: string[]; jobs: string[] }>();
+  for (const [key, indexes] of runners) {
+    if (indexes.size < 2) continue;
+    const members = [...indexes].sort((a, b) => a - b);
+    const id = members.join(",");
+    const group = groups.get(id) ?? {
+      workflows: members.map((index) => nameOf(on[index])).sort(),
+      jobs: [],
+    };
+    group.jobs.push(key.slice(key.lastIndexOf("|") + 1));
+    groups.set(id, group);
+  }
+  return [...groups.values()].map((group) => ({
+    workflows: group.workflows,
+    jobs: group.jobs.sort(),
+  }));
+}
+
+/**
+ * Connections the switched-on grant workflows name that don't exist any
+ * more, such as one deleted in Workflow Studio. Their steps fail at once.
+ */
+export function missingConnections(
+  found: FoundWorkflow[],
+  connections: FoundConnection[],
+): { id: string; workflows: string[] }[] {
+  const known = new Set(connections.map((connection) => connection.id));
+  const users = new Map<string, Set<string>>();
+  for (const each of found.filter(runsJobs)) {
+    const running = each.published ?? each;
+    for (const block of [running.trigger, ...(running.steps ?? [])]) {
+      for (const id of [block?.connectionId, block?.reactorConnectionId]) {
+        if (typeof id !== "string" || id === "" || known.has(id)) continue;
+        users.set(id, (users.get(id) ?? new Set()).add(nameOf(each)));
+      }
+    }
+  }
+  return [...users]
+    .map(([id, names]) => ({ id, workflows: [...names].sort() }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * What stops or troubles the grant workflows, for the top bar. Red: a
+ * schedule that stopped firing, or a publisher without access. Amber: a
+ * deleted connection, runs that all fail, two copies of one job, or a
+ * workflow built from an older plan.
+ */
+export type JobsProblemKind =
+  | "TRIGGER_FAILED"
+  | "ACCESS_DENIED"
+  | "CONNECTION_MISSING"
+  | "RUNS_FAILING"
+  | "DUPLICATE"
+  | "PLAN_OUTDATED";
+
+export const JOBS_PROBLEM_KINDS: readonly JobsProblemKind[] = [
+  "TRIGGER_FAILED",
+  "ACCESS_DENIED",
+  "CONNECTION_MISSING",
+  "RUNS_FAILING",
+  "DUPLICATE",
+  "PLAN_OUTDATED",
+];
+
+export type JobsProblem = {
+  kind: JobsProblemKind;
+  /** The workflows it is about, by name. */
+  workflows: string[];
+  /** What the server said, the missing connection's id, or the jobs two workflows share. */
+  detail: string | null;
+};
+
+const byKindThenName = (a: JobsProblem, b: JobsProblem) =>
+  JOBS_PROBLEM_KINDS.indexOf(a.kind) - JOBS_PROBLEM_KINDS.indexOf(b.kind) ||
+  (a.workflows[0] ?? "").localeCompare(b.workflows[0] ?? "");
+
+/**
+ * What the workflow documents alone show: deleted connections (when the
+ * connections could be listed), duplicates and older plans.
+ */
+export function documentProblems(
+  found: FoundWorkflow[],
+  connections: FoundConnection[] | null,
+): JobsProblem[] {
+  const outdated = outdatedPlans(found);
+  return [
+    ...(connections === null ? [] : missingConnections(found, connections)).map(
+      (each): JobsProblem => ({
+        kind: "CONNECTION_MISSING",
+        workflows: each.workflows,
+        detail: each.id,
+      }),
+    ),
+    ...duplicateWorkflows(found).map((each): JobsProblem => ({
+      kind: "DUPLICATE",
+      workflows: each.workflows,
+      detail: each.jobs.join(", "),
+    })),
+    ...(outdated.length > 0
+      ? [
+          {
+            kind: "PLAN_OUTDATED",
+            workflows: outdated,
+            detail: null,
+          } satisfies JobsProblem,
+        ]
+      : []),
+  ].sort(byKindThenName);
+}
+
+/** What the workflow runtime says of the grant workflows, as one query reads it. */
+export type RuntimeAnswer = {
+  triggers: {
+    workflowId: string;
+    status: string;
+    lastError?: string | null;
+  }[];
+  /** Why each workflow's last publish got no access, or null. */
+  denials: Record<string, string | null | undefined>;
+  /** Each workflow's latest runs, newest first. */
+  runs: Record<string, { status: string; error?: string | null }[] | undefined>;
+};
+
+const ENDED = new Set(["SUCCEEDED", "FAILED", "CANCELLED", "PARKED"]);
+const ENDED_BADLY = new Set(["FAILED", "CANCELLED", "PARKED"]);
+/** One failed fire leaves a schedule in ERROR until it is switched off and on. */
+const TRIGGER_STOPPED = new Set(["ERROR", "PARKED"]);
+
+/**
+ * What the runtime shows of the switched-on grant workflows: a trigger that
+ * stopped, a publisher without access, and a workflow whose latest runs all
+ * ended badly.
+ */
+export function runtimeProblems(
+  found: FoundWorkflow[],
+  answer: RuntimeAnswer,
+): JobsProblem[] {
+  const problems: JobsProblem[] = [];
+  for (const each of grantWorkflowsOn(found)) {
+    const workflows = [nameOf(each)];
+    const trigger = answer.triggers.find((row) => row.workflowId === each.id);
+    if (trigger && TRIGGER_STOPPED.has(trigger.status)) {
+      problems.push({
+        kind: "TRIGGER_FAILED",
+        workflows,
+        detail: trigger.lastError?.trim() || null,
+      });
+    }
+    const denial = answer.denials[each.id];
+    if (typeof denial === "string" && denial.trim() !== "") {
+      problems.push({
+        kind: "ACCESS_DENIED",
+        workflows,
+        detail: denial.trim(),
+      });
+    }
+    const ended = (answer.runs[each.id] ?? []).filter((run) =>
+      ENDED.has(run.status),
+    );
+    if (ended.length > 0 && ended.every((run) => ENDED_BADLY.has(run.status))) {
+      problems.push({
+        kind: "RUNS_FAILING",
+        workflows,
+        detail: ended[0]?.error?.trim() || null,
+      });
+    }
+  }
+  return problems.sort(byKindThenName);
 }
 
 type PinnedStep = {
@@ -624,34 +1185,12 @@ const RETIRED: readonly { name: string; jobs: readonly string[] }[] = [
   { name: "Grants: clean up", jobs: ["clean-up"] },
 ];
 
-const grantsJobsOf = (workflow: FoundWorkflow) =>
-  (workflow.steps ?? []).flatMap((step) =>
-    step.pieceName === PIECES.grants && step.actionName
-      ? [step.actionName]
-      : [],
-  );
-
 /**
- * The old workflows to remove, once a switched-on morning workflow runs
- * their jobs; before that they still do the work, so none is named. A
- * workflow counts by its name, or after a rename by being a schedule that
- * runs exactly one old workflow's jobs.
+ * The workflows of the plans before the morning one, whether or not a
+ * morning workflow exists. A workflow counts by its name, or after a rename
+ * by being a schedule that runs exactly one old workflow's jobs.
  */
-export function retiredWorkflows<T extends FoundWorkflow>(found: T[]): T[] {
-  const morning = WORKFLOWS.find((plan) => plan.key === "morning");
-  if (morning === undefined) return [];
-  const runs = signature(
-    morning.trigger.config,
-    morning.steps.flatMap((step) =>
-      step.piece === "grants" ? [step.name] : [],
-    ),
-  );
-  const morningOn = found.some(
-    (each) =>
-      each.status === "ENABLED" &&
-      signature(each.trigger?.config, grantsJobsOf(each)) === runs,
-  );
-  if (!morningOn) return [];
+export function replacedWorkflows<T extends FoundWorkflow>(found: T[]): T[] {
   const old = new Set(RETIRED.map((each) => signature(null, [...each.jobs])));
   const names = new Set(RETIRED.map((each) => each.name));
   return found.filter(
@@ -659,4 +1198,25 @@ export function retiredWorkflows<T extends FoundWorkflow>(found: T[]): T[] {
       names.has(each.name ?? "") ||
       old.has(signature(each.trigger?.config, grantsJobsOf(each))),
   );
+}
+
+/**
+ * The old workflows to switch off, once a morning workflow is switched on:
+ * were both on, their jobs would run twice and suggest the same
+ * applications twice. While no morning workflow runs they still do the
+ * work, so none is named; the seed creates the morning workflow switched on
+ * when one of them was (ADR 0036).
+ */
+export function retiredWorkflows<
+  T extends FoundWorkflow & { status?: string | null },
+>(found: T[]): T[] {
+  const morning = WORKFLOWS.find((plan) => plan.key === "morning");
+  if (morning === undefined) return [];
+  const runs = signature(morning.trigger.config, plannedJobs(morning));
+  const morningOn = found.some(
+    (each) =>
+      each.status === "ENABLED" &&
+      signature(each.trigger?.config, grantsJobsOf(each)) === runs,
+  );
+  return morningOn ? replacedWorkflows(found) : [];
 }

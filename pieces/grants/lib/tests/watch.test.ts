@@ -410,10 +410,11 @@ describe("Watch: a web page", () => {
       }),
     );
     w.now = "2027-03-02T06:00:00.000Z";
+    // The seed grants are gone from the page, link and all.
     w.webPages.set(PAGE_URL, {
       status: 200,
       text: "Open calls. Round 3 only.",
-      links: LINKS,
+      links: [LINKS[0]],
     });
     const result = await watchSource(w.ports, "source");
     expect(result).toMatchObject({
@@ -426,6 +427,59 @@ describe("Watch: a web page", () => {
       changes: [{ at: w.now, what: "status", before: "OPEN", after: "CLOSED" }],
     });
     expect(w.call(round).status).toBe("OPEN");
+  });
+
+  it("keeps open a call the model left out while its link is still on the page, and asks again next time", async () => {
+    const w = webSource().reply(listed);
+    await watchSource(w.ports, "source");
+    const [round, seed] = callsOf(w);
+    const fingerprint = w.source("source").fingerprint;
+
+    // The page changes a little, and a weaker answer lists only Round 3.
+    w.now = "2027-03-02T06:00:00.000Z";
+    w.webPages.set(PAGE_URL, {
+      status: 200,
+      text: `${TEXT} Updated today.`,
+      links: LINKS,
+    });
+    w.reply({ calls: [listed.calls[0]] });
+    expect(await watchSource(w.ports, "source")).toMatchObject({
+      found: 1,
+      changed: 0,
+    });
+    expect(w.call(seed).status).toBe("OPEN");
+    expect(w.call(round).status).toBe("OPEN");
+    // The weak answer isn't remembered, so the same page is read again.
+    expect(w.source("source")).toMatchObject({
+      fingerprint,
+      problem: null,
+      lastCheckAt: w.now,
+    });
+
+    w.now = "2027-03-03T06:00:00.000Z";
+    w.reply(listed);
+    await watchSource(w.ports, "source");
+    expect(w.sent).toHaveLength(3);
+    expect(w.source("source").fingerprint).not.toBe(fingerprint);
+  });
+
+  it("remembers the page when the only call it left out is closed already", async () => {
+    const w = webSource().reply(listed);
+    await watchSource(w.ports, "source");
+    const [, seed] = callsOf(w);
+    w.act(seed, CALL.setCallDetails({ status: "CLOSED" }));
+
+    // The page keeps the old round's link, under "Closed calls".
+    const text = `${TEXT} Closed calls: Seed grants.`;
+    w.webPages.set(PAGE_URL, { status: 200, text, links: LINKS });
+    w.reply({ calls: [listed.calls[0]] });
+    await watchSource(w.ports, "source");
+    expect(w.source("source").fingerprint).toBe(
+      fingerprintOf(
+        `${text}\nLinks on the page:\nRound 3 -> ${LINKS[0].href}\nSeed grants -> ${LINKS[1].href}`,
+      ),
+    );
+    expect(w.call(seed).status).toBe("CLOSED");
   });
 
   it("leaves a status and a title a person set, and a call that is closed already", async () => {
@@ -639,6 +693,126 @@ describe("Watch: the EU portal", () => {
     expect(callsOf(w).every((id) => w.call(id).status === "OPEN")).toBe(true);
     // Half of the last good count is not a sudden drop.
     expect((await watchSource(w.ports, "source")).problem).toBeUndefined();
+  });
+
+  it("closes nothing, and records a problem, when the portal's list stops before its total", async () => {
+    const w = euSource();
+    w.webAnswers.push(
+      euPage([euResult("EX-1"), euResult("EX-2"), euResult("EX-3")]),
+      () => ({
+        status: 200,
+        text: JSON.stringify({ totalResults: 3, results: [euResult("EX-1")] }),
+      }),
+      () => ({
+        status: 200,
+        text: JSON.stringify({ totalResults: 3, results: [] }),
+      }),
+    );
+    await watchSource(w.ports, "source");
+    w.now = "2027-03-02T06:00:00.000Z";
+    expect(await watchSource(w.ports, "source")).toMatchObject({
+      problem: "FAR_FEWER",
+      found: 1,
+      changed: 0,
+    });
+    expect(callsOf(w).every((id) => w.call(id).status === "OPEN")).toBe(true);
+    expect(w.source("source")).toMatchObject({
+      problem: "FAR_FEWER",
+      lastGoodCount: 3,
+    });
+  });
+
+  it("creates a call whose link isn't a web address once, without the link", async () => {
+    const w = euSource();
+    const relative = euResult("EX-1", { type: ["8"] });
+    const listing = euPage([{ ...relative, url: "/topic-details/ex-1.json" }]);
+    w.webAnswers.push(listing, listing);
+    expect(await watchSource(w.ports, "source")).toMatchObject({
+      added: 1,
+      failed: 0,
+    });
+    expect(await watchSource(w.ports, "source")).toMatchObject({
+      added: 0,
+      failed: 0,
+    });
+    expect(callsOf(w)).toHaveLength(1);
+    expect(w.call(callsOf(w)[0])).toMatchObject({
+      externalId: "EX-1",
+      sourceId: "source",
+      url: null,
+      title: "Call EX-1",
+    });
+  });
+
+  it("finds a call it half made on an earlier run, and makes no other", async () => {
+    const w = euSource();
+    w.webAnswers.push(euPage([euResult("EX-1")]), euPage([euResult("EX-1")]));
+    const execute = w.ports.writer.execute.bind(w.ports.writer);
+    w.ports.writer.execute = (id, actions) =>
+      actions.some((action) => action.type === "SET_CALL_DATE")
+        ? Promise.reject(new Error("the reactor went away"))
+        : execute(id, actions);
+    expect(await watchSource(w.ports, "source")).toMatchObject({
+      added: 0,
+      failed: 1,
+    });
+    expect(w.call(callsOf(w)[0])).toMatchObject({
+      externalId: "EX-1",
+      sourceId: "source",
+      dates: [],
+    });
+
+    // Finished now, it counts as added, and records no changes.
+    w.ports.writer.execute = execute;
+    expect(await watchSource(w.ports, "source")).toMatchObject({
+      added: 1,
+      changed: 0,
+      failed: 0,
+    });
+    expect(callsOf(w)).toHaveLength(1);
+    expect(w.call(callsOf(w)[0])).toMatchObject({
+      title: "Call EX-1",
+      changes: [],
+    });
+    expect(w.call(callsOf(w)[0]).dates).toHaveLength(1);
+  });
+
+  it("takes up the blank call a failed first write left behind", async () => {
+    const w = euSource();
+    w.webAnswers.push(euPage([euResult("EX-1")]), euPage([euResult("EX-1")]));
+    const execute = w.ports.writer.execute.bind(w.ports.writer);
+    w.ports.writer.execute = (id, actions) =>
+      actions.some((action) => action.type === "SET_CALL_DETAILS")
+        ? Promise.reject(new Error("locked"))
+        : execute(id, actions);
+    expect(await watchSource(w.ports, "source")).toMatchObject({ failed: 1 });
+    expect(callsOf(w)).toHaveLength(1);
+
+    w.ports.writer.execute = execute;
+    expect(await watchSource(w.ports, "source")).toMatchObject({
+      added: 1,
+      failed: 0,
+    });
+    expect(callsOf(w)).toHaveLength(1);
+    expect(w.call(callsOf(w)[0])).toMatchObject({
+      externalId: "EX-1",
+      sourceId: "source",
+      title: "Call EX-1",
+    });
+  });
+
+  it("goes on with the next call when one can't be brought in step", async () => {
+    const w = euSource();
+    w.webAnswers.push(
+      euPage([
+        euResult("EX-1", { deadlineDate: ["2027-02-30T00:00:00.000+0100"] }),
+        euResult("EX-2"),
+      ]),
+    );
+    expect(await watchSource(w.ports, "source")).toMatchObject({
+      added: 2,
+      failed: 0,
+    });
   });
 
   it("records an empty list as failed", async () => {

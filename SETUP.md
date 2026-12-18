@@ -246,11 +246,17 @@ so.
 
 - With a publisher set, the seed moves the workflows onto the server's
   version and publishes them again at the next start.
+- The seed also rebuilds a workflow built from an older plan of this app
+  (its steps, edges or settings changed), keeping its schedule, connections
+  and on/off state, and publishes it again, signed. A workflow that a newer
+  plan replaced is switched off, not deleted, in the same run (ADR 0036).
 - On your own machine, with sign-in on and no publisher, run
   `bun run workflows:update` while Vetra runs. It does the same with your
-  bearer token from `ph access-token`, so the Switchboard signs the writes,
-  and also creates workflows the plan has and the drive lacks, and removes
-  the ones a newer plan replaced (ADR 0026). Never use it on a shared server.
+  bearer token from `ph access-token`, so the Switchboard signs the writes.
+  It refuses to write unsigned to a Switchboard on another machine: there,
+  pass `--keypair` (or `--token`, or set `GRANTS_PUBLISHER_*`) so it signs
+  as the publisher. On this machine it warns when sign-in is on, because the
+  workflows then run as the Switchboard's identity.
 
 ### Privacy and erasure
 

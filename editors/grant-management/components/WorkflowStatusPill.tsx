@@ -4,6 +4,7 @@ import { useId, useRef } from "react";
 import { fill } from "../lib/application/text.js";
 import type {
   GrantsJobsNeed,
+  GrantsJobsProblem,
   GrantsNow,
   GrantsNowItem,
 } from "../lib/grants-types.js";
@@ -27,11 +28,16 @@ const TONE = {
 /**
  * The top bar's word on the grant workflows: ready, or what needs an admin.
  * Opens a short panel with the reason and the way to Workflow Studio. It
- * reads the Now answer the app already polls, so it asks the server nothing.
+ * reads the Now answer the app already polls, so it asks the server nothing
+ * more; that answer carries the runtime's state too (ADR 0036).
  */
 export function WorkflowStatusPill({ now }: { now: GrantsNow | undefined }) {
   const status = workflowStatus(now);
   const tone = TONE[status.state];
+  const label =
+    "outdated" in status && status.outdated
+      ? t.pill.OUTDATED
+      : t.pill[status.state];
   const panelId = useId();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -53,10 +59,10 @@ export function WorkflowStatusPill({ now }: { now: GrantsNow | undefined }) {
         data-tone={tone}
         popoverTarget={panelId}
         title={t.title}
-        aria-label={`${t.title}: ${t.pill[status.state]}`}
+        aria-label={`${t.title}: ${label}`}
       >
         <Workflow size={15} aria-hidden />
-        <span className="gm-flow-pill__label">{t.pill[status.state]}</span>
+        <span className="gm-flow-pill__label">{label}</span>
       </button>
       <div
         ref={panel}
@@ -100,33 +106,71 @@ function StatusBody({ status }: { status: WorkflowStatus }) {
     running: String(status.running),
   };
   if (status.state === "READY") return <p>{fill(t.ready, counts)}</p>;
-  if (status.state === "SETUP") {
+  if (status.state === "SETUP" && status.needs.length > 0) {
     return (
       <>
         <p>{t.needsIntro}</p>
         <NeedList needs={status.needs} />
+        <JobProblemList problems={status.jobProblems} />
         <p className="gm-note">{t.needsFix}</p>
       </>
     );
   }
   return (
     <>
-      <p>{fill(t.running, counts)}</p>
-      <ul className="gm-flow-panel__problems">
-        {status.problems.map((item) => (
-          <li key={item.key}>
-            <strong>{problemTitle(item.kind)}</strong>
-            <span>
-              {item.kind === "AI_LIMIT_REACHED"
-                ? strings.now.words.aiLimit
-                : serviceText(item)}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <p>{status.runtime === "OFF" ? t.runtimeOff : fill(t.running, counts)}</p>
+      {status.problems.length > 0 && (
+        <ul className="gm-flow-panel__problems">
+          {status.problems.map((item) => (
+            <li key={item.key}>
+              <strong>{problemTitle(item.kind)}</strong>
+              <span>
+                {item.kind === "AI_LIMIT_REACHED"
+                  ? strings.now.words.aiLimit
+                  : serviceText(item)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <JobProblemList problems={status.jobProblems} />
       {status.needs.length > 0 && <NeedList needs={status.needs} />}
       <p className="gm-note">{t.adminFixes}</p>
     </>
+  );
+}
+
+/** The workflows' own problems, each naming the workflows it is about. */
+function JobProblemList({ problems }: { problems: GrantsJobsProblem[] }) {
+  if (problems.length === 0) return null;
+  return (
+    <ul className="gm-flow-panel__problems">
+      {problems.map((problem) => {
+        const words = t.jobProblems[problem.kind];
+        const workflows = problem.workflows
+          .map((name) => `“${name}”`)
+          .join(", ");
+        // DUPLICATE names its shared jobs in the text; the others quote the server.
+        const said =
+          problem.detail !== null &&
+          problem.kind !== "DUPLICATE" &&
+          problem.kind !== "CONNECTION_MISSING"
+            ? ` ${fill(t.serverSaid, { detail: problem.detail })}`
+            : "";
+        return (
+          <li key={`${problem.kind}:${problem.workflows.join("|")}`}>
+            <strong>{words.title}</strong>
+            <span>
+              {fill(words.text, {
+                workflows,
+                detail: problem.detail ?? "",
+              })}
+              {said}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

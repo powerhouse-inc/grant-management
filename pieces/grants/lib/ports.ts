@@ -135,8 +135,8 @@ export type ModelRefusal = "KEY_REFUSED" | "NO_CREDIT" | "MODEL_NOT_FOUND";
 
 /**
  * The model service refused the request for a reason trying again won't
- * fix: the key, the account's credit or the model name. Other failures stay
- * plain errors, so the workflow tries the step again.
+ * fix: the key, the account's credit or the model name. The settings record
+ * it, so every screen says what an admin must change.
  */
 export class ModelRefused extends Error {
   constructor(
@@ -145,6 +145,28 @@ export class ModelRefused extends Error {
   ) {
     super(`The model endpoint answered ${status}.`);
     this.name = "ModelRefused";
+  }
+}
+
+/**
+ * The model service gave no usable answer, after the adapter tried again
+ * where that may help. `passing` is true for what may pass on its own: no
+ * answer in time, a lost connection, a rate limit, a server error or a
+ * broken answer. False for a request the service refused as it was, such
+ * as one too long for the model. The service's body is never kept: it may
+ * repeat what was sent.
+ */
+export class ModelFailed extends Error {
+  constructor(
+    readonly status: number | null,
+    readonly passing: boolean,
+  ) {
+    super(
+      status === null
+        ? "The model endpoint didn't answer."
+        : `The model endpoint answered ${status}.`,
+    );
+    this.name = "ModelFailed";
   }
 }
 

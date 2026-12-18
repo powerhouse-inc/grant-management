@@ -481,3 +481,146 @@ describe("Review and an application with two packages", () => {
     expect(result.notReviewed).not.toContain("old-cv");
   });
 });
+
+describe("Review never loses an earlier review or a person's word on it", () => {
+  /** A package reviewed once, with one finding. */
+  const dismissed = (): World =>
+    packed().reply({ findings: [finding()], fund: false });
+
+  it("stops with a reason on an answer without findings, and keeps the review before it", async () => {
+    const w = dismissed();
+    await review(w.ports, "application");
+    const first = w
+      .application("application")
+      .findings.find((each) => each.from === "MODEL");
+    w.act(
+      "application",
+      asAlice(
+        APPLICATION.closeFinding({
+          id: first!.id,
+          dismissed: true,
+          because: "The baseline is in annex 2.",
+        }),
+      ),
+      asAlice(
+        APPLICATION.requestReview({
+          packageId: "pkg",
+          at: "2027-03-01T07:00:00.000Z",
+        }),
+      ),
+    );
+    for (const weak of ['{"error":"context window exceeded"}', "{}"]) {
+      w.reply(weak);
+      expect(await review(w.ports, "application")).toMatchObject({
+        stopped: "BAD_ANSWER",
+      });
+      const state = w.application("application");
+      expect(state.reviewStopped?.why).toBe(
+        "The reviewer did not return a usable answer.",
+      );
+      expect(
+        state.findings.filter((each) => each.from === "MODEL"),
+      ).toMatchObject([
+        {
+          id: first!.id,
+          state: "DISMISSED",
+          because: "The baseline is in annex 2.",
+        },
+      ]);
+      w.act(
+        "application",
+        asAlice(
+          APPLICATION.requestReview({
+            packageId: "pkg",
+            at: "2027-03-01T08:00:00.000Z",
+          }),
+        ),
+      );
+    }
+  });
+
+  it("keeps a dismissal when the next review finds the same fault, and only then", async () => {
+    const w = dismissed();
+    await review(w.ports, "application");
+    const first = w
+      .application("application")
+      .findings.find((each) => each.from === "MODEL");
+    w.act(
+      "application",
+      asAlice(
+        APPLICATION.closeFinding({
+          id: first!.id,
+          dismissed: true,
+          because: "The baseline is in annex 2.",
+        }),
+      ),
+      asAlice(
+        APPLICATION.requestReview({
+          packageId: "pkg",
+          at: "2027-03-01T07:00:00.000Z",
+        }),
+      ),
+    );
+    // The same fault, written with other spaces and capitals, and a new one twice.
+    const fresh = finding({
+      text: "The answer gives no budget for the measuring.",
+    });
+    w.reply({
+      findings: [
+        finding({
+          about: "excellence ",
+          text: "The answer names  no baseline to measure against",
+        }),
+        fresh,
+        fresh,
+      ],
+      fund: false,
+    });
+    await review(w.ports, "application");
+    const model = w
+      .application("application")
+      .findings.filter((each) => each.from === "MODEL");
+    expect(model.map((each) => [each.id === first!.id, each.state])).toEqual([
+      [true, "DISMISSED"],
+      [false, "OPEN"],
+      [false, "OPEN"],
+    ]);
+    expect(model[0].because).toBe("The baseline is in annex 2.");
+    // Two findings that read the same keep ids of their own.
+    expect(new Set(model.map((each) => each.id)).size).toBe(3);
+  });
+
+  it("leaves a newer request open when the review of an older package lands late", async () => {
+    const w = packed();
+    const later = "2027-03-01T06:05:00.000Z";
+    w.reply(() => {
+      // While the reviewer reads, the person builds a new package and asks again.
+      w.act(
+        "application",
+        asAlice(
+          APPLICATION.addPackage({
+            id: "pkg-2",
+            purpose: "REVIEW",
+            file: { ref: REF_A, name: "p2.zip", mimeType: "application/zip" },
+            personalFileIds: [],
+            builtAt: later,
+            callVersion: w.call("call").version,
+          }),
+        ),
+        asAlice(APPLICATION.requestReview({ packageId: "pkg-2", at: later })),
+      );
+      return JSON.stringify({
+        findings: [finding({ text: "About the old package." })],
+        fund: false,
+      });
+    });
+    await review(w.ports, "application");
+    expect(w.application("application").reviewAskedAt).toBe(later);
+    // The queued run reviews the newer package and ends that request.
+    w.reply({ findings: [], fund: false });
+    expect(await review(w.ports, "application")).not.toHaveProperty("skipped");
+    const state = w.application("application");
+    expect(state.reviewAskedAt).toBeNull();
+    expect(state.findings.filter((each) => each.from === "MODEL")).toEqual([]);
+  });
+});

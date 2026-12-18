@@ -52,7 +52,17 @@ import dotenv from "dotenv";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
-/** @type {{ WORKFLOWS: any[], workflowActions: (plan: any, options: any) => Op[], repinActions: (state: any, version: string, publishedAt: string) => Op[], retiredWorkflows: <T extends { id: string, name?: string }>(found: T[]) => T[] }} */
+/** @type {{
+ *   WORKFLOWS: any[],
+ *   PLAN_VARIABLE: string,
+ *   workflowActions: (plan: any, options: any) => Op[],
+ *   repinActions: (state: any, version: string, publishedAt: string) => Op[],
+ *   rebuildActions: (state: any, plan: any, options: any) => { draft: Op[], publish: Op[] },
+ *   planFingerprint: (plan: any) => string,
+ *   installedFingerprint: (state: any) => string | null,
+ *   retiredWorkflows: <T extends { id: string, name?: string, status?: string }>(found: T[]) => T[],
+ *   replacedWorkflows: <T extends { id: string, name?: string, status?: string }>(found: T[]) => T[],
+ * }} */
 const workflowsModule = await jiti.import(
   fileURLToPath(
     new URL("../../pieces/grants/lib/workflows.ts", import.meta.url),
@@ -60,7 +70,13 @@ const workflowsModule = await jiti.import(
 );
 
 export const WORKFLOWS = workflowsModule.WORKFLOWS;
-const { workflowActions, repinActions } = workflowsModule;
+const {
+  workflowActions,
+  repinActions,
+  rebuildActions,
+  planFingerprint,
+  installedFingerprint,
+} = workflowsModule;
 
 export const PIECES = Object.freeze({
   grants: "@powerhousedao/piece-grants",
@@ -523,6 +539,67 @@ async function signedActionFor(action, documentId, signer) {
   };
 }
 
+/**
+ * True for an address on this machine: localhost, 127.0.0.0/8 or ::1.
+ * @param {string} url
+ */
+export function isLoopbackUrl(url) {
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  host = host.replace(/^\[|\]$/g, "");
+  return (
+    host === "localhost" ||
+    host === "::1" ||
+    host === "0:0:0:0:0:0:0:1" ||
+    /^127(?:\.\d{1,3}){3}$/.test(host)
+  );
+}
+
+/**
+ * Writing unsigned lets the Switchboard sign and switch on every workflow as
+ * itself. On a server that checks permissions the jobs would then lose their
+ * access, and on another machine nobody checked what it checks. So unsigned
+ * is only for a Switchboard on this machine that says it checks nothing.
+ * @param {string} graphqlUrl
+ */
+function assertUnsignedHere(graphqlUrl) {
+  if (!isLoopbackUrl(graphqlUrl)) {
+    throw new Error(
+      `Not writing unsigned to ${graphqlUrl}: it isn't this machine, and the workflows would run as the Switchboard instead of the publisher. Sign as the workflow publisher (--token and --keypair), as SETUP.md describes.`,
+    );
+  }
+}
+
+/**
+ * On this machine the Switchboard is the person's own, so writing unsigned
+ * is allowed even when it checks permissions: the workflows then run as the
+ * Switchboard's identity, which locally is usually the person's own key. It
+ * warns, so someone whose Switchboard has a key of its own can check that
+ * key has access to the grants drives.
+ * @param {Gql} gql
+ * @param {string} graphqlUrl
+ * @param {(line: string) => void} log
+ */
+async function warnUnsigned(gql, graphqlUrl, log) {
+  /** @type {unknown} */
+  let enforced;
+  try {
+    const data = await gql(`query { workflowRuntime { authEnforcement } }`);
+    enforced = data?.workflowRuntime?.authEnforcement;
+  } catch {
+    enforced = undefined;
+  }
+  if (enforced !== false) {
+    log(
+      `[grants-workflows] Writing unsigned to ${graphqlUrl}: the Switchboard ${enforced === true ? "checks document permissions" : "didn't say whether it checks document permissions"}, so the workflows run as its own identity. That works when its identity is yours or an admin's; otherwise give it access to the grants drives, or sign as the workflow publisher (--token and --keypair).`,
+    );
+  }
+}
+
 /** @param {Gql} gql @param {string} idOrSlug */
 export async function readDocument(gql, idOrSlug) {
   const data = await gql(
@@ -772,26 +849,35 @@ export async function checkConnection(gql, connectionId) {
 }
 
 /**
- * True while a secret is the seed's placeholder: its label and first version.
- * Unknown (the server does not say) counts as not.
+ * What the server says of a secret, never its value: its label, version and
+ * when it last changed. Null when it says nothing.
  * @param {Gql} gql @param {string} ref
+ * @returns {Promise<{ label?: string | null, version?: number | null, updatedAt?: string | null } | null>}
  */
-async function isPlaceholderSecret(gql, ref) {
+async function secretInfo(gql, ref) {
   try {
     const data = await gql(
-      `query($ref: String!) { workflowRuntime { secret(ref: $ref) { label version } } }`,
+      `query($ref: String!) { workflowRuntime { secret(ref: $ref) { label version updatedAt } } }`,
       { ref },
     );
-    const secret = data?.workflowRuntime?.secret;
-    return (
-      secret?.label === PLACEHOLDER_KEY_LABEL &&
-      (secret.version === undefined ||
-        secret.version === null ||
-        Number(secret.version) <= 1)
-    );
+    return data?.workflowRuntime?.secret ?? null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/**
+ * True while a secret is the seed's placeholder: its label and first version.
+ * Unknown (the server does not say) counts as not.
+ * @param {Awaited<ReturnType<typeof secretInfo>>} secret
+ */
+function isPlaceholderSecret(secret) {
+  return (
+    secret?.label === PLACEHOLDER_KEY_LABEL &&
+    (secret.version === undefined ||
+      secret.version === null ||
+      Number(secret.version) <= 1)
+  );
 }
 
 /**
@@ -928,13 +1014,17 @@ async function runtimeAnswers(gql) {
  * Ask for each piece's version, retrying while the workflow runtime finishes
  * loading pieces. A missing piece leaves its version out of the result. The
  * optional SMTP piece gets a short wait; a registry that cannot be reached
- * must not hold up the other twelve workflows.
+ * must not hold up the other workflows. Also names the jobs the server's
+ * grants piece has, when it says, so no workflow is moved onto a version
+ * that lacks one of its jobs.
  * @param {Gql} gql
  * @param {number} waitMs
  */
 async function waitForPieceVersions(gql, waitMs) {
   /** @type {{ grants?: string, core?: string, reactor?: string, smtp?: string }} */
   const versions = {};
+  /** @type {Set<string> | undefined} */
+  let grantsActions;
   /** @type {Array<["grants" | "core" | "reactor" | "smtp", string]>} */
   const pieces = [
     ["grants", PIECES.grants],
@@ -954,9 +1044,19 @@ async function waitForPieceVersions(gql, waitMs) {
           `query($name: String!) { workflowRuntime { pieceActions(packageName: $name) } }`,
           { name: packageName },
         );
-        const version = data?.workflowRuntime?.pieceActions?.version;
+        const answer = data?.workflowRuntime?.pieceActions;
+        const version = answer?.version;
         if (typeof version === "string" && version !== "") {
           versions[key] = version;
+          if (key === "grants" && Array.isArray(answer.actions)) {
+            grantsActions = new Set(
+              answer.actions
+                .map((/** @type {{ name?: unknown }} */ action) => action?.name)
+                .filter(
+                  (/** @type {unknown} */ name) => typeof name === "string",
+                ),
+            );
+          }
         }
       } catch {
         // A piece the registry cannot answer for is asked about again until its wait ends.
@@ -967,8 +1067,8 @@ async function waitForPieceVersions(gql, waitMs) {
       versions.grants && versions.core && versions.reactor,
     );
     const smtpSettled = versions.smtp !== undefined || Date.now() >= smtpUntil;
-    if (requiredReady && smtpSettled) return versions;
-    if (Date.now() >= until) return versions;
+    if (requiredReady && smtpSettled) return { versions, grantsActions };
+    if (Date.now() >= until) return { versions, grantsActions };
     await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
 }
@@ -994,6 +1094,7 @@ async function waitForPieceVersions(gql, waitMs) {
  *   emptyWorkflows: Record<string, string>,
  *   seedNodeIds: string[],
  *   connectionIdsInUse: Set<string>,
+ *   connectionIds: Set<string>,
  * }} Found
  */
 
@@ -1004,17 +1105,23 @@ const CONNECTION_NAMES = Object.freeze({
 });
 
 /**
- * What tells one plan's workflow from another after a rename: its trigger, the
- * operation or time it starts on, and the actions of its steps.
+ * What tells one plan's workflow from another after a rename: its trigger,
+ * the operation it starts on, and the grants jobs it runs. A schedule's hour
+ * and the core steps between the jobs are left out, so a rescheduled
+ * workflow, or one built from an older plan, is still found.
  * @param {{ triggerName?: unknown, config?: any }} trigger
- * @param {Array<{ actionName?: unknown }>} steps
+ * @param {Array<{ pieceName?: unknown, actionName?: unknown }>} steps
  */
 function shapeOf(trigger, steps) {
   const config = trigger?.config ?? {};
   return [
     String(trigger?.triggerName ?? ""),
-    String(config.actionType ?? config.cron ?? ""),
-    steps.map((step) => String(step.actionName ?? "")).join(","),
+    typeof config.actionType === "string" ? config.actionType : "",
+    steps
+      .filter((step) => step.pieceName === PIECES.grants)
+      .map((step) => String(step.actionName ?? ""))
+      .sort()
+      .join(","),
   ].join("|");
 }
 
@@ -1023,9 +1130,12 @@ const PLAN_KEYS_BY_SHAPE = new Map();
 for (const plan of WORKFLOWS) {
   const shape = shapeOf(
     { triggerName: plan.trigger.name, config: plan.trigger.config },
-    plan.steps.map((/** @type {{ name: string }} */ step) => ({
-      actionName: step.name,
-    })),
+    plan.steps.map(
+      (/** @type {{ name: string, piece: keyof typeof PIECES }} */ step) => ({
+        pieceName: PIECES[step.piece],
+        actionName: step.name,
+      }),
+    ),
   );
   PLAN_KEYS_BY_SHAPE.set(shape, [
     ...(PLAN_KEYS_BY_SHAPE.get(shape) ?? []),
@@ -1052,6 +1162,7 @@ async function findExisting(gql, workflowsDrive) {
     emptyWorkflows: {},
     seedNodeIds: [],
     connectionIdsInUse: new Set(),
+    connectionIds: new Set(),
   };
   /** @type {Array<{ id: string, name?: string, documentType?: string }>} */
   const nodes = workflowsDrive.state?.global?.nodes ?? [];
@@ -1071,6 +1182,7 @@ async function findExisting(gql, workflowsDrive) {
     const global = document.state?.global ?? {};
     const nodeName = String(node.name ?? "");
     if (document.documentType === "powerhouse/connection") {
+      found.connectionIds.add(document.id);
       const connector = String(global.connectorId ?? "");
       const packageName = connector.split("#")[0] ?? "";
       const secretRef = (/** @type {string} */ name) =>
@@ -1189,7 +1301,8 @@ const FORCE_HINT =
  *   the workflows plugin makes.
  * - `unsigned`: send the writes with the bearer token and no publisher
  *   signature, so the Switchboard signs them. Only for a local stack with
- *   no workflow publisher (`scripts/update-workflows.mjs`); never on a shared server.
+ *   no workflow publisher (`scripts/update-workflows.mjs`): refused unless
+ *   the address is this machine and the Switchboard checks no permissions.
  * - `jitterMs`: wait up to this long and look at the drive again before a first
  *   creation, so two Switchboards starting together don't both create.
  * @param {{
@@ -1218,6 +1331,9 @@ const FORCE_HINT =
  *   workflows?: Record<string, string>,
  *   createdWorkflows?: string[],
  *   repinned?: string[],
+ *   rebuilt?: string[],
+ *   held?: string[],
+ *   failed?: string[],
  *   retired?: string[],
  *   missing?: string[],
  *   turnedOn?: boolean,
@@ -1265,6 +1381,7 @@ export async function seedWorkflows(options) {
       return { outcome: "skipped" };
     }
     tokenClaims(token);
+    if (options.unsigned) assertUnsignedHere(graphqlUrl);
     signer = options.unsigned
       ? undefined
       : (options.signer ??
@@ -1286,7 +1403,10 @@ export async function seedWorkflows(options) {
     );
     return { outcome: "skipped" };
   }
-  const versions = await waitForPieceVersions(gql, waitMs);
+  if (options.unsigned && !s.openMode) {
+    await warnUnsigned(gql, graphqlUrl, log);
+  }
+  const { versions, grantsActions } = await waitForPieceVersions(gql, waitMs);
   const requiredMissing = /** @type {const} */ (["grants", "core", "reactor"])
     .filter((key) => versions[key] === undefined)
     .map((key) => PIECES[key]);
@@ -1420,26 +1540,142 @@ export async function seedWorkflows(options) {
     );
   }
 
-  // Workflows made by an earlier version pin its grants piece; the server
-  // would fetch that old piece from the registry and run it (ADR 0024).
+  /**
+   * The jobs among `names` the server's grants piece lacks. Empty when it
+   * has them all, or when the server didn't say which it has.
+   * @param {string[]} names
+   */
+  const lacked = (names) =>
+    grantsActions === undefined
+      ? []
+      : [...new Set(names)].filter((name) => !grantsActions.has(name));
+  /** @param {any} plan */
+  const plannedJobs = (plan) =>
+    plan.steps
+      .filter(
+        (/** @type {{ piece: string }} */ step) => step.piece === "grants",
+      )
+      .map((/** @type {{ name: string }} */ step) => step.name);
+  /** @param {any} state */
+  const jobsIn = (state) =>
+    [...(state?.steps ?? []), ...(state?.published?.steps ?? [])]
+      .filter((step) => step?.pieceName === PIECES.grants)
+      .map((step) => String(step.actionName ?? ""));
+
+  // A workflow built from an older plan is rebuilt on the current one, and
+  // one that pins an older grants piece is moved onto the server's: the
+  // server would otherwise fetch the old piece and run it (ADR 0024, 0036).
   /** @type {string[]} */
   const repinned = [];
-  if (versions.grants) {
-    for (const [key, existing] of Object.entries(found.workflows)) {
-      const ops = repinActions(
-        existing.state ?? {},
-        versions.grants,
-        new Date().toISOString(),
+  /** @type {string[]} */
+  const rebuilt = [];
+  /** Workflows left as they are, because the server's pieces can't run the plan. */
+  /** @type {string[]} */
+  const held = [];
+  /** @type {string[]} */
+  const failed = [];
+  for (const [key, existing] of Object.entries(found.workflows)) {
+    const plan = WORKFLOWS.find(
+      (/** @type {{ key: string }} */ each) => each.key === key,
+    );
+    if (plan === undefined) continue;
+    const state = existing.state ?? {};
+    const name = String(state.name ?? plan.name);
+    if (installedFingerprint(state) !== planFingerprint(plan)) {
+      const missingPiece = [...piecesOf(plan)].find(
+        (piece) =>
+          versions[/** @type {keyof typeof versions} */ (piece)] === undefined,
       );
-      if (ops.length === 0) continue;
-      await execute(gql, existing.id, ops, signer);
-      repinned.push(key);
+      const lacking = lacked(plannedJobs(plan));
+      const needs = piecesOf(plan);
+      const connectionGone =
+        (needs.has("grants") && grantsId === undefined) ||
+        ((needs.has("grants") || needs.has("reactor")) &&
+          reactorId === undefined) ||
+        (needs.has("smtp") && smtpId === undefined);
+      if (missingPiece !== undefined || lacking.length > 0 || connectionGone) {
+        held.push(key);
+        log(
+          `[grants-workflows] "${name}" was built from an older plan and was left as it is: ${
+            missingPiece !== undefined
+              ? `the ${PIECES[/** @type {keyof typeof PIECES} */ (missingPiece)]} piece isn't loaded`
+              : lacking.length > 0
+                ? `the server's grants piece ${versions.grants} has no ${lacking.join(", ")}`
+                : "a connection it needs is missing"
+          }. Run the seed again once that is fixed.`,
+        );
+        continue;
+      }
+      const { draft, publish } = rebuildActions(state, plan, {
+        versions,
+        connectionId: grantsId,
+        reactorConnectionId: reactorId,
+        mailConnectionId: smtpId,
+        publishedAt: new Date().toISOString(),
+        newId: () => randomUUID(),
+        exists: (/** @type {string} */ id) => found.connectionIds.has(id),
+      });
+      // What runs is the published workflow; a refused rebuild puts the
+      // draft back to it, so nothing half-built is left for the next publish.
+      const putBack = () =>
+        state.published
+          ? execute(
+              gql,
+              existing.id,
+              [{ type: "REVERT_TO_PUBLISHED", input: {} }],
+              signer,
+            ).catch(() => undefined)
+          : undefined;
+      try {
+        await execute(gql, existing.id, draft, signer);
+      } catch (error) {
+        await putBack();
+        failed.push(key);
+        log(
+          `[grants-workflows] could not rebuild "${name}" on the current plan, so it runs as it was: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        continue;
+      }
+      if (publish.length > 0) {
+        try {
+          await execute(gql, existing.id, publish, signer);
+        } catch (error) {
+          await putBack();
+          failed.push(key);
+          log(
+            `[grants-workflows] could not publish "${name}" rebuilt on the current plan, so it runs as it was: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          continue;
+        }
+      }
+      const written = await readDocument(gql, existing.id);
+      found.workflows[key] = { id: existing.id, state: written.state?.global };
+      rebuilt.push(key);
+      continue;
     }
-    if (repinned.length > 0) {
+    if (!versions.grants) continue;
+    const ops = repinActions(state, versions.grants, new Date().toISOString());
+    if (ops.length === 0) continue;
+    const lacking = lacked(jobsIn(state));
+    if (lacking.length > 0) {
+      held.push(key);
       log(
-        `[grants-workflows] moved ${repinned.length} workflow(s) onto grants ${versions.grants}: ${repinned.join(", ")}`,
+        `[grants-workflows] "${name}" was not moved onto grants ${versions.grants}: that version has no ${lacking.join(", ")}, so it stays on the version it runs.`,
       );
+      continue;
     }
+    await execute(gql, existing.id, ops, signer);
+    repinned.push(key);
+  }
+  if (rebuilt.length > 0) {
+    log(
+      `[grants-workflows] rebuilt ${rebuilt.length} workflow(s) on the current plan and published them: ${rebuilt.join(", ")}`,
+    );
+  }
+  if (repinned.length > 0) {
+    log(
+      `[grants-workflows] moved ${repinned.length} workflow(s) onto grants ${versions.grants}: ${repinned.join(", ")}`,
+    );
   }
 
   /** @type {Set<string>} */
@@ -1476,6 +1712,14 @@ export async function seedWorkflows(options) {
     if (needed.has("grants") && !grantsId) continue;
     if ((needed.has("grants") || needed.has("reactor")) && !reactorId) continue;
     if (needed.has("smtp") && !smtpId) continue;
+    const lacking = lacked(plannedJobs(plan));
+    if (lacking.length > 0) {
+      held.push(plan.key);
+      log(
+        `[grants-workflows] "${plan.name}" was not created: the server's grants piece ${versions.grants} has no ${lacking.join(", ")}. Install the package version this seed belongs to, then run it again.`,
+      );
+      continue;
+    }
 
     // Another Switchboard may have made it since this one looked.
     if (empty === undefined && createdWorkflows.length > 0) {
@@ -1502,6 +1746,14 @@ export async function seedWorkflows(options) {
         plan.name,
         signer,
       ));
+    // The morning workflow takes over jobs an admin had switched on, so it
+    // starts switched on; the old ones go off below (ADR 0036).
+    const turnOn =
+      s.turnOn ||
+      (plan.key === "morning" &&
+        workflowsModule
+          .replacedWorkflows(found.everyWorkflow)
+          .some((old) => old.status === "ENABLED"));
     const operations = withStatus(
       workflowActions(plan, {
         versions,
@@ -1511,11 +1763,11 @@ export async function seedWorkflows(options) {
         publishedAt: new Date().toISOString(),
         newId: () => randomUUID(),
       }),
-      s.turnOn,
+      turnOn,
     );
     await execute(gql, workflowId, operations, signer);
     const written = await readDocument(gql, workflowId);
-    const want = s.turnOn ? "ENABLED" : "DISABLED";
+    const want = turnOn ? "ENABLED" : "DISABLED";
     if (
       !written.state?.global?.published ||
       written.state?.global?.status !== want
@@ -1531,7 +1783,10 @@ export async function seedWorkflows(options) {
     createdWorkflows.push(plan.key);
   }
 
-  // The schedule workflows the morning one replaced go once it runs, not before.
+  // The schedule workflows the morning one replaced are switched off as soon
+  // as a morning workflow is switched on, in the same run that makes it:
+  // were both on, the jobs would run twice and suggest applications twice.
+  // They are kept, with their runs, for an admin to delete.
   const everyNow = [
     ...found.everyWorkflow,
     ...createdWorkflows.flatMap((key) => {
@@ -1552,15 +1807,18 @@ export async function seedWorkflows(options) {
   /** @type {string[]} */
   const retired = [];
   for (const old of workflowsModule.retiredWorkflows(everyNow)) {
-    await gql(
-      "mutation GrantsRetireWorkflow($id: String!) { deleteDocument(idOrSlug: $id) }",
-      { id: old.id },
+    if (old.status !== "ENABLED") continue;
+    await execute(
+      gql,
+      old.id,
+      [{ type: "SET_WORKFLOW_STATUS", input: { status: "DISABLED" } }],
+      signer,
     );
     retired.push(old.name);
   }
   if (retired.length > 0) {
     log(
-      `[grants-workflows] removed ${retired.length} workflow(s) that "Grants: morning" now runs: ${retired.join(", ")}`,
+      `[grants-workflows] switched off ${retired.length} workflow(s) that "Grants: morning" now runs, so no job runs twice: ${retired.join(", ")}. Delete them in Workflow Studio once their runs aren't needed.`,
     );
   }
 
@@ -1599,12 +1857,14 @@ export async function seedWorkflows(options) {
   }
 
   const grants = found.grants;
+  const modelKey =
+    grants?.modelKeyRef !== undefined
+      ? await secretInfo(gql, grants.modelKeyRef)
+      : null;
   const placeholderKey =
     grantsCreated ||
     (grants !== undefined &&
-      (!grants.hasModelKey ||
-        (grants.modelKeyRef !== undefined &&
-          (await isPlaceholderSecret(gql, grants.modelKeyRef)))));
+      (!grants.hasModelKey || isPlaceholderSecret(modelKey)));
   if (placeholderKey) {
     log(
       `[grants-workflows] jobs that ask a model fail until the "${GRANTS_CONNECTION_NAME}" connection has a real model key: open it in Workflow Studio (the Workflows drive), paste your OpenRouter API key into "OpenRouter API key" (under Credentials), save, and press "Test connection".`,
@@ -1630,10 +1890,29 @@ export async function seedWorkflows(options) {
     );
   }
   // A check stores each connection's status on it, so Grant Management's top
-  // bar can say what still has to be filled in instead of "ready".
-  for (const id of [grantsId, reactorId, smtpId]) {
+  // bar can say what still has to be filled in instead of "ready". A
+  // connection is checked again until a check passed, and the Grants one
+  // also when its key changed after its last check: a key pasted without
+  // "Test connection" would otherwise leave the top bar asking for it. The
+  // top bar itself only reads, so the seed is where this happens.
+  const checkedAt = Date.parse(String(grants?.state?.lastCheckedAt ?? ""));
+  const keyChangedAt = Date.parse(String(modelKey?.updatedAt ?? ""));
+  const keyChanged =
+    Number.isFinite(keyChangedAt) &&
+    (!Number.isFinite(checkedAt) || keyChangedAt > checkedAt);
+  for (const [kind, id] of /** @type {const} */ ([
+    ["grants", grantsId],
+    ["reactor", reactorId],
+    ["smtp", smtpId],
+  ])) {
     if (id === undefined) continue;
-    if (!madeConnections.has(id) && !(id === grantsId && placeholderKey)) {
+    const unchecked =
+      found[kind] !== undefined && found[kind]?.state?.status !== "OK";
+    if (
+      !madeConnections.has(id) &&
+      !unchecked &&
+      !(kind === "grants" && (placeholderKey || keyChanged))
+    ) {
       continue;
     }
     await checkConnection(gql, id);
@@ -1669,6 +1948,9 @@ export async function seedWorkflows(options) {
     ),
     createdWorkflows,
     repinned,
+    rebuilt,
+    held,
+    failed,
     retired,
     missing,
     turnedOn: s.turnOn,

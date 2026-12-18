@@ -18,6 +18,7 @@ import {
 import { FileRefInput } from "../inputs.js";
 import {
   applyBan,
+  endRequests,
   isSettled,
   openRequestRowIds,
   requireStage,
@@ -170,7 +171,8 @@ export const grantApplicationSending = grantApplicationModel.module("sending", {
     }),
 
     withdraw: global({
-      description: "A decider withdraws the application. It closes.",
+      description:
+        "A decider withdraws the application. It closes and its open requests end.",
       input: ph.input({ fields: { at: ph.DateTime({ required: true }) } }),
       errors: [NotAllowed, WrongStage],
       reduce(state, input, { action }) {
@@ -182,6 +184,7 @@ export const grantApplicationSending = grantApplicationModel.module("sending", {
         );
         state.stage = "WITHDRAWN";
         state.closedOn = input.at;
+        endRequests(state);
       },
     }),
   }),

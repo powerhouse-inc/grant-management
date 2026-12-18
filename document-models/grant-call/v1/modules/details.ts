@@ -13,10 +13,16 @@ import {
   type GrantCallState,
   QuoteInput,
   REQUIRED_DETAIL_FIELDS,
+  SizeRateInput,
   grantCallModel,
 } from "../definition.js";
-import { InvalidRange } from "../errors.js";
-import { quoteOrNull, same } from "../values.js";
+import {
+  DuplicateSize,
+  InvalidRange,
+  InvalidRate,
+  MissingWords,
+} from "../errors.js";
+import { quoteOrNull, same, sizeRatesOf } from "../values.js";
 
 type DetailField = (typeof DETAIL_FIELDS)[number];
 type Details = Pick<SourceOf<typeof GrantCallState>, DetailField>;
@@ -104,7 +110,7 @@ export const grantCallDetails = grantCallModel.module("details", {
 
     setCallAiRule: global({
       description:
-        "A job's reading of the funder's rule on AI. Once the call has a rule, only a stricter one replaces it: BANNED, then NOT_STATED, then DISCLOSE, then ALLOWED. A rule a person set stays as it is, with one exception: a ban always replaces a weaker rule. The rule is then the job's reading and no longer marked as set by a person.",
+        "A job's reading of the funder's rule on AI. A rule the funder's words prove (a source with words) replaces one no words prove, whatever the two are: a reading that missed the rule mustn't hold it. A rule no words prove never replaces a proven one. Between two proven rules, or two unproven ones, only a stricter one replaces the held one: BANNED, then NOT_STATED, then DISCLOSE, then ALLOWED. A rule a person set stays as it is, with one exception: a proven ban replaces it. The rule is then the job's reading and no longer marked as set by a person.",
       input: ph.input({
         fields: {
           rule: ph.ref(AiRuleKind, { required: true }),
@@ -112,15 +118,23 @@ export const grantCallDetails = grantCallModel.module("details", {
         },
       }),
       reduce(state, input) {
-        // A ban the funder wrote down must not wait for a person to notice it.
+        const proven = quoteOrNull(input.source) !== null;
+        // A ban the funder wrote down must not wait for a person to notice
+        // it. A ban no words prove is a model's guess, and a person's rule
+        // stands against it.
         const held =
-          state.setByPerson.includes("aiRule") && input.rule !== "BANNED";
+          state.setByPerson.includes("aiRule") &&
+          !(input.rule === "BANNED" && proven);
         if (held) return;
-        if (
-          state.aiRule != null &&
-          !isStricter(input.rule, state.aiRule.rule)
-        ) {
-          return;
+        if (state.aiRule != null) {
+          const heldProven = state.aiRule.source != null;
+          if (heldProven && !proven) return;
+          if (
+            heldProven === proven &&
+            !isStricter(input.rule, state.aiRule.rule)
+          ) {
+            return;
+          }
         }
         state.aiRule = {
           rule: input.rule,
@@ -135,12 +149,35 @@ export const grantCallDetails = grantCallModel.module("details", {
 
     correctDetails: global({
       description:
-        "A person sets any of the details or the rule on AI, and jobs leave those alone from then on. The one exception is the rule on AI: a job that reads a ban replaces a weaker rule, and a person can set it back. Null empties a detail that can be empty. A field left out is not changed.",
+        "A person sets any of the details, the funding rates by company size or the rule on AI, and jobs leave those alone from then on. The one exception is the rule on AI: a job that reads a ban replaces a weaker rule, and a person can set it back. Null empties a detail that can be empty. A field left out is not changed.",
       input: ph.input({
-        fields: { ...detailFields, aiRule: ph.ref(AiRuleInput) },
+        fields: {
+          ...detailFields,
+          fundingRatesBySize: ph.list(
+            ph.ref(SizeRateInput, { required: true }),
+            {
+              description:
+                "The highest funding rate for each company size, one per size. Replaces the call's. Null empties them.",
+            },
+          ),
+          aiRule: ph.ref(AiRuleInput),
+        },
       }),
-      errors: [InvalidRange],
+      errors: [
+        InvalidRange,
+        InvalidRate.describe(
+          "A funding rate for a company size is below 0% or above 100%.",
+        ),
+        DuplicateSize,
+        MissingWords.describe(
+          "A funding rate for a company size quotes no words of the call.",
+        ),
+      ],
       reduce(state, input) {
+        const rates =
+          input.fundingRatesBySize === undefined
+            ? undefined
+            : sizeRatesOf(input.fundingRatesBySize);
         const patch = pickDetails(
           input,
           (field, value) =>
@@ -154,6 +191,10 @@ export const grantCallDetails = grantCallModel.module("details", {
         });
         Object.assign(state, patch);
         const set = Object.keys(patch);
+        if (rates !== undefined) {
+          state.fundingRatesBySize = rates;
+          set.push("fundingRatesBySize");
+        }
         if (input.aiRule != null) {
           const aiRule = {
             rule: input.aiRule.rule,

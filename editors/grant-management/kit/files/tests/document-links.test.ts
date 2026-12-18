@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { documentKey } from "../document-links.js";
 import {
   callDocumentLinks,
   isDocumentLink,
@@ -82,9 +83,39 @@ describe("callDocumentLinks", () => {
     expect(callDocumentLinks(callPage(many), PAGE, 2)).toHaveLength(2);
   });
 
+  it("takes a document once when its links differ only in the query or the fragment", () => {
+    const signedLinks = `
+      <a href="files/form-1.docx?v=1">Form 1</a>
+      <a href="files/form-1.docx?v=2&sig=abc#top">Form 1, signed</a>
+      <a href="files/form-2.docx?v=1">Form 2</a>`;
+    expect(
+      callDocumentLinks(callPage(signedLinks), PAGE).map((link) => link.href),
+    ).toEqual([
+      `${PAGE}files/form-1.docx?v=1`,
+      `${PAGE}files/form-2.docx?v=1`,
+      "https://files.northwind-gov.example/open-tools-3/rules.pdf",
+    ]);
+  });
+
   it("finds nothing on a page without documents", () => {
     expect(callDocumentLinks("<main><p>Soon.</p></main>", PAGE)).toEqual([]);
     expect(callDocumentLinks("", PAGE)).toEqual([]);
+  });
+});
+
+describe("documentKey", () => {
+  it("names a document by its address without the query or the fragment", () => {
+    expect(documentKey("https://X.example/a/Form.pdf?v=2&sig=abc#top")).toBe(
+      "https://x.example/a/Form.pdf",
+    );
+    expect(documentKey("https://x.example/a/Form.pdf")).toBe(
+      documentKey("https://x.example/a/Form.pdf?v=3"),
+    );
+  });
+
+  it("names nothing that isn't a web link", () => {
+    expect(documentKey("not a link.pdf")).toBeNull();
+    expect(documentKey("ftp://x.example/a/guide.pdf")).toBeNull();
   });
 });
 

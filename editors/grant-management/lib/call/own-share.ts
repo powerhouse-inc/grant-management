@@ -3,8 +3,22 @@
  * costs, the funding rate, up to the call's largest grant. The rest is our
  * own share. With a project cost from the brief the sum is for that
  * project. Without one it is for the largest grant the call gives.
+ *
+ * A call may set the rate by company size instead (ADR 0031). Those are
+ * the most the funder pays, so the screen says "up to", and our own share
+ * at that rate is the least we pay.
  */
 import { checkBudget } from "../../kit/rules/check-budget.js";
+import { COMPANY_SIZES } from "../../kit/rules/funding-rate.js";
+import type {
+  CompanySizeValue,
+  FundingRateFor,
+} from "../../kit/rules/funding-rate.js";
+import { strings } from "../../ui/strings.js";
+import { companySizes } from "../../ui/vocabulary.js";
+import { fill } from "./text.js";
+
+const text = strings.call;
 
 export type OwnShare = {
   /** Where the project cost comes from: the brief, or the largest grant at the funding rate. */
@@ -64,4 +78,77 @@ export function ownShare(input: {
     own: (costCents - cents(largest)) / 100,
     capped: false,
   };
+}
+
+/**
+ * The sentence under the sums: how the own share was worked out, or why it
+ * can't be. Without it a person sees only "Not known yet".
+ * @param company the name of the company the call is considered for, or null when none is chosen
+ */
+export function ownShareNote(
+  share: OwnShare | null,
+  found: FundingRateFor,
+  company: string | null,
+): string {
+  if (share === null) {
+    if (found.kind === "SIZE_UNKNOWN") {
+      return company === null
+        ? text.ownShareNoCompanyBySize
+        : fill(text.ownShareSizeUnknown, { company });
+    }
+    if (found.kind === "NO_RATE_FOR_SIZE") {
+      return fill(text.ownShareNoRateForSize, {
+        size: text.sizeInSentence[found.size],
+      });
+    }
+    return found.kind === "BY_SIZE" && found.rate > 0
+      ? text.ownShareNeedsLargest
+      : text.ownShareUnknown;
+  }
+  const values = { rate: share.rate, own: 100 - share.rate };
+  if (found.kind === "BY_SIZE") {
+    const size = text.sizeInSentence[found.size];
+    if (share.rate >= 100)
+      return fill(text.ownShareFullyFundedBySize, { size });
+    return fill(
+      share.basis === "BRIEF"
+        ? text.ownShareFromBriefBySize
+        : text.ownShareFromLargestBySize,
+      { ...values, size },
+    );
+  }
+  if (share.rate >= 100) return text.ownShareFullyFunded;
+  return fill(
+    share.basis === "BRIEF" ? text.ownShareFromBrief : text.ownShareFromLargest,
+    values,
+  );
+}
+
+export type SizeRateLine = {
+  size: CompanySizeValue;
+  /** The size as the Company screen names it. */
+  name: string;
+  /** Such as "up to 45%". */
+  rate: string;
+  /** The size of the company the call is considered for. */
+  ours: boolean;
+};
+
+/** The call's rates by size, smallest size first, the company's marked. Empty for a call with one rate. */
+export function sizeRateLines(found: FundingRateFor): SizeRateLine[] {
+  if (found.kind === "ONE" || found.kind === "NONE") return [];
+  const ours = found.kind === "SIZE_UNKNOWN" ? null : found.size;
+  return COMPANY_SIZES.flatMap((size) => {
+    const given = found.rates.find((each) => each.size === size);
+    return given === undefined
+      ? []
+      : [
+          {
+            size,
+            name: companySizes[size][0],
+            rate: fill(text.rateUpTo, { rate: given.rate }),
+            ours: size === ours,
+          },
+        ];
+  });
 }

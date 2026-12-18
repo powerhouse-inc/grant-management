@@ -13,6 +13,7 @@ import type {
   UndosTable,
 } from "../../processors/grants-index/schema.js";
 import type { ReadSettings } from "../../editors/grant-management/kit/rules/may-read.js";
+import type { JobsProblem } from "../../pieces/grants/lib/workflows.js";
 
 export type HostDocument = {
   id: string;
@@ -98,4 +99,18 @@ export type JobsSummary = {
    * passed, such as the Grants connection while its model key is missing.
    */
   needs: Array<{ name: string; problem: string | null }>;
+  /**
+   * Whether this Switchboard runs workflows at all: OFF when workflows are
+   * switched off here or another process holds them, so no trigger fires.
+   * UNKNOWN when the server can't say.
+   */
+  runtime: "RUNNING" | "OFF" | "UNKNOWN";
+  /**
+   * What stops or troubles the switched-on grant workflows, worst first: a
+   * schedule that stopped firing, a publisher without access, a deleted
+   * connection, runs that all failed, two copies of one job, a workflow
+   * built from an older plan. The runtime's part is only what the caller
+   * may read of the workflows (ADR 0036).
+   */
+  problems: JobsProblem[];
 };

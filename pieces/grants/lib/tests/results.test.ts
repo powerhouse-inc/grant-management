@@ -584,10 +584,127 @@ describe("Results keeps the closest past awards", () => {
 });
 
 describe("Results when the server fails", () => {
-  it("passes the error on, so the step is tried again", async () => {
-    await expect(
-      results(brokenOn(waiting(), "PROPOSE_RESULT")),
-    ).rejects.toThrow("The server is gone.");
+  it("goes on to the past awards when a proposal can't be written", async () => {
+    const w = waiting();
+    const result = await results(brokenOn(w, "PROPOSE_RESULT"));
+    expect(result).toMatchObject({
+      proposed: [],
+      callsUpdated: 1,
+      failed: ["application"],
+    });
+    expect(w.application("application").proposedResult).toBeNull();
+    // The next run proposes it.
+    expect((await results(w.ports)).proposed).toEqual(["application"]);
+  });
+
+  it("uses what a list of winners gave when its check can't be recorded", async () => {
+    const result = await results(brokenOn(waiting(), "RECORD_CHECK"));
+    expect(result).toMatchObject({
+      sources: [{ id: "cordis", winners: 4 }],
+      proposed: ["application"],
+      callsUpdated: 1,
+      failed: ["cordis"],
+    });
+  });
+
+  it("goes on with the next call when one call's past awards can't be written", async () => {
+    const w = waiting().put(
+      TYPES.call,
+      "second",
+      COMPANY_DRIVE,
+      CALL.setCallDetails({
+        externalId: TOPIC,
+        funder: "European Commission",
+        title: "Battery storage pilots for clean energy grids",
+        status: "OPEN",
+      }),
+    );
+    const ports = {
+      ...w.ports,
+      writer: {
+        ...w.ports.writer,
+        execute: (
+          id: string,
+          actions: Parameters<typeof w.ports.writer.execute>[1],
+        ) =>
+          id === "call" && actions[0]?.type === "SET_PAST_AWARDS"
+            ? Promise.reject(new Error("The server is gone."))
+            : w.ports.writer.execute(id, actions),
+      },
+    };
+    const result = await results(ports);
+    expect(result).toMatchObject({ callsUpdated: 1, failed: ["call"] });
+    expect(w.call("second").pastAwards).toHaveLength(2);
+  });
+
+  it("goes on with the other drives when one can't be read", async () => {
+    const w = waiting().drive("drive-a", { slug: "power-grants" });
+    type Query = Parameters<typeof w.ports.documents.find>[0];
+    const ports = {
+      ...w.ports,
+      documents: {
+        ...w.ports.documents,
+        find: (query: Query) =>
+          query.driveId === "drive-a"
+            ? Promise.reject(new Error("The drive can't be read."))
+            : w.ports.documents.find(query),
+      },
+    };
+    expect(await results(ports)).toMatchObject({
+      proposed: ["application"],
+      callsUpdated: 1,
+      failed: ["drive-a"],
+    });
+  });
+
+  it("keeps a call's past awards while one of the drive's lists of winners fails", async () => {
+    const second = "https://cordis.example/second.zip";
+    const w = waiting().put(
+      TYPES.source,
+      "cordis-2",
+      COMPANY_DRIVE,
+      SOURCE.setSource({
+        title: "More Horizon winners",
+        url: second,
+        reader: "CORDIS",
+        gives: "WINNERS",
+      }),
+    );
+    w.webFiles.set(
+      second,
+      zip(
+        [
+          PROJECTS.split("\n")[0],
+          `105;GRIDTWO;SIGNED;Grid batteries for clean energy;2027-09-01;700000;${TOPIC};HORIZON;HORIZON-CL5-2027-D3-01;2027-06-01`,
+        ].join("\n"),
+        [
+          ORGANIZATIONS.split("\r\n")[0],
+          "105;GRIDTWO;777;;Fjord Storage AS;coordinator;700000",
+        ].join("\r\n"),
+      ),
+    );
+    await results(w.ports);
+    expect(w.call("call").pastAwards).toHaveLength(3);
+
+    // The second list can't be reached today: a list from the first alone would be thinner.
+    w.webFiles.set(second, new Error("fetch failed"));
+    const result = await results(w.ports);
+    expect(result.callsUpdated).toBe(0);
+    expect(w.call("call").pastAwards).toHaveLength(3);
+    // A list that can never be read by this job doesn't hold the others back.
+    w.act("cordis-2", SOURCE.setActive({ active: false })).put(
+      TYPES.source,
+      "page",
+      COMPANY_DRIVE,
+      SOURCE.setSource({
+        title: "A page of winners",
+        url: "https://fund.example/winners",
+        reader: "WEB_PAGE",
+        gives: "WINNERS",
+      }),
+    );
+    expect((await results(w.ports)).callsUpdated).toBe(1);
+    expect(w.call("call").pastAwards).toHaveLength(2);
   });
 
   it("gives the project's amount when the company's own share isn't listed", async () => {

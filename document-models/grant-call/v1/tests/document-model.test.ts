@@ -31,6 +31,7 @@ describe("Grant Call v1", () => {
       amountMax: null,
       currency: null,
       fundingRate: null,
+      fundingRatesBySize: null,
       aiRule: null,
       dates: [],
       files: [],

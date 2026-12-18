@@ -1,4 +1,4 @@
-import { ModelRefused } from "../ports.js";
+import { ModelFailed, ModelRefused } from "../ports.js";
 import { describe, expect, it } from "vitest";
 import { TYPES } from "../documents.js";
 import { readCall } from "../jobs/read-call.js";
@@ -523,9 +523,15 @@ describe("Read call: a good reading", () => {
     await readCall(w.ports, "call");
     const before = w.call("call").conditions.map((each) => each.id);
     w.act("call", CALL.requestReading({ at: NOW }));
+    // The funder took the criterion out of the guide.
+    w.pages("call", "guide", [
+      PAGE_1,
+      PAGE_2.replace("5.1 Impact is scored with up to 40 points.", ""),
+    ]);
     expect(await readCall(w.ports, "call")).toMatchObject({
       reading: "READ",
       items: 5,
+      keptHeld: 0,
     });
     const call = w.call("call");
     expect(call.conditions.map((each) => each.id)).toEqual(before);
@@ -895,6 +901,25 @@ describe("Read call: a reading that ends without items", () => {
     });
   });
 
+  it("goes back to not read when the model service stays down, so it's read again later", async () => {
+    const w = asked().reply(new ModelFailed(503, true));
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({
+      stopped: "MODEL_FAILED",
+      reading: "NOT_READ",
+      items: 0,
+    });
+    // Not FAILED: Suggest asks again for a call not read, and nothing asks again for a failed one.
+    expect(w.call("call")).toMatchObject({
+      reading: "NOT_READ",
+      readingProblem: null,
+      readAskedAt: null,
+    });
+    expect(w.wrote("call")).toEqual(["START_READING", "FAIL_READING"]);
+    // Nothing is wrong with the key or the account, so the settings say nothing.
+    expect(w.settings("settings").modelProblem ?? null).toBeNull();
+  });
+
   it("goes back to not read when the limit is reached between the two asks", async () => {
     const w = asked()
       .act("settings", asAlice(SETTINGS.setMonthlyLimit({ eur: 0.25 })))
@@ -1014,7 +1039,7 @@ describe("Read call: a reading that ends without items", () => {
     expect(w.call("call").reading).toBe("FAILED");
   });
 
-  it("throws when the items can't be written at all, so the step is tried again", async () => {
+  it("fails the step when the items can't be written at all, and lets go of the request", async () => {
     const w = asked().reply(facts(), items());
     const execute = w.ports.writer.execute.bind(w.ports.writer);
     w.ports.writer.execute = (id, actions) =>
@@ -1022,6 +1047,11 @@ describe("Read call: a reading that ends without items", () => {
         ? Promise.reject(new Error("reactor is down"))
         : execute(id, actions);
     await expect(readCall(w.ports, "call")).rejects.toThrow("reactor is down");
+    expect(w.call("call")).toMatchObject({
+      reading: "FAILED",
+      readingProblem: "JOB_FAILED",
+      readingBy: null,
+    });
   });
 });
 
@@ -1526,6 +1556,92 @@ describe("Read call: a call too long for one ask", () => {
     ]);
   });
 
+  it("takes the rate for each company size from the first part that proves one, and keeps a later part's other rate as a disagreement", async () => {
+    const bySize = (size: string, value: number) => ({
+      size,
+      value,
+      ...onPage50,
+    });
+    /** A rate quoted from the strategy's 50th page, which the third part sends. */
+    const inStrategy = (size: string, value: number) => ({
+      size,
+      value,
+      from: "file:strategy",
+      page: 50,
+      words: "STRATEGY-50. Pogodbena stranka se zavezuje",
+    });
+    const w = tooLong().reply(
+      facts({ fundingRate: null }),
+      {
+        ...noFacts,
+        fundingRatesBySize: [bySize("SMALL", 45), bySize("LARGE", 25)],
+      },
+      {
+        ...noFacts,
+        fundingRatesBySize: [
+          inStrategy("SMALL", 40),
+          inStrategy("LARGE", 25),
+          inStrategy("MEDIUM", 35),
+        ],
+      },
+      items(),
+      noItems,
+      noItems,
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result.conflicts).toEqual(["fundingRatesBySize.SMALL"]);
+    const call = w.call("call");
+    expect(
+      call.fundingRatesBySize?.map((each) => [each.size, each.rate]),
+    ).toEqual([
+      ["SMALL", 45],
+      ["MEDIUM", 35],
+      ["LARGE", 25],
+    ]);
+    expect(call.conflicts).toEqual([
+      {
+        field: "fundingRatesBySize.SMALL",
+        kept: {
+          value: 45,
+          source: { fileId: "contract", page: 50, words: onPage50.words },
+        },
+        others: [
+          {
+            value: 40,
+            source: {
+              fileId: "strategy",
+              page: 50,
+              words: "STRATEGY-50. Pogodbena stranka se zavezuje",
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("keeps the rates by size of a reading that gave no items", async () => {
+    const w = tooLong().reply(
+      facts(),
+      {
+        ...noFacts,
+        fundingRatesBySize: [{ size: "MICRO", value: 45, ...onPage50 }],
+      },
+      noFacts,
+      noItems,
+      noItems,
+      noItems,
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({ stopped: "NO_ITEMS" });
+    expect(w.call("call").fundingRatesBySize).toEqual([
+      {
+        size: "MICRO",
+        rate: 45,
+        source: { fileId: "contract", page: 50, words: onPage50.words },
+      },
+    ]);
+  });
+
   it("keeps a proven permission over a part that says nothing, and over one it can't prove", async () => {
     const w = tooLong().reply(
       facts({ aiRule: { rule: "NOT_STATED" } }),
@@ -1637,6 +1753,99 @@ describe("Read call: a call too long for one ask", () => {
       { fileId: "contract", pagesRead: expect.any(Number) as number },
       { fileId: "strategy", pagesRead: 0 },
     ]);
+  });
+
+  it("keeps what an earlier reading found in a part whose answer is cut short this time", async () => {
+    const contractDuty = condition({
+      number: "12.1",
+      text: "The funds are spent as agreed.",
+      test: null,
+      ...onPage50,
+    });
+    const w = tooLong().reply(
+      facts(),
+      noFacts,
+      noFacts,
+      items(),
+      { ...noItems, conditions: [contractDuty] },
+      noItems,
+    );
+    await readCall(w.ports, "call");
+    const version = w.call("call").version;
+    w.act("call", CALL.requestReading({ at: NOW }));
+    w.reply(facts(), noFacts, noFacts, items(), "{ cut short", noItems);
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({
+      reading: "READ",
+      partsRead: 2,
+      keptHeld: 1,
+    });
+    const call = w.call("call");
+    expect(
+      call.conditions.find((each) => each.number === "12.1"),
+    ).toMatchObject({ gone: false });
+    expect(call.version).toBe(version);
+  });
+
+  it("keeps what an earlier reading found in the parts the monthly limit leaves unread", async () => {
+    const w = tooLong()
+      .reply(
+        facts(),
+        noFacts,
+        noFacts,
+        items(),
+        {
+          ...noItems,
+          conditions: [
+            condition({
+              number: "12.1",
+              text: "The funds are spent as agreed.",
+              test: null,
+              ...onPage50,
+            }),
+          ],
+        },
+        noItems,
+      )
+      .act("settings", asAlice(SETTINGS.setMonthlyLimit({ eur: 2.5 })));
+    await readCall(w.ports, "call");
+    w.act("call", CALL.requestReading({ at: NOW }));
+    // Six asks spent 1.50; three facts and the first items reach 2.50.
+    w.reply(facts(), noFacts, noFacts, items());
+    expect(await readCall(w.ports, "call")).toMatchObject({
+      reading: "READ",
+      stoppedEarly: "SPENDING_LIMIT",
+      keptHeld: 1,
+    });
+    expect(
+      w.call("call").conditions.find((each) => each.number === "12.1")?.gone,
+    ).toBe(false);
+  });
+
+  it("lets a ban no words prove lose to a rule another part proves", async () => {
+    const w = tooLong().reply(
+      facts(),
+      {
+        ...noFacts,
+        aiRule: {
+          rule: "BANNED",
+          from: "file:contract",
+          page: 50,
+          words: "AI tools are strictly forbidden",
+        },
+      },
+      noFacts,
+      items(),
+      noItems,
+      noItems,
+    );
+    expect(await readCall(w.ports, "call")).toMatchObject({
+      aiRule: "DISCLOSE",
+    });
+    expect(w.call("call").aiRule).toMatchObject({
+      rule: "DISCLOSE",
+      source: { fileId: "guide", page: 1 },
+    });
   });
 
   it("fails when no part answers, and keeps what didn't fit, with why", async () => {
@@ -1779,12 +1988,723 @@ describe("Read call: what is dropped, counted by why", () => {
         ],
       }),
     );
-    expect(await readCall(w.ports, "call")).toMatchObject({
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({
       reading: "READ",
       dropped: 4,
       notOnPage: 2,
       wrongShape: 1,
       repeated: 1,
+      dates: 2,
+    });
+    // A reading that kept items still says which quotes it threw away, the details' first.
+    expect(result.missed).toEqual([
+      expect.objectContaining({
+        key: "file:guide",
+        page: 1,
+        why: "NOT_ON_PAGE",
+      }),
+      expect.objectContaining({ why: "NOT_ON_PAGE" }),
+    ]);
+  });
+
+  it("says how many dates it gave, so a reading that found none shows it", async () => {
+    const w = asked().reply(facts({ dates: [] }), items());
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({ reading: "READ", dates: 0, dropped: 0 });
+    expect(result.missed).toBeUndefined();
+  });
+});
+
+describe("Read call: funding rates by company size", () => {
+  const BY_SIZE = [
+    PAGE_1,
+    "Micro and small companies receive up to 45%, medium-sized companies up to 35% and large companies up to 25% of eligible costs.",
+  ].join("\n");
+  const bySizeCall = () => asked().pages("call", "guide", [BY_SIZE, PAGE_2]);
+  const shared = {
+    from: "file:guide",
+    page: 1,
+    words: "Micro and small companies receive up to 45%",
+  };
+
+  it("asks for a rate per company size when the call sets one by size", async () => {
+    const w = bySizeCall().reply(facts({ fundingRate: null }), items());
+    await readCall(w.ports, "call");
+    expect(w.sent[0].system).toContain('"fundingRatesBySize"');
+    expect(w.sent[0].system).toContain("one entry per size");
+  });
+
+  it("stores one rate per size, each with its quote, and two sizes that share a sentence share its quote", async () => {
+    const w = bySizeCall().reply(
+      facts({
+        fundingRate: null,
+        fundingRatesBySize: [
+          { size: "MICRO", value: 45, ...shared },
+          { size: "SMALL", value: 45, ...shared },
+          {
+            size: "MEDIUM",
+            value: 35,
+            from: "file:guide",
+            page: "1",
+            words: "medium-sized companies up to 35%",
+          },
+          {
+            size: "LARGE",
+            value: 25,
+            from: "file:guide",
+            page: 1,
+            words: "large companies up to 25%",
+          },
+        ],
+      }),
+      items(),
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result.reading).toBe("READ");
+    const call = w.call("call");
+    expect(call.fundingRate).toBeNull();
+    const quote = { fileId: "guide", page: 1, words: shared.words };
+    expect(call.fundingRatesBySize).toEqual([
+      { size: "MICRO", rate: 45, source: quote },
+      { size: "SMALL", rate: 45, source: quote },
+      {
+        size: "MEDIUM",
+        rate: 35,
+        source: { ...quote, words: "medium-sized companies up to 35%" },
+      },
+      {
+        size: "LARGE",
+        rate: 25,
+        source: { ...quote, words: "large companies up to 25%" },
+      },
+    ]);
+  });
+
+  it("drops a rate whose words aren't on the page, one that can't be a rate, and one of no size it knows", async () => {
+    const w = bySizeCall().reply(
+      facts({
+        fundingRate: null,
+        fundingRatesBySize: [
+          { size: "MICRO", value: 45, ...shared },
+          { size: "SMALL", value: 45, ...shared, words: "small firms get 60%" },
+          { size: "MEDIUM", value: 135, ...shared },
+          { size: "LARGE", value: -5, ...shared },
+          { size: "GIANT", value: 10, ...shared },
+          "up to 45%",
+        ],
+      }),
+      items(),
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result.notOnPage).toBe(1);
+    expect(w.call("call").fundingRatesBySize?.map((each) => each.size)).toEqual(
+      ["MICRO"],
+    );
+  });
+
+  it("keeps the first rate a part gives for a size, and its other rate as a disagreement", async () => {
+    const w = bySizeCall().reply(
+      facts({
+        fundingRate: null,
+        fundingRatesBySize: [
+          { size: "SMALL", value: 45, ...shared },
+          {
+            size: "SMALL",
+            value: 35,
+            from: "file:guide",
+            page: 1,
+            words: "medium-sized companies up to 35%",
+          },
+        ],
+      }),
+      items(),
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result.conflicts).toEqual(["fundingRatesBySize.SMALL"]);
+    const call = w.call("call");
+    expect(call.fundingRatesBySize?.map((each) => each.rate)).toEqual([45]);
+    expect(call.conflicts?.[0]).toMatchObject({
+      field: "fundingRatesBySize.SMALL",
+      kept: { value: 45 },
+      others: [{ value: 35 }],
+    });
+  });
+
+  it("stores no rates by size when the call gives none, or the answer leaves them out", async () => {
+    const w = asked().reply(facts(), items());
+    await readCall(w.ports, "call");
+    expect(w.call("call")).toMatchObject({
+      fundingRate: 70,
+      fundingRatesBySize: [],
+    });
+  });
+
+  it("leaves the rates a person set", async () => {
+    const mine = [
+      {
+        size: "SMALL" as const,
+        rate: 50,
+        source: { fileId: "guide", page: 1, words: "small" },
+      },
+    ];
+    const w = bySizeCall()
+      .act("call", CALL.correctDetails({ fundingRatesBySize: mine }))
+      .reply(
+        facts({
+          fundingRate: null,
+          fundingRatesBySize: [{ size: "SMALL", value: 45, ...shared }],
+        }),
+        items(),
+      );
+    await readCall(w.ports, "call");
+    expect(w.call("call").fundingRatesBySize).toEqual(mine);
+  });
+
+  describe("a re-reading that misses the rates (ADR 0032)", () => {
+    const allRates = [
+      { size: "MICRO", value: 45, ...shared },
+      { size: "SMALL", value: 45, ...shared },
+      {
+        size: "MEDIUM",
+        value: 35,
+        from: "file:guide",
+        page: 1,
+        words: "medium-sized companies up to 35%",
+      },
+      {
+        size: "LARGE",
+        value: 25,
+        from: "file:guide",
+        page: 1,
+        words: "large companies up to 25%",
+      },
+    ];
+    /** A call read with all four rates, and asked to be read again. */
+    async function readWithRates(): Promise<World> {
+      const w = bySizeCall().reply(
+        facts({ fundingRate: null, fundingRatesBySize: allRates }),
+        items(),
+      );
+      await readCall(w.ports, "call");
+      expect(w.call("call").fundingRatesBySize).toHaveLength(4);
+      w.act("call", CALL.requestReading({ at: NOW }));
+      return w;
+    }
+    const sizes = (w: World) =>
+      (w.call("call").fundingRatesBySize ?? []).map((each) => each.size);
+
+    it("keeps the rates an answer leaves out while their words are still in the call's text", async () => {
+      const w = await readWithRates();
+      w.reply(
+        facts({ fundingRate: null, fundingRatesBySize: [allRates[3]] }),
+        items(),
+      );
+      expect(await readCall(w.ports, "call")).toMatchObject({
+        reading: "READ",
+      });
+      expect(sizes(w).toSorted()).toEqual([
+        "LARGE",
+        "MEDIUM",
+        "MICRO",
+        "SMALL",
+      ]);
+    });
+
+    it("lets a rate go when its words are gone from the text", async () => {
+      const w = await readWithRates();
+      w.pages("call", "guide", [
+        BY_SIZE.replace(", medium-sized companies up to 35%", ""),
+        PAGE_2,
+      ]);
+      w.reply(facts({ fundingRate: null, fundingRatesBySize: [] }), items());
+      await readCall(w.ports, "call");
+      expect(sizes(w).toSorted()).toEqual(["LARGE", "MICRO", "SMALL"]);
+    });
+
+    it("keeps the rates, and the request, when the model service stops the attempt", async () => {
+      const w = await readWithRates();
+      w.reply(
+        facts({ fundingRate: null, fundingRatesBySize: [] }),
+        new ModelFailed(503, true),
+      );
+      expect(await readCall(w.ports, "call")).toMatchObject({
+        stopped: "MODEL_FAILED",
+        reading: "READ",
+      });
+      expect(w.call("call")).toMatchObject({
+        reading: "READ",
+        readingProblem: "MODEL_FAILED",
+        // The new text is still to be read, by the next run that is started.
+        readAskedAt: NOW,
+        readingBy: null,
+      });
+      expect(sizes(w)).toHaveLength(4);
+    });
+  });
+});
+
+describe("Read call: a new reading keeps what people built on (ADR 0032)", () => {
+  /** A call read once with `items()`, and asked to be read again. */
+  async function readOnce(): Promise<World> {
+    const w = asked().reply(facts(), items());
+    await readCall(w.ports, "call");
+    w.act("call", CALL.requestReading({ at: NOW }));
+    return w;
+  }
+  const numbered = (w: World, number: string) =>
+    w.call("call").conditions.find((each) => each.number === number);
+
+  it("keeps an item a thinner answer leaves out while its words are still on its page", async () => {
+    const w = await readOnce();
+    const before = w.call("call");
+    w.reply(facts(), items({ conditions: [condition()] }));
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({ reading: "READ", items: 5, keptHeld: 1 });
+    expect(w.call("call").conditions).toEqual(before.conditions);
+    expect(w.call("call").version).toBe(before.version);
+  });
+
+  it("takes an item the reading numbers anew as the one it holds, not as a second", async () => {
+    const w = await readOnce();
+    const before = w.call("call");
+    // The same conditions, as a model that numbers them from 1 gives them.
+    w.reply(
+      facts(),
+      items({
+        conditions: items().conditions.map((each, index) => ({
+          ...each,
+          number: String(index + 1),
+        })),
+      }),
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({ reading: "READ", keptHeld: 0 });
+    expect(w.call("call").conditions).toEqual(before.conditions);
+  });
+
+  it("lets go of an item held twice under two numbers", async () => {
+    const w = await readOnce();
+    const twice = w
+      .call("call")
+      .conditions.find((each) => each.number === "3.1")!;
+    // An older reading left the same condition under a second number.
+    w.reply(
+      facts(),
+      items({
+        conditions: [...items().conditions, condition({ number: "1" })],
+      }),
+    );
+    await readCall(w.ports, "call");
+    expect(w.call("call").conditions.filter((each) => !each.gone)).toHaveLength(
+      3,
+    );
+    w.act("call", CALL.requestReading({ at: "2027-03-01T07:00:00.000Z" }));
+    w.reply(facts(), items());
+    await readCall(w.ports, "call");
+    const live = w.call("call").conditions.filter((each) => !each.gone);
+    expect(live.map((each) => each.number).toSorted()).toEqual(["3.1", "3.2"]);
+    expect(live.find((each) => each.number === "3.1")?.id).toBe(twice.id);
+  });
+
+  it("keeps the items of a file that has no text this time", async () => {
+    const w = await readOnce();
+    w.act(
+      "call",
+      CALL.setFileCopy({
+        id: "form",
+        copy: REF_B,
+        pages: 0,
+        problem: "A scan without text.",
+        copiedAt: NOW,
+      }),
+    );
+    w.reply(facts(), items({ requirements: items().requirements.slice(0, 2) }));
+    expect(await readCall(w.ports, "call")).toMatchObject({ keptHeld: 1 });
+    expect(
+      w.call("call").requirements.find((each) => each.number === "B")?.gone,
+    ).toBe(false);
+  });
+
+  it("lets an item go when its words are gone from a file it read whole", async () => {
+    const w = await readOnce();
+    w.pages("call", "guide", [
+      PAGE_1,
+      PAGE_2.replace("3.2 The applicant must employ at most 50 people.\n", ""),
+    ]);
+    w.reply(facts(), items({ conditions: [condition()] }));
+    const result = await readCall(w.ports, "call");
+    expect(result.keptHeld).toBe(0);
+    expect(numbered(w, "3.2")?.gone).toBe(true);
+  });
+
+  it("keeps an item the model only worded differently, so nothing it holds reopens", async () => {
+    const w = await readOnce();
+    const before = w.call("call");
+    w.reply(
+      facts(),
+      items({
+        conditions: [
+          condition({ text: "Applicant registered in AT or SI." }),
+          condition({
+            number: "3.2",
+            text: "At most 50 people.",
+            test: { fact: "EMPLOYEES", op: "AT_MOST", values: ["50"] },
+            // Longer words around the same sentence.
+            words: "The applicant must employ at most 50 people.",
+          }),
+        ],
+      }),
+    );
+    await readCall(w.ports, "call");
+    const call = w.call("call");
+    expect(call.version).toBe(before.version);
+    expect(call.conditions).toEqual(before.conditions);
+  });
+
+  it("takes the change when the funder's words changed", async () => {
+    const w = await readOnce();
+    const version = w.call("call").version;
+    w.pages("call", "guide", [
+      PAGE_1,
+      PAGE_2.replace("Austria or Slovenia", "Austria, Slovenia or Croatia"),
+    ]);
+    w.reply(
+      facts(),
+      items({
+        conditions: [
+          condition({
+            text: "Registered in Austria, Slovenia or Croatia.",
+            words: "must be registered in Austria, Slovenia or Croatia",
+          }),
+          items().conditions[1],
+        ],
+      }),
+    );
+    await readCall(w.ports, "call");
+    expect(numbered(w, "3.1")).toMatchObject({
+      text: "Registered in Austria, Slovenia or Croatia.",
+      changedIn: version + 1,
+    });
+  });
+
+  it("keeps a held date the reading leaves out while its words are on its page, and lets one go whose words are gone", async () => {
+    const more = "Further cut-offs are 1 July 2027 and 1 October 2027.";
+    const cutOff = (day: string, words: string) => ({
+      kind: "CUT_OFF",
+      day,
+      time: null,
+      timeZone: "Europe/Vienna",
+      from: "file:guide",
+      page: 1,
+      words,
+    });
+    const july = cutOff("2027-07-01", "Further cut-offs are 1 July 2027");
+    const october = cutOff("2027-10-01", "and 1 October 2027");
+    const w = asked()
+      .pages("call", "guide", [`${PAGE_1}\n${more}`, PAGE_2])
+      .reply(facts({ dates: [...facts().dates, july, october] }), items());
+    await readCall(w.ports, "call");
+    const cutOffs = () =>
+      w
+        .call("call")
+        .dates.filter((date) => date.kind === "CUT_OFF")
+        .map((date) => [date.at.slice(0, 10), date.gone]);
+    expect(cutOffs()).toEqual([
+      ["2027-06-10", false],
+      ["2027-07-01", false],
+      ["2027-10-01", false],
+    ]);
+    // The answer gives one of the three: the others are still on the page.
+    w.act("call", CALL.requestReading({ at: NOW }));
+    w.reply(facts(), items());
+    await readCall(w.ports, "call");
+    expect(cutOffs()).toEqual([
+      ["2027-06-10", false],
+      ["2027-07-01", false],
+      ["2027-10-01", false],
+    ]);
+    // The funder drops October, and the page that said it was read.
+    w.pages("call", "guide", [
+      `${PAGE_1}\nFurther cut-offs are 1 July 2027.`,
+      PAGE_2,
+    ]);
+    w.act("call", CALL.requestReading({ at: "2027-03-01T07:00:00.000Z" }));
+    w.reply(facts(), items());
+    await readCall(w.ports, "call");
+    expect(cutOffs()).toEqual([
+      ["2027-06-10", false],
+      ["2027-07-01", false],
+      ["2027-10-01", true],
+    ]);
+  });
+});
+
+describe("Read call: a run never leaves the call being read (ADR 0032)", () => {
+  const later = (minutes: number) =>
+    new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
+
+  it("leaves out a lowest amount above the highest the call keeps, and reads on", async () => {
+    const w = asked().reply(facts(), items());
+    await readCall(w.ports, "call");
+    w.act("call", CALL.requestReading({ at: NOW }));
+    w.reply(
+      facts({
+        amountMin: {
+          value: 200000,
+          from: "file:guide",
+          page: 1,
+          words: "between 20,000 and 150,000 euro",
+        },
+        amountMax: null,
+      }),
+      items(),
+    );
+    expect(await readCall(w.ports, "call")).toMatchObject({ reading: "READ" });
+    expect(w.call("call")).toMatchObject({
+      amountMin: 20000,
+      amountMax: 150000,
+      readAskedAt: null,
+      readingBy: null,
+    });
+  });
+
+  it("leaves out a day that doesn't exist, and reads on", async () => {
+    const w = asked().reply(
+      facts({
+        dates: [
+          {
+            kind: "CUT_OFF",
+            day: "2027-02-30",
+            time: null,
+            timeZone: "Europe/Vienna",
+            from: "file:guide",
+            page: 1,
+            words: "close on 10 June 2027",
+          },
+          facts().dates[1],
+        ],
+      }),
+      items(),
+    );
+    expect(await readCall(w.ports, "call")).toMatchObject({
+      reading: "READ",
+      dates: 1,
+    });
+    expect(w.call("call").dates.map((date) => date.kind)).toEqual(["RESULT"]);
+  });
+
+  it("ends the reading with the reason when anything throws after the claim, and the step fails", async () => {
+    const w = asked().reply(facts(), items());
+    const execute = w.ports.writer.execute.bind(w.ports.writer);
+    w.ports.writer.execute = (id, actions) =>
+      actions.some((action) => action.type === "SET_CALL_DATE")
+        ? Promise.reject(new Error("reactor is down"))
+        : execute(id, actions);
+    await expect(readCall(w.ports, "call")).rejects.toThrow("reactor is down");
+    expect(w.call("call")).toMatchObject({
+      reading: "FAILED",
+      readingProblem: "JOB_FAILED",
+      readAskedAt: null,
+      readingBy: null,
+    });
+  });
+
+  it("lets the next run take a claim an hour old, which a stopped server left", async () => {
+    const w = asked().act(
+      "call",
+      CALL.startReading({ askedAt: ASKED, run: "stopped-run", at: NOW }),
+    );
+    w.now = later(30);
+    expect(await readCall(w.ports, "call", "run-2")).toMatchObject({
+      skipped: "ALREADY_READING",
+    });
+    w.now = later(61);
+    w.reply(facts(), items());
+    expect(await readCall(w.ports, "call", "run-3")).toMatchObject({
+      reading: "READ",
+    });
+    expect(w.call("call")).toMatchObject({
+      readAskedAt: null,
+      readingBy: null,
+    });
+  });
+
+  it("reads a person's new request at once, whatever run holds the old one", async () => {
+    const w = asked().act(
+      "call",
+      CALL.startReading({ askedAt: ASKED, run: "stopped-run", at: NOW }),
+      CALL.requestReading({ at: later(10) }),
+    );
+    w.now = later(10);
+    w.reply(facts(), items());
+    expect(await readCall(w.ports, "call")).toMatchObject({ reading: "READ" });
+  });
+
+  it("stops waiting for a fetch an hour old, which will never answer", async () => {
+    const w = asked().act("call", CALL.requestFetch({ at: NOW }));
+    w.now = later(30);
+    expect(await readCall(w.ports, "call")).toMatchObject({
+      skipped: "FILES_NOT_READY",
+    });
+    w.now = later(61);
+    w.reply(facts(), items());
+    expect(await readCall(w.ports, "call")).toMatchObject({ reading: "READ" });
+  });
+
+  it("waits for the pages of a file a person uploaded, then reads it", async () => {
+    const w = asked().act(
+      "call",
+      CALL.addCallFile({ id: "annex", name: "Annex C.pdf", copy: REF_A }),
+    );
+    expect(await readCall(w.ports, "call")).toMatchObject({
+      skipped: "FILES_NOT_READY",
+    });
+    expect(w.sent).toEqual([]);
+    w.act(
+      "call",
+      CALL.setFileCopy({ id: "annex", copy: REF_A, pages: 1, copiedAt: NOW }),
+    ).pages("call", "annex", ["Annex C. Budget table."]);
+    w.reply(facts(), items());
+    expect(await readCall(w.ports, "call")).toMatchObject({ reading: "READ" });
+    expect(w.pagesRead).toContain("call|annex");
+  });
+});
+
+describe("Read call: a late run (ADR 0032)", () => {
+  /** While run A waits for its `nth` answer, a person asks again and run B reads the call. */
+  function overtakenAt(nth: number) {
+    const w = asked().reply(facts(), items());
+    const complete = w.ports.model.complete.bind(w.ports.model);
+    let b: Promise<unknown> | null = null;
+    w.ports.model.complete = async (request) => {
+      if (b === null && w.sent.length === nth) {
+        w.act("call", CALL.requestReading({ at: NOW }));
+        const queued = w.replies.splice(0);
+        w.reply(
+          facts({ title: "Newer title" }),
+          items({
+            conditions: [
+              condition(),
+              condition({
+                number: "3.3",
+                text: "A newer condition.",
+                words: "must employ at most 50 people",
+              }),
+            ],
+          }),
+        );
+        b = readCall(w.ports, "call", "run-B");
+        await b;
+        w.replies.push(...queued);
+      }
+      return complete(request);
+    };
+    return w;
+  }
+
+  it("stops before it stores details or dates when a newer run read the call while it asked", async () => {
+    const w = overtakenAt(0);
+    expect(await readCall(w.ports, "call", "run-A")).toMatchObject({
+      stopped: "TAKEN_OVER",
+    });
+    expect(w.call("call").title).toBe("Newer title");
+    expect(
+      w.wrote("call").filter((type) => type === "SET_CALL_DETAILS"),
+    ).toHaveLength(1);
+  });
+
+  it("stores no items when a newer run read the call while it asked for them", async () => {
+    const w = overtakenAt(1);
+    expect(await readCall(w.ports, "call", "run-A")).toMatchObject({
+      stopped: "TAKEN_OVER",
+    });
+    expect(
+      w.wrote("call").filter((type) => type === "RECORD_READING"),
+    ).toHaveLength(1);
+    expect(
+      w.call("call").conditions.find((each) => each.number === "3.3"),
+    ).toMatchObject({ gone: false });
+  });
+});
+
+describe("Read call: a sloppy answer about the details (ADR 0032)", () => {
+  it.each([
+    [
+      "an amount written as text",
+      {
+        amountMin: {
+          value: "20000",
+          from: "file:guide",
+          page: 1,
+          words: "between 20,000 and 150,000 euro",
+        },
+      },
+    ],
+    [
+      "a page written as text",
+      {
+        aiRule: {
+          rule: "DISCLOSE",
+          from: "file:guide",
+          page: "1",
+          words: "written with generative AI must say so",
+        },
+      },
+    ],
+    [
+      "a date of a kind it doesn't know",
+      {
+        dates: [
+          {
+            kind: "DEADLINE",
+            day: "2027-06-10",
+            time: null,
+            timeZone: null,
+            from: "file:guide",
+            page: 1,
+            words: "close on 10 June 2027",
+          },
+          facts().dates[1],
+        ],
+      },
+    ],
+    ["a title that isn't text", { title: { en: "Open Tools Round 3" } }],
+  ])(
+    "reads the call with %s, and drops only what can't be used",
+    async (_, over) => {
+      const w = asked().reply(facts(over), items());
+      expect(await readCall(w.ports, "call")).toMatchObject({
+        reading: "READ",
+        aiRule: "DISCLOSE",
+      });
+      expect(w.call("call")).toMatchObject({
+        reading: "READ",
+        amountMin: 20000,
+        aiRule: { rule: "DISCLOSE" },
+      });
+      expect(w.call("call").dates.some((date) => date.kind === "RESULT")).toBe(
+        true,
+      );
+    },
+  );
+
+  it("keeps a good reading when a new attempt fails, and says why the attempt failed", async () => {
+    const w = asked().reply(facts(), items());
+    await readCall(w.ports, "call");
+    const before = w.call("call");
+    w.act("call", CALL.requestReading({ at: NOW }));
+    w.reply(facts(), "I can't list them.");
+    expect(await readCall(w.ports, "call")).toMatchObject({
+      stopped: "BAD_ANSWER",
+      reading: "READ",
+    });
+    expect(w.call("call")).toMatchObject({
+      reading: "READ",
+      readingProblem: "BAD_ANSWER",
+      readAskedAt: null,
+      conditions: before.conditions,
+      requirements: before.requirements,
     });
   });
 });

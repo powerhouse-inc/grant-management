@@ -40,8 +40,16 @@ export const grantEvidenceDetails = grantEvidenceModel.module("details", {
   operations: ({ global }) => ({
     proposeDetails: global({
       description:
-        "A job's reading of the file's details. Fields a person set stay as they are. A missing field is left alone.",
-      input: ph.input({ fields: detailFields }),
+        "A job's reading of the file's details. Fields a person set stay as they are. A missing field is left alone. With the ref of the file it read, it records that the file was read.",
+      input: ph.input({
+        fields: {
+          ...detailFields,
+          readFrom: ph.String({
+            description:
+              "The ref of the file the job read. Left out, what was read before is left alone.",
+          }),
+        },
+      }),
       errors: [ExpiresBeforeIssue],
       reduce(state, input) {
         const proposed = DETAIL_FIELDS.flatMap((field) => {
@@ -54,6 +62,7 @@ export const grantEvidenceDetails = grantEvidenceModel.module("details", {
         for (const { field, value } of proposed) next[field] = value;
         assertDates(next.issuedOn, next.validUntil);
         for (const { field, value } of proposed) state[field] = value;
+        if (input.readFrom != null) state.detailsReadFrom = input.readFrom;
       },
     }),
 

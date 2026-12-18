@@ -22,6 +22,7 @@ const DETAIL_NAMES: Partial<Record<string, string>> = {
   amountMax: text.fieldAmountMax,
   currency: text.fieldCurrency,
   fundingRate: text.fieldFundingRate,
+  fundingRatesBySize: text.ratesBySizeHeading,
   threshold: text.fieldThreshold,
 };
 

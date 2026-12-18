@@ -122,5 +122,10 @@ export async function readWebPage(
     ok: true,
     calls: callsOnPage(asked.answer.calls, page.links, url),
     fingerprint,
+    // A call whose link is still on the page isn't gone, whatever the answer left out.
+    shown: [url, ...page.links.map((link) => link.href)].flatMap((href) => {
+      const same = sameLink(href, url);
+      return same === null ? [] : [same];
+    }),
   };
 }

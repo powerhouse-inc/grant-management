@@ -55,6 +55,12 @@ export const LimitUnit = ph.enum("LimitUnit", {
   values: ["CHARACTERS", "WORDS", "PAGES"],
 });
 
+export const CompanySize = ph.enum("CompanySize", {
+  description:
+    "A company's size, as the Grant Company's SIZE fact gives it: MICRO, SMALL, MEDIUM or LARGE.",
+  values: ["MICRO", "SMALL", "MEDIUM", "LARGE"],
+});
+
 export const ReadingState = ph.enum("ReadingState", {
   values: ["NOT_READ", "READ", "FAILED"],
 });
@@ -84,6 +90,10 @@ export const ReadingClaim = ph.object("ReadingClaim", {
     run: ph.String({
       required: true,
       description: "The workflow run that reads it.",
+    }),
+    at: ph.DateTime({
+      description:
+        "When the run claimed it, by the server's clock. Another run may take a claim an hour old, because the step that held it has ended. Missing on a claim made before this was kept: its request's time stands in.",
     }),
   },
 });
@@ -131,7 +141,8 @@ const detailValueFields = {
 };
 
 export const DetailValue = ph.object("DetailValue", {
-  description: "A value one part of a reading gave for a detail, and its quote.",
+  description:
+    "A value one part of a reading gave for a detail, and its quote.",
   fields: { ...detailValueFields, source: ph.ref(Quote, { required: true }) },
 });
 export const DetailValueInput = ph.input("DetailValueInput", {
@@ -141,11 +152,32 @@ export const DetailValueInput = ph.input("DetailValueInput", {
   },
 });
 
+const sizeRateFields = {
+  size: ph.ref(CompanySize, { required: true }),
+  rate: ph.Percentage({
+    required: true,
+    description:
+      "The most the funder pays for a company of this size, as a percentage of eligible costs: 45 means up to 45%.",
+  }),
+};
+
+export const SizeRate = ph.object("SizeRate", {
+  description:
+    "The highest funding rate a call allows for one company size, with the funder's words.",
+  fields: { ...sizeRateFields, source: ph.ref(Quote, { required: true }) },
+});
+export const SizeRateInput = ph.input("SizeRateInput", {
+  fields: {
+    ...sizeRateFields,
+    source: ph.ref(QuoteInput, { required: true }),
+  },
+});
+
 const conflictField = {
   field: ph.String({
     required: true,
     description:
-      "The detail, by its name in the state, such as fundingRate or amountMax.",
+      "The detail, by its name in the state, such as fundingRate or amountMax. A rate for one company size is fundingRatesBySize and the size, such as fundingRatesBySize.SMALL.",
   }),
 };
 
@@ -434,6 +466,10 @@ export const GrantCallState = ph.object("GrantCallState", {
       description:
         "The share of eligible costs the funder pays, as a percentage: 70 means 70%.",
     }),
+    fundingRatesBySize: ph.list(ph.ref(SizeRate, { required: true }), {
+      description:
+        "The highest funding rate for each company size, when the call sets one by size, such as up to 45% for small companies and up to 25% for large ones. One per size. Replaced by every reading, unless a person set them (setByPerson holds fundingRatesBySize). Null on a call not read since this was kept.",
+    }),
     aiRule: ph.ref(AiRule),
     dates: ph.list(ph.ref(CallDate, { required: true }), { required: true }),
     files: ph.list(ph.ref(CallFile, { required: true }), { required: true }),
@@ -534,6 +570,7 @@ export const grantCallModel = defineDocumentModel({
         amountMax: null,
         currency: null,
         fundingRate: null,
+        fundingRatesBySize: null,
         aiRule: null,
         dates: [],
         files: [],

@@ -241,6 +241,71 @@ describe("Grant Application v1 checking: review", () => {
     expect(document.state.global.findings[1].rowId).toBeNull();
   });
 
+  it("keeps a person's dismissal when the same finding comes back", () => {
+    const dismissed = run(
+      drafting(),
+      review("f-a", "f-b"),
+      bob(
+        actions.closeFinding({
+          id: "f-a",
+          dismissed: true,
+          because: "The baseline is in annex 2.",
+        }),
+      ),
+      bob(actions.closeFinding({ id: "f-b", dismissed: false })),
+      review("f-a", "f-b", "f-c"),
+    );
+    expect(
+      dismissed.state.global.findings.map((each) => [
+        each.id,
+        each.state,
+        each.because,
+      ]),
+    ).toStrictEqual([
+      ["f-a", "DISMISSED", "The baseline is in annex 2."],
+      // Fixed is not kept: the reviewer found it again.
+      ["f-b", "OPEN", null],
+      ["f-c", "OPEN", null],
+    ]);
+  });
+
+  it("leaves a newer request open when a review of an older one lands late", () => {
+    const late = (askedAt?: string) =>
+      job(
+        actions.recordReview({
+          findings: [{ id: "f-old", check: "clarity", text: "Old remark." }],
+          notReviewed: [],
+          ...(askedAt === undefined ? {} : { askedAt }),
+        }),
+      );
+    const asked = run(
+      withPackage(),
+      bob(actions.requestReview({ packageId: "pkg-2", at: at(6) })),
+    );
+    const again = run(
+      asked,
+      bob(actions.addPackage(pack("pkg-3", "REVIEW"))),
+      bob(actions.requestReview({ packageId: "pkg-3", at: at(8) })),
+    );
+    const document = run(again, late(at(6)));
+    expect(document.state.global.reviewAskedAt).toBe(at(8));
+    // The older review is still the latest one there is, until the newer lands.
+    expect(document.state.global.findings.map((each) => each.id)).toEqual([
+      "f-old",
+    ]);
+    expect(run(asked, late(at(6))).state.global.reviewAskedAt).toBeNull();
+    // Left out, as an operation stored before it existed: any request ends.
+    expect(run(again, late()).state.global.reviewAskedAt).toBeNull();
+    const stopped = run(
+      asked,
+      job(actions.finishReview({ askedAt: at(6), at: at(7), why: "Limit." })),
+    );
+    expect(run(stopped, late(at(5))).state.global.reviewStopped).toStrictEqual({
+      at: at(7),
+      why: "Limit.",
+    });
+  });
+
   it("refuses a review until a decider allows AI", () => {
     refused(preparing(), review("f-a"), AiNotAllowed);
     refused(

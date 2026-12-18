@@ -4,6 +4,8 @@
  * have the right shape. Then joins the application's rows to what asked for
  * them, in the order the call lists its requirements.
  */
+import { sizeOf } from "../../kit/rules/funding-rate.js";
+import type { SizeRateValue } from "../../kit/rules/funding-rate.js";
 import type {
   AiRuleKind,
   ApplicationState,
@@ -123,6 +125,15 @@ function cutOff(value: Json): CallCutOff | null {
   };
 }
 
+/** A rate the call sets for one company size, or null when it isn't one. */
+function sizeRate(value: Json): SizeRateValue | null {
+  const size = sizeOf(text(value.size));
+  const rate = number(value.rate);
+  return size === null || rate === null || value.size !== size
+    ? null
+    : { size, rate };
+}
+
 /** The call as the screen reads it, or null when the answer isn't a call. */
 export function readCall(id: string, state: unknown): CallView | null {
   if (!isObject(state)) return null;
@@ -140,6 +151,9 @@ export function readCall(id: string, state: unknown): CallView | null {
     amountMin: number(state.amountMin),
     amountMax: number(state.amountMax),
     fundingRate: number(state.fundingRate),
+    fundingRatesBySize: list(state.fundingRatesBySize)
+      .map(sizeRate)
+      .filter(present),
     currency: text(state.currency),
     files: list(state.files).map(file).filter(present),
     cutOffs: list(state.dates)

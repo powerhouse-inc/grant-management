@@ -17,25 +17,50 @@ export type LeftOutLine = {
   pagesRead: number;
   /** Who said they read the file themselves, and when. Null while nobody has. */
   readBy: { by: string; at: string } | null;
+  /** The copy has no text the AI can read, such as a scan. */
+  noText: boolean;
 };
 
-/** The files the last reading left out, in part or whole, that the call still has. */
+/**
+ * The files the last reading left out, in part or whole, that the call still
+ * has, then the copied files with no text to read, such as a scan: the AI
+ * read none of them either.
+ */
 export function leftOutFiles(call: CallState): LeftOutLine[] {
-  return (call.leftOut ?? []).flatMap(({ fileId, pagesRead }) => {
-    const file = call.files.find((each) => each.id === fileId);
-    if (file === undefined) return [];
+  const markOf = (fileId: string) => {
     const mark = (call.filesReadByHand ?? []).find(
       (each) => each.fileId === fileId,
     );
+    return mark === undefined ? null : { by: mark.by, at: mark.at };
+  };
+  const withoutText = (file: CallState["files"][number]) =>
+    file.copy != null && (file.pages ?? 0) === 0;
+  const listed = (call.leftOut ?? []).flatMap(({ fileId, pagesRead }) => {
+    const file = call.files.find((each) => each.id === fileId);
+    if (file === undefined) return [];
     return [
       {
         fileId,
         name: file.name,
         pagesRead,
-        readBy: mark === undefined ? null : { by: mark.by, at: mark.at },
+        readBy: markOf(fileId),
+        noText: withoutText(file),
       },
     ];
   });
+  const unreadable = call.files
+    .filter(
+      (file) =>
+        withoutText(file) && !listed.some((line) => line.fileId === file.id),
+    )
+    .map((file) => ({
+      fileId: file.id,
+      name: file.name,
+      pagesRead: 0,
+      readBy: markOf(file.id),
+      noText: true,
+    }));
+  return [...listed, ...unreadable];
 }
 
 /** The left-out files nobody has read by hand yet. Empty once a person read them all. */
@@ -60,6 +85,7 @@ export function leftOutStatus(
       day: dayOf(line.readBy.at),
     });
   }
+  if (line.noText) return text.leftOutNoText;
   if (line.pagesRead === 0) return text.leftOutNone;
   return line.pagesRead === 1
     ? text.leftOutPartOne

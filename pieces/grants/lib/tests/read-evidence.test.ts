@@ -9,6 +9,7 @@ import {
   NOW,
   OPEN,
   PRIVATE,
+  REF_B,
   SETTINGS,
   asAlice,
   world,
@@ -94,8 +95,9 @@ describe("Read evidence", () => {
     expect(w.written.map((each) => `${each.type} ${each.action.type}`)).toEqual(
       [
         "grant-management/settings RECORD_SPENDING",
-        "grant-management/evidence PROPOSE_DETAILS",
+        // The facts first: the details also record that the file was read.
         "grant-management/company SET_FACT",
+        "grant-management/evidence PROPOSE_DETAILS",
       ],
     );
   });
@@ -162,6 +164,53 @@ describe("Read evidence", () => {
       });
       expect(w.sent).toEqual([]);
     });
+  });
+
+  it("asks no model again when the event for the same file comes again", async () => {
+    const w = base().reply(answer());
+    await readEvidence(w.ports, "extract");
+    expect(w.evidence("extract").detailsReadFrom).toBe(
+      w.evidence("extract").file?.ref,
+    );
+    const before = w.written.length;
+    // The runtime forgets an event after a day and may hand it over again.
+    expect(await readEvidence(w.ports, "extract")).toMatchObject({
+      skipped: "READ_ALREADY",
+      proposed: [],
+      facts: 0,
+    });
+    expect(w.sent).toHaveLength(1);
+    expect(w.written.slice(before)).toEqual([]);
+    expect(w.company("company").facts).toHaveLength(2);
+
+    // A new file in the same document is read.
+    w.act(
+      "extract",
+      EVIDENCE.setFile({
+        file: {
+          ref: REF_B,
+          name: "extract-2.pdf",
+          mimeType: "application/pdf",
+        },
+        at: NOW,
+        ...OPEN,
+      }),
+      EVIDENCE.setFileText({ pages: 2 }),
+    ).reply(answer({ facts: [] }));
+    expect(await readEvidence(w.ports, "extract")).not.toHaveProperty(
+      "skipped",
+    );
+    expect(w.sent).toHaveLength(2);
+    expect(w.evidence("extract").detailsReadFrom).toBe(REF_B);
+  });
+
+  it("reads again after a run the model service stopped", async () => {
+    const w = base().reply("Sorry.", answer());
+    expect(await readEvidence(w.ports, "extract")).toMatchObject({
+      stopped: "BAD_ANSWER",
+    });
+    expect(w.evidence("extract").detailsReadFrom).toBeNull();
+    expect(await readEvidence(w.ports, "extract")).toMatchObject({ facts: 1 });
   });
 
   it("skips a file that gave no text, and one that isn't there", async () => {
@@ -242,7 +291,13 @@ describe("Read evidence", () => {
     expect(await readEvidence(w.ports, "extract")).toMatchObject({
       proposed: [],
     });
-    expect(w.wrote("extract")).toEqual([]);
+    // Only that the file was read.
+    expect(w.wrote("extract")).toEqual(["PROPOSE_DETAILS"]);
+    expect(w.evidence("extract")).toMatchObject({
+      title: null,
+      issuedOn: null,
+      detailsReadFrom: w.evidence("extract").file?.ref,
+    });
   });
 
   it("proposes the rest when the dates contradict each other", async () => {

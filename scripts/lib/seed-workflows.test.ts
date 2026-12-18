@@ -35,6 +35,10 @@ import {
   tokenClaims,
   withStatus,
 } from "./seed-workflows.mjs";
+import {
+  PLAN_VARIABLE,
+  planFingerprint,
+} from "../../pieces/grants/lib/workflows.js";
 
 type Action = {
   id: string;
@@ -98,7 +102,10 @@ type FakeOptions = {
   reject?: (documentId: string, action: Action) => string | undefined;
   /** An action reported as applied that changes nothing. */
   lose?: (documentId: string, action: Action) => boolean;
-  secretRecords?: Record<string, { label: string; version: number }>;
+  secretRecords?: Record<
+    string,
+    { label: string; version: number; updatedAt?: string }
+  >;
   /** Called on every read of the Workflows drive, with how many came before. */
   onDriveRead?: (count: number, addNode: (doc: Doc) => void) => void;
   /** The drives `findDocuments` lists; by default the one Workflows drive, marked as Workflow Studio's. */
@@ -108,7 +115,21 @@ type FakeOptions = {
     name: string;
     preferredEditor: string | null;
   }>;
+  /** The jobs the grants piece says it has; by default every planned one. */
+  grantsActions?: string[];
+  /** What `authEnforcement` answers; null makes the field fail. */
+  authEnforcement?: boolean | null;
 };
+
+const PLANNED_JOBS = [
+  ...new Set(
+    WORKFLOWS.flatMap((plan) =>
+      plan.steps
+        .filter((step: { piece: string }) => step.piece === "grants")
+        .map((step: { name: string }) => step.name),
+    ),
+  ),
+];
 
 function initialState(documentType: string): Record<string, any> {
   return documentType === "powerhouse/workflow"
@@ -151,9 +172,44 @@ function apply(
     case "ADD_STEP":
       g.steps = [...list(g.steps), input];
       return undefined;
-    case "PUBLISH_WORKFLOW":
-      g.published = { publishedAt: input.publishedAt };
+    case "REMOVE_STEP":
+      g.steps = list(g.steps).filter(
+        (step) => (step as { id?: unknown }).id !== input.id,
+      );
       return undefined;
+    case "UPDATE_STEP":
+      g.steps = list(g.steps).map((step) =>
+        (step as { id?: unknown }).id === input.id
+          ? { ...(step as object), ...input }
+          : step,
+      );
+      return undefined;
+    case "ADD_EDGE":
+      g.edges = [...list(g.edges), input];
+      return undefined;
+    case "SET_VARIABLE":
+      g.variables = [
+        ...list(g.variables).filter(
+          (each) => (each as { id?: unknown }).id !== input.id,
+        ),
+        input,
+      ];
+      return undefined;
+    case "PUBLISH_WORKFLOW":
+      g.published = structuredClone({
+        publishedAt: input.publishedAt,
+        trigger: g.trigger ?? null,
+        steps: list(g.steps),
+        variables: list(g.variables),
+      });
+      return undefined;
+    case "REVERT_TO_PUBLISHED": {
+      const published = g.published as Record<string, unknown> | null;
+      if (!published) return "Workflow has never been published";
+      g.steps = structuredClone(list(published.steps));
+      g.variables = structuredClone(list(published.variables));
+      return undefined;
+    }
     case "SET_WORKFLOW_STATUS":
       if (input.status === "ENABLED" && !g.published) {
         return "Publish the workflow before enabling it";
@@ -182,6 +238,8 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
         preferredEditor: "workflow-studio",
       },
     ],
+    grantsActions = PLANNED_JOBS,
+    authEnforcement = false,
   } = options;
   const madeDrives: Array<{ name: string; slug: string }> = [];
   const nodes: DriveNode[] = [];
@@ -339,7 +397,13 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
         : {
             data: {
               workflowRuntime: {
-                pieceActions: { name: v.name, version },
+                pieceActions: {
+                  name: v.name,
+                  version,
+                  ...(v.name === PIECES.grants
+                    ? { actions: grantsActions.map((name) => ({ name })) }
+                    : {}),
+                },
               },
             },
           };
@@ -349,6 +413,11 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
       return {
         data: { workflowRuntime: { checkConnection: { ok: true } } },
       };
+    }
+    if (query.includes("authEnforcement")) {
+      return authEnforcement === null
+        ? { errors: [{ message: "Cannot query field authEnforcement" }] }
+        : { data: { workflowRuntime: { authEnforcement } } };
     }
     if (query.includes("reactorIdentity")) {
       return { data: { workflowRuntime: { reactorIdentity: identity } } };
@@ -484,6 +553,12 @@ async function publisherIdentity(claims: Record<string, unknown> = {}) {
   };
 }
 
+/** A connection whose check passed, as one the seed made and checked. */
+const CHECKED_ONCE = {
+  status: "OK",
+  lastCheckedAt: "2026-12-01T00:00:00.000Z",
+};
+
 function existingDocs(
   options: {
     modelKey?: boolean;
@@ -511,6 +586,7 @@ function existingDocs(
           secretRefs: modelKey
             ? [{ id: "secret-1", name: "modelKey", ref: modelKeyRef }]
             : [],
+          ...CHECKED_ONCE,
         },
       },
     },
@@ -524,6 +600,7 @@ function existingDocs(
           authType: "REACTOR",
           config: { endpoint: "local" },
           secretRefs: [],
+          ...CHECKED_ONCE,
         },
       },
     },
@@ -542,6 +619,7 @@ function existingDocs(
             email: "me@example.test",
           },
           secretRefs: [],
+          ...CHECKED_ONCE,
         },
       },
     },
@@ -549,40 +627,62 @@ function existingDocs(
   return [...connections, ...workflowDocs(workflowKeys, workflowNames)];
 }
 
+/**
+ * Workflows as the seed builds them now: on the plan, with its fingerprint,
+ * published. `fingerprint` null leaves it out, as a workflow made before
+ * fingerprints has none.
+ */
 function workflowDocs(
   keys: string[],
   names: Record<string, string> = {},
   grantsVersion = versions[PIECES.grants],
+  fingerprint?: string | null,
 ): Doc[] {
-  return WORKFLOWS.filter((plan) => keys.includes(plan.key)).map((plan) => ({
-    id: `wf-${plan.key}`,
-    documentType: "powerhouse/workflow",
-    state: {
-      global: {
-        name: names[plan.key] ?? plan.name,
-        status: "ENABLED",
-        published: { publishedAt: "2026-12-01T00:00:00.000Z" },
-        trigger: {
-          triggerName: plan.trigger.name,
-          pieceName: PIECES[plan.trigger.piece as keyof typeof PIECES],
-          config: plan.trigger.config,
-          connectionId: "conn-reactor",
+  return WORKFLOWS.filter((plan) => keys.includes(plan.key)).map((plan) => {
+    const steps = plan.steps.map((step, index) => {
+      const pieceName = PIECES[step.piece as keyof typeof PIECES];
+      return {
+        id: `${plan.key}-step-${index}`,
+        key: step.key,
+        actionName: step.name,
+        pieceName,
+        pieceVersion:
+          pieceName === PIECES.grants ? grantsVersion : versions[pieceName],
+        connectionId: step.piece === "smtp" ? "conn-smtp" : "conn-grants",
+        reactorConnectionId: "conn-reactor",
+      };
+    });
+    const value =
+      fingerprint === undefined ? planFingerprint(plan as never) : fingerprint;
+    const variables =
+      value === null
+        ? []
+        : [{ id: `${plan.key}-plan`, key: PLAN_VARIABLE, value }];
+    return {
+      id: `wf-${plan.key}`,
+      documentType: "powerhouse/workflow",
+      state: {
+        global: {
+          name: names[plan.key] ?? plan.name,
+          status: "ENABLED",
+          trigger: {
+            id: `${plan.key}-trigger`,
+            triggerName: plan.trigger.name,
+            pieceName: PIECES[plan.trigger.piece as keyof typeof PIECES],
+            config: plan.trigger.config,
+            connectionId: "conn-reactor",
+          },
+          steps,
+          variables,
+          published: structuredClone({
+            publishedAt: "2026-12-01T00:00:00.000Z",
+            steps,
+            variables,
+          }),
         },
-        steps: plan.steps.map((step, index) => {
-          const pieceName = PIECES[step.piece as keyof typeof PIECES];
-          return {
-            id: `${plan.key}-step-${index}`,
-            actionName: step.name,
-            pieceName,
-            pieceVersion:
-              pieceName === PIECES.grants ? grantsVersion : versions[pieceName],
-            connectionId: step.piece === "smtp" ? "conn-smtp" : "conn-grants",
-            reactorConnectionId: "conn-reactor",
-          };
-        }),
       },
-    },
-  }));
+    };
+  });
 }
 
 const logText = (log: ReturnType<typeof vi.fn>) =>
@@ -1541,7 +1641,7 @@ describe("seedWorkflows", () => {
     expect(log).not.toHaveBeenCalled();
   });
 
-  it("removes the schedule workflows the morning one replaced, once it runs, and only then", async () => {
+  describe("the schedule workflows the morning one replaced", () => {
     const schedule = {
       mode: "cron",
       cron: "0 6 * * *",
@@ -1569,7 +1669,7 @@ describe("seedWorkflows", () => {
         },
       },
     });
-    const old = [
+    const old = () => [
       oldOne("old-watch", "Grants: watch", [
         "watch-sources",
         "watch-source",
@@ -1582,26 +1682,331 @@ describe("seedWorkflows", () => {
     const everyButMorning = WORKFLOWS.map((plan) => plan.key).filter(
       (key) => key !== "morning",
     );
-    // Without the morning workflow, the old ones still do the work.
-    const before = fakeSwitchboard([
-      ...existingDocs({ workflowKeys: everyButMorning }),
-      ...old,
-    ]);
-    const kept = await seedWorkflows({ ...base(), env: OPEN, log: vi.fn() });
-    expect(kept.retired).toEqual([]);
-    expect(before.deleted).toEqual([]);
+    const switchedOff = (executed: Array<{ id: string; actions: Action[] }>) =>
+      executed
+        .filter((entry) =>
+          entry.actions.some(
+            (action) =>
+              action.type === "SET_WORKFLOW_STATUS" &&
+              action.input.status === "DISABLED" &&
+              entry.actions.length === 1,
+          ),
+        )
+        .map((entry) => entry.id);
 
-    const after = fakeSwitchboard([...existingDocs(), ...old]);
+    it("keeps them on while there is no morning workflow, which they stand in for", async () => {
+      const before = fakeSwitchboard([
+        ...existingDocs({ workflowKeys: everyButMorning }),
+        ...old(),
+      ]);
+      const kept = await seedWorkflows({ ...base(), env: OPEN, log: vi.fn() });
+      expect(kept.retired).toEqual([]);
+      expect(switchedOff(before.executed)).toEqual([]);
+      expect(before.deleted).toEqual([]);
+    });
+
+    it("creates the morning one switched on when they were on, and switches them off, signed, in the same run", async () => {
+      const upgrade = fakeSwitchboard([
+        ...existingDocs({ workflowKeys: everyButMorning }),
+        ...old(),
+      ]);
+      const log = vi.fn();
+      const result = await seedWorkflows({
+        ...base(),
+        env: { ...SIGNED, GRANTS_SMTP_HOST: "smtp.example" },
+        token: fakeToken,
+        signer: fakeSigner,
+        force: true,
+        log,
+      });
+      expect(result.createdWorkflows).toEqual(["morning"]);
+      // A signed seed creates workflows off, but this one takes over jobs that ran.
+      expect(
+        upgrade.doc(result.workflows?.morning ?? "")?.state.global.status,
+      ).toBe("ENABLED");
+      expect(switchedOff(upgrade.executed)).toEqual([
+        "old-watch",
+        "old-suggest",
+        "old-results",
+        "old-clean-up",
+      ]);
+      for (const id of switchedOff(upgrade.executed)) {
+        expect(upgrade.doc(id)?.state.global.status).toBe("DISABLED");
+        const [action] = upgrade.executed.find((e) => e.id === id)!.actions;
+        expect(action.context?.signer?.signatures).toHaveLength(1);
+      }
+      // Kept, with their runs, for an admin to delete.
+      expect(upgrade.deleted).toEqual([]);
+      expect(result.retired).toEqual([
+        "Grants: watch",
+        "Grants: suggest",
+        "Grants: results",
+        "Grants: clean up",
+      ]);
+      expect(logText(log)).toContain("so no job runs twice");
+    });
+
+    it("creates the morning one switched off, and leaves them, when they were all off", async () => {
+      const docs = old();
+      for (const each of docs) each.state.global.status = "DISABLED";
+      const upgrade = fakeSwitchboard([
+        ...existingDocs({ workflowKeys: everyButMorning }),
+        ...docs,
+      ]);
+      const result = await seedWorkflows({
+        ...base(),
+        env: { ...SIGNED, GRANTS_SMTP_HOST: "smtp.example" },
+        token: fakeToken,
+        signer: fakeSigner,
+        force: true,
+        log: vi.fn(),
+      });
+      expect(result.createdWorkflows).toEqual(["morning"]);
+      expect(
+        upgrade.doc(result.workflows?.morning ?? "")?.state.global.status,
+      ).toBe("DISABLED");
+      expect(switchedOff(upgrade.executed)).toEqual([]);
+    });
+
+    it("switches off one that was switched on again, and leaves switched-off ones alone", async () => {
+      const docs = old();
+      docs[2].state.global.status = "DISABLED";
+      const later = fakeSwitchboard([...existingDocs(), ...docs]);
+      const result = await seedWorkflows({
+        ...base(),
+        env: OPEN,
+        log: vi.fn(),
+      });
+      expect(switchedOff(later.executed)).toEqual([
+        "old-watch",
+        "old-suggest",
+        "old-clean-up",
+      ]);
+      expect(result.retired).toHaveLength(3);
+    });
+  });
+
+  it("rebuilds a workflow built from an older plan: its draft first, then a publish, signed", async () => {
+    const docs = existingDocs().map((doc) =>
+      doc.id === "wf-morning"
+        ? workflowDocs(["morning"], {}, versions[PIECES.grants], null)[0]
+        : doc,
+    );
+    const seeded = fakeSwitchboard(docs);
+    const log = vi.fn();
+    const result = await seedWorkflows({
+      ...base(),
+      env: { ...SIGNED, GRANTS_SMTP_HOST: "smtp.example" },
+      token: fakeToken,
+      signer: fakeSigner,
+      log,
+    });
+    expect(result.rebuilt).toEqual(["morning"]);
+    expect(result.repinned).toEqual([]);
+    const sent = seeded.executed.filter((entry) => entry.id === "wf-morning");
+    expect(sent).toHaveLength(2);
+    const [draft, publish] = sent;
+    expect(draft.actions.map((action) => action.type)).not.toContain(
+      "PUBLISH_WORKFLOW",
+    );
+    expect(draft.actions.at(-1)).toMatchObject({
+      type: "SET_VARIABLE",
+      input: { key: PLAN_VARIABLE },
+    });
+    expect(publish.actions.map((action) => action.type)).toEqual([
+      "PUBLISH_WORKFLOW",
+    ]);
+    for (const action of [...draft.actions, ...publish.actions]) {
+      expect(action.context?.signer?.signatures).toHaveLength(1);
+    }
+    const morning = WORKFLOWS.find((plan) => plan.key === "morning")!;
+    const global = seeded.doc("wf-morning")!.state.global as {
+      status: string;
+      published: { steps: { key: string }[]; variables: unknown };
+    };
+    // What runs now has the note step and the plan's fingerprint; the status stays.
+    expect(global.status).toBe("ENABLED");
+    expect(
+      global.published.steps.map((step: { key: string }) => step.key),
+    ).toEqual(morning.steps.map((step: { key: string }) => step.key));
+    expect(global.published.variables).toEqual([
+      expect.objectContaining({ value: planFingerprint(morning as never) }),
+    ]);
+    expect(logText(log)).toContain("rebuilt 1 workflow(s)");
+
+    // Once rebuilt, the next run leaves it alone.
+    const again = await seedWorkflows({
+      ...base(),
+      env: { ...SIGNED, GRANTS_SMTP_HOST: "smtp.example" },
+      token: fakeToken,
+      signer: fakeSigner,
+      log: vi.fn(),
+    });
+    expect(again.rebuilt).toEqual([]);
+  });
+
+  it("puts the draft back when a rebuild is refused, and goes on with the others", async () => {
+    const docs = existingDocs().map((doc) =>
+      doc.id === "wf-morning" || doc.id === "wf-draft"
+        ? workflowDocs(
+            [doc.id.slice(3)],
+            {},
+            versions[PIECES.grants],
+            "plan-older",
+          )[0]
+        : doc,
+    );
+    const seeded = fakeSwitchboard(docs, {
+      reject: (id, action) =>
+        id === "wf-draft" && action.type === "SET_POLICY"
+          ? "Policy refused"
+          : undefined,
+    });
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
-    expect(after.deleted).toEqual([
-      "old-watch",
-      "old-suggest",
-      "old-results",
-      "old-clean-up",
-    ]);
-    expect(result.retired).toHaveLength(4);
-    expect(logText(log)).toContain("now runs: Grants: watch");
+    expect(result.failed).toEqual(["draft"]);
+    expect(result.rebuilt).toEqual(["morning"]);
+    const draftSent = seeded.executed
+      .filter((entry) => entry.id === "wf-draft")
+      .map((entry) => entry.actions.map((action) => action.type).at(-1));
+    // Never published half-built; the draft goes back to what runs.
+    expect(draftSent).toEqual(["SET_VARIABLE", "REVERT_TO_PUBLISHED"]);
+    expect(logText(log)).toContain('could not rebuild "Grants: draft"');
+  });
+
+  it("puts the draft back when the publish of a rebuild is refused", async () => {
+    const docs = existingDocs().map((doc) =>
+      doc.id === "wf-remind"
+        ? workflowDocs(["remind"], {}, versions[PIECES.grants], null)[0]
+        : doc,
+    );
+    const seeded = fakeSwitchboard(docs, {
+      reject: (id, action) =>
+        id === "wf-remind" && action.type === "PUBLISH_WORKFLOW"
+          ? "Workflow is not valid"
+          : undefined,
+    });
+    const log = vi.fn();
+    const result = await seedWorkflows({ ...base(), env: OPEN, log });
+    expect(result.failed).toEqual(["remind"]);
+    expect(
+      seeded.executed
+        .filter((entry) => entry.id === "wf-remind")
+        .map((entry) => entry.actions.map((action) => action.type).at(-1)),
+    ).toEqual(["SET_VARIABLE", "PUBLISH_WORKFLOW", "REVERT_TO_PUBLISHED"]);
+    // What runs is still the old one, with no fingerprint: the next run tries again.
+    expect(seeded.doc("wf-remind")?.state.global.variables).toEqual([]);
+    expect(logText(log)).toContain('could not publish "Grants: remind"');
+  });
+
+  it("moves and rebuilds nothing onto a grants piece that lacks one of the jobs, and says so", async () => {
+    const docs = existingDocs().map((doc) =>
+      doc.id === "wf-draft"
+        ? workflowDocs(["draft"], {}, "0.0.0")[0]
+        : doc.id === "wf-morning"
+          ? workflowDocs(["morning"], {}, versions[PIECES.grants], null)[0]
+          : doc,
+    );
+    const seeded = fakeSwitchboard(docs, {
+      grantsActions: PLANNED_JOBS.filter(
+        (name) => name !== "draft" && name !== "suggest",
+      ),
+    });
+    const log = vi.fn();
+    const result = await seedWorkflows({ ...base(), env: OPEN, log });
+    expect(result.repinned).toEqual([]);
+    expect(result.rebuilt).toEqual([]);
+    expect(result.held?.toSorted()).toEqual(["draft", "morning"]);
+    expect(seeded.executed.map((entry) => entry.id)).toEqual([]);
+    expect(logText(log)).toContain("has no draft");
+    expect(logText(log)).toContain("has no suggest");
+  });
+
+  it("checks a connection again until a check passes, and the Grants one when its key changed after its last check", async () => {
+    const unchecked = existingDocs().map((doc) =>
+      doc.id === "conn-reactor"
+        ? {
+            ...doc,
+            state: {
+              global: { ...doc.state.global, status: "UNCONFIGURED" },
+            },
+          }
+        : doc,
+    );
+    const first = fakeSwitchboard(unchecked);
+    await seedWorkflows({ ...base(), env: OPEN, log: vi.fn() });
+    expect(first.checks).toEqual(["conn-reactor"]);
+
+    for (const [updatedAt, checked] of [
+      ["2026-12-02T09:00:00.000Z", ["conn-grants"]],
+      ["2026-11-30T09:00:00.000Z", []],
+    ] as const) {
+      const pasted = fakeSwitchboard(existingDocs(), {
+        secretRecords: {
+          "secret://real": {
+            label: "OpenRouter API key",
+            version: 2,
+            updatedAt,
+          },
+        },
+      });
+      await seedWorkflows({ ...base(), env: OPEN, log: vi.fn() });
+      expect(pasted.checks, updatedAt).toEqual(checked);
+    }
+  });
+
+  it("refuses to write unsigned anywhere but this machine, and warns there when the Switchboard checks permissions", async () => {
+    const unsigned = (graphqlUrl: string) =>
+      seedWorkflows({
+        ...base(),
+        graphqlUrl,
+        env: SIGNED,
+        token: fakeToken,
+        signed: true,
+        unsigned: true,
+        log: vi.fn(),
+      });
+    const elsewhere = fakeSwitchboard(existingDocs());
+    await expect(unsigned("https://sb.example/graphql")).rejects.toThrow(
+      "isn't this machine",
+    );
+    expect(elsewhere.headers).toEqual([]);
+
+    for (const [authEnforcement, says] of [
+      [true, "checks document permissions"],
+      [null, "didn't say"],
+    ] as const) {
+      fakeSwitchboard(existingDocs(), { authEnforcement });
+      const log = vi.fn();
+      const result = await seedWorkflows({
+        ...base(),
+        graphqlUrl: "http://127.0.0.1:7179/graphql",
+        env: SIGNED,
+        token: fakeToken,
+        signed: true,
+        unsigned: true,
+        log,
+      });
+      expect(result.outcome).toBe("exists");
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(says));
+    }
+
+    const local = fakeSwitchboard(existingDocs());
+    const log = vi.fn();
+    const result = await seedWorkflows({
+      ...base(),
+      graphqlUrl: "http://[::1]:7179/graphql",
+      env: SIGNED,
+      token: fakeToken,
+      signed: true,
+      unsigned: true,
+      log,
+    });
+    expect(result.outcome).toBe("exists");
+    expect(local.executed).toEqual([]);
+    expect(log).not.toHaveBeenCalledWith(
+      expect.stringContaining("Writing unsigned"),
+    );
   });
 
   it("moves workflows made by an older version onto the grants piece the server holds", async () => {

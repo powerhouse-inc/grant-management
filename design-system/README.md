@@ -10,7 +10,7 @@ Open `index.html` directly from disk in a browser. The preview includes the loca
 
 The far-left rail simulates Connect, showing Grant Management alongside other Connect apps, Connect home, the Renown profile and appearance settings. The live drive app renders only the Grant Management sidebar and workspace inside Connect.
 
-- **Sidebar** holds the five screens: **Now**, **Calls**, **Applications**, **Company** and **Settings** at the bottom. Collapse it with the panel button or `Ctrl/Cmd + \`. On screens 760 px and narrower, open it from the menu button.
+- **Sidebar** holds the five screens: **Now**, **Calls**, **Applications**, **Company** and **Settings** at the bottom. Collapse it to the labelled icon rail with the panel button or `Ctrl/Cmd + \`. The live app sizes it by its own frame, not the window, since Connect's rail takes 58 px from a 640 px window up: the whole sidebar from 900 px, the rail (84 px, each screen's name under its icon, counts on the icon) from 640 to 899 px, and below 640 px a drawer opened from the menu button. A press of the panel button wins while the frame stays in the same range ([`lib/sidebar.ts`](../editors/grant-management/lib/sidebar.ts)). The offline preview still switches to its drawer at a 760 px window.
 - **Top bar** shows the current screen, the active company, **Add call** (link or PDF/DOCX file) and **Full view**. Full view hides the design browser chrome. Press the same button or `Escape` to leave Full view.
 - **Person switcher (preview only)** switches between Tomasz Kowalski (`May decide`), Nadia Okafor (`May decide`) and Marta Silva (`Prepares only`) so you can inspect decider guardrails without leaving the browser.
 
@@ -98,7 +98,7 @@ The [Grant Management icon](app-icon.svg) is a 512 &times; 512 tile with 68-unit
 - **Privacy defaults.** New evidence files default to `Confidential`. Selecting `Not confidential` opens an explicit confirmation step before accepting the change.
 - **No undo.** Never render undo buttons or call `write.undo`. Record reasons for decisions, turned-down suggestions, missed grants and dismissed findings. If an operation is undone outside Grant Management in revision history, flag it on Now.
 - **Keyboard, dialogs and motion.** Use native `<dialog>` elements with visible 3 px focus rings (`--gm-ring`) and return focus to the opener on close. Respect `prefers-reduced-motion: reduce`.
-- **Responsive breakpoints.** At 760 px and below, the sidebar moves into a drawer. Inside the workspace container, two- and three-column grids and tables stack at 700 px and below.
+- **Responsive breakpoints.** The live app's frame decides the sidebar: a drawer below 640 px, the labelled icon rail below 900 px, the whole sidebar from 900 px (the offline preview uses a 760 px window for its drawer). Inside the workspace container, two- and three-column grids and tables stack at 700 px and below.
 
 ## Files and regeneration
 

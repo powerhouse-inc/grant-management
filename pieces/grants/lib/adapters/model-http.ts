@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { GrantsConnection } from "../auth.js";
 import {
   type ModelChoice,
+  ModelFailed,
   type ModelPort,
   ModelRefused,
   refusalOf,
@@ -36,9 +37,54 @@ const Answer = z.object({
  */
 const guessTokens = (text: string) => Math.ceil(text.length / 3);
 
+/** How long one request may take. A long call's part is read in about a minute. */
+export const MODEL_TIMEOUT_MS = 180_000;
+/** How often a request is sent at most, when the failure may pass. */
+const TRIES = 3;
+/** How long to wait before the second and the third try. */
+const WAITS_MS = [2_000, 10_000];
+/** The longest wait, whatever the service asks: a job mustn't sit for an hour. */
+const LONGEST_WAIT_MS = 30_000;
+
+/** Statuses that may pass on their own: no time, a conflict, a rate limit, a server error. */
+const passes = (status: number) =>
+  status === 408 ||
+  status === 409 ||
+  status === 425 ||
+  status === 429 ||
+  status >= 500;
+
+/** OpenRouter and others answer 400, not 404, for a model name they don't know. */
+const UNKNOWN_MODEL = /model/i;
+const NOT_KNOWN =
+  /not (a )?valid|not found|does not exist|no endpoints|unknown/i;
+
+async function namesUnknownModel(response: { text(): Promise<string> }) {
+  try {
+    const body = await response.text();
+    return UNKNOWN_MODEL.test(body) && NOT_KNOWN.test(body);
+  } catch {
+    return false;
+  }
+}
+
+/** The wait a Retry-After header asks for, in milliseconds, or null. */
+function retryAfter(header: string | null): number | null {
+  if (header === null) return null;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const at = Date.parse(header);
+  return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
+}
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export function modelPort(
   connection: GrantsConnection,
   fetch: Fetch,
+  /** Waits between tries; tests pass one that doesn't. */
+  wait: (ms: number) => Promise<void> = sleep,
 ): ModelPort {
   const name = (which: ModelChoice) =>
     (which === "REVIEWER"
@@ -63,40 +109,74 @@ export function modelPort(
   return {
     name,
     async complete({ which, system, user }) {
-      const response = await fetch(connection.modelEndpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${connection.modelKey}`,
-        },
-        body: JSON.stringify({
-          model: name(which),
-          messages: [
-            { role: "system", content: system },
-            { role: "user", content: user },
-          ],
-          ...(connection.maxOutputTokens == null
-            ? {}
-            : { max_tokens: connection.maxOutputTokens }),
-        }),
+      const body = JSON.stringify({
+        model: name(which),
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        ...(connection.maxOutputTokens == null
+          ? {}
+          : { max_tokens: connection.maxOutputTokens }),
       });
-      if (response.status < 200 || response.status >= 300) {
-        // The body may repeat what was sent, so it stays out of the error.
-        const refusal = refusalOf(response.status);
-        if (refusal !== null) throw new ModelRefused(refusal, response.status);
-        throw new Error(`The model endpoint answered ${response.status}.`);
+      for (let tried = 1; ; tried++) {
+        const last = tried >= TRIES;
+        const pause = (asked: number | null = null) =>
+          wait(Math.min(asked ?? WAITS_MS[tried - 1], LONGEST_WAIT_MS));
+        let response: Awaited<ReturnType<Fetch>>;
+        try {
+          response = await fetch(connection.modelEndpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${connection.modelKey}`,
+            },
+            body,
+            signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+          });
+        } catch {
+          // No answer in time, or the connection broke.
+          if (last) throw new ModelFailed(null, true);
+          await pause();
+          continue;
+        }
+        if (response.status < 200 || response.status >= 300) {
+          // The body may repeat what was sent, so it stays out of the error.
+          const refusal =
+            refusalOf(response.status) ??
+            (response.status === 400 && (await namesUnknownModel(response))
+              ? "MODEL_NOT_FOUND"
+              : null);
+          if (refusal !== null) {
+            throw new ModelRefused(refusal, response.status);
+          }
+          if (!passes(response.status)) {
+            throw new ModelFailed(response.status, false);
+          }
+          if (last) throw new ModelFailed(response.status, true);
+          await pause(retryAfter(response.headers.get("retry-after")));
+          continue;
+        }
+        let answer: z.infer<typeof Answer>;
+        try {
+          answer = Answer.parse(JSON.parse(await response.text()));
+        } catch {
+          // A broken or cut answer from the service, not from the model.
+          if (last) throw new ModelFailed(response.status, true);
+          await pause();
+          continue;
+        }
+        const text = answer.choices[0].message.content;
+        const price = prices(which);
+        const tokensIn =
+          answer.usage?.prompt_tokens ?? guessTokens(system + user);
+        const tokensOut = answer.usage?.completion_tokens ?? guessTokens(text);
+        return {
+          text,
+          model: answer.model?.trim() || name(which),
+          costEur: (tokensIn * price.in + tokensOut * price.out) / 1_000_000,
+        };
       }
-      const answer = Answer.parse(JSON.parse(await response.text()));
-      const text = answer.choices[0].message.content;
-      const price = prices(which);
-      const tokensIn =
-        answer.usage?.prompt_tokens ?? guessTokens(system + user);
-      const tokensOut = answer.usage?.completion_tokens ?? guessTokens(text);
-      return {
-        text,
-        model: answer.model?.trim() || name(which),
-        costEur: (tokensIn * price.in + tokensOut * price.out) / 1_000_000,
-      };
     },
   };
 }

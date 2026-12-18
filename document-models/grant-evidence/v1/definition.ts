@@ -88,6 +88,10 @@ export const grantEvidenceModel = defineDocumentModel({
           readAskedAt: ph.DateTime({
             description: "Shows 'reading'. Emptied when done.",
           }),
+          detailsReadFrom: ph.String({
+            description:
+              "The ref of the file a job last read the details and facts from. A job reads each file once, so an event it gets again asks no model.",
+          }),
           pages: ph.Int({ description: "How many pages have text." }),
           problem: ph.String({
             description:
@@ -111,6 +115,7 @@ export const grantEvidenceModel = defineDocumentModel({
         validUntil: null,
         signedBy: null,
         readAskedAt: null,
+        detailsReadFrom: null,
         pages: null,
         problem: null,
         setByPerson: [],

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TYPES } from "../documents.js";
 import { cleanUp, fileUseOf } from "../jobs/clean-up.js";
 import type { ApplicationState } from "../documents.js";
@@ -10,6 +10,7 @@ import {
   EVIDENCE,
   NOW,
   REF_A,
+  SETTINGS,
   asAlice,
   world,
   type World,
@@ -73,9 +74,17 @@ describe("Clean up deletes a personal file that is due", () => {
     expect(w.removed).toEqual(["cv"]);
     expect(w.erased).toEqual(["cv"]);
     expect(w.entries.has("cv")).toBe(false);
-    // No model takes part, and nothing else is written.
+    // No model takes part. The reminder written before the delete is taken back once the server confirms.
     expect(w.sent).toEqual([]);
-    expect(w.written).toEqual([]);
+    expect(w.written.map((each) => each.documentId)).toEqual([
+      "settings",
+      "settings",
+    ]);
+    expect(w.wrote("settings")).toEqual([
+      "RECORD_ERASURE_NEEDED",
+      "FINISH_ERASURE_ASK",
+    ]);
+    expect(w.settings("settings").pendingErasures).toEqual([]);
   });
 
   it("deletes on the day it is due, and not the day before", async () => {
@@ -138,6 +147,7 @@ describe("Clean up deletes a personal file that is due", () => {
         name: "Personal file",
         deletedAt: NOW,
         why: "No erasure connection is configured.",
+        asking: false,
       })),
     );
   });
@@ -152,6 +162,175 @@ describe("Clean up deletes a personal file that is due", () => {
     expect(w.settings("settings").pendingErasures?.[0]?.why).toBe(
       "The server did not confirm the erasure request.",
     );
+  });
+});
+
+/** A reminder that a job wrote before it deleted, and never finished. */
+function askLeft(w: World, documentId: string): World {
+  return w.act(
+    "settings",
+    SETTINGS.recordErasureNeeded({
+      documentId,
+      name: "Personal file 1",
+      deletedAt: "2027-02-28T06:00:00.000Z",
+      why: "The server did not confirm the erasure request.",
+      asking: true,
+    }),
+  );
+}
+
+describe("Clean up never loses track of a file it didn't erase", () => {
+  it("writes the reminder before it deletes, so a step cut off before the erasure leaves one", async () => {
+    const w = personal(world(), "cv");
+    // The server never answers, and the runtime cuts the step off.
+    const ports = {
+      ...w.ports,
+      erasure: { request: () => new Promise<void>(() => {}) },
+    };
+    void cleanUp(ports);
+    await vi.waitFor(() => expect(w.removed).toEqual(["cv"]));
+    expect(w.settings("settings").pendingErasures).toEqual([
+      {
+        documentId: "cv",
+        name: "Personal file",
+        deletedAt: NOW,
+        why: "The server did not confirm the erasure request.",
+        asking: true,
+      },
+    ]);
+  });
+
+  it("keeps a file whose reminder can't be written, and goes on with the next", async () => {
+    const w = personal(personal(world(), "cv-1"), "cv-2");
+    let broken = false;
+    const ports = {
+      ...w.ports,
+      writer: {
+        ...w.ports.writer,
+        execute: (
+          id: string,
+          actions: Parameters<typeof w.ports.writer.execute>[1],
+        ) => {
+          if (!broken && actions[0]?.type === "RECORD_ERASURE_NEEDED") {
+            broken = true;
+            return Promise.reject(new Error("The server is gone."));
+          }
+          return w.ports.writer.execute(id, actions);
+        },
+      },
+    };
+    const result = await cleanUp(ports);
+    expect(result).toMatchObject({
+      deleted: ["cv-2"],
+      erasureAsked: ["cv-2"],
+      failed: ["cv-1"],
+    });
+    expect(w.entries.has("cv-1")).toBe(true);
+    expect(w.removed).toEqual(["cv-2"]);
+    expect(w.settings("settings").pendingErasures).toEqual([]);
+  });
+
+  it("keeps a file it couldn't delete, takes its reminder back, and goes on with the next", async () => {
+    const w = personal(personal(world(), "cv-1"), "cv-2");
+    const ports = {
+      ...w.ports,
+      writer: {
+        ...w.ports.writer,
+        remove: (id: string) =>
+          id === "cv-1"
+            ? Promise.reject(new Error("The server is gone."))
+            : w.ports.writer.remove(id),
+      },
+    };
+    const result = await cleanUp(ports);
+    expect(result).toMatchObject({
+      deleted: ["cv-2"],
+      erasureAsked: ["cv-2"],
+      failed: ["cv-1"],
+    });
+    expect(w.entries.has("cv-1")).toBe(true);
+    expect(w.erased).toEqual(["cv-2"]);
+    expect(w.settings("settings").pendingErasures).toEqual([]);
+  });
+
+  it("keeps the reminder when a delete went through but its answer was lost", async () => {
+    const w = personal(world(), "cv");
+    const ports = {
+      ...w.ports,
+      writer: {
+        ...w.ports.writer,
+        remove: async (id: string) => {
+          await w.ports.writer.remove(id);
+          throw new Error("The connection was lost.");
+        },
+      },
+    };
+    const result = await cleanUp(ports);
+    expect(result).toMatchObject({ deleted: [], failed: ["cv"] });
+    expect(w.entries.has("cv")).toBe(false);
+    expect(w.settings("settings").pendingErasures).toMatchObject([
+      { documentId: "cv", asking: true },
+    ]);
+  });
+
+  it("goes on with the next file when the erasure's reason can't be written", async () => {
+    const w = personal(personal(world(), "cv-1"), "cv-2");
+    w.erasureFails = new Error("The server answered 500.");
+    let writes = 0;
+    const ports = {
+      ...w.ports,
+      writer: {
+        ...w.ports.writer,
+        execute: (
+          id: string,
+          actions: Parameters<typeof w.ports.writer.execute>[1],
+        ) =>
+          // The second write is cv-1's reason.
+          ++writes === 2
+            ? Promise.reject(new Error("The server is gone."))
+            : w.ports.writer.execute(id, actions),
+      },
+    };
+    const result = await cleanUp(ports);
+    expect(result.deleted).toEqual(["cv-1", "cv-2"]);
+    expect(result.eraseByHand.map((each) => each.id)).toEqual(["cv-1", "cv-2"]);
+    // cv-1 keeps the reminder written before its delete.
+    expect(w.settings("settings").pendingErasures).toMatchObject([
+      { documentId: "cv-1", asking: true },
+      { documentId: "cv-2", asking: false },
+    ]);
+  });
+
+  it("finishes what a step cut off before the delete left: deletes what is due, and drops the reminder of what stays", async () => {
+    const w = askLeft(
+      askLeft(personal(personal(world(), "cv"), "new", RECENTLY), "cv"),
+      "new",
+    );
+    const result = await cleanUp(w.ports);
+    expect(result).toMatchObject({
+      deleted: ["cv"],
+      erasureAsked: ["cv"],
+      kept: 1,
+    });
+    expect(w.entries.has("new")).toBe(true);
+    expect(w.settings("settings").pendingErasures).toEqual([]);
+  });
+
+  it("leaves an admin the reminder of a deleted file whose erasure was never confirmed", async () => {
+    const w = askLeft(world(), "gone");
+    await cleanUp(w.ports);
+    expect(w.settings("settings").pendingErasures).toMatchObject([
+      { documentId: "gone", asking: true },
+    ]);
+    expect(w.erased).toEqual([]);
+  });
+
+  it("can run twice in a row without asking twice", async () => {
+    const w = personal(world(), "cv");
+    await cleanUp(w.ports);
+    expect(await cleanUp(w.ports)).toEqual({ ...kept, kept: 0 });
+    expect(w.erased).toEqual(["cv"]);
+    expect(w.settings("settings").pendingErasures).toEqual([]);
   });
 });
 
@@ -187,8 +366,7 @@ describe("Clean up never deletes when anything says keep", () => {
       if (stage === "CONSIDERING") {
         // The decision is taken back, so the application is considered again.
         const state = w.entries.get("application")?.document.state.global as
-          | ApplicationState
-          | undefined;
+          ApplicationState | undefined;
         if (state) state.stage = "CONSIDERING";
       }
       if (stage === "SUBMITTED" || stage === "ANSWERING") submit(w);

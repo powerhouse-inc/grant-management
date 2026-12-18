@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { askModel, keyOf, type Ask } from "../ask-model.js";
 import { TYPES } from "../documents.js";
-import { ModelRefused, refusalOf } from "../ports.js";
+import { ModelFailed, ModelRefused, refusalOf } from "../ports.js";
 import {
   APPLICATION,
   CALL,
@@ -703,6 +703,24 @@ describe("askModel, step 5: only the expected shape", () => {
   });
 
   it.each([
+    [new ModelFailed(503, true), "MODEL_FAILED"],
+    [new ModelFailed(null, true), "MODEL_FAILED"],
+    // Refused as sent, such as too long: this ask has no answer, the next may.
+    [new ModelFailed(400, false), "BAD_ANSWER"],
+  ] as const)(
+    "stops when the service gave no usable answer (%s) with %s, and leaves the settings alone",
+    async (failure, stopped) => {
+      const w = base().reply(failure);
+      expect(await askModel(w.ports, ask())).toMatchObject({
+        ok: false,
+        stopped,
+      });
+      expect(w.written).toEqual([]);
+      expect(w.settings("settings").modelProblem ?? null).toBeNull();
+    },
+  );
+
+  it.each([
     [401, "KEY_REFUSED"],
     [403, "KEY_REFUSED"],
     [402, "NO_CREDIT"],
@@ -741,7 +759,7 @@ describe("askModel, step 5: only the expected shape", () => {
     ).toHaveLength(1);
   });
 
-  it("leaves other failures to the workflow, which tries again", () => {
+  it("leaves other statuses to the adapter, which tries again", () => {
     expect(refusalOf(429)).toBeNull();
     expect(refusalOf(500)).toBeNull();
     expect(refusalOf(503)).toBeNull();

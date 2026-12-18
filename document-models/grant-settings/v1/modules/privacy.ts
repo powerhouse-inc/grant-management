@@ -26,22 +26,56 @@ export const grantSettingsPrivacy = grantSettingsModel.module("privacy", {
   operations: ({ global }) => ({
     recordErasureNeeded: global({
       description:
-        "Record a deleted personal document that needs an admin to request erasure.",
+        "Record a deleted personal document that needs an admin to request erasure. With asking, Clean up records it before it deletes the document, while it still asks the server itself. A second record for the same document changes nothing, except that it gives the reason to a record that was still asking.",
       input: ph.input({
         fields: {
           documentId: ph.PHID({ required: true }),
           name: ph.String({ required: true }),
           deletedAt: ph.DateTime({ required: true }),
           why: ph.String({ required: true }),
+          asking: ph.Boolean(),
         },
       }),
       errors: [],
       reduce(state, input) {
         const pending = state.pendingErasures ?? [];
-        if (pending.some((item) => item.documentId === input.documentId))
+        const held = pending.find(
+          (item) => item.documentId === input.documentId,
+        );
+        if (held !== undefined) {
+          // The job asked and now knows the server didn't erase it: an admin must.
+          if (held.asking === true && input.asking !== true) {
+            held.why = input.why;
+            held.asking = false;
+          }
           return;
+        }
         const name = isNeutralName(input.name) ? input.name : "Personal file";
-        state.pendingErasures = [...pending, { ...input, name }];
+        state.pendingErasures = [
+          ...pending,
+          {
+            documentId: input.documentId,
+            name,
+            deletedAt: input.deletedAt,
+            why: input.why,
+            // Left out unless asking, so a record from before this field stays the same.
+            asking: input.asking === true ? true : undefined,
+          },
+        ];
+      },
+    }),
+    finishErasureAsk: global({
+      description:
+        "Clean up ends its own ask without leaving work for an admin: the server confirmed the erasure, or the document was not deleted. Removes only a record that is still asking, never a reminder an admin must act on.",
+      input: ph.input({ fields: { documentId: ph.PHID({ required: true }) } }),
+      errors: [],
+      reduce(state, input) {
+        const pending = state.pendingErasures ?? [];
+        const kept = pending.filter(
+          (item) =>
+            item.documentId !== input.documentId || item.asking !== true,
+        );
+        if (kept.length !== pending.length) state.pendingErasures = kept;
       },
     }),
     confirmErasure: global({

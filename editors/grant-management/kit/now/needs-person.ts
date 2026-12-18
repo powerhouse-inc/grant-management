@@ -440,11 +440,15 @@ export function needsPerson(input: NowInput): NowItem[] {
         at: application.reviewStopped.at,
       });
     }
-    const waits: [string, string | null | undefined][] = [
-      ["REFRESH", application.refreshAskedAt],
-      ["DRAFT", application.draftAskedAt],
-      ["REVIEW", application.reviewAskedAt],
-    ];
+    // No job answers a closed application, and no person can ask again to
+    // end its request, so a request left open there would be mailed daily.
+    const waits: [string, string | null | undefined][] = open
+      ? [
+          ["REFRESH", application.refreshAskedAt],
+          ["DRAFT", application.draftAskedAt],
+          ["REVIEW", application.reviewAskedAt],
+        ]
+      : [];
     for (const [what, at] of waits) {
       addLate(what, at, application.id, about);
     }

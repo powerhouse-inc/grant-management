@@ -818,12 +818,14 @@ describe("what the last reading left out", () => {
         name: "Navodila za prijavitelje",
         pagesRead: 30,
         readBy: null,
+        noText: false,
       },
       {
         fileId: "file-contract",
         name: "Vzorec pogodbe",
         pagesRead: 0,
         readBy: null,
+        noText: false,
       },
     ]);
     const older = aCall();
@@ -842,6 +844,7 @@ describe("what the last reading left out", () => {
       name: "Navodila",
       pagesRead,
       readBy,
+      noText: false,
     });
     const nameOf = (address: string) => (address === "0xa1" ? "Ana" : address);
     const dayOf = () => "2 Mar 2027";

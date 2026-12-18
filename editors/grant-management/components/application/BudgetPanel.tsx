@@ -5,6 +5,7 @@ import { GrantApplication } from "document-models/grant-application";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import type { CodeFinding } from "../../kit/rules/index.js";
 import {
+  budgetRateWords,
   followStored,
   lineInput,
   liveBudget,
@@ -209,10 +210,8 @@ export function BudgetPanel({ ctx }: { ctx: ScreenContext }) {
           <dt>{t.budgetMaxRequest}</dt>
           <dd className="gm-money">
             {live.sums.maxRequest === null
-              ? t.budgetNoRate
-              : `${money(live.sums.maxRequest)} ${fill(t.budgetRate, {
-                  rate: ctx.call?.fundingRate ?? 0,
-                })}`}
+              ? budgetRateWords(ctx.call, ctx.company)
+              : `${money(live.sums.maxRequest)} ${budgetRateWords(ctx.call, ctx.company)}`}
           </dd>
         </div>
         <div>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ALICE, signed } from "../../../../tests/support/signed.js";
 import { DuplicateId, FileNotFound, NoFile } from "../errors.js";
 import {
   COPY_A,
@@ -9,6 +10,7 @@ import {
   actions,
   guide,
   last,
+  nothingRead,
   readCall,
   run,
   utils,
@@ -303,6 +305,142 @@ describe("Grant Call v1 files", () => {
     );
     expect(document.state.global.fetchAskedAt).toBeNull();
     expect(document.state.global.files[1].copy).toBeNull();
+  });
+
+  it("asks for no reading when a fetched copy brings no new text", () => {
+    const read = readCall();
+    const same = run(
+      read,
+      actions.setFileCopy({
+        id: guide.id,
+        copy: COPY_B,
+        pages: 12,
+        copiedAt: TUESDAY,
+        newText: false,
+      }),
+    );
+    expect(same.state.global.readAskedAt).toBeNull();
+    expect(same.state.global.files[0]).toMatchObject({
+      copy: COPY_B,
+      copiedAt: TUESDAY,
+    });
+
+    const empty = run(
+      read,
+      actions.addCallFile(annex),
+      actions.setFileCopy({
+        id: annex.id,
+        copy: COPY_B,
+        pages: 0,
+        problem: "A scan without text.",
+        copiedAt: TUESDAY,
+        newText: false,
+      }),
+    );
+    expect(empty.state.global.readAskedAt).toBeNull();
+  });
+
+  it("asks again when new text arrives while a reading is asked for or under way", () => {
+    const asked = run(
+      actions.addCallFile(guide),
+      actions.setFileCopy({
+        id: guide.id,
+        copy: COPY_A,
+        pages: 12,
+        copiedAt: MONDAY,
+        newText: true,
+      }),
+      actions.requestReading({ at: MONDAY }),
+      actions.startReading({ askedAt: MONDAY, run: "run-1" }),
+    );
+    const changed = run(
+      asked,
+      actions.setFileCopy({
+        id: guide.id,
+        copy: COPY_B,
+        pages: 14,
+        copiedAt: TUESDAY,
+        newText: true,
+      }),
+    );
+    expect(changed.state.global.readAskedAt).toBe(TUESDAY);
+    // The run that read the old copy answers its own request; the new one stays open.
+    const answered = run(
+      changed,
+      actions.recordReading({ ...nothingRead, askedAt: MONDAY }),
+    );
+    expect(answered.state.global.readAskedAt).toBe(TUESDAY);
+
+    // An older report, without newText, does what it always did.
+    const older = run(
+      asked,
+      actions.setFileCopy({
+        id: guide.id,
+        copy: COPY_B,
+        pages: 14,
+        copiedAt: TUESDAY,
+      }),
+    );
+    expect(older.state.global.readAskedAt).toBe(MONDAY);
+  });
+
+  it("asks for a reading when an uploaded copy's pages first arrive on a call already read", () => {
+    const uploaded = run(
+      readCall(),
+      actions.addCallFile({ ...upload, copy: COPY_B }),
+    );
+    const report = {
+      id: upload.id,
+      copy: COPY_B,
+      pages: 4,
+      copiedAt: TUESDAY,
+    };
+    expect(
+      run(uploaded, actions.setFileCopy({ ...report, newText: true })).state
+        .global.readAskedAt,
+    ).toBe(TUESDAY);
+    expect(
+      run(uploaded, actions.setFileCopy(report)).state.global.readAskedAt,
+    ).toBeNull();
+  });
+
+  it("asks for one reading when the same report arrives twice", () => {
+    const report = actions.setFileCopy({
+      id: guide.id,
+      copy: COPY_B,
+      pages: 14,
+      copiedAt: TUESDAY,
+      newText: true,
+    });
+    const once = run(readCall(), report);
+    expect(once.state.global.readAskedAt).toBe(TUESDAY);
+    const readAgain = run(
+      once,
+      actions.recordReading({ ...nothingRead, askedAt: TUESDAY }),
+    );
+    expect(readAgain.state.global.readAskedAt).toBeNull();
+    expect(run(readAgain, report).state.global.readAskedAt).toBeNull();
+  });
+
+  it("keeps a person's mark when the copy brings no new text, and forgets it for new text", () => {
+    const marked = run(
+      readCall(),
+      signed(actions.markFileRead({ fileId: guide.id, at: TUESDAY }), ALICE),
+    );
+    const report = {
+      id: guide.id,
+      copy: COPY_B,
+      pages: 12,
+      copiedAt: WEDNESDAY,
+    };
+    expect(
+      run(marked, actions.setFileCopy({ ...report, newText: false })).state
+        .global.filesReadByHand,
+    ).toHaveLength(1);
+    expect(
+      run(marked, actions.setFileCopy({ ...report, newText: true })).state
+        .global.filesReadByHand,
+    ).toStrictEqual([]);
   });
 
   it("refuses a request to fetch when no file has a link", () => {

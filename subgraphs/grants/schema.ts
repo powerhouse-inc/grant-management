@@ -90,6 +90,40 @@ export const GrantsJobsNeed = ph.object("GrantsJobsNeed", {
   },
 });
 
+export const GrantsJobsRuntime = ph.enum("GrantsJobsRuntime", {
+  description:
+    "RUNNING: this Switchboard runs workflows. OFF: it runs none, because workflows are switched off here or another process holds them. UNKNOWN: it can't say.",
+  values: ["RUNNING", "OFF", "UNKNOWN"],
+});
+
+export const GrantsJobsProblemKind = ph.enum("GrantsJobsProblemKind", {
+  description:
+    "TRIGGER_FAILED: a schedule stopped firing. ACCESS_DENIED: the publisher can't reach the documents. CONNECTION_MISSING: a connection the workflow names was deleted. RUNS_FAILING: its latest runs all failed. DUPLICATE: two switched-on workflows run the same job on the same start. PLAN_OUTDATED: built from an older plan of the package.",
+  values: [
+    "TRIGGER_FAILED",
+    "ACCESS_DENIED",
+    "CONNECTION_MISSING",
+    "RUNS_FAILING",
+    "DUPLICATE",
+    "PLAN_OUTDATED",
+  ],
+});
+
+export const GrantsJobsProblem = ph.object("GrantsJobsProblem", {
+  description: "Something that stops or troubles grant workflows.",
+  fields: {
+    kind: ph.ref(GrantsJobsProblemKind, { required: true }),
+    workflows: ph.list(ph.String({ required: true }), {
+      required: true,
+      description: "The workflows it is about, by name.",
+    }),
+    detail: ph.String({
+      description:
+        "What the server said, the missing connection's id, or the jobs two workflows share.",
+    }),
+  },
+});
+
 export const GrantsJobs = ph.object("GrantsJobs", {
   description: "How the grant workflows stand on this server.",
   fields: {
@@ -114,6 +148,11 @@ export const GrantsJobs = ph.object("GrantsJobs", {
       required: true,
       description:
         "Connections the grant workflows use that still need something filled in.",
+    }),
+    runtime: ph.ref(GrantsJobsRuntime, { required: true }),
+    problems: ph.list(ph.ref(GrantsJobsProblem, { required: true }), {
+      required: true,
+      description: "What stops or troubles the grant workflows, worst first.",
     }),
   },
 });

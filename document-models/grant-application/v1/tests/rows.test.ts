@@ -480,8 +480,24 @@ describe("Grant Application v1 rows: drafting", () => {
   it("asks for a draft once AI is allowed and the brief confirmed", () => {
     const asked = run(drafting(), bob(actions.requestDraft({ at: at(6) })));
     expect(asked.state.global.draftAskedAt).toBe(at(6));
-    const done = run(asked, job(actions.finishDraft()));
+    const done = run(asked, job(actions.finishDraft({})));
     expect(done.state.global.draftAskedAt).toBeNull();
+  });
+
+  it("ends only the request it answers, so a click during a run stays open", () => {
+    const asked = run(drafting(), bob(actions.requestDraft({ at: at(6) })));
+    const end = (askedAt?: string) =>
+      job(actions.finishDraft(askedAt === undefined ? {} : { askedAt }));
+    // The person asked again while the first run was drafting.
+    const again = run(asked, bob(actions.requestDraft({ at: at(7) })));
+    expect(run(again, end(at(6))).state.global.draftAskedAt).toBe(at(7));
+    // The same instant, written another way, is the same request.
+    expect(
+      run(asked, end("2026-03-06T12:00:00Z")).state.global.draftAskedAt,
+    ).toBeNull();
+    // Left out, as an operation stored before it existed: any request ends.
+    expect(run(again, end()).state.global.draftAskedAt).toBeNull();
+    expect(run(drafting(), end(at(6))).state.global.draftAskedAt).toBeNull();
   });
 
   it("refuses to ask without the AI rule, a confirmed brief or the right stage", () => {
@@ -594,12 +610,18 @@ describe("Grant Application v1 rows: drafting", () => {
       question: "How many people work on it?",
       answer: "Four.",
     });
+    // A new question keeps the person's earlier answer until they answer again.
     const askedAgain = run(drafted, ask("row-r1", "Since when?"));
     expect(rowOf(askedAgain, "row-r1")).toMatchObject({
       state: "ASKED",
       question: "Since when?",
-      answer: null,
+      answer: "Four.",
     });
+    const answeredAgain = run(
+      askedAgain,
+      bob(actions.answerQuestion({ rowId: "row-r1", answer: "Since 2024." })),
+    );
+    expect(rowOf(answeredAgain, "row-r1").answer).toBe("Since 2024.");
   });
 
   it("leaves a row open when the draft holds nothing, and treats a blank question as none", () => {

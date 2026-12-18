@@ -5,7 +5,13 @@
  * files of calls with an open application fetched again.
  *
  * A source that fails, or is suspiciously empty, is recorded as failed. It
- * never throws, so one failing source can't stop the others.
+ * never throws, so one failing source can't stop the others, and one call
+ * that can't be written doesn't stop the rest of its source.
+ *
+ * A new call gets its source's id first, in a write of its own, so a call
+ * half made is found again on the next run instead of made twice. A call
+ * is closed only when a good check no longer lists it and no longer shows
+ * it at all (ADR 0033).
  */
 import { GrantCall } from "../../../../document-models/grant-call/index.js";
 import { GrantSource } from "../../../../document-models/grant-source/index.js";
@@ -23,7 +29,12 @@ import {
 import type { Doc, Ports } from "../ports.js";
 import { refreshWhere, type Refreshed } from "../refresh.js";
 import { readEuPortal } from "../sources/eu-portal.js";
-import type { FoundCall, Problem, Reading } from "../sources/found.js";
+import {
+  webLink,
+  type FoundCall,
+  type Problem,
+  type Reading,
+} from "../sources/found.js";
 import { readWebPage } from "../sources/web-page.js";
 import { midnightUtc } from "../time.js";
 import { write } from "../write.js";
@@ -105,18 +116,18 @@ const wantedDates = (found: FoundCall): WantedDate[] =>
   }));
 
 /**
- * Brings one call in step with what the source lists.
- * @param newFrom the source's id when the call was just created, or null
+ * Brings one call in step with what the source lists. A call that never
+ * was, such as one just made or one half made on an earlier run, records
+ * no changes.
  * @returns whether anything changed
  */
 async function update(
   ports: Ports,
   call: Doc<CallState>,
   found: FoundCall,
-  newFrom: string | null,
 ): Promise<boolean> {
   const { state } = call;
-  const isNew = newFrom !== null;
+  const isNew = state.title == null;
   const now = ports.clock.now();
   const details: Partial<Pick<CallState, (typeof WATCHED)[number]>> = {};
   const changes: {
@@ -124,8 +135,10 @@ async function update(
     before: string | null;
     after: string | null;
   }[] = [];
+  // A link the model can't take is left out, never the call.
+  const given = { ...found, url: webLink(found.url) };
   for (const field of WATCHED) {
-    const value = found[field];
+    const value = given[field];
     // A field a person set stays, and a source that gives nothing empties nothing.
     if (value == null || value === state[field]) continue;
     if (state.setByPerson.includes(field)) continue;
@@ -143,15 +156,8 @@ async function update(
   if (!isNew) changes.push(...dates.changes);
 
   const actions = [
-    ...(isNew || Object.keys(details).length > 0
-      ? [
-          GrantCall.actions.setCallDetails({
-            ...details,
-            ...(isNew
-              ? { externalId: found.externalId, sourceId: newFrom }
-              : {}),
-          }),
-        ]
+    ...(Object.keys(details).length > 0
+      ? [GrantCall.actions.setCallDetails(details)]
       : []),
     ...dates.set.map((date) => GrantCall.actions.setCallDate(date)),
     ...changes.map((change) =>
@@ -166,15 +172,66 @@ async function update(
   return actions.length > 0;
 }
 
+/** Whether a call is a blank one: made, and never written to. */
+const isBlank = ({ state }: Doc<CallState>) =>
+  state.externalId == null &&
+  state.sourceId == null &&
+  state.title == null &&
+  state.url == null &&
+  state.files.length === 0 &&
+  state.dates.length === 0;
+
+/**
+ * A new call for what the source lists, its source's id written first and
+ * on its own. A blank call of the same name, left by a run whose first
+ * write failed, is taken up instead of making another.
+ */
+async function createCall(
+  ports: Ports,
+  driveId: string,
+  sourceId: string,
+  found: FoundCall,
+  blanks: Doc<CallState>[],
+): Promise<Doc<CallState>> {
+  const left = blanks.findIndex((blank) => blank.name === found.title);
+  let call: Doc<CallState> | null;
+  if (left === -1) {
+    const id = await write(ports, {
+      do: "CREATE",
+      type: TYPES.call,
+      driveId,
+      name: found.title,
+    });
+    call = await read(ports, TYPES.call, id);
+    if (call === null) throw new Error(`Call ${id} was not created.`);
+  } else {
+    [call] = blanks.splice(left, 1);
+  }
+  await write(ports, {
+    do: "RUN",
+    on: call,
+    actions: [
+      GrantCall.actions.setCallDetails({
+        externalId: found.externalId,
+        sourceId,
+      }),
+    ],
+  });
+  return {
+    ...call,
+    state: { ...call.state, externalId: found.externalId, sourceId },
+  };
+}
+
+/** Whether Watch may close a call: it is open or coming, and no person set its status. */
+const closable = ({ state }: Doc<CallState>) =>
+  (state.status === "OPEN" || state.status === "UPCOMING") &&
+  !state.setByPerson.includes("status");
+
 /** Marks a call the source no longer lists as closed. */
 async function close(ports: Ports, call: Doc<CallState>): Promise<boolean> {
-  const { status, setByPerson } = call.state;
-  if (
-    (status !== "OPEN" && status !== "UPCOMING") ||
-    setByPerson.includes("status")
-  ) {
-    return false;
-  }
+  const { status } = call.state;
+  if (!closable(call)) return false;
   await write(ports, {
     do: "RUN",
     on: call,
@@ -235,14 +292,18 @@ async function watch(
   const problem: Problem | undefined =
     calls.length === 0
       ? "EMPTY"
-      : lastGood >= DROP_NEEDS_AT_LEAST && calls.length * 2 < lastGood
+      : reading.incomplete !== undefined ||
+          (lastGood >= DROP_NEEDS_AT_LEAST && calls.length * 2 < lastGood)
         ? "FAR_FEWER"
         : undefined;
 
   const held = new Map<string, Doc<CallState>>();
+  const blanks: Doc<CallState>[] = [];
   for (const call of await all(ports, TYPES.call, driveId)) {
     if (call.state.sourceId === source.id && call.state.externalId != null) {
       held.set(call.state.externalId, call);
+    } else if (isBlank(call)) {
+      blanks.push(call);
     }
   }
   const touched = new Set<string>();
@@ -251,31 +312,40 @@ async function watch(
     try {
       const known = held.get(found.externalId);
       if (known !== undefined) {
-        if (await update(ports, known, found, null)) {
-          counts.changed++;
+        // A call half made on an earlier run is finished, and counts as added.
+        const unfinished = known.state.title == null;
+        if (await update(ports, known, found)) {
+          counts[unfinished ? "added" : "changed"]++;
           touched.add(known.id);
         }
         continue;
       }
-      const id = await write(ports, {
-        do: "CREATE",
-        type: TYPES.call,
+      const created = await createCall(
+        ports,
         driveId,
-        name: found.title,
-      });
-      const created = await read(ports, TYPES.call, id);
-      if (created === null) throw new Error(`Call ${id} was not created.`);
-      await update(ports, created, found, source.id);
+        source.id,
+        found,
+        blanks,
+      );
+      held.set(found.externalId, created);
+      await update(ports, created, found);
       counts.added++;
     } catch {
       counts.failed++;
     }
   }
-  // Only a good check says that a call is gone. A failing source says nothing.
+  // Only a good, whole check says that a call is gone. A failing source says nothing.
+  let kept = 0;
   if (problem === undefined) {
     const listed = new Set(calls.map((call) => call.externalId));
+    const shown = new Set(reading.shown ?? []);
     for (const [externalId, call] of held) {
       if (listed.has(externalId)) continue;
+      // Still on the source, though this answer left it out.
+      if (shown.has(externalId)) {
+        if (closable(call)) kept++;
+        continue;
+      }
       try {
         if (await close(ports, call)) {
           counts.changed++;
@@ -289,7 +359,8 @@ async function watch(
 
   await record({
     count: calls.length,
-    fingerprint: reading.fingerprint,
+    // An answer that left out a call still shown is weak: the page is read again next time.
+    fingerprint: kept > 0 ? undefined : reading.fingerprint,
     problem,
   });
   const refresh = await refreshWhere(

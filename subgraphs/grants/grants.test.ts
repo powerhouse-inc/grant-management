@@ -5,7 +5,8 @@ import {
   testOperation,
 } from "@powerhousedao/shared/processors/testing";
 import type { OperationWithContext } from "document-model";
-import { visit } from "graphql";
+import { buildASTSchema, parse, validate, visit } from "graphql";
+import { GRANTS_NOW_QUERY } from "../../editors/grant-management/lib/grants-types.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { GrantsFiles } from "../../processors/grants-files/processor.js";
 import type { DB as FilesDB } from "../../processors/grants-files/schema.js";
@@ -160,6 +161,8 @@ async function createWorld() {
         running: 10 - missingJobs.length,
         studios: [{ slug: "workflows", name: "Workflows" }],
         needs: [],
+        runtime: "RUNNING",
+        problems: [],
       }),
   };
 
@@ -498,6 +501,8 @@ describe("grantsNow", () => {
       running: 8,
       studios: [{ slug: "workflows", name: "Workflows" }],
       needs: [],
+      runtime: "RUNNING",
+      problems: [],
     });
     expect(items).toEqual([
       expect.objectContaining({
@@ -1139,5 +1144,13 @@ describe("GrantsSubgraph", () => {
     expect(fields.filter((name) => /score|chance|probab/i.test(name))).toEqual(
       [],
     );
+  });
+
+  it("answers the app's Now query, with the workflows' runtime and problems", () => {
+    const subgraph = new GrantsSubgraph({} as never);
+    const schema = buildASTSchema(subgraph.typeDefs, { assumeValidSDL: true });
+    expect(
+      validate(schema, parse(GRANTS_NOW_QUERY)).map((error) => error.message),
+    ).toEqual([]);
   });
 });

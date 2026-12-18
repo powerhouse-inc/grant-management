@@ -7,6 +7,7 @@
 import type { ActionOf, DocumentOf, GlobalStateOf } from "document-model";
 import type { GrantApplication } from "document-models/grant-application";
 import type { GrantEvidence } from "document-models/grant-evidence";
+import type { SizeRateValue } from "../../kit/rules/funding-rate.js";
 
 export type ApplicationDocument = DocumentOf<typeof GrantApplication>;
 export type ApplicationAction = ActionOf<typeof GrantApplication>;
@@ -76,6 +77,8 @@ export type CallView = {
   amountMin: number | null;
   amountMax: number | null;
   fundingRate: number | null;
+  /** The highest rate for each company size, when the call sets them by size (ADR 0031). */
+  fundingRatesBySize: SizeRateValue[];
   currency: string | null;
   files: CallFile[];
   /** The deadlines the call gives now, the earliest first. */

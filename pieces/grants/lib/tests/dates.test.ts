@@ -169,9 +169,71 @@ describe("planDates", () => {
     });
   });
 
-  it("marks a date the source no longer gives as gone", () => {
+  it("marks a date gone when the source gives the others of its kind and not it", () => {
+    const second = held({ id: "d2", at: "2027-09-10T00:00:00.000Z" });
+    expect(planDates([held(), second], [want()], READING, newId)).toEqual({
+      set: [{ ...want({ at: second.at }), id: "d2", gone: true }],
+      changes: [
+        { what: "Date removed", before: "CUT_OFF 2027-09-10", after: null },
+      ],
+    });
+  });
+
+  it("keeps a held date the source may not take away, and moves or removes only the others", () => {
+    const days = ["2027-03-01", "2027-06-01", "2027-09-01"];
+    const three = days.map((day, n) =>
+      held({ id: `d${n}`, at: `${day}T00:00:00.000Z` }),
+    );
+    const june = want({ at: "2027-06-01T00:00:00.000Z" });
+    // A reading that gave one of three cut-offs, from a part cut short.
+    expect(planDates(three, [june], READING, newId, () => false)).toEqual({
+      set: [],
+      changes: [],
+    });
+    // Only September's words are gone from the page.
+    const september = (date: CallDate) => date.id === "d2";
+    expect(planDates(three, [june], READING, newId, september)).toEqual({
+      set: [{ ...want({ at: three[2].at }), id: "d2", gone: true }],
+      changes: [
+        { what: "Date removed", before: "CUT_OFF 2027-09-01", after: null },
+      ],
+    });
+    // A new day moves a date that may go, and leaves the ones that may not.
+    const july = want({ at: "2027-07-01T00:00:00.000Z" });
+    expect(planDates(three, [june, july], READING, newId, september)).toEqual({
+      set: [{ ...july, id: "d2", gone: false }],
+      changes: [
+        {
+          what: "Date moved",
+          before: "CUT_OFF 2027-09-01",
+          after: "CUT_OFF 2027-07-01",
+        },
+      ],
+    });
+  });
+
+  it("keeps the dates of a kind the source gives none of, so a missed deadline isn't taken away", () => {
     expect(planDates([held()], [], READING, newId)).toEqual({
-      set: [{ ...want(), id: "d1", gone: true }],
+      set: [],
+      changes: [],
+    });
+    const opens = want({ kind: "OPENS", at: "2027-01-10T00:00:00.000Z" });
+    next = 0;
+    expect(planDates([held()], [opens], READING, newId)).toEqual({
+      set: [{ ...opens, id: "new-1", gone: false }],
+      changes: [
+        { what: "Date added", before: null, after: "OPENS 2027-01-10" },
+      ],
+    });
+  });
+
+  it("removes the dates of a kind the portal no longer lists, because its list is whole", () => {
+    const omit = <T extends object, K extends keyof T>(value: T, key: K) =>
+      Object.fromEntries(
+        Object.entries(value).filter(([name]) => name !== key),
+      ) as Omit<T, K>;
+    expect(planDates([held()], [], PORTAL, newId)).toEqual({
+      set: [{ ...omit(held(), "corrected"), gone: true }],
       changes: [
         { what: "Date removed", before: "CUT_OFF 2027-06-10", after: null },
       ],
@@ -232,7 +294,7 @@ describe("planDates", () => {
         date.gone,
       ]),
     ).toEqual([
-      ["o", "OPENS", "2027-01-01", true],
+      // No opening date was given, so the held one stays as it is.
       ["a", "CUT_OFF", "2027-03-15", false],
       ["b", "CUT_OFF", "2027-10-01", false],
       ["new-1", "CUT_OFF", "2027-12-01", false],

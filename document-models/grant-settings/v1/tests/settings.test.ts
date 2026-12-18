@@ -452,3 +452,105 @@ it("treats a settings document from before erasure reminders as an empty list", 
       .state.global.pendingErasures,
   ).toEqual([]);
 });
+
+describe("Grant Settings v1: Clean up's own ask for erasure", () => {
+  const asked = {
+    documentId: "doc",
+    name: "Personal file 2",
+    deletedAt: "2026-12-01T00:00:00.000Z",
+    why: "The server did not confirm the erasure request.",
+  };
+  const asking = (document: Doc) =>
+    reducer(
+      document,
+      signed(actions.recordErasureNeeded({ ...asked, asking: true }), SERVER),
+    );
+
+  it("keeps the record of an ask that never finished, as a reminder", () => {
+    const document = asking(team());
+    expect(document.state.global.pendingErasures).toEqual([
+      { ...asked, asking: true },
+    ]);
+    // Asking again, as a retried step does, changes nothing.
+    expect(asking(document).state.global.pendingErasures).toEqual([
+      { ...asked, asking: true },
+    ]);
+  });
+
+  it("gives the reason once the job knows the server didn't erase it", () => {
+    const document = reducer(
+      asking(team()),
+      signed(
+        actions.recordErasureNeeded({
+          ...asked,
+          name: "other",
+          why: "No erasure connection is configured.",
+        }),
+        SERVER,
+      ),
+    );
+    expect(document.state.global.pendingErasures).toEqual([
+      { ...asked, why: "No erasure connection is configured.", asking: false },
+    ]);
+    // Now it is an admin's: the job can't take it away.
+    const finished = reducer(
+      document,
+      signed(actions.finishErasureAsk({ documentId: "doc" }), SERVER),
+    );
+    expect(finished.state.global.pendingErasures).toEqual(
+      document.state.global.pendingErasures,
+    );
+  });
+
+  it("removes only the job's own ask that is still open", () => {
+    const admins = reducer(
+      asking(team()),
+      signed(
+        actions.recordErasureNeeded({ ...asked, documentId: "older" }),
+        SERVER,
+      ),
+    );
+    const finish = (documentId: string) =>
+      reducer(admins, signed(actions.finishErasureAsk({ documentId }), SERVER))
+        .state.global.pendingErasures;
+    expect(finish("doc")).toEqual([{ ...asked, documentId: "older" }]);
+    expect(finish("older")).toEqual(admins.state.global.pendingErasures);
+    expect(finish("unknown")).toEqual(admins.state.global.pendingErasures);
+  });
+
+  it("finishes nothing on a settings document from before erasure reminders", () => {
+    const old = structuredClone(team());
+    old.state.global.pendingErasures = null;
+    expect(
+      reducer(
+        old,
+        signed(actions.finishErasureAsk({ documentId: "doc" }), SERVER),
+      ).state.global.pendingErasures,
+    ).toBeNull();
+  });
+});
+
+describe("Grant Settings v1: the day of the reminder mail", () => {
+  const remind = (document: Doc, on: string) =>
+    reducer(document, signed(actions.recordReminder({ on }), SERVER));
+
+  it("starts with no day, and keeps the latest one", () => {
+    expect(team().state.global.remindedOn).toBeNull();
+    const today = remind(team(), "2027-03-01T00:00:00.000Z");
+    expect(today.state.global.remindedOn).toBe("2027-03-01T00:00:00.000Z");
+    expect(
+      remind(today, "2027-02-28T00:00:00.000Z").state.global.remindedOn,
+    ).toBe("2027-03-01T00:00:00.000Z");
+    expect(
+      remind(today, "2027-03-02T00:00:00.000Z").state.global.remindedOn,
+    ).toBe("2027-03-02T00:00:00.000Z");
+  });
+
+  it("records a day on a settings document from before reminder days", () => {
+    const old = structuredClone(team());
+    delete (old.state.global as { remindedOn?: unknown }).remindedOn;
+    expect(
+      remind(old, "2027-03-01T00:00:00.000Z").state.global.remindedOn,
+    ).toBe("2027-03-01T00:00:00.000Z");
+  });
+});

@@ -164,6 +164,26 @@ describe("Find facts", () => {
     ]);
   });
 
+  it("keeps the good facts when one has the wrong shape", async () => {
+    const w = asked().reply({
+      facts: [
+        fact(),
+        // A key nobody lists, a number for a text and no words at all.
+        fact({ key: "FAVOURITE_COLOUR" }),
+        fact({ key: "REGISTRATION_NUMBER", value: 8123456000 }),
+        { key: "COUNTRY", value: "SI" },
+        null,
+      ],
+    });
+    const result = await findFacts(w.ports, "company");
+    expect(result).toMatchObject({ set: 1, dropped: 4 });
+    expect(result).not.toHaveProperty("stopped");
+    expect(w.company("company").facts.map((each) => each.key)).toEqual([
+      "NAME",
+      "REGISTERED_ON",
+    ]);
+  });
+
   it("uses a readable vault note as a source", async () => {
     const w = asked().act(
       "settings",

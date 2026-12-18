@@ -9,6 +9,14 @@ export const InvalidRange = ph.error("InvalidRange", {
     "The lowest amount is above the highest, or an amount is negative.",
 });
 
+export const InvalidRate = ph.error("InvalidRate", {
+  description: "A funding rate is below 0% or above 100%.",
+});
+
+export const DuplicateSize = ph.error("DuplicateSize", {
+  description: "Two funding rates are given for one company size.",
+});
+
 export const DuplicateId = ph.error("DuplicateId", {
   description: "The id is already used in the call.",
 });

@@ -34,6 +34,7 @@ import type {
   NewItem,
   SettledDetail,
 } from "../../lib/call/corrections.js";
+import { settledDetailOf } from "../../lib/call/corrections.js";
 import {
   aimedCutOff,
   cutOffsOf,
@@ -51,6 +52,7 @@ import {
 } from "../../lib/call/judgements.js";
 import type { JudgementInput, PageRef } from "../../lib/call/judgements.js";
 import { fitNote } from "../../lib/call/marks.js";
+import { fundingRateFor, rateIn } from "../../kit/rules/funding-rate.js";
 import { ownShare } from "../../lib/call/own-share.js";
 import { readCallState } from "../../lib/call/read-call.js";
 import {
@@ -72,7 +74,11 @@ import type {
   Outcome,
 } from "../../lib/call/types.js";
 import { deadlineInfo } from "../../lib/calls/deadline-info.js";
-import { evidenceTitle, groupDriveCompanies } from "../../lib/companies.js";
+import {
+  evidenceTitle,
+  groupDriveCompanies,
+  primaryFactForKey,
+} from "../../lib/companies.js";
 import { GRANTS_CALL_QUERY } from "../../lib/grants-types.js";
 import type { GrantsCall, GrantsCallData } from "../../lib/grants-types.js";
 import { APPLICATION_TYPE } from "../../lib/now/add-call.js";
@@ -134,6 +140,8 @@ export type CallScreenProps = {
   callId: string;
   applicationId: string | null;
   onOpenApplication: (applicationId: string) => void;
+  /** Opens a company, such as to set its size when the call's rate depends on it. */
+  onOpenCompany?: (companyId: string) => void;
   onBack: () => void;
   /**
    * The part of the screen to bring into view when it opens, such as the
@@ -241,6 +249,7 @@ function CallView({
   callId,
   applicationId,
   onOpenApplication,
+  onOpenCompany,
   onBack,
   focus,
   blocking = [],
@@ -412,8 +421,16 @@ function CallView({
     cutOff ?? { at: null, timeKnown: null, timeZone: null },
     { now, rolling: call.rolling },
   );
+  // A call may set its rate by company size (ADR 0031): then the company's SIZE fact picks it.
+  const rate = fundingRateFor(
+    call,
+    company
+      ? (primaryFactForKey(company.company.state.global.facts, "SIZE")?.value ??
+          null)
+      : null,
+  );
   const share = ownShare({
-    fundingRate: call.fundingRate,
+    fundingRate: rateIn(rate),
     amountMax: call.amountMax,
     cost: application?.brief?.cost,
   });
@@ -890,11 +907,17 @@ function CallView({
           confirmed={checkIsCurrent}
           deadline={deadline}
           share={share}
+          rate={rate}
           aiOffered={aiMayWrite(ruling)}
           excluded={exclusions.length > 0}
           reading={running("READING")}
           onOpen={() =>
             shownApplicationId && onOpenApplication(shownApplicationId)
+          }
+          onSetSize={
+            company && onOpenCompany
+              ? () => onOpenCompany(company.company.header.id)
+              : undefined
           }
         />
         <div className="gm-stack gm-call-body">
@@ -953,7 +976,7 @@ function CallView({
               onOpenPage={openPage}
               onSettleDetail={(settle) => {
                 correctRun.setError(undefined);
-                setDialog({ kind: "DETAILS", settle });
+                setDialog({ kind: "DETAILS", settle: settledDetailOf(settle) });
               }}
               writeOff={writeOff}
             />
