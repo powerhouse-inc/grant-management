@@ -67,13 +67,14 @@ the app.
 
 ## 4. Run the seed once
 
-From the checkout, as the publisher:
+From the checkout, as the publisher. The token goes through the
+environment, so it stays out of your shell history:
 
 ```bash
+export GRANTS_PUBLISHER_TOKEN="$(cd ~/grants-publisher && ph access-token --expiry 1d | tail -1)"
 GRANTS_SMTP_HOST=<mail server> GRANTS_MAIL_FROM=<sender address> \
 node scripts/seed-workflows.mjs \
   --url https://<host>/graphql \
-  --token "<the publisher's access token>" \
   --keypair ~/grants-publisher/.ph/.keypair.json \
   --app-url https://<connect>/d/<grants-drive-slug>
 ```
@@ -127,11 +128,48 @@ stops and says so where it was asked for (ADR 0037).
 
 ## After an update
 
-Each workflow pins the Grants piece's exact version. After you install a
-new version, run the seed again as the publisher: it moves the workflows
-onto the new version and publishes them, signed. It also rebuilds and
-publishes a workflow built from an older plan, and switches off one a newer
-plan replaced (ADR 0036). Until then the pill says **Workflows need
-attention**. The first seed run after this change rebuilds every Grant
-workflow once, because none carries a plan fingerprint yet: an edit made by
-hand to a step's settings is replaced then.
+**Updating the package doesn't update the workflows.** Each workflow pins
+the Grants piece's exact version, and nothing moves it for you: a hosted
+Switchboard that installs the package from the registry never runs this
+repository's start-up plugin, which only hosts built from its files run
+(`ph vetra`, `ph run switchboard`). The server can't run the seed itself
+either, because the seed must be signed by the publisher, and the
+publisher's private key stays with the publisher, not on the server.
+
+So after every release, on every Switchboard that runs Grant Management:
+
+1. **Publish** the new version (README, "Build and publish").
+2. **Restart the Switchboard** so it loads the new version. It fetches the
+   packages in `PH_REGISTRY_PACKAGES` when it starts. The `installPackage`
+   mutation is no substitute: it loads the document models and their
+   subgraphs, not the Grants piece the workflows run, and forgets them at
+   the next restart.
+3. **Check that it runs the new version.** The pill now says **Workflows
+   need attention**: they run, but on an older version. Or ask the server:
+   `{ workflowRuntime { pieceActions(packageName: "@powerhousedao/piece-grants") } }`
+   answers with its `version`.
+4. **Run the seed as the publisher,** from a checkout of the commit you
+   released: the seed builds the plan in the checkout.
+
+   ```bash
+   export GRANTS_PUBLISHER_TOKEN="$(cd ~/grants-publisher && ph access-token --expiry 1d | tail -1)"
+   node scripts/seed-workflows.mjs \
+     --url https://<host>/graphql \
+     --keypair ~/grants-publisher/.ph/.keypair.json \
+     --app-url https://<connect>/d/<grants-drive-slug> \
+     --force --turn-on
+   ```
+
+   It moves every Grant workflow onto the new version and publishes it,
+   signed. It rebuilds one whose plan changed, switches off one a newer
+   plan replaced (ADR 0036), and creates any workflow the release added:
+   `--force` lets it create what is missing, and `--turn-on` switches on
+   only what it creates. Leave `--turn-on` out to look at a new workflow
+   before you switch it on. It doesn't change a connection, a key you
+   pasted or another package's workflows. Its log says what it did.
+
+5. **Check the pill** says **Workflows ready**.
+
+The first seed run after plan fingerprints were added rebuilt every Grant
+workflow once, because none carried one yet: an edit made by hand to a
+step's settings was replaced then, and is again whenever a plan changes.

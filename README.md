@@ -80,7 +80,14 @@ bun run build:release
 ph publish --require-approval
 ```
 
-`bun run build:release` runs `ph build --release`, which checks every document model as a project installing the package would and writes `.ph/build/release-approval.json`. `ph publish --require-approval` refuses a package that changed after that check. Then update each Switchboard as [After an update](docs/workflows-on-a-shared-switchboard.md#after-an-update) says.
+`bun run build:release` runs `ph build --release`, which checks every document model as a project installing the package would and writes `.ph/build/release-approval.json`. `ph publish --require-approval` refuses a package that changed after that check.
+
+**Publishing doesn't update a running server's workflows.** After each release, on each Switchboard:
+
+1. Restart the Switchboard so it loads the new version.
+2. Run the seed as the workflow publisher, with `--force --turn-on`. It moves every Grant workflow onto the new version and creates any the release added.
+
+[After an update](docs/workflows-on-a-shared-switchboard.md#after-an-update) gives the commands and explains why the server can't do this itself.
 
 `bun run build` writes the package to `dist/` and checks that its browser bundle has no deep import of `@powerhousedao/document-engineering` that Connect cannot serve (the one shared package the check covers). `ph publish` sends it to the Powerhouse registry; sign in with `ph login` first. The manifest in `powerhouse.manifest.json` lists what the package offers.
 
