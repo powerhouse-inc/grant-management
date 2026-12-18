@@ -401,7 +401,8 @@ On a server with sign-in on, set `GRANTS_PUBLISHER_TOKEN`,
 `GRANTS_PUBLISHER_KEYPAIR` (or `GRANTS_PUBLISHER_KEY`) and `GRANTS_APP_URL`,
 and name the mail server (`GRANTS_SMTP_HOST`, `GRANTS_MAIL_FROM`); the vault
 on the same Switchboard needs nothing; signed, nothing defaults to localhost, and without a mail
-host there is no mail connection and no Remind. The workflows are created
+host there is no mail connection: Remind then marks missed applications but sends no mail
+(ADR 0047). The workflows are created
 switched off: check the connections in Workflow Studio, then switch them on
 there, or set `GRANTS_SEED_TURN_ON=1`. Without a publisher the plugin logs
 that it skipped and the start goes on. Renew `GRANTS_PUBLISHER_TOKEN` before
@@ -547,7 +548,7 @@ The knowledge vault is optional. It is provided by
 | `GRANTS_MODEL_KEY` / `GRANTS_PROOF_TOKEN`                                                | Only for `npm run proof` with the owner's data (`proofs/README.md`): the model key, and a bearer that may read the applications. The app never reads them.                                               |
 | `GRANTS_VAULT_URL`                                                                       | Only for a knowledge vault on another Switchboard: its GraphQL route. Leave unset for the vault on this Switchboard.                                                                                     |
 | `GRANTS_MAIL_FROM`                                                                       | The reminder's sender.                                                                                                                                                                                   |
-| `GRANTS_SMTP_HOST` / `GRANTS_SMTP_PORT` / `GRANTS_SMTP_TLS` / `GRANTS_SMTP_EMAIL`        | The mail server Remind sends through. Signed, no host means no mail connection and no Remind.                                                                                                            |
+| `GRANTS_SMTP_HOST` / `GRANTS_SMTP_PORT` / `GRANTS_SMTP_TLS` / `GRANTS_SMTP_EMAIL`        | The mail server Remind sends through. Signed, no host means no mail connection and a Remind that sends no mail.                                                                                          |
 | `GRANTS_ERASURE_URL`                                                                     | Only repeated in the start-up hint: the erasure address goes into the Grants connection with its admin key, in Workflow Studio.                                                                          |
 
 ## Check the setup
@@ -568,7 +569,7 @@ Health and smoke checks:
   (`grant-management` for the drive a local Vetra makes).
 - **Settings → Access** shows a grant after an admin adds an address.
 - The Workflows drive contains the `Grants: …` workflows and the three
-  connections: 11 workflows, or 10 when the log says Remind was skipped or no
-  mail host was set.
+  connections: 11 workflows, or 10 when the log says Remind was skipped
+  because the SMTP piece didn't load.
 - `Settings → Sources` shows a failed source with its last worked time
   instead of an empty list.

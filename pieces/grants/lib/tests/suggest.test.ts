@@ -66,7 +66,11 @@ const callDoc = async (w: World, id: string) =>
 
 describe("Suggest, step 4: nothing while suggesting is off", () => {
   it("ranks, reads and suggests nothing, and still refreshes open applications by code", async () => {
-    const w = withCall(listed(withCompany(world()), "storage", STORAGE));
+    // Suggestions start on (ADR 0046), so a decider turns them off here.
+    const w = withCall(listed(withCompany(world()), "storage", STORAGE)).act(
+      "settings",
+      asAlice(SETTINGS.setSuggesting({ on: false })),
+    );
     w.put(
       TYPES.application,
       "open",

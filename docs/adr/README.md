@@ -47,3 +47,5 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0043. A decided application goes back to the vault, once a person approves it](0043-a-decided-application-goes-back-to-the-vault.md)
 - [0044. Four choices after the spec audit](0044-four-choices-after-the-spec-audit.md)
 - [0045. The proof runners drive the app's own jobs](0045-proof-runners-drive-the-app-s-own-jobs.md)
+- [0046. Suggestions start on](0046-suggestions-start-on.md)
+- [0047. Remind runs without mail](0047-remind-runs-without-mail.md)

@@ -96,7 +96,7 @@ export const grantSettingsModel = defineDocumentModel({
           suggesting: ph.Boolean({
             required: true,
             description:
-              "Off until the main test reaches its minimum. While off, no suggestions are made.",
+              "On from the start, while suggestions are on trial (ADR 0046). A decider can turn it off; while off, no suggestions are made.",
           }),
           monthlyLimitEur: ph.Money({
             required: true,
@@ -121,7 +121,7 @@ export const grantSettingsModel = defineDocumentModel({
         vaultDriveId: null,
         approvedTopics: [],
         keptFromModels: [],
-        suggesting: false,
+        suggesting: true,
         monthlyLimitEur: 100,
         pendingErasures: [],
         spending: [],

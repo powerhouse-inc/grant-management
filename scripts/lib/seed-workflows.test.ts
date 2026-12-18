@@ -39,6 +39,7 @@ import {
 import {
   PLAN_VARIABLE,
   planFingerprint,
+  withoutMail,
 } from "../../pieces/grants/lib/workflows.js";
 
 type Action = {
@@ -1238,8 +1239,8 @@ describe("seedWorkflows", () => {
     expect(draft?.state.global.status).toBe("ENABLED");
   });
 
-  it("signed without a mail server, makes no mail connection and no Remind", async () => {
-    fakeSwitchboard();
+  it("signed without a mail server, makes Remind without its mail, and adds the mail once there is a server", async () => {
+    const seeded = fakeSwitchboard();
     const log = vi.fn();
     const result = await seedWorkflows({
       ...base(),
@@ -1249,9 +1250,40 @@ describe("seedWorkflows", () => {
       log,
     });
     expect(result.smtpConnectionId).toBeUndefined();
-    expect(result.workflows?.remind).toBeUndefined();
-    expect(result.createdWorkflows).toHaveLength(WORKFLOWS.length - 1);
+    expect(result.createdWorkflows).toHaveLength(WORKFLOWS.length);
+    const remind = WORKFLOWS.find((plan) => plan.key === "remind")!;
+    const id = result.workflows?.remind;
+    expect(id).toBeDefined();
+    const running = () =>
+      (
+        seeded.doc(id!)!.state.global as {
+          published: { steps: { key: string }[]; variables: unknown };
+        }
+      ).published;
+    // It still marks missed applications; it has nothing to send mail with.
+    expect(running().steps.map((step) => step.key)).toEqual(["remind"]);
+    expect(running().variables).toEqual([
+      expect.objectContaining({
+        value: planFingerprint(withoutMail(remind as never)),
+      }),
+    ]);
+    expect(logText(log)).toContain("sends no mail");
     expect(logText(log)).toContain("GRANTS_SMTP_HOST");
+
+    // A forced run with a mail server, as the log says, adds the mail steps.
+    const later = await seedWorkflows({
+      ...base(),
+      force: true,
+      env: { ...SIGNED, GRANTS_SMTP_HOST: "smtp.example" },
+      token: fakeToken,
+      signer: fakeSigner,
+      log: vi.fn(),
+    });
+    expect(later.smtpConnectionId).toBeDefined();
+    expect(later.rebuilt).toEqual(["remind"]);
+    expect(running().steps.map((step) => step.key)).toEqual(
+      remind.steps.map((step: { key: string }) => step.key),
+    );
   });
 
   it("signs with an explicit token even where .env says open mode", async () => {

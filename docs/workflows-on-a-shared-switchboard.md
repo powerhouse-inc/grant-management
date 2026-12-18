@@ -89,8 +89,9 @@ The seed:
   **Grants**, **Grant Management documents** and **Grant Management mail**,
   sit beside the other packages' workflows. Nothing of theirs is touched.
 - **Creates the workflows switched off,** so nothing runs or spends before
-  step 5. Leave out the mail settings and there is no mail connection and
-  no reminder mail.
+  step 5. Leave out the mail settings and there is no mail connection:
+  Remind still marks missed applications but sends no reminder mail. Add
+  them later and run the seed with `--force` to add the mail (ADR 0047).
 - **Is safe to run again.** Once Grant workflows exist it creates nothing
   more, unless you pass `--force`.
 

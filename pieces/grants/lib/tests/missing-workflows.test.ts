@@ -10,7 +10,9 @@ import {
   PIECES,
   PLAN_VARIABLE,
   planFingerprint,
+  planFingerprints,
   runtimeProblems,
+  withoutMail,
   WORKFLOWS,
 } from "../workflows.js";
 
@@ -300,6 +302,51 @@ describe("outdatedPlans", () => {
             : each,
     );
     expect(outdatedPlans(found)).toEqual(["Grants: morning", "Grants: remind"]);
+  });
+
+  it("takes Remind built without mail, on a server with no mail server, as current", () => {
+    const remind = WORKFLOWS.find((plan) => plan.key === "remind")!;
+    const bare = withoutMail(remind);
+    const found = current().map((each) =>
+      each.id === "wf-remind"
+        ? {
+            ...each,
+            steps: bare.steps.map((step) => ({
+              pieceName: PIECES[step.piece],
+              actionName: step.name,
+            })),
+            variables: [{ key: PLAN_VARIABLE, value: planFingerprint(bare) }],
+          }
+        : each,
+    );
+    expect(outdatedPlans(found)).toEqual([]);
+    // Without its mail it still counts as set up: nothing is missing.
+    expect(missingWorkflows(found)).toEqual([]);
+  });
+});
+
+describe("withoutMail", () => {
+  const remind = WORKFLOWS.find((plan) => plan.key === "remind")!;
+
+  it("drops Remind's mail steps and every edge that reaches them", () => {
+    const bare = withoutMail(remind);
+    expect(bare.steps.map((step) => step.key)).toEqual(["remind"]);
+    expect(bare.steps.some((step) => step.piece === "smtp")).toBe(false);
+    expect(bare.edges).toEqual([
+      { from: "trigger", to: "remind", port: "next" },
+    ]);
+    expect(bare.description).toContain("sends no mail");
+    expect(planFingerprints(remind)).toEqual([
+      planFingerprint(remind),
+      planFingerprint(bare),
+    ]);
+  });
+
+  it("leaves a plan that sends no mail as it is", () => {
+    for (const plan of WORKFLOWS.filter((each) => each.key !== "remind")) {
+      expect(withoutMail(plan)).toBe(plan);
+      expect(planFingerprints(plan)).toEqual([planFingerprint(plan)]);
+    }
   });
 });
 

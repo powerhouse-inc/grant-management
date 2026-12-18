@@ -329,7 +329,11 @@ describe("the actions run their jobs on the step's ports", () => {
   });
 
   it("suggest and results", async () => {
-    const w = scene();
+    // Suggestions start on (ADR 0046); off, Suggest still refreshes by code.
+    const w = scene().act(
+      "settings",
+      asAlice(SETTINGS.setSuggesting({ on: false })),
+    );
     wired(w);
     const none = { propsValue: {} };
     const suggest =

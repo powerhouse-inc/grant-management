@@ -61,6 +61,11 @@ export type PlannedWorkflow = {
     onFailure: "NOTIFY";
     runTimeoutSeconds: number;
   };
+  /**
+   * The steps that send mail. On a server with no mail server the workflow
+   * is built without them, so the rest of its work still runs (ADR 0047).
+   */
+  mailSteps?: readonly string[];
 };
 
 /**
@@ -376,8 +381,35 @@ export const WORKFLOWS: PlannedWorkflow[] = [
       { from: "send", to: "sendFailed", port: "error" },
     ],
     policy: QUEUED,
+    // Without a mail server Remind still marks missed applications.
+    mailSteps: ["eachMail", "send", "sendFailed"],
   },
 ];
+
+/**
+ * The plan as a server with no mail server runs it: without its mail steps
+ * and the edges that reach them. A plan with no mail steps is returned as it
+ * is. The seed builds this one until a mail connection exists (ADR 0047).
+ */
+export function withoutMail(plan: PlannedWorkflow): PlannedWorkflow {
+  const mail = new Set(plan.mailSteps ?? []);
+  if (mail.size === 0) return plan;
+  return {
+    ...plan,
+    description: `${plan.description} No mail server is set up, so this copy sends no mail: run the seed again once one is.`,
+    steps: plan.steps.filter((step) => !mail.has(step.key)),
+    edges: plan.edges.filter(
+      (edge) => !mail.has(edge.from) && !mail.has(edge.to),
+    ),
+  };
+}
+
+/** The fingerprints a copy of the plan may carry: with its mail, and without. */
+export function planFingerprints(plan: PlannedWorkflow): string[] {
+  const full = planFingerprint(plan);
+  const bare = planFingerprint(withoutMail(plan));
+  return full === bare ? [full] : [full, bare];
+}
 
 export type PublishOptions = {
   /**
@@ -911,10 +943,9 @@ export function outdatedPlans(found: FoundWorkflow[]): string[] {
     .filter(runsJobs)
     .filter((each) => {
       const plan = planOf(each);
-      return (
-        plan !== undefined &&
-        installedFingerprint(each) !== planFingerprint(plan)
-      );
+      if (plan === undefined) return false;
+      const installed = installedFingerprint(each);
+      return installed === null || !planFingerprints(plan).includes(installed);
     })
     .map(nameOf)
     .filter(Boolean)

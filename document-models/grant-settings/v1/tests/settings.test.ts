@@ -259,25 +259,27 @@ describe("Grant Settings v1 privacy", () => {
 });
 
 describe("Grant Settings v1 AI", () => {
-  it("lets a decider turn suggestions on and set the limit", () => {
+  it("starts with suggestions on, and lets a decider turn them off and set the limit", () => {
+    expect(team().state.global.suggesting).toBe(true);
     let document = reducer(
       team(),
-      signed(actions.setSuggesting({ on: true }), ALICE),
+      signed(actions.setSuggesting({ on: false }), ALICE),
     );
     document = reducer(
       document,
       signed(actions.setMonthlyLimit({ eur: 0 }), ALICE),
     );
-    expect(document.state.global.suggesting).toBe(true);
+    expect(document.state.global.suggesting).toBe(false);
     expect(document.state.global.monthlyLimitEur).toBe(0);
   });
 
   it("refuses those changes from anyone else, and a negative limit", () => {
     const suggesting = reducer(
       team(),
-      signed(actions.setSuggesting({ on: true }), BOB),
+      signed(actions.setSuggesting({ on: false }), BOB),
     );
     expect(NotAllowed.is(last(suggesting))).toBe(true);
+    expect(suggesting.state.global.suggesting).toBe(true);
     const limit = reducer(
       team(),
       signed(actions.setMonthlyLimit({ eur: 500 }), SERVER),

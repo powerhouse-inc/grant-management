@@ -59,6 +59,7 @@ const jiti = createJiti(import.meta.url);
  *   repinActions: (state: any, version: string, publishedAt: string) => Op[],
  *   rebuildActions: (state: any, plan: any, options: any) => { draft: Op[], publish: Op[] },
  *   planFingerprint: (plan: any) => string,
+ *   withoutMail: (plan: any) => any,
  *   installedFingerprint: (state: any) => string | null,
  *   retiredWorkflows: <T extends { id: string, name?: string, status?: string }>(found: T[]) => T[],
  *   replacedWorkflows: <T extends { id: string, name?: string, status?: string }>(found: T[]) => T[],
@@ -76,6 +77,7 @@ const {
   rebuildActions,
   planFingerprint,
   installedFingerprint,
+  withoutMail,
 } = workflowsModule;
 
 export const PIECES = Object.freeze({
@@ -1548,9 +1550,15 @@ export async function seedWorkflows(options) {
     );
   } else if (mayCreate) {
     log(
-      "[grants-workflows] no mail connection and no Remind: set GRANTS_SMTP_HOST (and the other GRANTS_SMTP_ settings) and run the seed again with --force.",
+      "[grants-workflows] no mail connection, so Remind marks missed applications but sends no mail: set GRANTS_SMTP_HOST (and the other GRANTS_SMTP_ settings) and run the seed again with --force to add the mail.",
     );
   }
+  /**
+   * The plan as this server can run it: without its mail steps while there
+   * is no mail connection, so Remind still marks missed applications (ADR 0047).
+   * @param {any} plan
+   */
+  const runnable = (plan) => (smtpId === undefined ? withoutMail(plan) : plan);
 
   /**
    * The jobs among `names` the server's grants piece lacks. Empty when it
@@ -1587,10 +1595,11 @@ export async function seedWorkflows(options) {
   /** @type {string[]} */
   const failed = [];
   for (const [key, existing] of Object.entries(found.workflows)) {
-    const plan = WORKFLOWS.find(
+    const planned = WORKFLOWS.find(
       (/** @type {{ key: string }} */ each) => each.key === key,
     );
-    if (plan === undefined) continue;
+    if (planned === undefined) continue;
+    const plan = runnable(planned);
     const state = existing.state ?? {};
     const name = String(state.name ?? plan.name);
     if (installedFingerprint(state) !== planFingerprint(plan)) {
@@ -1695,7 +1704,8 @@ export async function seedWorkflows(options) {
   /** @type {string[]} */
   const createdWorkflows = [];
 
-  for (const plan of WORKFLOWS) {
+  for (const planned of WORKFLOWS) {
+    const plan = runnable(planned);
     if (found.workflows[plan.key]) continue;
     const empty = found.emptyWorkflows[plan.key];
     if (empty === undefined && !mayCreate) {

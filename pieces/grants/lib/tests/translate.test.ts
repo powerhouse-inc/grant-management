@@ -142,7 +142,11 @@ describe("Translate: calls", () => {
   });
 
   it("sends nothing while suggesting is off, nor a call kept from models, closed or past its deadline", async () => {
-    const off = listed(withCompany(world()), "sl", SLOVENIAN);
+    // Suggestions start on (ADR 0046), so a decider turns them off here.
+    const off = listed(withCompany(world()), "sl", SLOVENIAN).act(
+      "settings",
+      asAlice(SETTINGS.setSuggesting({ on: false })),
+    );
     expect(await translate(off.ports)).toMatchObject({ off: 1, calls: 0 });
     expect(off.sent).toEqual([]);
 

@@ -10,7 +10,7 @@ describe("Grant Settings v1", () => {
       vaultDriveId: null,
       approvedTopics: [],
       keptFromModels: [],
-      suggesting: false,
+      suggesting: true,
       monthlyLimitEur: 100,
       spending: [],
       modelProblem: null,
