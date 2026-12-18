@@ -1044,6 +1044,22 @@ function tableColumns(widths: number[], rowColumns: number): number[] {
   return equalColumns(widths.length > 0 ? widths.length : rowColumns);
 }
 
+/**
+ * A field the reader is inside. Fields nest, and their markers sit in
+ * separate runs, so the open ones are kept as a stack. Only a legacy form
+ * field changes what shows: Word shades its text grey and draws its
+ * checkbox or chosen list entry, which has no text of its own.
+ */
+type OpenField = {
+  form: "TEXT" | "CHECKBOX" | "DROPDOWN" | null;
+  checked: boolean;
+  choice: string;
+  showingResult: boolean;
+};
+
+/** Word's grey for form fields, unless the file turns the shading off. */
+const FORM_FIELD_SHADING = "D9D9D9";
+
 type LayoutRun = {
   parts: Map<string, Uint8Array>;
   styles: StyleSheet;
@@ -1064,6 +1080,8 @@ type LayoutRun = {
   page: DocxLayout["page"];
   baseSizePt: number;
   font: string | null;
+  fields: OpenField[];
+  shadeForms: boolean;
 };
 
 function takeBlock(run: LayoutRun): boolean {
@@ -1191,6 +1209,43 @@ function noteMark(
   return inline;
 }
 
+function openField(fldChar: XmlElement): OpenField {
+  const field: OpenField = {
+    form: null,
+    checked: false,
+    choice: "",
+    showingResult: false,
+  };
+  const data = childrenNamed(fldChar, "ffData").at(0);
+  if (!data) return field;
+  const checkBox = childrenNamed(data, "checkBox").at(0);
+  const list = childrenNamed(data, "ddList").at(0);
+  if (checkBox) {
+    const checked = childrenNamed(checkBox, "checked").at(0);
+    const byDefault = childrenNamed(checkBox, "default").at(0);
+    field.form = "CHECKBOX";
+    if (checked) field.checked = toggleOn(checked);
+    else if (byDefault) field.checked = toggleOn(byDefault);
+  } else if (list) {
+    const entries = childrenNamed(list, "listEntry").map(
+      (entry) => attrValue(entry, "val") ?? "",
+    );
+    const at =
+      parseInteger(elementValue(list, "result")) ??
+      parseInteger(elementValue(list, "default")) ??
+      0;
+    field.form = "DROPDOWN";
+    field.choice = entries.at(at >= 0 ? at : 0) ?? entries.at(0) ?? "";
+  } else if (childrenNamed(data, "textInput").length > 0) {
+    field.form = "TEXT";
+  }
+  return field;
+}
+
+function inFormText(run: LayoutRun): boolean {
+  return run.fields.some((field) => field.form !== null && field.showingResult);
+}
+
 function readRun(
   element: XmlElement,
   href: string | null,
@@ -1212,9 +1267,38 @@ function readRun(
     applyRPr(props, directRPr);
   }
   if (props.vanish) return;
-  const style = runStyle(props, prompt);
+  const plain = runStyle(props, prompt);
+  const shaded: DocxRunStyle = {
+    ...plain,
+    background: plain.background ?? FORM_FIELD_SHADING,
+  };
+  const formStyle = () => (run.shadeForms ? shaded : plain);
   const text = (value: string) => {
-    if (value !== "") push({ kind: "TEXT", text: value, style, href });
+    if (value === "") return;
+    const style = inFormText(run) ? formStyle() : plain;
+    push({ kind: "TEXT", text: value, style, href });
+  };
+  const fieldMark = (fldChar: XmlElement) => {
+    const type = attrValue(fldChar, "fldCharType")?.trim().toLowerCase();
+    if (type === "begin") run.fields.push(openField(fldChar));
+    else if (type === "separate") {
+      const field = run.fields.at(-1);
+      if (field) field.showingResult = true;
+    } else if (type === "end") {
+      const field = run.fields.pop();
+      if (!field || field.showingResult) return;
+      // A checkbox or list has no result text, so Word draws it from its data.
+      const shown =
+        field.form === "CHECKBOX"
+          ? field.checked
+            ? "\u2612"
+            : "\u2610"
+          : field.form === "DROPDOWN"
+            ? field.choice
+            : "";
+      if (shown !== "")
+        push({ kind: "TEXT", text: shown, style: formStyle(), href });
+    }
   };
   const children = (parent: XmlElement) => {
     for (const child of parent.children) {
@@ -1227,6 +1311,9 @@ function readRun(
         }
         case "tab":
           push({ kind: "TAB" });
+          break;
+        case "fldChar":
+          fieldMark(child);
           break;
         case "br":
         case "cr":
@@ -1327,6 +1414,31 @@ function readInline(
   }
 }
 
+function sameStyle(a: DocxRunStyle, b: DocxRunStyle): boolean {
+  return (Object.keys(a) as (keyof DocxRunStyle)[]).every(
+    (key) => a[key] === b[key],
+  );
+}
+
+/**
+ * Adds an inline, joining text to the text before it when both look the
+ * same. Word splits a line into many runs as it is edited; joined, a blank
+ * form field is one grey box rather than a row of them.
+ */
+function addInline(inlines: DocxInline[], inline: DocxInline): void {
+  const last = inlines.at(-1);
+  if (
+    inline.kind === "TEXT" &&
+    last?.kind === "TEXT" &&
+    last.href === inline.href &&
+    sameStyle(last.style, inline.style)
+  ) {
+    inlines[inlines.length - 1] = { ...last, text: last.text + inline.text };
+    return;
+  }
+  inlines.push(inline);
+}
+
 function parseParagraph(
   paragraph: XmlElement,
   prompt: boolean,
@@ -1340,16 +1452,24 @@ function parseParagraph(
     segments.push(current);
     current = [];
   };
-  readInline(
-    paragraph,
-    null,
-    prompt,
-    run,
-    baseRun,
-    boxes,
-    (inline) => current.push(inline),
-    onPageBreak,
-  );
+  // A form field lives in one paragraph. Starting each paragraph with no
+  // open fields keeps a field a file never ends from shading what follows.
+  const outerFields = run.fields;
+  run.fields = [];
+  try {
+    readInline(
+      paragraph,
+      null,
+      prompt,
+      run,
+      baseRun,
+      boxes,
+      (inline) => addInline(current, inline),
+      onPageBreak,
+    );
+  } finally {
+    run.fields = outerFields;
+  }
   segments.push(current);
   const label = listLabel(run.numbering, props.numId ?? "0", props.ilvl);
   return segments.map((inlines, index) => ({
@@ -1721,10 +1841,20 @@ function layoutNotes(run: LayoutRun): DocxLayout["notes"] {
   }));
 }
 
+function shadesForms(xml: string | null): boolean {
+  if (xml === null) return true;
+  const settings = firstNamed(parseXml(xml), "settings");
+  const off = settings
+    ? childrenNamed(settings, "doNotShadeFormData").at(0)
+    : undefined;
+  return off === undefined || !toggleOn(off);
+}
+
 function isDocxPart(path: string): boolean {
   return (
     path === "word/document.xml" ||
     path === "word/styles.xml" ||
+    path === "word/settings.xml" ||
     path === "word/numbering.xml" ||
     path === "word/footnotes.xml" ||
     path === "word/endnotes.xml" ||
@@ -1786,6 +1916,8 @@ export function layoutDocx(bytes: Uint8Array): DocxLaidOut {
       page: pageSetup(sections[0]),
       baseSizePt: base.baseSizePt,
       font: base.font,
+      fields: [],
+      shadeForms: shadesForms(xmlOf("word/settings.xml")),
     };
     layoutBody(body, false, run);
     run.header = layoutHeaderFooter(

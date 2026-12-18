@@ -173,6 +173,8 @@ export const strings = {
     docxNotes: "Notes",
     docxPage: "Page {number}",
     docxPicture: "Picture",
+    oldWord:
+      "This is an old Word file, which can't be shown here. Download it to open it in Word.",
     download: "Download",
     zipFiles: "Files in this ZIP",
     zipEmpty: "This ZIP holds no files.",

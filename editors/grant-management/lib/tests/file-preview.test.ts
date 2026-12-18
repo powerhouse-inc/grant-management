@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isZipFile, previewKind, previewType } from "../file-preview.js";
+import {
+  isOldOffice,
+  isZipFile,
+  previewKind,
+  previewType,
+} from "../file-preview.js";
 
 describe("how a stored file is shown", () => {
   it("goes by the file's type first, then by its name", () => {
@@ -25,8 +30,10 @@ describe("how a stored file is shown", () => {
         "application/vnd.openxmlformats-officedocument.wordprocessingml.template; charset=utf-8",
       ),
     ).toBe("DOCX");
-    expect(previewKind("old.doc", "application/msword")).toBe("NONE");
-    expect(previewKind("old.doc", null)).toBe("NONE");
+    // A `.doc` is tried as Word; an old one is told apart by its bytes.
+    expect(previewKind("old.doc", "application/msword")).toBe("DOCX");
+    expect(previewKind("old.doc", null)).toBe("DOCX");
+    expect(previewKind("form.DOT", null)).toBe("DOCX");
     expect(previewKind("bundle.zip", null)).toBe("ZIP");
     expect(previewKind("bundle", "application/zip")).toBe("ZIP");
   });
@@ -48,6 +55,17 @@ describe("how a stored file is shown", () => {
       "application/octet-stream",
     );
     expect(previewType("IMAGE")).toBe("application/octet-stream");
+  });
+});
+
+describe("an old Word file", () => {
+  it("is told apart from a DOCX by how its bytes begin", () => {
+    const old = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00];
+    expect(isOldOffice(new Uint8Array(old))).toBe(true);
+    // A DOCX is a ZIP, which begins "PK".
+    expect(isOldOffice(new Uint8Array([0x50, 0x4b, 0x03, 0x04]))).toBe(false);
+    expect(isOldOffice(new Uint8Array(old.slice(0, 4)))).toBe(false);
+    expect(isOldOffice(new Uint8Array())).toBe(false);
   });
 });
 

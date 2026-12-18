@@ -6,6 +6,7 @@ import { fill } from "../lib/application/text.js";
 import { layoutDocx } from "../lib/docx-view.js";
 import type { DocxLayout } from "../lib/docx-view.js";
 import {
+  isOldOffice,
   isZipFile,
   PREVIEW_MAX_BYTES,
   PREVIEW_MAX_TEXT,
@@ -96,7 +97,9 @@ async function toShown(
   if (kind === "ZIP") return { kind, name, zip: blob };
   if (kind === "DOCX") {
     try {
-      const laidOut = layoutDocx(new Uint8Array(await blob.arrayBuffer()));
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (isOldOffice(bytes)) return { kind, name, problem: t.oldWord };
+      const laidOut = layoutDocx(bytes);
       if (laidOut.layout === null)
         return { kind, name, problem: laidOut.problem || t.notShown };
       const pictureUrls: Record<string, string> = {};

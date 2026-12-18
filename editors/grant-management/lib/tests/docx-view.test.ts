@@ -454,7 +454,8 @@ describe("paragraph and run styles", () => {
     });
     expect(
       textInlines(firstParagraph(layout)).map((each) => each.text),
-    ).toStrictEqual(["Inserted ", "moved in ", "Result", "Choice"]);
+      // Text that looks the same is joined, whichever run it came from.
+    ).toStrictEqual(["Inserted moved in ResultChoice"]);
   });
 
   it("handles tabs, breaks, hyphens and page breaks inside a paragraph", () => {
@@ -475,18 +476,12 @@ describe("paragraph and run styles", () => {
       "TEXT",
       "BREAK",
       "TEXT",
-      "TEXT",
-      "TEXT",
-      "TEXT",
     ]);
     expect(textInlines(first[0]).map((each) => each.text)).toStrictEqual([
       "One",
       "Two",
       "Three",
-      "Four",
-      "-",
-      "Five",
-      "Six",
+      "Four-FiveSix",
     ]);
     expect(
       paragraphs(layout, 1).map((each) => textInlines(each)[0]?.text),
@@ -837,10 +832,8 @@ describe("links, pictures and text boxes", () => {
     ).toStrictEqual([
       ["Website", "https://funder.example/call"],
       ["Email", "mailto:info@funder.example"],
-      ["Script", null],
-      ["Internal", null],
-      ["Anchor", null],
-      ["Bad URL", null],
+      // None of these links is kept, so they read as one piece of text.
+      ["ScriptInternalAnchorBad URL", null],
     ]);
   });
 
@@ -1476,5 +1469,128 @@ describe("malformed and unusual parts", () => {
     expect(layout.page.marginLeftPt).toBeCloseTo(2000 / 3);
     expect(layout.page.marginTopPt).toBe(1000);
     expect(layout.page.marginBottomPt).toBe(0);
+  });
+
+  describe("legacy form fields", () => {
+    const run = (inner: string) => `<w:r>${inner}</w:r>`;
+    const begin = (data = "") =>
+      run(`<w:fldChar w:fldCharType="begin">${data}</w:fldChar>`);
+    const code = (text: string) =>
+      run(`<w:instrText xml:space="preserve"> ${text} </w:instrText>`);
+    const separate = run(`<w:fldChar w:fldCharType="separate"/>`);
+    const end = run(`<w:fldChar w:fldCharType="end"/>`);
+    const blank = "\u2002\u2002\u2002";
+    const textField = (result: string) =>
+      begin(`<w:ffData><w:name w:val="Text1"/><w:textInput/></w:ffData>`) +
+      code("FORMTEXT") +
+      separate +
+      run(`<w:t xml:space="preserve">${result}</w:t>`) +
+      end;
+    const checkBox = (data: string) =>
+      begin(
+        `<w:ffData><w:checkBox><w:sizeAuto/>${data}</w:checkBox></w:ffData>`,
+      ) +
+      code("FORMCHECKBOX") +
+      end;
+    const form = [
+      para(
+        run(`<w:t xml:space="preserve">Company name: </w:t>`) +
+          textField(blank) +
+          run(`<w:t xml:space="preserve"> Page </w:t>`) +
+          begin() +
+          code("PAGE") +
+          separate +
+          run(`<w:t>3</w:t>`) +
+          end,
+      ),
+      para(
+        checkBox(`<w:default w:val="0"/><w:checked/>`) +
+          checkBox(`<w:default w:val="1"/>`) +
+          checkBox(`<w:default w:val="1"/><w:checked w:val="0"/>`) +
+          checkBox(""),
+      ),
+      para(
+        begin(
+          `<w:ffData><w:ddList><w:result w:val="1"/><w:listEntry w:val="Small"/><w:listEntry w:val="Medium"/></w:ddList></w:ffData>`,
+        ) +
+          code("FORMDROPDOWN") +
+          end +
+          begin(
+            `<w:ffData><w:ddList><w:result w:val="9"/><w:listEntry w:val="First"/></w:ddList></w:ffData>`,
+          ) +
+          end +
+          begin(`<w:ffData><w:ddList/></w:ffData>`) +
+          end,
+      ),
+      // A field a file never ends must not shade the next paragraph.
+      para(textField("Open").replace(end, "")),
+      para(run(`<w:t>After</w:t>`) + end),
+    ];
+
+    it("shades fill-in text and draws checkboxes and chosen entries", () => {
+      const layout = layoutOf({ body: form });
+      const [filled, boxes, lists, open, after] = paragraphs(layout).map(
+        (paragraph) => textInlines(paragraph),
+      );
+      expect(
+        filled.map((inline) => [inline.text, inline.style.background]),
+      ).toStrictEqual([
+        ["Company name: ", null],
+        [blank, "D9D9D9"],
+        [" Page 3", null],
+      ]);
+      expect(boxes.map((inline) => inline.text)).toStrictEqual([
+        "\u2612\u2612\u2610\u2610",
+      ]);
+      expect(boxes[0]?.style.background).toBe("D9D9D9");
+      expect(lists.map((inline) => inline.text)).toStrictEqual(["MediumFirst"]);
+      expect(open[0]?.style.background).toBe("D9D9D9");
+      expect(after[0]?.style.background).toBeNull();
+    });
+
+    it("keeps a run's own shading and follows the file's shading setting", () => {
+      const own = para(
+        begin(`<w:ffData><w:textInput/></w:ffData>`) +
+          separate +
+          run(
+            `<w:rPr><w:shd w:val="clear" w:fill="FFFF00"/></w:rPr><w:t>Kept</w:t>`,
+          ) +
+          end,
+      );
+      const shaded = layoutOf({ body: own });
+      expect(textInlines(firstParagraph(shaded))[0]?.style.background).toBe(
+        "FFFF00",
+      );
+      const settings = (inner: string) => ({
+        "word/settings.xml": `${XML}<w:settings ${NS}>${inner}</w:settings>`,
+      });
+      const plain = layoutOf({
+        body: form,
+        parts: settings(`<w:doNotShadeFormData/>`),
+      });
+      const [filled, boxes] = paragraphs(plain).map((paragraph) =>
+        textInlines(paragraph),
+      );
+      // Unshaded, the field reads as part of the line around it.
+      expect(filled.map((inline) => inline.text)).toStrictEqual([
+        `Company name: ${blank} Page 3`,
+      ]);
+      expect(filled[0]?.style.background).toBeNull();
+      expect(boxes[0]).toMatchObject({ text: "\u2612\u2612\u2610\u2610" });
+      expect(boxes[0]?.style.background).toBeNull();
+      const on = layoutOf({
+        body: form,
+        parts: settings(`<w:doNotShadeFormData w:val="0"/>`),
+      });
+      expect(textInlines(paragraphs(on)[0])[1]?.style.background).toBe(
+        "D9D9D9",
+      );
+      const stray = layoutOf({
+        body: para(end + separate + run("<w:t>x</w:t>")),
+      });
+      expect(
+        textInlines(firstParagraph(stray))[0]?.style.background,
+      ).toBeNull();
+    });
   });
 });

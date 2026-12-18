@@ -6,6 +6,14 @@ const DOCX_MIME =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const DOTX_MIME =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.template";
+const DOC_MIME = "application/msword";
+
+/** How an old Word or Office file begins. It can't be shown, only downloaded. */
+const OLD_OFFICE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
+export function isOldOffice(bytes: Uint8Array): boolean {
+  return OLD_OFFICE.every((byte, at) => bytes[at] === byte);
+}
 
 /** Files larger than this are offered for download only. */
 export const PREVIEW_MAX_BYTES = 40 * 1024 * 1024;
@@ -23,6 +31,9 @@ const BY_EXTENSION: Record<string, PreviewKind> = {
   htm: "PAGE",
   docx: "DOCX",
   dotx: "DOCX",
+  // Many `.doc` downloads are a DOCX inside. An old one says so when opened.
+  doc: "DOCX",
+  dot: "DOCX",
   txt: "TEXT",
   text: "TEXT",
   md: "TEXT",
@@ -52,7 +63,8 @@ export function previewKind(
   // SVG can carry scripts: it is never shown inline.
   if (type.startsWith("image/") && type !== "image/svg+xml") return "IMAGE";
   if (type === "text/html" || type === "application/xhtml+xml") return "PAGE";
-  if (type === DOCX_MIME || type === DOTX_MIME) return "DOCX";
+  if (type === DOCX_MIME || type === DOTX_MIME || type === DOC_MIME)
+    return "DOCX";
   if (type.startsWith("text/") || type === "application/json") return "TEXT";
   if (type === "application/zip" || type === "application/x-zip-compressed")
     return "ZIP";
