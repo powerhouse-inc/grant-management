@@ -80,6 +80,8 @@ export type CallView = {
   /** The highest rate for each company size, when the call sets them by size (ADR 0031). */
   fundingRatesBySize: SizeRateValue[];
   currency: string | null;
+  /** The languages an application may be written in, as two-letter codes. */
+  languages: string[];
   files: CallFile[];
   /** The deadlines the call gives now, the earliest first. */
   cutOffs: CallCutOff[];

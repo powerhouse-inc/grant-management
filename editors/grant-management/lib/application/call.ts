@@ -155,6 +155,9 @@ export function readCall(id: string, state: unknown): CallView | null {
       .map(sizeRate)
       .filter(present),
     currency: text(state.currency),
+    languages: Array.isArray(state.languages)
+      ? state.languages.map(text).filter(present)
+      : [],
     files: list(state.files).map(file).filter(present),
     cutOffs: list(state.dates)
       .map(cutOff)

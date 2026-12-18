@@ -23,6 +23,7 @@ describe("readCall", () => {
       fundingRate: null,
       fundingRatesBySize: [],
       currency: null,
+      languages: [],
       files: [],
       cutOffs: [],
       requirements: [],

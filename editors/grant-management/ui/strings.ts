@@ -2148,6 +2148,11 @@ export const strings = {
     rowOwner: "Who looks after it",
     rowOwnerNobody: "Nobody yet",
     rowEditUnconfirms: "A changed item must be confirmed again.",
+    writeInOne:
+      "This call takes applications in {language} only. Write the answer in {language}.",
+    writeInMany:
+      "This call takes applications in {languages} only. Write the answer in one of them.",
+    languageOr: " or ",
     answerLabel: "Your answer",
     questionWaits:
       "This item has a question. It shows when the one before it is answered.",

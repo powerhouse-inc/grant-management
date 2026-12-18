@@ -101,6 +101,7 @@ export function aCall(changes: Partial<CallView> = {}): CallView {
     fundingRate: null,
     fundingRatesBySize: [],
     currency: "EUR",
+    languages: [],
     files: [{ id: "file-guide", name: "guide.pdf" }],
     cutOffs: [],
     requirements: [],

@@ -20,6 +20,7 @@ import {
 import { lessonsForKind } from "../../lib/application/after.js";
 import type { AskedItem } from "../../lib/application/call.js";
 import { fileName } from "../../lib/application/call.js";
+import { writeInHint } from "../../lib/application/language.js";
 import { answerLength, rowNeed } from "../../lib/application/rows.js";
 import { citationOf } from "../../lib/application/sources.js";
 import type { StatementDraft } from "../../lib/application/rows.js";
@@ -522,6 +523,7 @@ function RowEditor({
   item: AskedItem;
   close: () => void;
 }) {
+  const writeIn = writeInHint(ctx.call?.languages ?? []);
   const row = item.row;
   const [drafts, setDrafts] = useState<Draft[]>(() =>
     row.statements.length > 0
@@ -578,6 +580,7 @@ function RowEditor({
   return (
     <div className="gm-stack-sm gm-app-editor">
       {ctx.aiRule === "BANNED" && <PasteReminder />}
+      {writeIn !== null && <p className="gm-note">{writeIn}</p>}
       {row.state === "CONFIRMED" && (
         <p className="gm-note">{t.rowEditUnconfirms}</p>
       )}
