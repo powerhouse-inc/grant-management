@@ -27,14 +27,23 @@ import {
 } from "../left-out.js";
 import { isOnPage, markQuote } from "../page.js";
 import { readCallState } from "../read-call.js";
+import { WORKFLOWS } from "../../../../../pieces/grants/lib/workflows.js";
 import {
+  ANSWERED_BY,
   anyRunning,
   blockedBy,
+  blockingOf,
   minutesWaited,
+  NOTHING_BLOCKS,
   openRequests,
   requestState,
 } from "../requests.js";
-import type { GrantsNowItem } from "../../grants-types.js";
+import type { Blocking, RequestBlock } from "../requests.js";
+import type {
+  GrantsJobs,
+  GrantsJobsProblem,
+  GrantsNowItem,
+} from "../../grants-types.js";
 import { syncCallInput } from "../sync.js";
 import {
   fill,
@@ -211,18 +220,116 @@ describe("requests", () => {
       count: 2,
       text: "Grants: read call, when asked\nGrants: review",
     } as GrantsNowItem;
-    expect(blockedBy("READING", [])).toBeNull();
-    expect(blockedBy("READING", [refused])).toBe(refused);
-    expect(blockedBy("DRAFT", [refused])).toBe(refused);
-    expect(blockedBy("REVIEW", [refused])).toBe(refused);
+    const only = (...items: GrantsNowItem[]): Blocking => ({
+      items,
+      problems: [],
+      runtime: "RUNNING",
+    });
+    const item = (block: RequestBlock | null) =>
+      block?.kind === "ITEM" ? block.item : block;
+    expect(blockedBy("READING", NOTHING_BLOCKS)).toBeNull();
+    expect(item(blockedBy("READING", only(refused)))).toBe(refused);
+    expect(item(blockedBy("DRAFT", only(refused)))).toBe(refused);
+    expect(item(blockedBy("REVIEW", only(refused)))).toBe(refused);
     // The checks run by code without a model, and a fetch is the processor's.
-    expect(blockedBy("REFRESH", [refused])).toBeNull();
-    expect(blockedBy("FETCH", [refused, missing])).toBeNull();
+    expect(blockedBy("REFRESH", only(refused))).toBeNull();
+    expect(blockedBy("FETCH", only(refused, missing))).toBeNull();
     // A missing workflow comes first, and only for the kinds it answers.
-    expect(blockedBy("READING", [refused, missing])).toBe(missing);
-    expect(blockedBy("REVIEW", [missing])).toBe(missing);
-    expect(blockedBy("DRAFT", [missing])).toBeNull();
-    expect(blockedBy("REFRESH", [missing])).toBeNull();
+    expect(item(blockedBy("READING", only(refused, missing)))).toBe(missing);
+    expect(item(blockedBy("REVIEW", only(missing)))).toBe(missing);
+    expect(blockedBy("DRAFT", only(missing))).toBeNull();
+    expect(blockedBy("REFRESH", only(missing))).toBeNull();
+  });
+
+  it("says what else stops a request: no workflows here, a troubled workflow, the AI limit", () => {
+    const limit = { key: "limit", kind: "AI_LIMIT_REACHED" } as GrantsNowItem;
+    const refused = { key: "ai", kind: "AI_NOT_WORKING" } as GrantsNowItem;
+    const trouble = (
+      kind: GrantsJobsProblem["kind"],
+      ...workflows: string[]
+    ): GrantsJobsProblem => ({ kind, workflows, detail: null });
+    const deleted = trouble(
+      "CONNECTION_MISSING",
+      "Grants: read call, when asked",
+    );
+    const off: Blocking = { ...NOTHING_BLOCKS, runtime: "OFF" };
+    // No workflow runs on this server, so nothing that needs one is answered.
+    expect(blockedBy("READING", off)).toStrictEqual({ kind: "RUNTIME_OFF" });
+    expect(blockedBy("REFRESH", off)).toStrictEqual({ kind: "RUNTIME_OFF" });
+    expect(blockedBy("FETCH", off)).toBeNull();
+    // A trouble stops the request only when it is the workflow that answers it.
+    const troubled: Blocking = {
+      items: [refused],
+      problems: [deleted, trouble("RUNS_FAILING", "Grants: draft")],
+      runtime: "RUNNING",
+    };
+    expect(blockedBy("READING", troubled)).toStrictEqual({
+      kind: "JOB",
+      problem: deleted,
+    });
+    expect(blockedBy("DRAFT", troubled)).toMatchObject({
+      kind: "JOB",
+      problem: { kind: "RUNS_FAILING" },
+    });
+    expect(blockedBy("REVIEW", troubled)).toStrictEqual({
+      kind: "ITEM",
+      item: refused,
+    });
+    const onArrival: Blocking = {
+      ...NOTHING_BLOCKS,
+      problems: [
+        trouble("CONNECTION_MISSING", "Grants: read call, when a file arrives"),
+      ],
+    };
+    expect(blockedBy("READING", onArrival)).toBeNull();
+    // A refused model is named before the limit; the limit stops only model work.
+    const both: Blocking = { ...NOTHING_BLOCKS, items: [limit, refused] };
+    expect(blockedBy("READING", both)).toStrictEqual({
+      kind: "ITEM",
+      item: refused,
+    });
+    const capped: Blocking = { ...NOTHING_BLOCKS, items: [limit] };
+    expect(blockedBy("REVIEW", capped)).toStrictEqual({
+      kind: "ITEM",
+      item: limit,
+    });
+    expect(blockedBy("REFRESH", capped)).toBeNull();
+  });
+
+  it("takes from the Now query only what stops requests", () => {
+    const items = [
+      { key: "a", kind: "AI_LIMIT_REACHED" },
+      { key: "b", kind: "SOURCE_FAILED" },
+      { key: "c", kind: "JOBS_NOT_SET_UP" },
+      { key: "d", kind: "AI_NOT_WORKING" },
+    ] as GrantsNowItem[];
+    const problems: GrantsJobsProblem[] = [
+      { kind: "DUPLICATE", workflows: ["Grants: watch"], detail: "watch" },
+      { kind: "TRIGGER_FAILED", workflows: ["Grants: review"], detail: null },
+    ];
+    expect(blockingOf(undefined)).toBe(NOTHING_BLOCKS);
+    expect(
+      blockingOf({
+        now: NOW,
+        items,
+        jobs: { runtime: "OFF", problems } as GrantsJobs,
+      }),
+    ).toStrictEqual({
+      items: [items[0], items[2], items[3]],
+      problems: [problems[1]],
+      runtime: "OFF",
+    });
+    // A server older than ADR 0036 says neither.
+    expect(
+      blockingOf({ now: NOW, items: [], jobs: {} as GrantsJobs }),
+    ).toStrictEqual({ items: [], problems: [], runtime: "UNKNOWN" });
+  });
+
+  it("names workflows that the planned set has", () => {
+    const planned = new Set(WORKFLOWS.map((workflow) => workflow.name));
+    for (const name of Object.values(ANSWERED_BY)) {
+      if (name !== null) expect(planned).toContain(name);
+    }
   });
 
   it("lists every request of the call and the application that has no answer", () => {

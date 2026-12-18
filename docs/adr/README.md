@@ -40,3 +40,4 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0036. A workflow keeps going, and the top bar says when it can't](0036-a-workflow-keeps-going-and-says-when-it-cant.md)
 - [0037. A model request tries again; a job does not](0037-a-model-request-tries-again-a-job-does-not.md)
 - [0038. A proven AI rule replaces a guessed one](0038-a-proven-ai-rule-replaces-a-guessed-one.md)
+- [0039. A company's size counts once a person confirms it](0039-a-company-size-counts-once-a-person-confirms-it.md)

@@ -37,7 +37,14 @@ import type {
   GrantsNowItem,
   GrantsNowKind,
 } from "../../lib/grants-types.js";
+import type { Blocking } from "../../lib/call/requests.js";
 import { arrangeNow, workGroups } from "../../lib/now/arrange.js";
+import {
+  shownAsStopped,
+  stoppedGroups,
+  waitingRequests,
+  type WaitingCall,
+} from "../../lib/now/waiting.js";
 import { leadsTo, type LeadsContext } from "../../lib/now/leads-to.js";
 import {
   daysText,
@@ -65,6 +72,7 @@ import { useDriveWrite } from "../data/driveData.js";
 import { PowerBdLeadsCard } from "./PowerBdLeadsCard.js";
 import { dispatchTo } from "./dispatch.js";
 import { ReasonDialog } from "./ReasonDialog.js";
+import { InProgress, StoppedRequests, WaitingList } from "./WaitingWork.js";
 
 type ApplicationDocument = DocumentOf<typeof GrantApplication>;
 
@@ -107,6 +115,10 @@ const sameAddress = (a: string | null | undefined, b: string | undefined) =>
 type NowScreenProps = {
   query: GrantsQueryState<GrantsNowData>;
   applications: readonly ApplicationDocument[];
+  /** The drive's calls, for the requests waiting on them. */
+  calls: readonly WaitingCall[];
+  /** What can stop the jobs, from the Now query. */
+  blocking: Blocking;
   companies: readonly DriveCompanyEntry[];
   people: readonly SettingsPerson[];
   /** False when the settings have suggestions turned off. */
@@ -129,6 +141,8 @@ type Asking =
 export function NowScreen({
   query,
   applications,
+  calls,
+  blocking,
   companies,
   people,
   suggesting,
@@ -141,12 +155,37 @@ export function NowScreen({
   const write = useDriveWrite();
   const [asking, setAsking] = useState<Asking>();
 
+  const now = query.data?.grantsNow.now ?? "";
+  // Requests the server lists only after an hour, read from the drive.
+  const waiting = useMemo(
+    () =>
+      now === ""
+        ? []
+        : waitingRequests(
+            calls,
+            applications.map((document) => ({
+              ...document.state.global,
+              id: document.header.id,
+            })),
+            blocking,
+            now,
+          ),
+    [calls, applications, blocking, now],
+  );
   const layout = useMemo(
-    () => (query.data ? arrangeNow(query.data.grantsNow.items) : undefined),
-    [query.data],
+    () =>
+      query.data
+        ? arrangeNow(
+            query.data.grantsNow.items.filter(
+              (item) => !shownAsStopped(item, waiting),
+            ),
+          )
+        : undefined,
+    [query.data, waiting],
   );
   const groups = layout && workGroups(layout);
-  const now = query.data?.grantsNow.now ?? "";
+  const stopped = stoppedGroups(waiting);
+  const running = waiting.filter((request) => request.block === null);
 
   const wordsContext = useMemo<NowWordsContext>(
     () => ({
@@ -594,6 +633,10 @@ export function NowScreen({
             {layout.blocking.map((item) => {
               const words = describeNow(item, wordsContext);
               const [tone, Icon] = KIND_LOOK[item.kind];
+              // The requests this stops are listed under it, not apart.
+              const stops = stopped.find(
+                (group) => group.key === `item:${item.key}`,
+              );
               return (
                 <Callout
                   key={item.key}
@@ -602,10 +645,27 @@ export function NowScreen({
                   icon={<Icon size={18} aria-hidden />}
                   title={words.label}
                 >
-                  {words.text}
+                  {stops ? (
+                    <>
+                      <p>{words.text}</p>
+                      <p>{strings.now.waitingOnThis}</p>
+                      <WaitingList requests={stops.requests} go={go} />
+                    </>
+                  ) : (
+                    words.text
+                  )}
                 </Callout>
               );
             })}
+            <StoppedRequests
+              groups={stopped.filter(
+                (group) =>
+                  !layout.blocking.some(
+                    (item) => group.key === `item:${item.key}`,
+                  ),
+              )}
+              go={go}
+            />
             {layout.first ? (
               renderItem(layout.first, true)
             ) : needsCompany ? (
@@ -624,13 +684,16 @@ export function NowScreen({
               </Panel>
             ) : (
               !query.problem &&
-              layout.count === 0 && (
+              layout.count === 0 &&
+              stopped.length === 0 && (
                 <Callout
                   tone="green"
                   icon={<CircleCheck size={18} aria-hidden />}
                   title={strings.now.nothingFirstTitle}
                 >
-                  {strings.now.nothingFirstBody}
+                  {running.length > 0
+                    ? strings.now.nothingWorkingBody
+                    : strings.now.nothingFirstBody}
                 </Callout>
               )
             )}
@@ -651,6 +714,7 @@ export function NowScreen({
                 </QueueGroup>
               </>
             )}
+            <InProgress requests={running} go={go} />
           </OverviewFocus>
           {!setup &&
             !query.problem &&

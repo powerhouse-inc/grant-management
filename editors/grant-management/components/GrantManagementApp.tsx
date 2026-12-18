@@ -5,6 +5,7 @@ import {
   useSetSearchParams,
 } from "@powerhousedao/reactor-browser";
 import { GrantApplication } from "document-models/grant-application";
+import { GrantCall } from "document-models/grant-call";
 import { GrantCompany } from "document-models/grant-company";
 import { GrantEvidence } from "document-models/grant-evidence";
 import { GrantSettings } from "document-models/grant-settings";
@@ -22,7 +23,9 @@ import {
   setUpStateNow,
   type SetUpState,
 } from "../kit/init-drive.js";
+import { blockingOf } from "../lib/call/requests.js";
 import { countOpen } from "../lib/calls/applications.js";
+import type { WaitingCall } from "../lib/now/waiting.js";
 import { groupDriveCompanies } from "../lib/companies.js";
 import {
   GRANTS_NOW_QUERY,
@@ -300,14 +303,18 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
   if (!olderServer && lacksJobHealth(now.problem?.message)) {
     setOlderServer(true);
   }
-  /** What stops the jobs, so a screen waiting on one can say why. */
-  const blocking = useMemo(
+  /** What can stop the jobs, so a screen waiting on one can say why. */
+  const blocking = useMemo(() => blockingOf(now.data?.grantsNow), [now.data]);
+  /** The calls, for the requests Now shows while they wait. */
+  const calls = useMemo(
     () =>
-      (now.data?.grantsNow.items ?? []).filter(
-        (item) =>
-          item.kind === "AI_NOT_WORKING" || item.kind === "JOBS_NOT_SET_UP",
-      ),
-    [now.data],
+      (rawDocuments ?? [])
+        .filter(GrantCall.utils.isDocumentOfType)
+        .map((document): WaitingCall => ({
+          ...document.state.global,
+          id: document.header.id,
+        })),
+    [rawDocuments],
   );
 
   // The first read is suspended on; a failed read has no documents to show.
@@ -418,6 +425,8 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
             applications={applications}
             companies={companies}
             people={settings.people}
+            calls={calls}
+            blocking={blocking}
             suggesting={settings.suggesting}
             address={auth.address}
             actor={actor}

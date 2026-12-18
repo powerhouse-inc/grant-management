@@ -6,7 +6,11 @@
  * (feedback: a wait must always end in an answer).
  */
 import { REQUEST_LATE_MINUTES } from "../../kit/now/needs-person.js";
-import type { GrantsNowItem } from "../grants-types.js";
+import type {
+  GrantsJobsProblem,
+  GrantsNow,
+  GrantsNowItem,
+} from "../grants-types.js";
 import type { ApplicationState, CallState } from "./types.js";
 
 /** Most requests answer within this; after it the screen offers a way on. */
@@ -95,19 +99,84 @@ const WORKFLOWS_OF: Record<RequestKind, readonly string[]> = {
   REVIEW: ["Grants: review"],
 };
 
+/**
+ * The one workflow that answers a person's request of each kind, by its
+ * exact name. A reading is also started when a file arrives, by another
+ * workflow, but a trouble there leaves a reading someone asked for running.
+ */
+export const ANSWERED_BY: Record<RequestKind, string | null> = {
+  READING: "Grants: read call, when asked",
+  FETCH: null,
+  REFRESH: "Grants: refresh application, when asked",
+  DRAFT: "Grants: draft",
+  REVIEW: "Grants: review",
+};
+
 /** Requests that need a model. Checking again runs its coded checks without one. */
 const NEEDS_MODEL: readonly RequestKind[] = ["READING", "DRAFT", "REVIEW"];
 
+/** Job problems that stop a workflow's runs, rather than run them twice or as an older plan. */
+const STOPS_RUNS: readonly GrantsJobsProblem["kind"][] = [
+  "TRIGGER_FAILED",
+  "ACCESS_DENIED",
+  "CONNECTION_MISSING",
+  "RUNS_FAILING",
+];
+
+/** What the server says can stop its jobs, as the Now query reports it. */
+export type Blocking = {
+  /** Missing workflows, a refused model service, a reached AI limit. */
+  items: readonly GrantsNowItem[];
+  /** The workflows' own troubles, each naming its workflows. */
+  problems: readonly GrantsJobsProblem[];
+  /** Whether this server runs workflows at all. */
+  runtime: "RUNNING" | "OFF" | "UNKNOWN";
+};
+
+export const NOTHING_BLOCKS: Blocking = {
+  items: [],
+  problems: [],
+  runtime: "UNKNOWN",
+};
+
+/** What can stop requests, from the Now query. Unknown until it answers. */
+export function blockingOf(now: GrantsNow | undefined): Blocking {
+  if (now === undefined) return NOTHING_BLOCKS;
+  return {
+    items: now.items.filter(
+      (item) =>
+        item.kind === "JOBS_NOT_SET_UP" ||
+        item.kind === "AI_NOT_WORKING" ||
+        item.kind === "AI_LIMIT_REACHED",
+    ),
+    problems: (now.jobs.problems ?? []).filter((problem) =>
+      STOPS_RUNS.includes(problem.kind),
+    ),
+    runtime: now.jobs.runtime ?? "UNKNOWN",
+  };
+}
+
+/** Why a request can't be answered: a Now item, a workflow's trouble, or no workflows run here. */
+export type RequestBlock =
+  | { kind: "ITEM"; item: GrantsNowItem }
+  | { kind: "JOB"; problem: GrantsJobsProblem }
+  | { kind: "RUNTIME_OFF" };
+
 /**
- * What stops the server from answering a kind of request: a missing
- * workflow for it, or a model service that refuses the jobs. Null when
- * nothing known stops it.
+ * What stops the server from answering a kind of request: no workflows
+ * running here, a missing workflow for it, a trouble with the workflow that
+ * answers it, or a model service that refuses the jobs or a reached AI
+ * limit. Null when nothing known stops it.
  */
 export function blockedBy(
   kind: RequestKind,
-  items: readonly GrantsNowItem[],
-): GrantsNowItem | null {
-  const missing = items.find(
+  blocking: Blocking,
+): RequestBlock | null {
+  const answeredBy = ANSWERED_BY[kind];
+  // A fetch is the files processor's, which runs without workflows.
+  if (answeredBy === null) return null;
+  if (blocking.runtime === "OFF") return { kind: "RUNTIME_OFF" };
+  const missing = blocking.items.find(
     (item) =>
       item.kind === "JOBS_NOT_SET_UP" &&
       (item.text ?? "")
@@ -116,7 +185,14 @@ export function blockedBy(
           WORKFLOWS_OF[kind].some((prefix) => name.startsWith(prefix)),
         ),
   );
-  if (missing) return missing;
+  if (missing) return { kind: "ITEM", item: missing };
+  const troubled = blocking.problems.find((problem) =>
+    problem.workflows.includes(answeredBy),
+  );
+  if (troubled) return { kind: "JOB", problem: troubled };
   if (!NEEDS_MODEL.includes(kind)) return null;
-  return items.find((item) => item.kind === "AI_NOT_WORKING") ?? null;
+  const refused =
+    blocking.items.find((item) => item.kind === "AI_NOT_WORKING") ??
+    blocking.items.find((item) => item.kind === "AI_LIMIT_REACHED");
+  return refused ? { kind: "ITEM", item: refused } : null;
 }

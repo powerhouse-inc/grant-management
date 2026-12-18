@@ -415,6 +415,13 @@ export const strings = {
     decisions: "Decisions",
     followUp: "Follow-up",
     retries: "Unfinished requests",
+    inProgress: "In progress",
+    inProgressSlow:
+      "Taking longer than usual. The server hasn't said why; open it to ask again.",
+    nothingWorkingBody:
+      "No decision, question or deadline is waiting. The server is still working on what was asked, under In progress.",
+    waitingStoppedMany: "{count} requests can't run right now",
+    waitingOnThis: "Waiting because of this:",
     sourceIssues: "Source issues",
     settingsLink: "Manage sources",
     quickAction: {
@@ -462,7 +469,7 @@ export const strings = {
     lastWorked: "Last worked",
     aiLimitTitle: "Monthly AI spending limit reached",
     aiLimitNote:
-      "Automatic AI drafting and AI review are paused until next month or until a decider raises the limit in Settings.",
+      "Reading calls, finding suggestions, AI drafting and AI review are paused until next month or until a decider raises the limit in Settings.",
     externalUndoTitle: "Change undone outside Grant Management",
     externalUndoNote:
       "An operation was undone through Connect revision history. Review the affected item and confirm its current value.",
@@ -557,7 +564,7 @@ export const strings = {
       contractDate:
         "Enter the date until which the contract requires you to keep personal files.",
       aiLimit:
-        "This month's AI spending has reached the limit. Drafting and review by AI are paused. Work by hand stays open.",
+        "This month's AI spending has reached the limit. Reading calls, finding suggestions, drafting and review by AI are paused. Work by hand stays open.",
       aiNotWorking: {
         KEY_REFUSED:
           "Since {at} the AI service refuses the key the jobs use. Reading calls, finding facts, drafting and review stop until an admin pastes a working key into “OpenRouter API key” in the Grants connection (Workflows drive). Work by hand stays open.",

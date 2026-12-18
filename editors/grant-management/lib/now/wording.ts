@@ -5,6 +5,7 @@
  */
 import { strings } from "../../ui/strings.js";
 import { formatDay, formatDayHere, formatDayTime } from "../dates.js";
+import type { RequestBlock } from "../call/requests.js";
 import type { GrantsNowItem } from "../grants-types.js";
 
 export type NowWordsContext = {
@@ -151,6 +152,30 @@ export function serviceText(
   return fill(reasons[item.what ?? ""] ?? words.aiNotWorking.KEY_REFUSED, {
     at: item.at === null ? "" : formatDayTime(item.at),
   });
+}
+
+/**
+ * Why a request can't be answered, in one or two sentences: the Now item's
+ * own words, the workflow's trouble as the workflow panel puts it, or that
+ * no workflows run on this server.
+ */
+export function blockText(block: RequestBlock): string {
+  const flows = strings.workflows;
+  if (block.kind === "RUNTIME_OFF") return flows.runtimeOff;
+  if (block.kind === "JOB") {
+    const { problem } = block;
+    // The server's words may end without a stop, and a sentence follows them.
+    const detail = problem.detail?.trim() ?? "";
+    const said =
+      detail !== "" && problem.kind !== "CONNECTION_MISSING"
+        ? ` ${fill(flows.serverSaid, { detail: /[.!?]$/.test(detail) ? detail : `${detail}.` })}`
+        : "";
+    const workflows = problem.workflows.map((name) => `“${name}”`).join(", ");
+    return `${fill(flows.jobProblems[problem.kind].text, { workflows, detail: problem.detail ?? "" })}${said} ${flows.adminFixes}`;
+  }
+  return block.item.kind === "AI_LIMIT_REACHED"
+    ? strings.now.words.aiLimit
+    : serviceText(block.item);
 }
 
 /** The words of one item. */

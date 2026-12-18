@@ -1,5 +1,4 @@
 import { useEditorFileDrop } from "@powerhousedao/reactor-browser";
-import type { GrantsNowItem } from "../../lib/grants-types.js";
 import {
   useAttachments,
   usePHToast,
@@ -58,9 +57,10 @@ import { readCallState } from "../../lib/call/read-call.js";
 import {
   anyRunning,
   blockedBy,
+  NOTHING_BLOCKS,
   openRequests,
 } from "../../lib/call/requests.js";
-import type { RequestKind } from "../../lib/call/requests.js";
+import type { Blocking, RequestKind } from "../../lib/call/requests.js";
 import { actionsFor, whoIs } from "../../lib/call/stage-actions.js";
 import { syncCallInput } from "../../lib/call/sync.js";
 import { fill, ourDay } from "../../lib/call/text.js";
@@ -148,8 +148,8 @@ export type CallScreenProps = {
    * decision when Now sends a decider here to decide.
    */
   focus?: "decision" | null;
-  /** What stops the jobs, from Now: missing workflows, a refused model. */
-  blocking?: readonly GrantsNowItem[];
+  /** What can stop the jobs, from Now: no workflows, a missing or troubled one, a refused model, the AI limit. */
+  blocking?: Blocking;
 };
 
 /** The anchor of the decision panel, for a link to it. */
@@ -252,7 +252,7 @@ function CallView({
   onOpenCompany,
   onBack,
   focus,
-  blocking = [],
+  blocking = NOTHING_BLOCKS,
   found,
   call,
   stale,

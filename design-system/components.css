@@ -263,6 +263,16 @@
 .gm-callout-action {
   flex: none;
 }
+/* In a narrow work area a callout's action goes under its words, so the words keep the width. */
+@container work (max-width: 640px) {
+  .grant-management .gm-callout {
+    flex-wrap: wrap;
+  }
+  .grant-management .gm-callout-action {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+}
 .grant-management [data-tone="slate"] {
   --ink: var(--gm-slate);
   --fill: var(--gm-slate-bg);

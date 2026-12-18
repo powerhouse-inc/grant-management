@@ -9,12 +9,13 @@ import {
 import {
   blockedBy,
   minutesWaited,
+  NOTHING_BLOCKS,
+  type Blocking,
   type OpenRequest,
   type RequestKind,
 } from "../../lib/call/requests.js";
 import { fill, ourMoment } from "../../lib/call/text.js";
-import type { GrantsNowItem } from "../../lib/grants-types.js";
-import { serviceText } from "../../lib/now/wording.js";
+import { blockText } from "../../lib/now/wording.js";
 import { Button, Callout } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 
@@ -47,7 +48,7 @@ export function RequestsBar({
   requests,
   busy,
   now,
-  blocking = [],
+  blocking = NOTHING_BLOCKS,
   readingStopped = false,
   onAgain,
   onByHand,
@@ -55,8 +56,8 @@ export function RequestsBar({
   requests: readonly OpenRequest[];
   busy: boolean;
   now: string;
-  /** What stops the jobs, from Now: missing workflows, a refused model. */
-  blocking?: readonly GrantsNowItem[];
+  /** What can stop the jobs, from Now: no workflows, a missing or troubled one, a refused model, the AI limit. */
+  blocking?: Blocking;
   /** The call isn't read and no reading runs: say why, when something blocks readings. */
   readingStopped?: boolean;
   /** Null for the kinds this screen can't ask for again. */
@@ -109,7 +110,7 @@ export function RequestsBar({
           title={text.readingBlockedTitle}
           action={actions(byHand("READING"))}
         >
-          {serviceText(stopped)} {text.requestByHandHint}
+          {blockText(stopped)} {text.requestByHandHint}
         </Callout>
       )}
       {requests.map((request) => {
@@ -124,7 +125,7 @@ export function RequestsBar({
               title={text.requestBlocked[request.kind]}
               action={actions(byHand(request.kind))}
             >
-              {serviceText(block)}
+              {blockText(block)}
               {request.kind === "READING" ? ` ${text.requestByHandHint}` : ""}
             </Callout>
           );
