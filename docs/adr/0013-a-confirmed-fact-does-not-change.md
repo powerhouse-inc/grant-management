@@ -29,3 +29,8 @@ Added 2026-12-17, while fixing how the Company screen saves facts.
 
 Why not a new version: every new field and input is optional, and a missing one reads as before.
 
+## A person's own value is confirmed when they save it
+
+Added 2026-12-18, from walking the first-run flow.
+
+A person who types a company's name, or adds a fact of their own, agrees with it by typing it. The screen used to save it unconfirmed, so the same person then had to confirm their own value. Now the screen sends `setFact` and `confirmFact` together when the value is the person's own: a new fact, or one whose `madeBy` is PERSON. A value a model found stays unconfirmed after a person edits it, so it is still checked against the source the model cited. Jobs are unchanged: a job never confirms.

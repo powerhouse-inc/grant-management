@@ -417,8 +417,10 @@ const isSource = (key: string) =>
   key.startsWith("note:");
 
 /**
- * Has a model judge the conditions nobody has judged yet. A judgement of met
- * or not met is kept only with words that are on the page it names.
+ * Has a model judge the conditions nobody has judged yet, and again those a
+ * model could only call not known: a refresh follows a change, such as a new
+ * fact, that may settle them. A judgement of met or not met is kept only with
+ * words that are on the page it names.
  */
 async function judgeByModel(
   ports: RefreshPorts,
@@ -431,7 +433,9 @@ async function judgeByModel(
       !condition.gone &&
       appliesToRole(condition.appliesTo, application.state.role) &&
       !application.state.judgements.some(
-        (each) => each.conditionId === condition.id,
+        (each) =>
+          each.conditionId === condition.id &&
+          !(each.madeBy === "MODEL" && each.outcome === "NOT_KNOWN"),
       ),
   );
   if (open.length === 0) return { judged: 0 };

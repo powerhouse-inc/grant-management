@@ -45,6 +45,7 @@ const JOBS_ONLY = [
   "SET_CALL_AI_RULE",
   "SET_CALL_DATE",
   "SET_FILE_COPY",
+  "START_READING",
   "RECORD_READING",
   "FAIL_READING",
   "SET_FIT",
@@ -58,6 +59,8 @@ const JOBS_ONLY = [
   // Grant Settings
   "RECORD_SPENDING",
   "RECORD_ERASURE_NEEDED",
+  "REPORT_MODEL_PROBLEM",
+  "CLEAR_MODEL_PROBLEM",
   // Grant Source
   "RECORD_CHECK",
 ] as const;
@@ -195,15 +198,18 @@ export function chatActionKind(type: string): ChatActionKind {
 
 /** Why one action may not come from the chat, or null when it may. */
 function refusalFor(action: unknown): string | null {
-  const type = isObject(action) && typeof action.type === "string" ? action.type : "";
+  const type =
+    isObject(action) && typeof action.type === "string" ? action.type : "";
   const kind = chatActionKind(type);
   if (kind === "jobs") return ACTION_REFUSALS.jobs(type);
   if (kind === "words") return ACTION_REFUSALS.words(type);
-  if (kind === "other") return ACTION_REFUSALS.other(type || "An action without a type");
+  if (kind === "other")
+    return ACTION_REFUSALS.other(type || "An action without a type");
   const input = isObject(action) && isObject(action.input) ? action.input : {};
   if (type === "SET_FACT") {
     const source = isObject(input.source) ? input.source : {};
-    const maker = input.madeBy ?? (source.kind === "PERSON" ? "PERSON" : "MODEL");
+    const maker =
+      input.madeBy ?? (source.kind === "PERSON" ? "PERSON" : "MODEL");
     if (maker !== "MODEL") return ACTION_REFUSALS.personFact;
   }
   if (type === "CORRECT_DETAILS" && input.aiRule != null) {
@@ -215,7 +221,8 @@ function refusalFor(action: unknown): string | null {
 
 /** Why a batch of actions may not come from the chat, or null when every one may. */
 export function actionsRefusal(actions: unknown): string | null {
-  if (!Array.isArray(actions) || actions.length === 0) return ACTION_REFUSALS.noActions;
+  if (!Array.isArray(actions) || actions.length === 0)
+    return ACTION_REFUSALS.noActions;
   for (const action of actions) {
     const why = refusalFor(action);
     if (why) return why;

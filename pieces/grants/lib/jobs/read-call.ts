@@ -13,6 +13,7 @@ import { GrantCall } from "../../../../document-models/grant-call/index.js";
 import {
   askModel,
   type Material,
+  type MissedQuote,
   type OnPage,
   type StopReason,
 } from "../ask-model.js";
@@ -37,9 +38,20 @@ type CallAction = ReturnType<
 const PORTAL_READER = "EU_PORTAL";
 
 /** Where words were copied from: the block's key, the page, the words. */
+/** Text the model may write as a number, such as an item's number 3 or a test's value 50. */
+const Text = z
+  .union([z.string(), z.number()])
+  .transform((value) => String(value));
+
+/** A page the model may write as "2". */
+const Page = z
+  .union([z.number(), z.string().regex(/^\d+$/)])
+  .transform(Number)
+  .pipe(z.number().int());
+
 const from = {
   from: z.string(),
-  page: z.number().int().nullish(),
+  page: Page.nullish(),
   words: z.string().min(1),
 };
 
@@ -77,7 +89,7 @@ const Facts = z.object({
 });
 
 const Condition = z.object({
-  number: z.string().min(1),
+  number: Text.pipe(z.string().min(1)),
   text: z.string().min(1),
   appliesTo: z.enum(["EVERYONE", "LEAD", "PARTNER"]),
   checkedBy: z.enum(["REGISTER", "DECLARATION", "DOCUMENT", "FUNDER_RECORDS"]),
@@ -100,14 +112,14 @@ const Condition = z.object({
       ]),
       year: z.number().int().nullish(),
       op: z.enum(["ONE_OF", "NONE_OF", "AT_LEAST", "AT_MOST", "BETWEEN"]),
-      values: z.array(z.string()),
+      values: z.array(Text),
     })
     .nullish(),
   ...from,
 });
 
 const Requirement = z.object({
-  number: z.string().min(1),
+  number: Text.pipe(z.string().min(1)),
   text: z.string().min(1),
   kind: z.enum(["ANSWER", "DOCUMENT", "DECLARATION", "BUDGET"]),
   mandatory: z.boolean(),
@@ -122,7 +134,7 @@ const Requirement = z.object({
 });
 
 const Criterion = z.object({
-  number: z.string().min(1),
+  number: Text.pipe(z.string().min(1)),
   name: z.string().min(1),
   maxPoints: z.number().nullish(),
   threshold: z.number().nullish(),
@@ -140,7 +152,7 @@ const Items = z.object({
 });
 
 export type ReadCallResult = {
-  skipped?: "NO_CALL" | "NOT_ASKED" | "FILES_NOT_READY";
+  skipped?: "NO_CALL" | "NOT_ASKED" | "FILES_NOT_READY" | "ALREADY_READING";
   /** Why the reading ended without items. */
   stopped?: StopReason | "NOTHING_TO_READ" | "NO_ITEMS" | "REFUSED";
   /** READ, FAILED, or NOT_READ when the reading will be tried again. */
@@ -149,6 +161,8 @@ export type ReadCallResult = {
   items: number;
   /** What the model gave that wasn't kept: words not on the page, or the wrong shape. */
   dropped: number;
+  /** When no item was kept: the first quotes thrown away, and why. */
+  missed?: MissedQuote[];
   refresh: Refreshed;
 };
 
@@ -336,6 +350,8 @@ function datesOf(answer: FactsAnswer, files: CallFile[]): WantedDate[] {
 export async function readCall(
   ports: Ports,
   callId: string,
+  /** The workflow run, so a second run for the same request stops before the model. */
+  runId: string = ports.ids.next(),
 ): Promise<ReadCallResult> {
   const none: Refreshed = { refreshed: [], failed: [] };
   const call = await read(ports, TYPES.call, callId);
@@ -359,7 +375,9 @@ export async function readCall(
     stopped: NonNullable<ReadCallResult["stopped"]>,
     more: Partial<ReadCallResult> = {},
   ): Promise<ReadCallResult> => {
-    const tryAgain = stopped === "SPENDING_LIMIT";
+    // Our limit or our model account stopped it, not the call, so it's read again later.
+    const tryAgain =
+      stopped === "SPENDING_LIMIT" || stopped === "MODEL_REFUSED";
     await run(
       GrantCall.actions.failReading({ tryAgain, askedAt: readAskedAt }),
     );
@@ -372,6 +390,16 @@ export async function readCall(
       refresh: await refresh(),
     };
   };
+
+  // A file's arrival and the request can each start a run; the first to claim reads.
+  try {
+    await run(
+      GrantCall.actions.startReading({ askedAt: readAskedAt, run: runId }),
+    );
+  } catch (error) {
+    if (!(error instanceof WriteRejected)) throw error;
+    return { skipped: "ALREADY_READING", items: 0, dropped: 0, refresh: none };
+  }
 
   const readable = files.filter(
     (file) => file.copy != null && (file.pages ?? 0) > 0,
@@ -437,7 +465,9 @@ export async function readCall(
   const kept = conditions.length + requirements.length + criteria.length;
   const dropped = facts.notOnPage + (given - kept);
   // A reading without a single item is no reading: a person enters the items instead.
-  if (kept === 0) return fail("NO_ITEMS", { aiRule, dropped });
+  if (kept === 0) {
+    return fail("NO_ITEMS", { aiRule, dropped, missed: items.missed });
+  }
 
   const sourceOf = (item: {
     from: string;

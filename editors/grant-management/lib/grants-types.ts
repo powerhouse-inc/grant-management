@@ -21,6 +21,9 @@ export type GrantsNowKind =
   | "SOURCE_FAILED"
   | "WATCH_NOT_RUN"
   | "AI_LIMIT_REACHED"
+  | "AI_NOT_WORKING"
+  | "JOBS_NOT_SET_UP"
+  | "JOBS_OUT_OF_DATE"
   | "REQUEST_NOT_FINISHED"
   | "UNDO";
 

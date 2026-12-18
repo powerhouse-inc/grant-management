@@ -22,6 +22,7 @@ import {
   MessageCircleQuestion,
   MessageSquareWarning,
   OctagonAlert,
+  TriangleAlert,
   RefreshCw,
   Sparkles,
   WifiOff,
@@ -81,6 +82,9 @@ const KIND_LOOK: Record<GrantsNowKind, readonly [Tone, LucideIcon]> = {
   SOURCE_FAILED: ["red", WifiOff],
   WATCH_NOT_RUN: ["amber", Clock3],
   AI_LIMIT_REACHED: ["amber", Euro],
+  AI_NOT_WORKING: ["red", OctagonAlert],
+  JOBS_NOT_SET_UP: ["red", OctagonAlert],
+  JOBS_OUT_OF_DATE: ["amber", TriangleAlert],
   REQUEST_NOT_FINISHED: ["amber", RefreshCw],
   UNDO: ["purple", History],
 };
@@ -585,6 +589,21 @@ export function NowScreen({
               </>
             }
           >
+            {layout.blocking.map((item) => {
+              const words = describeNow(item, wordsContext);
+              const [tone, Icon] = KIND_LOOK[item.kind];
+              return (
+                <Callout
+                  key={item.key}
+                  tone={tone}
+                  role={tone === "red" ? "alert" : "status"}
+                  icon={<Icon size={18} aria-hidden />}
+                  title={words.label}
+                >
+                  {words.text}
+                </Callout>
+              );
+            })}
             {layout.first ? (
               renderItem(layout.first, true)
             ) : needsCompany ? (

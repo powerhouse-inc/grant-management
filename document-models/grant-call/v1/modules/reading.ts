@@ -27,6 +27,8 @@ import {
   ItemNotFound,
   MissingWords,
   NoFileToRead,
+  NotAsked,
+  ReadingTaken,
 } from "../errors.js";
 import { hasWords, same, toQuote } from "../values.js";
 
@@ -359,14 +361,36 @@ function correctIn<Content extends Numbered>(
  * different clocks, so they are compared for a difference, not for order.
  */
 function closeRequest(
-  state: { readAskedAt?: string | null },
+  state: {
+    readAskedAt?: string | null;
+    readingBy?: { askedAt: string; run: string } | null;
+  },
   answered: string | null | undefined,
 ): void {
   const newer =
     answered != null &&
     state.readAskedAt != null &&
     Date.parse(state.readAskedAt) !== Date.parse(answered);
+  // The claim on the answered request ends with it; a claim on a newer one stays.
+  const claim = state.readingBy ?? null;
+  if (
+    claim !== null &&
+    (answered == null || Date.parse(claim.askedAt) === Date.parse(answered))
+  ) {
+    state.readingBy = null;
+  }
   if (!newer) state.readAskedAt = null;
+}
+
+/** Whether the request asked at this time is still the open one. */
+function isOpen(
+  state: { readAskedAt?: string | null },
+  askedAt: string,
+): boolean {
+  return (
+    state.readAskedAt != null &&
+    Date.parse(state.readAskedAt) === Date.parse(askedAt)
+  );
 }
 
 const answeredRequest = {
@@ -396,6 +420,42 @@ export const grantCallReading = grantCallModel.module("reading", {
           );
         }
         state.readAskedAt = input.at;
+      },
+    }),
+
+    startReading: global({
+      description:
+        "A reading job claims the open request before it asks a model, so two runs started by different operations don't both read the call. The same run may claim again when its step is retried.",
+      input: ph.input({
+        fields: {
+          askedAt: ph.DateTime({
+            required: true,
+            description: "The call's readAskedAt, as the job read it.",
+          }),
+          run: ph.String({
+            required: true,
+            description: "The id of the workflow run.",
+          }),
+        },
+      }),
+      errors: [NotAsked, ReadingTaken],
+      reduce(state, input, { errors }) {
+        if (!isOpen(state, input.askedAt)) {
+          throw new errors.NotAsked(
+            "This request was answered or replaced, so there is nothing to read.",
+          );
+        }
+        const claim = state.readingBy ?? null;
+        if (
+          claim !== null &&
+          Date.parse(claim.askedAt) === Date.parse(input.askedAt) &&
+          claim.run !== input.run
+        ) {
+          throw new errors.ReadingTaken(
+            "Another run already reads this request.",
+          );
+        }
+        state.readingBy = { askedAt: input.askedAt, run: input.run };
       },
     }),
 
@@ -457,7 +517,7 @@ export const grantCallReading = grantCallModel.module("reading", {
 
     failReading: global({
       description:
-        "A job reports that the reading didn't finish. With tryAgain the call goes back to not read, so it's read again later. Without, the reading has failed. It closes the request it answers, and leaves open one made while the call was being read.",
+        "A job reports that the reading didn't finish. With tryAgain the call goes back to not read, so it's read again later. Without, the reading has failed. It closes the request it answers, and leaves open one made while the call was being read. A failure for a request that is no longer open changes nothing: another run answered it first, or a newer request will be answered.",
       input: ph.input({
         fields: {
           tryAgain: ph.Boolean({ required: true }),
@@ -465,6 +525,8 @@ export const grantCallReading = grantCallModel.module("reading", {
         },
       }),
       reduce(state, input) {
+        // Two runs can answer one request at once; the one that answered first stands.
+        if (input.askedAt != null && !isOpen(state, input.askedAt)) return;
         state.reading = input.tryAgain ? "NOT_READ" : "FAILED";
         closeRequest(state, input.askedAt);
       },

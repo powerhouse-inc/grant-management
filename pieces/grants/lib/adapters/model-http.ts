@@ -8,7 +8,12 @@
  */
 import { z } from "zod";
 import type { GrantsConnection } from "../auth.js";
-import type { ModelChoice, ModelPort } from "../ports.js";
+import {
+  type ModelChoice,
+  type ModelPort,
+  ModelRefused,
+  refusalOf,
+} from "../ports.js";
 import type { Fetch } from "./http.js";
 
 const Answer = z.object({
@@ -77,6 +82,8 @@ export function modelPort(
       });
       if (response.status < 200 || response.status >= 300) {
         // The body may repeat what was sent, so it stays out of the error.
+        const refusal = refusalOf(response.status);
+        if (refusal !== null) throw new ModelRefused(refusal, response.status);
         throw new Error(`The model endpoint answered ${response.status}.`);
       }
       const answer = Answer.parse(JSON.parse(await response.text()));

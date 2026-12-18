@@ -130,6 +130,32 @@ export type ModelAnswer = {
 };
 
 /** The AI provider. Only `ask-model.ts` may call it. */
+/** Why the model service refused a request that trying again won't fix. */
+export type ModelRefusal = "KEY_REFUSED" | "NO_CREDIT" | "MODEL_NOT_FOUND";
+
+/**
+ * The model service refused the request for a reason trying again won't
+ * fix: the key, the account's credit or the model name. Other failures stay
+ * plain errors, so the workflow tries the step again.
+ */
+export class ModelRefused extends Error {
+  constructor(
+    readonly why: ModelRefusal,
+    readonly status: number,
+  ) {
+    super(`The model endpoint answered ${status}.`);
+    this.name = "ModelRefused";
+  }
+}
+
+/** The refusal an HTTP status means, or null when trying again may help. */
+export function refusalOf(status: number): ModelRefusal | null {
+  if (status === 401 || status === 403) return "KEY_REFUSED";
+  if (status === 402) return "NO_CREDIT";
+  if (status === 404) return "MODEL_NOT_FOUND";
+  return null;
+}
+
 export interface ModelPort {
   /** The configured name of a model, known before any call. */
   name(which: ModelChoice): string;

@@ -112,6 +112,8 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
   ],
   [{ name: "FileNotFound" }, /^No file of the call has id /],
   [{ name: "NoFileToRead" }, /^Add a file of the call before asking for a reading/],
+  [{ name: "NotAsked" }, /^This request was answered or replaced, so there is nothing to read/],
+  [{ name: "ReadingTaken" }, /^Another run already reads this request/],
   [{ name: "DuplicateNumber" }, /( is already numbered |^Two .+ are numbered )/],
   [{ name: "MissingWords" }, /quotes no words of the call/],
   [{ name: "TooMany" }, /^A call keeps at most \S+ past awards/],

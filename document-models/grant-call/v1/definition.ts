@@ -72,6 +72,21 @@ const quoteFields = {
 };
 
 export const Quote = ph.object("Quote", { fields: quoteFields });
+
+export const ReadingClaim = ph.object("ReadingClaim", {
+  description:
+    "The run that reads the open request. Another run of a reading job leaves the request to it.",
+  fields: {
+    askedAt: ph.DateTime({
+      required: true,
+      description: "The request it reads: readAskedAt when it started.",
+    }),
+    run: ph.String({
+      required: true,
+      description: "The workflow run that reads it.",
+    }),
+  },
+});
 export const QuoteInput = ph.input("QuoteInput", { fields: quoteFields });
 
 export const AiRule = ph.object("AiRule", {
@@ -365,6 +380,10 @@ export const GrantCallState = ph.object("GrantCallState", {
         "When a reading was last asked for. Emptied when a reading answers that request.",
     }),
     readWith: ph.String({ description: "The model that read the call." }),
+    readingBy: ph.ref(ReadingClaim, {
+      description:
+        "The run reading the open request, so a second run started by another trigger doesn't read it again.",
+    }),
     version: ph.Int({
       required: true,
       description:
@@ -429,6 +448,7 @@ export const grantCallModel = defineDocumentModel({
         reading: "NOT_READ",
         readAskedAt: null,
         readWith: null,
+        readingBy: null,
         version: 0,
         fits: [],
         pastAwards: [],

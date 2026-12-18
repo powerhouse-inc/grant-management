@@ -273,11 +273,12 @@ export async function draft(
       },
     });
     if (!reply.ok) {
-      // These three hold for every row, so there is no point in going on.
+      // These hold for every row, so there is no point in going on.
       if (
         reply.stopped === "AI_RULE" ||
         reply.stopped === "SPENDING_LIMIT" ||
-        reply.stopped === "SAME_MODEL"
+        reply.stopped === "SAME_MODEL" ||
+        reply.stopped === "MODEL_REFUSED"
       ) {
         return finish(reply.stopped);
       }

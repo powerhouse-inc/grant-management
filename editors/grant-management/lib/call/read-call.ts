@@ -261,6 +261,12 @@ export function readCallState(state: unknown): CallState | null {
     reading: oneOf(state.reading, READINGS, "NOT_READ"),
     readAskedAt: text(state.readAskedAt),
     readWith: text(state.readWith),
+    readingBy:
+      isObject(state.readingBy) &&
+      typeof state.readingBy.askedAt === "string" &&
+      typeof state.readingBy.run === "string"
+        ? { askedAt: state.readingBy.askedAt, run: state.readingBy.run }
+        : null,
     version: number(state.version) ?? 0,
     fits: objects(state.fits).map(fit).filter(present),
     pastAwards: objects(state.pastAwards).map(pastAward).filter(present),

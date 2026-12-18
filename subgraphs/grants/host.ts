@@ -60,6 +60,20 @@ export type GrantsHost = {
    * grants drive holds it: another drive's settings never rule it.
    */
   settingsFor(documentId: string): Promise<ReadSettings[] | null>;
+  /**
+   * The names of the planned grant workflows this server has no switched-on
+   * copy of. Empty when all are there, or when the server can't tell.
+   */
+  missingJobs(): Promise<string[]>;
+  /**
+   * The switched-on grant workflows that run another version of the grants
+   * piece than this server's package, or null when none do or it can't tell.
+   */
+  outdatedJobs(): Promise<{
+    version: string;
+    names: string[];
+    pinned: string[];
+  } | null>;
   /** The link to the Power BD record a migrated call came from, when any. */
   powerBdUrl(documentId: string): Promise<string | null>;
 };

@@ -26,6 +26,7 @@ export const JOB_OPERATIONS: Readonly<Record<DocumentType, readonly string[]>> =
       "REQUEST_FETCH",
       "REQUEST_READING",
       "RECORD_READING",
+      "START_READING",
       "FAIL_READING",
       "SET_FIT",
       "SET_PAST_AWARDS",
@@ -47,7 +48,12 @@ export const JOB_OPERATIONS: Readonly<Record<DocumentType, readonly string[]>> =
       "PROPOSE_RESULT",
     ],
     [TYPES.source]: ["RECORD_CHECK"],
-    [TYPES.settings]: ["RECORD_SPENDING", "RECORD_ERASURE_NEEDED"],
+    [TYPES.settings]: [
+      "RECORD_SPENDING",
+      "RECORD_ERASURE_NEEDED",
+      "REPORT_MODEL_PROBLEM",
+      "CLEAR_MODEL_PROBLEM",
+    ],
   };
 
 /** A job may tighten an application's AI rule to banned, and nothing else. */

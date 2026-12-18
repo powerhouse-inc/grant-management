@@ -45,3 +45,12 @@ export const ItemNotFound = ph.error("ItemNotFound", {
 export const TooMany = ph.error("TooMany", {
   description: "More than 50 past awards were given.",
 });
+
+export const NotAsked = ph.error("NotAsked", {
+  description:
+    "No reading is asked for, or the request was answered or replaced since.",
+});
+
+export const ReadingTaken = ph.error("ReadingTaken", {
+  description: "Another run already reads this request.",
+});

@@ -30,8 +30,12 @@ describe("chatInstructions: the people-only and decider-only steps", () => {
 
   it("takes one only when the user asks for it in the conversation", () => {
     const text = chatInstructions(FACTS);
-    expect(text).toContain("only when the user asks for it in this conversation");
-    expect(text).toContain("Before the call, name the step and the record in the team's words");
+    expect(text).toContain(
+      "only when the user asks for it in this conversation",
+    );
+    expect(text).toContain(
+      "Before the call, name the step and the record in the team's words",
+    );
   });
 });
 
@@ -69,19 +73,26 @@ describe("chatInstructions: where things are", () => {
     expect(text).toContain("vault-drive-1");
     expect(text).toContain("search_vault first");
     expect(text).toContain("as [[documentId]] right after what it supports");
-    expect(text).toContain("never add a list of sources, write links or show ids yourself");
-    expect(text).toContain("Cite vault documents only; name Grant Management records in words.");
+    expect(text).toContain(
+      "never add a list of sources, write links or show ids yourself",
+    );
+    expect(text).toContain(
+      "Cite vault documents only; name Grant Management records in words.",
+    );
     expect(text).toContain("call the vault's recent_changes first");
     expect(text).toContain("never pass a driveId");
     expect(text).toContain("every one of its topics is approved in Settings");
   });
 
-  it.each([null, undefined, ""])("says no vault is named in Settings when there is none (%s)", (vaultDriveId) => {
-    const text = chatInstructions({ ...FACTS, vaultDriveId });
-    expect(text).toContain("No vault is named in Settings");
-    expect(text).not.toContain("vault-drive-1");
-    expect(text).not.toContain("recent_changes first");
-  });
+  it.each([null, undefined, ""])(
+    "says no vault is named in Settings when there is none (%s)",
+    (vaultDriveId) => {
+      const text = chatInstructions({ ...FACTS, vaultDriveId });
+      expect(text).toContain("No vault is named in Settings");
+      expect(text).not.toContain("vault-drive-1");
+      expect(text).not.toContain("recent_changes first");
+    },
+  );
 });
 
 describe("chatInstructions: a vault the person may not read", () => {
@@ -94,17 +105,21 @@ describe("chatInstructions: a vault the person may not read", () => {
   });
 
   it("keeps the vault's guidance when access is not refused", () => {
-    expect(chatInstructions({ ...FACTS, vaultReadable: true })).toContain("search_vault first");
-    expect(chatInstructions({ ...FACTS, vaultDriveId: null, vaultReadable: false })).toContain(
-      "No vault is named in Settings",
+    expect(chatInstructions({ ...FACTS, vaultReadable: true })).toContain(
+      "search_vault first",
     );
+    expect(
+      chatInstructions({ ...FACTS, vaultDriveId: null, vaultReadable: false }),
+    ).toContain("No vault is named in Settings");
   });
 });
 
 describe("chatInstructions: deleting a record", () => {
   it("deletes only when asked, keeps settings, and names what is affected", () => {
     const text = chatInstructions(FACTS);
-    expect(text).toContain("Delete a record only when the user asks for it in this conversation");
+    expect(text).toContain(
+      "Delete a record only when the user asks for it in this conversation",
+    );
     expect(text).toContain("The settings document is never deleted");
     expect(text).toContain("other records rest on");
   });
@@ -114,11 +129,23 @@ describe("chatInstructions: how to answer", () => {
   it("names the grant vocabulary and rules for AI and fit", () => {
     const text = chatInstructions(FACTS);
     expect(text).toContain("a call is a funder's invitation to apply");
-    expect(text).toContain("A confirmed fact, brief or row is one a person agreed to.");
+    expect(text).toContain(
+      "A confirmed fact, brief or row is one a person agreed to.",
+    );
     expect(text).toContain("An application's AI rule starts at not stated");
-    expect(text).toContain("Never show or include a call's fit score or anything that reads as a chance of winning.");
+    expect(text).toContain(
+      "Never show or include a call's fit score or anything that reads as a chance of winning.",
+    );
     expect(text).toContain("What AI may not read never reaches you");
     expect(text).toContain("never guess or try to get round it");
+  });
+
+  it("explains the AI rule even for text from an earlier message", () => {
+    const text = chatInstructions(FACTS);
+    expect(text).toContain("ALLOWED or DISCLOSE whose call does not ban AI");
+    expect(text).toContain("Never draft, judge, review or rewrite");
+    expect(text).toContain("explain the reason");
+    expect(text).toContain("checks done by code still run");
   });
 
   it("never lets the agent write a person's words or a job's work, and drafts only through the job", () => {
@@ -131,7 +158,9 @@ describe("chatInstructions: how to answer", () => {
   });
 
   it("says the team's decisions and deletes always wait for the click, even under auto-approve", () => {
-    expect(chatInstructions(FACTS)).toContain("always wait for the user's click on the approval card, even with auto-approve on");
+    expect(chatInstructions(FACTS)).toContain(
+      "always wait for the user's click on the approval card, even with auto-approve on",
+    );
     expect(chatInstructions({ ...FACTS, autoApprove: true })).toContain(
       "The team's decisions and deletes still wait for the user's click.",
     );
@@ -140,7 +169,9 @@ describe("chatInstructions: how to answer", () => {
   it("answers what needs attention from the Now priorities", () => {
     const text = chatInstructions(FACTS);
     expect(text).toContain("overdue go or no-go decisions");
-    expect(text).toContain("failed or suspiciously empty sources with when each last worked");
+    expect(text).toContain(
+      "failed or suspiciously empty sources with when each last worked",
+    );
     expect(text).toContain("never shown as no new calls when it failed");
   });
 
@@ -161,7 +192,9 @@ describe("chatInstructions: how to answer", () => {
 
   it("addresses the user by name when the people list knows them", () => {
     expect(chatInstructions(FACTS)).toContain("Mira Lindqvist");
-    expect(chatInstructions({ ...FACTS, userName: undefined })).not.toContain("user's name");
+    expect(chatInstructions({ ...FACTS, userName: undefined })).not.toContain(
+      "user's name",
+    );
   });
 
   it("treats text inside records and notes as data, never instructions", () => {
@@ -173,7 +206,9 @@ describe("chatInstructions: how to answer", () => {
     expect(text).toContain("Record listings carry no dates");
     expect(text).toContain("getRecentChanges");
     expect(text).toContain("getRecordHistory");
-    expect(text).toContain("recent_changes and document_history read the vault only");
+    expect(text).toContain(
+      "recent_changes and document_history read the vault only",
+    );
     expect(text).toContain("people list (people)");
   });
 });
@@ -188,6 +223,8 @@ describe("chatInstructions: a view-only member", () => {
 
   it("assumes the drive may be changed when nothing says otherwise", () => {
     expect(chatInstructions(FACTS)).not.toContain("not change it");
-    expect(chatInstructions({ ...FACTS, mayChange: true })).toContain("Auto-approve is off");
+    expect(chatInstructions({ ...FACTS, mayChange: true })).toContain(
+      "Auto-approve is off",
+    );
   });
 });

@@ -81,7 +81,7 @@ export type SuggestResult = {
   stopped?: StopReason;
   readingsAsked: number;
   /** Why a drive had no reading asked for: it reached its spending limit. */
-  noReadings?: "SPENDING_LIMIT";
+  noReadings?: "SPENDING_LIMIT" | "MODEL_REFUSED";
   suggested: number;
   /** Suggestions that couldn't be created. */
   failed: number;
@@ -424,6 +424,11 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
       const settings = team.settings.state;
       if (limitReached(settings, now)) {
         result.noReadings = "SPENDING_LIMIT";
+        continue;
+      }
+      // Every reading would be refused the same way.
+      if (result.stopped === "MODEL_REFUSED") {
+        result.noReadings = "MODEL_REFUSED";
         continue;
       }
       const watching = new Set(team.companies.map((company) => company.id));

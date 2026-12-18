@@ -70,6 +70,7 @@ async function createWorld() {
   ]);
   const settingsOf = new Map<string, string[]>();
   const powerBdLinks = new Map<string, string>();
+  const missingJobs: string[] = [];
   const hidden = new Set<string>();
   const asked: string[] = [];
   const pending: OperationWithContext[] = [];
@@ -150,6 +151,8 @@ async function createWorld() {
       ),
     powerBdUrl: (documentId) =>
       Promise.resolve(powerBdLinks.get(documentId) ?? null),
+    missingJobs: () => Promise.resolve([...missingJobs]),
+    outdatedJobs: () => Promise.resolve(null),
   };
 
   /** Stores a document, lists it in a drive, and queues it for the index. */
@@ -198,6 +201,7 @@ async function createWorld() {
     asked,
     settingsOf,
     powerBdLinks,
+    missingJobs,
     documents,
     drives,
   };
@@ -457,6 +461,40 @@ describe("grantsNow", () => {
         what: "EMPTY",
         title: "Northwind open calls",
         at: "2027-03-08T06:00:00.000Z",
+      }),
+    ]);
+  });
+
+  it("says why AI jobs stopped, and which workflows the server lacks", async () => {
+    const world = await createWorld();
+    world.put("settings-1", SETTINGS, {
+      people: [],
+      keptFromModels: [],
+      approvedTopics: [],
+      monthlyLimitEur: 100,
+      spending: [],
+      modelProblem: {
+        why: "KEY_REFUSED",
+        status: 401,
+        at: "2027-03-10T08:30:00.000Z",
+      },
+    });
+    world.missingJobs.push("Grants: read call, when asked", "Grants: draft");
+    await world.indexed();
+
+    const { items } = await grantsNow(world.host, { driveId: DRIVE });
+
+    expect(items).toEqual([
+      expect.objectContaining({
+        kind: "AI_NOT_WORKING",
+        what: "KEY_REFUSED",
+        at: "2027-03-10T08:30:00.000Z",
+        documentId: "settings-1",
+      }),
+      expect.objectContaining({
+        kind: "JOBS_NOT_SET_UP",
+        count: 2,
+        text: "Grants: read call, when asked\nGrants: draft",
       }),
     ]);
   });

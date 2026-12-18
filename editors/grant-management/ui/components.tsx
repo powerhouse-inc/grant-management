@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import {
   Bot,
+  Check,
+  ChevronDown,
   CalendarClock,
   CircleCheck,
   Clock3,
@@ -916,5 +918,67 @@ export function AiRuleBanner({
       </div>
       {citation && <SourceCitation citation={citation} />}
     </div>
+  );
+}
+
+export type StepState = "DONE" | "CURRENT" | "LATER";
+
+/**
+ * One numbered step of a screen that walks a person through its work. The
+ * head says where the step stands in a line; the body opens on the current
+ * step and on demand. A closed body stays mounted, so typed text survives.
+ */
+export function StepSection({
+  id,
+  number,
+  title,
+  state,
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  id: string;
+  number: number;
+  title: string;
+  state: StepState;
+  summary: ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  const bodyId = `${id}-body`;
+  return (
+    <section
+      id={id}
+      className="gm-step"
+      data-state={state.toLowerCase()}
+      data-open={open}
+      aria-current={state === "CURRENT" ? "step" : undefined}
+      tabIndex={-1}
+    >
+      <button
+        type="button"
+        className="gm-step-head"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={onToggle}
+      >
+        <span className="gm-step-dot" aria-hidden>
+          {state === "DONE" ? <Check size={15} /> : number}
+        </span>
+        <span className="gm-step-titles">
+          <span className="gm-step-title">
+            <span className="gm-visually-hidden">{strings.steps[state]} </span>
+            {title}
+          </span>
+          <span className="gm-step-summary">{summary}</span>
+        </span>
+        <ChevronDown className="gm-step-chevron" size={18} aria-hidden />
+      </button>
+      <div id={bodyId} className="gm-step-body gm-stack" hidden={!open}>
+        {children}
+      </div>
+    </section>
   );
 }

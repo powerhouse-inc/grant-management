@@ -25,3 +25,6 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0021. A model on the person's own machine for the chat agent](0021-local-model-for-chat.md)
 - [0022. Findings and file problems are stored in English and said from codes](0022-findings-and-problems-said-from-codes.md)
 - [0023. A Grant Management drive is known by its preferred editor](0023-grants-drives-by-preferred-editor.md)
+- [0024. A wait always ends in an answer](0024-a-wait-always-ends-in-an-answer.md)
+- [0025. The Call screen walks a person through steps](0025-the-call-screen-walks-in-steps.md)
+- [0026. The morning jobs run as one workflow, and one run reads a call](0026-the-morning-jobs-run-as-one-workflow.md)

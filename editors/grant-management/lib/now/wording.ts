@@ -109,6 +109,42 @@ function titleOf(item: GrantsNowItem, context: NowWordsContext): string {
   }
 }
 
+/**
+ * Why the jobs can't run, for a reached-out problem: a refused model or
+ * missing workflows. Now and the request notices on other screens say the same.
+ */
+export function serviceText(
+  item: Pick<GrantsNowItem, "kind" | "what" | "at" | "count" | "text">,
+): string {
+  const words = strings.now.words;
+  if (item.kind === "JOBS_OUT_OF_DATE") {
+    const [pinned = "", ...names] = (item.text ?? "").split("\n");
+    return fill(
+      item.count === 1 ? words.jobsOutOfDateOne : words.jobsOutOfDateMany,
+      {
+        count: String(item.count ?? 0),
+        version: item.what ?? "",
+        pinned,
+        names: names.filter(Boolean).join(", "),
+      },
+    );
+  }
+  if (item.kind === "JOBS_NOT_SET_UP") {
+    return fill(
+      item.count === 1 ? words.jobsNotSetUpOne : words.jobsNotSetUpMany,
+      {
+        count: String(item.count ?? 0),
+        names: (item.text ?? "").split("\n").filter(Boolean).join(", "),
+      },
+    );
+  }
+  // A reason this app doesn't know yet reads as a refused key.
+  const reasons: Record<string, string> = words.aiNotWorking;
+  return fill(reasons[item.what ?? ""] ?? words.aiNotWorking.KEY_REFUSED, {
+    at: item.at === null ? "" : formatDayTime(item.at),
+  });
+}
+
 /** The words of one item. */
 export function describeNow(
   item: GrantsNowItem,
@@ -225,6 +261,14 @@ export function describeNow(
       return plain(
         now.kinds.AI_LIMIT_REACHED,
         words.aiLimit,
+        actions.openSettings,
+      );
+    case "AI_NOT_WORKING":
+    case "JOBS_NOT_SET_UP":
+    case "JOBS_OUT_OF_DATE":
+      return plain(
+        now.kinds[item.kind],
+        serviceText(item),
         actions.openSettings,
       );
     case "REQUEST_NOT_FINISHED":

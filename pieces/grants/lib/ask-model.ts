@@ -22,7 +22,7 @@ import { mayRead } from "../../../editors/grant-management/kit/rules/may-read.js
 import { quoteIsOnPage } from "../../../editors/grant-management/kit/rules/quote-is-on-page.js";
 import { quotesKeptText } from "../../../editors/grant-management/kit/sensitivity/index.js";
 import { TYPES, read, settingsFor, type CompanyDrive } from "./documents.js";
-import type { ModelChoice, Ports } from "./ports.js";
+import { type ModelChoice, ModelRefused, type Ports } from "./ports.js";
 import { limitReached, monthOf } from "./spending.js";
 import { write } from "./write.js";
 
@@ -93,7 +93,8 @@ export type StopReason =
   | "KEPT_TEXT"
   | "SPENDING_LIMIT"
   | "SAME_MODEL"
-  | "BAD_ANSWER";
+  | "BAD_ANSWER"
+  | "MODEL_REFUSED";
 
 export type Asked<T> =
   | {
@@ -103,6 +104,8 @@ export type Asked<T> =
       model: string;
       /** How many quotes were not on their page. */
       notOnPage: number;
+      /** The first quotes that were not on their page, cut short, so a run says why. */
+      missed: MissedQuote[];
     }
   | { ok: false; stopped: StopReason; why: string };
 
@@ -159,6 +162,17 @@ async function forbiddenByAiRule(
 }
 
 type Block = { key: string; label: string; pages: string[] };
+
+/** A quote the check threw away: where the model said it was, and its first words. */
+export type MissedQuote = {
+  key: string;
+  page: number | null;
+  words: string;
+  why: "NO_SUCH_BLOCK" | "NOT_ON_PAGE";
+};
+
+/** How many thrown-away quotes a run keeps to explain itself. */
+const MISSED_KEPT = 3;
 type Loaded = { blocks: Block[] } | { refused: string };
 
 /** Step 2, first half. Loads the material, refusing anything a model may not read. */
@@ -258,6 +272,33 @@ function jsonIn(text: string): unknown {
 }
 
 /** Step 7. Adds the cost to the month, and logs the use where there is an application. */
+const REFUSALS: Record<ModelRefused["why"], string> = {
+  KEY_REFUSED: "The model service refused the key in the Grants connection.",
+  NO_CREDIT: "The model service account has no credit left.",
+  MODEL_NOT_FOUND:
+    "The model service doesn't know the model named in the Grants connection.",
+};
+
+/** Records a refusal on the drive's settings, once per reason. */
+async function problem(
+  ports: AskPorts,
+  drive: CompanyDrive,
+  refused: ModelRefused,
+): Promise<void> {
+  if (drive.settings.state.modelProblem?.why === refused.why) return;
+  await write(ports, {
+    do: "RUN",
+    on: drive.settings,
+    actions: [
+      GrantSettings.actions.reportModelProblem({
+        why: refused.why,
+        status: refused.status,
+        at: ports.clock.now(),
+      }),
+    ],
+  });
+}
+
 async function record(
   ports: AskPorts,
   ask: Pick<Ask<unknown>, "purpose" | "about" | "rowId">,
@@ -337,16 +378,44 @@ export async function askModel<T>(
     return stop("SAME_MODEL", "The reviewer must be a different model.");
   }
 
-  const reply = await ports.model.complete({ which, system, user });
+  let reply: Awaited<ReturnType<typeof ports.model.complete>>;
+  try {
+    reply = await ports.model.complete({ which, system, user });
+  } catch (error) {
+    // A refused key, no credit or an unknown model won't change by trying
+    // again, so the job stops and the screens say why (feedback: a reading
+    // that can't run must say so).
+    if (!(error instanceof ModelRefused)) throw error;
+    await problem(ports, drive, error);
+    return stop("MODEL_REFUSED", REFUSALS[error.why]);
+  }
+  if (settings.modelProblem != null) {
+    await write(ports, {
+      do: "RUN",
+      on: drive.settings,
+      actions: [GrantSettings.actions.clearModelProblem({})],
+    });
+  }
 
   const parsed = ask.shape.safeParse(jsonIn(reply.text));
   let notOnPage = 0;
+  const missed: MissedQuote[] = [];
   const onPage: OnPage = (quote) => {
     const block = loaded.blocks.find((each) => each.key === quote.key);
     const found =
       block !== undefined &&
       quoteIsOnPage(quote.words, quote.page, block.pages);
-    if (!found) notOnPage++;
+    if (!found) {
+      notOnPage++;
+      if (missed.length < MISSED_KEPT) {
+        missed.push({
+          key: quote.key,
+          page: quote.page ?? null,
+          words: quote.words.slice(0, 80),
+          why: block === undefined ? "NO_SUCH_BLOCK" : "NOT_ON_PAGE",
+        });
+      }
+    }
     return found;
   };
   const checked = parsed.success
@@ -362,5 +431,11 @@ export async function askModel<T>(
       "The model's answer didn't have the shape asked for.",
     );
   }
-  return { ok: true, answer: checked.answer, model: reply.model, notOnPage };
+  return {
+    ok: true,
+    answer: checked.answer,
+    model: reply.model,
+    notOnPage,
+    missed,
+  };
 }

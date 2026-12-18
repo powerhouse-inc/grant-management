@@ -52,7 +52,7 @@ import dotenv from "dotenv";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
-/** @type {{ WORKFLOWS: any[], workflowActions: (plan: any, options: any) => Op[] }} */
+/** @type {{ WORKFLOWS: any[], workflowActions: (plan: any, options: any) => Op[], repinActions: (state: any, version: string, publishedAt: string) => Op[], retiredWorkflows: <T extends { id: string, name?: string }>(found: T[]) => T[] }} */
 const workflowsModule = await jiti.import(
   fileURLToPath(
     new URL("../../pieces/grants/lib/workflows.ts", import.meta.url),
@@ -60,7 +60,7 @@ const workflowsModule = await jiti.import(
 );
 
 export const WORKFLOWS = workflowsModule.WORKFLOWS;
-const { workflowActions } = workflowsModule;
+const { workflowActions, repinActions } = workflowsModule;
 
 export const PIECES = Object.freeze({
   grants: "@powerhousedao/piece-grants",
@@ -181,10 +181,8 @@ export function settingsFrom(env, defaults = {}) {
       env.GRANTS_REVIEWER_PRICE_OUT_EUR_PER_MILLION,
     ),
     maxOutputTokens: optionalPositiveInteger(env.GRANTS_MAX_OUTPUT_TOKENS),
-    vaultUrl: textSetting(
-      env.GRANTS_VAULT_URL,
-      local ? `${origin}/graphql/knowledgeGraph` : "",
-    ),
+    // The vault on this Switchboard is read directly; an address is only for one elsewhere.
+    vaultUrl: textSetting(env.GRANTS_VAULT_URL, ""),
     mailFrom: textSetting(env.GRANTS_MAIL_FROM, local ? DEFAULT_MAIL_FROM : ""),
     appUrl: textSetting(env.GRANTS_APP_URL, appUrl),
     /** Only named in a hint: the address goes into the connection with its admin key, in Workflow Studio. */
@@ -875,6 +873,7 @@ async function waitForPieceVersions(gql, waitMs) {
  *   smtp?: FoundConnection,
  *   workflows: Record<string, FoundWorkflow>,
  *   otherGrantsWorkflows: number,
+ *   everyWorkflow: Array<{ id: string, name: string, status?: string, trigger: { config?: any }, steps: any[] }>,
  *   emptyConnections: Partial<Record<ConnectionKind, string>>,
  *   emptyWorkflows: Record<string, string>,
  *   seedNodeIds: string[],
@@ -932,6 +931,7 @@ async function findExisting(gql, workflowsDrive) {
   const found = {
     workflows: {},
     otherGrantsWorkflows: 0,
+    everyWorkflow: [],
     emptyConnections: {},
     emptyWorkflows: {},
     seedNodeIds: [],
@@ -1018,6 +1018,13 @@ async function findExisting(gql, workflowsDrive) {
         found.connectionIdsInUse.add(block.reactorConnectionId);
       }
     }
+    found.everyWorkflow.push({
+      id: document.id,
+      name,
+      status: global.status,
+      trigger: { config: global.trigger?.config },
+      steps,
+    });
     const byName = WORKFLOWS.find(
       (/** @type {{ name: string }} */ plan) => plan.name === name,
     )?.key;
@@ -1058,6 +1065,9 @@ const FORCE_HINT =
  * Seed the Workflows drive. Options:
  * - `signed`: sign even when the environment says open mode (an explicit --token or --keypair).
  * - `force`: create what is missing although other Grant workflows exist.
+ * - `unsigned`: send the writes with the bearer token and no publisher
+ *   signature, so the Switchboard signs them. Only for a local stack with
+ *   no workflow publisher (`scripts/update-workflows.mjs`); never on a shared server.
  * - `jitterMs`: wait up to this long and look at the drive again before a first
  *   creation, so two Switchboards starting together don't both create.
  * @param {{
@@ -1073,6 +1083,7 @@ const FORCE_HINT =
  *   waitMs?: number,
  *   jitterMs?: number,
  *   force?: boolean,
+ *   unsigned?: boolean,
  * }} options
  * @returns {Promise<{
  *   outcome: "skipped" | "exists" | "created",
@@ -1082,6 +1093,8 @@ const FORCE_HINT =
  *   smtpConnectionId?: string,
  *   workflows?: Record<string, string>,
  *   createdWorkflows?: string[],
+ *   repinned?: string[],
+ *   retired?: string[],
  *   missing?: string[],
  *   turnedOn?: boolean,
  * }>}
@@ -1128,15 +1141,16 @@ export async function seedWorkflows(options) {
       return { outcome: "skipped" };
     }
     tokenClaims(token);
-    signer =
-      options.signer ??
-      (await publisherSigner({
-        token,
-        ...(options.keypairPath !== undefined
-          ? { keypairPath: options.keypairPath }
-          : {}),
-        env,
-      }));
+    signer = options.unsigned
+      ? undefined
+      : (options.signer ??
+        (await publisherSigner({
+          token,
+          ...(options.keypairPath !== undefined
+            ? { keypairPath: options.keypairPath }
+            : {}),
+          env,
+        })));
   }
 
   const gql = client(graphqlUrl, s.openMode ? undefined : token);
@@ -1269,6 +1283,28 @@ export async function seedWorkflows(options) {
     );
   }
 
+  // Workflows made by an earlier version pin its grants piece; the server
+  // would fetch that old piece from the registry and run it (ADR 0024).
+  /** @type {string[]} */
+  const repinned = [];
+  if (versions.grants) {
+    for (const [key, existing] of Object.entries(found.workflows)) {
+      const ops = repinActions(
+        existing.state ?? {},
+        versions.grants,
+        new Date().toISOString(),
+      );
+      if (ops.length === 0) continue;
+      await execute(gql, existing.id, ops, signer);
+      repinned.push(key);
+    }
+    if (repinned.length > 0) {
+      log(
+        `[grants-workflows] moved ${repinned.length} workflow(s) onto grants ${versions.grants}: ${repinned.join(", ")}`,
+      );
+    }
+  }
+
   /** @type {Set<string>} */
   const missingLogged = new Set();
   /** @type {string[]} */
@@ -1358,6 +1394,39 @@ export async function seedWorkflows(options) {
     createdWorkflows.push(plan.key);
   }
 
+  // The schedule workflows the morning one replaced go once it runs, not before.
+  const everyNow = [
+    ...found.everyWorkflow,
+    ...createdWorkflows.flatMap((key) => {
+      const made = found.workflows[key];
+      return made === undefined
+        ? []
+        : [
+            {
+              id: made.id,
+              name: String(made.state?.name ?? ""),
+              status: made.state?.status,
+              trigger: { config: made.state?.trigger?.config },
+              steps: made.state?.steps ?? [],
+            },
+          ];
+    }),
+  ];
+  /** @type {string[]} */
+  const retired = [];
+  for (const old of workflowsModule.retiredWorkflows(everyNow)) {
+    await gql(
+      "mutation GrantsRetireWorkflow($id: String!) { deleteDocument(idOrSlug: $id) }",
+      { id: old.id },
+    );
+    retired.push(old.name);
+  }
+  if (retired.length > 0) {
+    log(
+      `[grants-workflows] removed ${retired.length} workflow(s) that "Grants: morning" now runs: ${retired.join(", ")}`,
+    );
+  }
+
   if (connectionsCreated > 0 || createdWorkflows.length > 0) {
     const pieces = [
       versions.grants && `grants ${versions.grants}`,
@@ -1401,7 +1470,7 @@ export async function seedWorkflows(options) {
           (await isPlaceholderSecret(gql, grants.modelKeyRef)))));
   if (placeholderKey) {
     log(
-      `[grants-workflows] jobs that ask a model fail until the "${GRANTS_CONNECTION_NAME}" connection has a real model key: open it in Workflow Studio (the Workflows drive), paste the key into "Model key" and save.`,
+      `[grants-workflows] jobs that ask a model fail until the "${GRANTS_CONNECTION_NAME}" connection has a real model key: open it in Workflow Studio (the Workflows drive), paste your OpenRouter API key into "OpenRouter API key" (under Credentials) and save.`,
     );
   }
   if (
@@ -1453,6 +1522,8 @@ export async function seedWorkflows(options) {
       ]),
     ),
     createdWorkflows,
+    repinned,
+    retired,
     missing,
     turnedOn: s.turnOn,
   };

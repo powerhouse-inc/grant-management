@@ -4,7 +4,7 @@ import { askedItems, readCall } from "../../lib/application/call.js";
 import { nextThing } from "../../lib/application/rows.js";
 import type { NextThing } from "../../lib/application/rows.js";
 import type { OwnShare } from "../../lib/call/own-share.js";
-import { fill, money, storedDay } from "../../lib/call/text.js";
+import { fill, money, plainAmount, storedDay } from "../../lib/call/text.js";
 import type { ApplicationState, CallState } from "../../lib/call/types.js";
 import type { ListDeadline } from "../../lib/calls/deadline-info.js";
 import {
@@ -46,6 +46,7 @@ export function CallSummary({
   share,
   aiOffered,
   excluded,
+  reading = false,
   onOpen,
 }: {
   call: CallState;
@@ -56,9 +57,15 @@ export function CallSummary({
   share: OwnShare | null;
   aiOffered: boolean;
   excluded: boolean;
+  /** A reading runs, so a missing deadline may still come. */
+  reading?: boolean;
   onOpen: () => void;
 }) {
   const { currency } = call;
+  // Without a currency the card shows plain numbers and says so once.
+  const noCurrency = (currency ?? "").trim() === "";
+  const amount = (value: number) =>
+    noCurrency ? plainAmount(value) : money(value, currency);
   const step = useMemo(() => {
     if (!application) return "";
     if (application.stage === "CONSIDERING" && !confirmed)
@@ -123,6 +130,8 @@ export function CallSummary({
           </div>
           {deadline ? (
             <DeadlineDisplay deadline={deadline} />
+          ) : reading ? (
+            <p className="gm-note">{text.deadlineComesWithReading}</p>
           ) : (
             <Callout
               tone="amber"
@@ -138,44 +147,51 @@ export function CallSummary({
             <div className="gm-between">
               <dt>{text.ownShareLabel}</dt>
               <dd className="gm-money">
-                {share ? money(share.own, currency) : text.notKnownYet}
+                {share === null
+                  ? text.notKnownYet
+                  : share.own === 0
+                    ? text.ownShareNothing
+                    : amount(share.own)}
               </dd>
             </div>
             <div className="gm-between">
               <dt>{text.grantShareLabel}</dt>
               <dd className="gm-money">
-                {share ? money(share.grant, currency) : text.notKnownYet}
+                {share ? amount(share.grant) : text.notKnownYet}
               </dd>
             </div>
             <div className="gm-between">
               <dt>{text.totalCostLabel}</dt>
               <dd className="gm-money">
-                {share ? money(share.cost, currency) : text.notKnownYet}
+                {share ? amount(share.cost) : text.notKnownYet}
               </dd>
             </div>
           </dl>
           <p className="gm-note">
             {share === null
               ? text.ownShareUnknown
-              : fill(
-                  share.basis === "BRIEF"
-                    ? text.ownShareFromBrief
-                    : text.ownShareFromLargest,
-                  { rate: share.rate, own: 100 - share.rate },
-                )}
+              : share.rate >= 100
+                ? text.ownShareFullyFunded
+                : fill(
+                    share.basis === "BRIEF"
+                      ? text.ownShareFromBrief
+                      : text.ownShareFromLargest,
+                    { rate: share.rate, own: 100 - share.rate },
+                  )}
             {share?.capped ? ` ${text.ownShareCapped}` : ""}
             {call.amountMin != null || call.amountMax != null
               ? ` ${fill(text.grantRange, {
                   min:
                     call.amountMin != null
-                      ? money(call.amountMin, currency)
+                      ? amount(call.amountMin)
                       : text.noLowerLimit,
                   max:
                     call.amountMax != null
-                      ? money(call.amountMax, currency)
+                      ? amount(call.amountMax)
                       : text.noUpperLimit,
                 })}`
               : ""}
+            {noCurrency && share !== null ? ` ${text.noCurrencyNamed}` : ""}
           </p>
         </div>
       </Panel>

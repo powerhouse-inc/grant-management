@@ -67,6 +67,9 @@ export function problemWith(connection: GrantsConnection): string | null {
   if (vault !== "" && !isWebAddress(vault)) {
     return "The vault address must start with http or https.";
   }
+  if (vault === "" && (connection.vaultKey?.trim() ?? "") !== "") {
+    return "A vault key needs the address of the vault on the other server. For the vault on this Switchboard, leave both empty.";
+  }
   const from = connection.mailFrom?.trim() ?? "";
   if (from !== "" && !/^[^\s@<>]+@[^\s@<>]+$/.test(from)) {
     return "The sender must be a plain email address, such as grants@company.example.";
@@ -97,8 +100,9 @@ export const grantsAuth = PieceAuth.CustomAuth({
       required: true,
     }),
     modelKey: PieceAuth.SecretText({
-      displayName: "Model key",
-      description: "Sent as a bearer token with every request to the endpoint.",
+      displayName: "OpenRouter API key",
+      description:
+        "Paste your OpenRouter API key here, from openrouter.ai/keys. It is the one thing the AI jobs need. With another provider in Model endpoint, paste that provider's key.",
       required: true,
     }),
     modelName: Property.ShortText({
@@ -141,15 +145,15 @@ export const grantsAuth = PieceAuth.CustomAuth({
       required: false,
     }),
     vaultUrl: Property.ShortText({
-      displayName: "Knowledge vault address",
+      displayName: "Vault on another server: address",
       description:
-        "The GraphQL address of the vault's knowledge graph. Left empty, no job reads vault notes.",
+        "Leave empty when the knowledge vault runs on this Switchboard: the jobs read it directly. Only for a vault on another Switchboard, give its knowledge graph address, such as https://vault.example/graphql/knowledgeGraph, and its key below.",
       required: false,
     }),
     vaultKey: PieceAuth.SecretText({
-      displayName: "Knowledge vault key",
+      displayName: "Vault on another server: key",
       description:
-        "A bearer token that may read the vault. It is never used to write.",
+        "Leave empty when the knowledge vault runs on this Switchboard. For a vault on another Switchboard, a bearer token that may read it; it is never used to write.",
       required: false,
     }),
     mailFrom: Property.ShortText({

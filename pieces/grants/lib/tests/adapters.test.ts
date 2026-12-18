@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { ModelRefused } from "../ports.js";
+import { describe, expect, it, vi } from "vitest";
 import { erasurePort } from "../adapters/erasure-http.js";
 import { mailOutbox } from "../adapters/mail-outbox.js";
 import { modelPort } from "../adapters/model-http.js";
@@ -105,6 +106,24 @@ describe("the model adapter", () => {
     expect(answer.costEur).toBeCloseTo((1000 * 2 + 4 * 10) / 1_000_000, 12);
   });
 
+  it.each([
+    [401, "KEY_REFUSED"],
+    [402, "NO_CREDIT"],
+    [403, "KEY_REFUSED"],
+    [404, "MODEL_NOT_FOUND"],
+  ] as const)(
+    "throws a refusal that trying again won't fix on %i",
+    async (status, why) => {
+      const refused = net({ status, body: "You sent: The data." });
+      const error = await modelPort(CONNECTION, refused.fetch)
+        .complete({ which: "MAIN", system: "s", user: "The data." })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ModelRefused);
+      expect(error).toMatchObject({ why, status });
+      expect(String(error)).not.toContain("The data.");
+    },
+  );
+
   it("throws on a refusal, without repeating the body, and on an answer of another shape", async () => {
     const refused = net({ status: 429, body: "You sent: The data." });
     await expect(
@@ -137,6 +156,10 @@ describe("the connection", () => {
       }),
     ).toBeNull();
     expect(problemWith({ ...CONNECTION, vaultUrl: "  " })).toBeNull();
+    // A key without the other server's address has nowhere to go.
+    expect(problemWith({ ...CONNECTION, vaultKey: "vault-key" })).toMatch(
+      /needs the address/,
+    );
     expect(
       problemWith({
         ...CONNECTION,
@@ -467,6 +490,73 @@ describe("the vault adapter", () => {
     await expect(port({ body: "{}" }).notes("vault", ["n1"])).rejects.toThrow(
       "no data",
     );
+  });
+});
+
+describe("the vault on this Switchboard", () => {
+  const found = {
+    knowledgeGraphSemanticSearch: [
+      {
+        node: {
+          documentId: "n1",
+          title: "Note n1",
+          content: "Text of n1",
+          topics: [],
+          documentType: "bai/knowledge-note",
+          status: "CANONICAL",
+        },
+      },
+    ],
+  };
+
+  it("asks the vault's subgraph on this Switchboard without a key, and no web request", async () => {
+    const { fetch, sent } = net({ body: "{}" });
+    const asked: { query: string; variables: object }[] = [];
+    const port = vaultPort(
+      {
+        // An address without a key is no other vault: this Switchboard answers.
+        url: "http://localhost:7179/graphql/knowledgeGraph",
+        inHost: (query, variables) => {
+          asked.push({ query, variables });
+          return Promise.resolve({ data: found });
+        },
+      },
+      fetch,
+    );
+    expect(await port.search("vault", "x", 1)).toEqual([
+      { id: "n1", title: "Note n1", topics: [], text: "Text of n1" },
+    ]);
+    expect(asked[0]?.query).toContain("knowledgeGraphSemanticSearch");
+    expect(asked[0]?.variables).toMatchObject({ driveId: "vault", query: "x" });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("reads a vault on another Switchboard over the web when it has an address and a key", async () => {
+    const { fetch, sent } = net({ body: JSON.stringify({ data: found }) });
+    const inHost = vi.fn();
+    await vaultPort(
+      { url: "https://vault.example/graphql", key: "vault-key", inHost },
+      fetch,
+    ).search("vault", "x", 1);
+    expect(inHost).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("reads a Switchboard without the vault as no notes, and passes on other refusals", async () => {
+    const { fetch } = net({ body: "{}" });
+    const without = vaultPort(
+      {
+        inHost: () => Promise.reject(new Error("Unknown subgraph: knowledgeGraph")),
+      },
+      fetch,
+    );
+    expect(await without.search("vault", "Northwind Tools", 3)).toEqual([]);
+    expect(await without.notes("vault", ["n1"])).toEqual([]);
+    const refused = vaultPort(
+      { inHost: () => Promise.reject(new Error("Forbidden")) },
+      fetch,
+    );
+    await expect(refused.search("vault", "x", 1)).rejects.toThrow("Forbidden");
   });
 });
 

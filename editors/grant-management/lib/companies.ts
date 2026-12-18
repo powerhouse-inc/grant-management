@@ -502,15 +502,22 @@ export type SetFactInput = {
 /**
  * What saving a fact does. Nothing when nothing changed, so a confirmed fact
  * keeps its confirmation. An unconfirmed fact changes in place. A confirmed
- * one is replaced by a new, unconfirmed fact in one step (ADR 0013). A value
- * a model found keeps its source unless the person gives another, and the
- * reducer keeps the model's mark.
+ * one is replaced by a new fact in one step (ADR 0013). A value a model found
+ * keeps its source unless the person gives another, and the reducer keeps the
+ * model's mark.
+ *
+ * A value that is the person's own, new or one they set before, is confirmed
+ * in the same step: typing it is agreeing with it. A value a model found stays
+ * unconfirmed after a person edits it, so it is still checked against its
+ * source.
  */
 export function planFactSave(
   existing: CompanyFact | undefined,
   values: FactSave,
   next: { id: string; now: string },
-): { kind: "NOTHING" } | { kind: "SET"; input: SetFactInput } {
+):
+  | { kind: "NOTHING" }
+  | { kind: "SET"; input: SetFactInput; confirm: boolean } {
   const label = values.key === "OTHER" ? values.label?.trim() || null : null;
   const fields = {
     key: values.key,
@@ -527,6 +534,7 @@ export function planFactSave(
         ...fields,
         source: values.source ?? { kind: "PERSON", seenAt: next.now },
       },
+      confirm: true,
     };
   }
   const unchanged =
@@ -537,11 +545,13 @@ export function planFactSave(
     (fields.key !== "OTHER" || (existing.label?.trim() || null) === label);
   if (unchanged) return { kind: "NOTHING" };
   const source: SourceInput = values.source ?? { ...existing.source };
+  const confirm = factMaker(existing) === "PERSON";
   return existing.confirmedBy == null
-    ? { kind: "SET", input: { id: existing.id, ...fields, source } }
+    ? { kind: "SET", input: { id: existing.id, ...fields, source }, confirm }
     : {
         kind: "SET",
         input: { id: next.id, ...fields, source, replaces: existing.id },
+        confirm,
       };
 }
 
@@ -593,4 +603,30 @@ export function factsOutcomeSentence(
       };
     }
   }
+}
+
+/** An application as far as a fact change cares: whom it applies as, and its stage. */
+type AppliesAs = {
+  header: { id: string };
+  state: { global: { companyId?: string | null; stage: string } };
+};
+
+/** Stages in which a changed fact can still change a check. */
+const CHECKED_STAGES = new Set(["CONSIDERING", "PREPARING"]);
+
+/**
+ * The applications whose checks a changed fact of this company may change:
+ * those that apply as it and are still being decided or prepared.
+ */
+export function applicationsToRecheck(
+  applications: readonly AppliesAs[],
+  companyId: string,
+): string[] {
+  return applications
+    .filter(
+      (each) =>
+        each.state.global.companyId === companyId &&
+        CHECKED_STAGES.has(each.state.global.stage),
+    )
+    .map((each) => each.header.id);
 }

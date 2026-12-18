@@ -54,6 +54,7 @@ export function ReadingPanel({
   changesSinceCheck,
   hasApplication,
   readingRuns,
+  readingAsked = false,
   mayConfirm,
   run,
   onConfirm,
@@ -71,6 +72,8 @@ export function ReadingPanel({
   hasApplication: boolean;
   /** True while a reading of the call is asked for and not answered. */
   readingRuns: boolean;
+  /** A reading was asked for and has no answer yet; the notice above the steps says how it stands. */
+  readingAsked?: boolean;
   mayConfirm: Allowed | null;
   run: Run;
   onConfirm: () => void;
@@ -106,7 +109,7 @@ export function ReadingPanel({
         />
       </div>
 
-      {call.reading === "NOT_READ" && (
+      {call.reading === "NOT_READ" && !readingAsked && (
         <Callout tone="slate" icon={<FileWarning size={18} aria-hidden />}>
           {text.readingNotRead}
         </Callout>
@@ -237,13 +240,13 @@ export function ReadingPanel({
         <p className="gm-note">{text.confirmNeedsApplication}</p>
       )}
       {mayConfirm && <Locked allowed={mayConfirm} />}
-      {readingRuns && <p className="gm-note">{text.confirmWaitsForReading}</p>}
-
       <div className="gm-between">
         <span className="gm-note">
-          {confirmed
-            ? text.readingConfirmedNotice
-            : text.readingUnconfirmedNotice}
+          {readingRuns
+            ? text.confirmWaitsForReading
+            : confirmed
+              ? text.readingConfirmedNotice
+              : text.readingUnconfirmedNotice}
         </span>
         <div className="gm-row gm-wrap-row">
           <Button

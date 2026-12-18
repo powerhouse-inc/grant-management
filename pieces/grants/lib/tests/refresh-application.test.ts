@@ -311,6 +311,43 @@ describe("Refresh application, where a model may judge", () => {
     expect(w.wrote("settings")).toEqual(["RECORD_SPENDING"]);
   });
 
+  it("asks the model again about a condition it could only call not known", async () => {
+    const w = scene({ callRule: "DISCLOSE" })
+      .file("letter", { ...OPEN, kind: "LETTER" }, [SUPPORT])
+      .reply(
+        {
+          judgements: [
+            { condition: "c1", outcome: "NOT_KNOWN", why: "No letter yet." },
+          ],
+        },
+        {
+          judgements: [
+            {
+              condition: "c1",
+              outcome: "MET",
+              why: "Proven.",
+              from: "evidence:letter",
+              page: 1,
+              words: "supports the pilot",
+            },
+          ],
+        },
+      );
+    await refreshApplication(w.ports, "application");
+    expect(judgementOf(w, "c3")).toMatchObject({
+      outcome: "NOT_KNOWN",
+      madeBy: "MODEL",
+    });
+    // A later refresh, after something changed, settles it.
+    await refreshApplication(w.ports, "application");
+    expect(w.sent).toHaveLength(2);
+    expect(w.sent[1].user).toContain("c1: [3] Applicants show a letter");
+    expect(judgementOf(w, "c3")).toMatchObject({
+      outcome: "MET",
+      madeBy: "MODEL",
+    });
+  });
+
   it("judges no condition the call dropped, and asks no model when none is left", async () => {
     const w = scene({ callRule: "DISCLOSE" });
     w.act("call", asAlice(CALL.correctItem({ id: "c3", gone: true })));

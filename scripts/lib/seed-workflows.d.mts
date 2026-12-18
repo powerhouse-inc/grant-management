@@ -158,6 +158,7 @@ export function seedWorkflows(options: {
   waitMs?: number;
   jitterMs?: number;
   force?: boolean;
+  unsigned?: boolean;
 }): Promise<{
   outcome: "skipped" | "exists" | "created";
   workflowsDriveId?: string;
@@ -166,6 +167,9 @@ export function seedWorkflows(options: {
   smtpConnectionId?: string;
   workflows?: Record<string, string>;
   createdWorkflows?: string[];
+  /** Workflows moved onto the grants piece the server holds. */
+  repinned?: string[];
+  retired?: string[];
   missing?: string[];
   turnedOn?: boolean;
 }>;

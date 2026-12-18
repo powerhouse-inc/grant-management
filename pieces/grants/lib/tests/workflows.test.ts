@@ -5,6 +5,7 @@ import { REFRESH_WRITES } from "../jobs/refresh-application.js";
 import {
   PIECES,
   WORKFLOWS,
+  retiredWorkflows,
   workflowActions,
   type PlannedWorkflow,
 } from "../workflows.js";
@@ -32,17 +33,14 @@ describe("the workflows of the jobs", () => {
     expect(WORKFLOWS.map((each) => each.key)).toEqual([
       "find-facts",
       "read-evidence",
-      "watch",
+      "morning",
       "read-call-on-request",
       "read-call-on-file",
-      "suggest",
       "refresh-on-call",
       "refresh-on-request",
       "draft",
       "review",
-      "results",
       "remind",
-      "clean-up",
     ]);
   });
 
@@ -116,21 +114,17 @@ describe("the workflows of the jobs", () => {
     ]);
   });
 
-  it("runs the daily jobs in order, each at its own time in Central European time", () => {
+  it("runs the scheduled jobs in one morning workflow, and Remind at the hour its mail should arrive", () => {
     const daily = WORKFLOWS.filter((each) => each.trigger.name === "schedule");
     expect(
       daily.map((each) => [
         each.key,
         each.trigger.config.cron,
         each.trigger.config.timezone,
-        each.steps[0].name,
       ]),
     ).toEqual([
-      ["watch", "0 6 * * *", "Europe/Berlin", "watch-sources"],
-      ["suggest", "0 7 * * *", "Europe/Berlin", "suggest"],
-      ["results", "0 8 * * *", "Europe/Berlin", "results"],
-      ["remind", "30 8 * * *", "Europe/Berlin", "remind"],
-      ["clean-up", "0 9 * * *", "Europe/Berlin", "clean-up"],
+      ["morning", "0 7 * * *", "Europe/Berlin"],
+      ["remind", "30 8 * * *", "Europe/Berlin"],
     ]);
     for (const each of daily) {
       expect(each.trigger.piece).toBe("core");
@@ -193,15 +187,15 @@ describe("the workflows of the jobs", () => {
     expect(REFRESH_WRITES[TYPES.application]).not.toContain("REQUEST_REFRESH");
   });
 
-  it("runs Watch daily at 06:00 Central European time, one step per source", () => {
-    const watch = byKey("watch");
-    expect(watch.trigger).toEqual({
-      piece: "core",
-      name: "schedule",
-      config: { mode: "cron", cron: "0 6 * * *", timezone: "Europe/Berlin" },
-    });
+  it("runs the morning's jobs one after another, one step per source, and goes on past a failed job", () => {
+    const morning = byKey("morning");
     expect(
-      watch.steps.map((step) => [step.key, step.piece, step.name, step.config]),
+      morning.steps.map((step) => [
+        step.key,
+        step.piece,
+        step.name,
+        step.config,
+      ]),
     ).toEqual([
       ["sources", "grants", "watch-sources", {}],
       [
@@ -217,12 +211,29 @@ describe("the workflows of the jobs", () => {
         { sourceId: "{{steps.eachSource.output.item}}" },
       ],
       ["openCalls", "grants", "watch-open-calls", {}],
+      ["suggest", "grants", "suggest", {}],
+      ["results", "grants", "results", {}],
+      ["cleanUp", "grants", "clean-up", {}],
     ]);
-    expect(watch.edges).toEqual([
-      { from: "trigger", to: "sources", port: "next" },
-      { from: "sources", to: "eachSource", port: "next" },
-      { from: "eachSource", to: "source", port: "each" },
-      { from: "eachSource", to: "openCalls", port: "next" },
+    const ofPort = (port: string) =>
+      morning.edges
+        .filter((edge) => edge.port === port)
+        .map((edge) => `${edge.from}>${edge.to}`);
+    expect(ofPort("next")).toEqual([
+      "trigger>sources",
+      "sources>eachSource",
+      "eachSource>openCalls",
+      "openCalls>suggest",
+      "suggest>results",
+      "results>cleanUp",
+    ]);
+    expect(ofPort("each")).toEqual(["eachSource>source"]);
+    // Each job's failure leads to the job that follows it.
+    expect(ofPort("error")).toEqual([
+      "sources>openCalls",
+      "openCalls>suggest",
+      "suggest>results",
+      "results>cleanUp",
     ]);
   });
 
@@ -242,9 +253,6 @@ describe("the workflows of the jobs", () => {
       ["QUEUE", undefined],
       ["PARALLEL", 4],
       ["PARALLEL", 4],
-      ["QUEUE", undefined],
-      ["QUEUE", undefined],
-      ["QUEUE", undefined],
       ["QUEUE", undefined],
       ["QUEUE", undefined],
       ["QUEUE", undefined],
@@ -333,28 +341,36 @@ describe("the operations that publish a workflow", () => {
     ]);
   });
 
-  it("gives a core block no connection, and wires the loop of Watch", () => {
-    const actions = workflowActions(byKey("watch"), options());
+  it("gives a core block no connection, and wires the morning's loop and error edges", () => {
+    const actions = workflowActions(byKey("morning"), options());
     const trigger = actions.find((each) => each.type === "SET_TRIGGER")?.input;
     expect(trigger).toEqual({
       id: "id-1",
       triggerName: "schedule",
       pieceName: PIECES.core,
       pieceVersion: "6.3.0",
-      config: { mode: "cron", cron: "0 6 * * *", timezone: "Europe/Berlin" },
+      config: { mode: "cron", cron: "0 7 * * *", timezone: "Europe/Berlin" },
     });
     const loop = actions.find((each) => each.input.key === "eachSource")?.input;
     expect(loop).not.toHaveProperty("connectionId");
     expect(loop).not.toHaveProperty("reactorConnectionId");
+    // Steps are id-2 (sources) to id-8 (cleanUp).
     expect(
       actions
         .filter((each) => each.type === "ADD_EDGE")
-        .map((each) => each.input),
+        .map((each) => [each.input.from, each.input.to, each.input.port]),
     ).toEqual([
-      { id: "id-6", from: "id-1", to: "id-2", port: "next" },
-      { id: "id-7", from: "id-2", to: "id-3", port: "next" },
-      { id: "id-8", from: "id-3", to: "id-4", port: "each" },
-      { id: "id-9", from: "id-3", to: "id-5", port: "next" },
+      ["id-1", "id-2", "next"],
+      ["id-2", "id-3", "next"],
+      ["id-3", "id-4", "each"],
+      ["id-3", "id-5", "next"],
+      ["id-5", "id-6", "next"],
+      ["id-6", "id-7", "next"],
+      ["id-7", "id-8", "next"],
+      ["id-2", "id-5", "error"],
+      ["id-5", "id-6", "error"],
+      ["id-6", "id-7", "error"],
+      ["id-7", "id-8", "error"],
     ]);
   });
 
@@ -422,5 +438,86 @@ describe("the operations that publish a workflow", () => {
     expect(() => workflowActions(broken, options())).toThrow(
       "Workflow find-facts has no step missing.",
     );
+  });
+});
+
+describe("the workflows the morning one replaced", () => {
+  const schedule = { mode: "cron", cron: "0 6 * * *" };
+  const job = (actionName: string) => ({
+    pieceName: PIECES.grants,
+    actionName,
+  });
+  const morningFound = (status: string) => ({
+    id: "morning",
+    name: "Grants: morning",
+    status,
+    trigger: { config: { mode: "cron", cron: "0 7 * * *" } },
+    steps: byKey("morning").steps.map((step) =>
+      step.piece === "grants"
+        ? job(step.name)
+        : { pieceName: PIECES.core, actionName: step.name },
+    ),
+  });
+  const old = [
+    {
+      id: "w",
+      name: "Grants: watch",
+      status: "ENABLED",
+      trigger: { config: schedule },
+      steps: [
+        job("watch-sources"),
+        { pieceName: PIECES.core, actionName: "loop" },
+        job("watch-source"),
+        job("watch-open-calls"),
+      ],
+    },
+    {
+      id: "s",
+      name: "Renamed suggest",
+      status: "ENABLED",
+      trigger: { config: schedule },
+      steps: [job("suggest")],
+    },
+    {
+      id: "r",
+      name: "Grants: results",
+      status: "DISABLED",
+      trigger: { config: schedule },
+      steps: [job("results")],
+    },
+    {
+      id: "c",
+      name: "Grants: clean up",
+      status: "ENABLED",
+      trigger: { config: schedule },
+      steps: [job("clean-up")],
+    },
+    {
+      id: "keep",
+      name: "Grants: remind",
+      status: "ENABLED",
+      trigger: { config: schedule },
+      steps: [job("remind")],
+    },
+    {
+      id: "draft",
+      name: "Grants: draft",
+      status: "ENABLED",
+      trigger: { config: { actionType: "REQUEST_DRAFT" } },
+      steps: [job("draft")],
+    },
+  ];
+
+  it("names the old schedule workflows once a switched-on morning runs their jobs", () => {
+    expect(
+      retiredWorkflows([...old, morningFound("ENABLED")]).map(
+        (each) => each.id,
+      ),
+    ).toEqual(["w", "s", "r", "c"]);
+  });
+
+  it("names none while the morning workflow is missing or off, so the jobs keep running", () => {
+    expect(retiredWorkflows(old)).toEqual([]);
+    expect(retiredWorkflows([...old, morningFound("DISABLED")])).toEqual([]);
   });
 });

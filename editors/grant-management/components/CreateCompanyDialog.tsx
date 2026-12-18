@@ -70,16 +70,22 @@ export function CreateCompanyDialog({
       ));
 
       let rejectedError: string | undefined;
+      const factId = (made.current.factId ??= generateId());
+      // The person typed the name, so it is theirs and confirmed at once.
       await write.dispatchTo(
-        GrantCompany.actions.setFact({
-          id: (made.current.factId ??= generateId()),
-          key: "NAME",
-          value: trimmed,
-          source: {
-            kind: "PERSON",
-            seenAt: new Date().toISOString(),
-          },
-        }),
+        [
+          GrantCompany.actions.setFact({
+            id: factId,
+            key: "NAME",
+            value: trimmed,
+            source: {
+              kind: "PERSON",
+              seenAt: new Date().toISOString(),
+            },
+            madeBy: "PERSON",
+          }),
+          GrantCompany.actions.confirmFact({ id: factId }),
+        ],
         companyId,
         (errors) => {
           rejectedError = formatDispatchErrors(errors, { signedIn });

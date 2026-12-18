@@ -5,7 +5,9 @@
  * turn it on. `README.md` says how to send them.
  *
  * A workflow has one trigger. Read call and Refresh application each
- * start on two operations, so each has two workflows.
+ * start on two operations, so each has two workflows. The jobs that run on a
+ * schedule run one after another in one morning workflow (ADR 0026); Remind
+ * stays on its own, at the hour the mail should arrive.
  */
 import { TYPES } from "./documents.js";
 
@@ -39,7 +41,7 @@ export type PlannedWorkflow = {
   trigger: Block;
   steps: PlannedStep[];
   /** `from` is a step's key, or "trigger". */
-  edges: { from: string; to: string; port: "next" | "each" }[];
+  edges: { from: string; to: string; port: "next" | "each" | "error" }[];
   policy: {
     concurrency: "QUEUE" | "PARALLEL";
     maxParallelRuns?: number;
@@ -93,37 +95,6 @@ function onOperation(plan: {
   };
 }
 
-/** A workflow of one step that runs every day at a time of day, Central European time. */
-function daily(plan: {
-  key: string;
-  name: string;
-  description: string;
-  cron: string;
-  action: string;
-}): PlannedWorkflow {
-  return {
-    key: plan.key,
-    name: plan.name,
-    description: plan.description,
-    trigger: {
-      piece: "core",
-      name: "schedule",
-      config: { mode: "cron", cron: plan.cron, timezone: "Europe/Berlin" },
-    },
-    steps: [
-      {
-        key: "job",
-        title: plan.name,
-        piece: "grants",
-        name: plan.action,
-        config: {},
-      },
-    ],
-    edges: [{ from: "trigger", to: "job", port: "next" }],
-    policy: QUEUED,
-  };
-}
-
 /** Four calls are read at once, so one long call doesn't hold up the rest. */
 const READ_CALL_POLICY = {
   ...QUEUED,
@@ -151,14 +122,14 @@ export const WORKFLOWS: PlannedWorkflow[] = [
     prop: "evidenceId",
   }),
   {
-    key: "watch",
-    name: "Grants: watch",
+    key: "morning",
+    name: "Grants: morning",
     description:
-      "Every morning at 06:00 Central European time: reads each source as a step of its own, then has the files of calls with an open application fetched again.",
+      "Every morning at 07:00 Central European time, one job after another: reads each source, has the files of calls with an open application fetched again, ranks calls and suggests applications, compares the lists of winners with our submitted applications, and deletes the personal files that are due. A job that fails is reported and the next one still runs.",
     trigger: {
       piece: "core",
       name: "schedule",
-      config: { mode: "cron", cron: "0 6 * * *", timezone: "Europe/Berlin" },
+      config: { mode: "cron", cron: "0 7 * * *", timezone: "Europe/Berlin" },
     },
     steps: [
       {
@@ -189,12 +160,41 @@ export const WORKFLOWS: PlannedWorkflow[] = [
         name: "watch-open-calls",
         config: {},
       },
+      {
+        key: "suggest",
+        title: "Rank calls and suggest applications",
+        piece: "grants",
+        name: "suggest",
+        config: {},
+      },
+      {
+        key: "results",
+        title: "Compare results with our submissions",
+        piece: "grants",
+        name: "results",
+        config: {},
+      },
+      {
+        key: "cleanUp",
+        title: "Delete personal files that are due",
+        piece: "grants",
+        name: "clean-up",
+        config: {},
+      },
     ],
     edges: [
       { from: "trigger", to: "sources", port: "next" },
       { from: "sources", to: "eachSource", port: "next" },
       { from: "eachSource", to: "source", port: "each" },
       { from: "eachSource", to: "openCalls", port: "next" },
+      { from: "openCalls", to: "suggest", port: "next" },
+      { from: "suggest", to: "results", port: "next" },
+      { from: "results", to: "cleanUp", port: "next" },
+      // A job that fails still lets the next one run; the run shows which failed.
+      { from: "sources", to: "openCalls", port: "error" },
+      { from: "openCalls", to: "suggest", port: "error" },
+      { from: "suggest", to: "results", port: "error" },
+      { from: "results", to: "cleanUp", port: "error" },
     ],
     policy: QUEUED,
   },
@@ -218,14 +218,6 @@ export const WORKFLOWS: PlannedWorkflow[] = [
     action: "read-call",
     prop: "callId",
     policy: READ_CALL_POLICY,
-  }),
-  daily({
-    key: "suggest",
-    name: "Grants: suggest",
-    description:
-      "Every morning at 07:00 Central European time: ranks new and changed calls, has the ten best unread ones read, suggests applications until five wait, and refreshes every open application by code.",
-    cron: "0 7 * * *",
-    action: "suggest",
   }),
   onOperation({
     key: "refresh-on-call",
@@ -265,14 +257,6 @@ export const WORKFLOWS: PlannedWorkflow[] = [
     operation: "REQUEST_REVIEW",
     action: "review",
     prop: "applicationId",
-  }),
-  daily({
-    key: "results",
-    name: "Grants: results",
-    description:
-      "Every morning at 08:00 Central European time: compares the lists of winners with our submitted applications, then keeps the closest past awards on each open call.",
-    cron: "0 8 * * *",
-    action: "results",
   }),
   {
     key: "remind",
@@ -321,14 +305,6 @@ export const WORKFLOWS: PlannedWorkflow[] = [
     ],
     policy: QUEUED,
   },
-  daily({
-    key: "clean-up",
-    name: "Grants: clean up",
-    description:
-      "Every morning at 09:00 Central European time: deletes the personal files that are due and asks the server to erase them.",
-    cron: "0 9 * * *",
-    action: "clean-up",
-  }),
 ];
 
 export type PublishOptions = {
@@ -441,4 +417,191 @@ export function workflowActions(
     { type: "PUBLISH_WORKFLOW", input: { publishedAt: options.publishedAt } },
     { type: "SET_WORKFLOW_STATUS", input: { status: "ENABLED" } },
   ];
+}
+
+/** What the Switchboard holds of one workflow, as far as the check needs. */
+export type FoundWorkflow = {
+  id?: string;
+  name?: string | null;
+  status?: string | null;
+  trigger?: { config?: Record<string, unknown> | null } | null;
+  steps?:
+    | {
+        pieceName?: string | null;
+        actionName?: string | null;
+        pieceVersion?: string | null;
+      }[]
+    | null;
+  published?: {
+    steps?:
+      { pieceName?: string | null; pieceVersion?: string | null }[] | null;
+  } | null;
+};
+
+/** One workflow told apart by what starts it and which jobs it runs. */
+function signature(
+  trigger: Record<string, unknown> | null | undefined,
+  actions: string[],
+): string {
+  const startsOn =
+    typeof trigger?.actionType === "string" ? trigger.actionType : "schedule";
+  return `${startsOn}|${actions.toSorted().join(",")}`;
+}
+
+/**
+ * The planned workflows the Switchboard has no switched-on copy of. A copy
+ * counts by what starts it and which grants jobs it runs, so a renamed or
+ * rescheduled workflow still counts. Now says which are missing, so a
+ * reading that can't start says why (feedback 01).
+ */
+export function missingWorkflows(found: FoundWorkflow[]): PlannedWorkflow[] {
+  const have = new Set(
+    found
+      .filter((each) => each.status === "ENABLED")
+      .map((each) =>
+        signature(
+          each.trigger?.config,
+          (each.steps ?? []).flatMap((step) =>
+            step.pieceName === PIECES.grants && step.actionName
+              ? [step.actionName]
+              : [],
+          ),
+        ),
+      ),
+  );
+  return WORKFLOWS.filter(
+    (plan) =>
+      !have.has(
+        signature(
+          plan.trigger.config,
+          plan.steps.flatMap((step) =>
+            step.piece === "grants" ? [step.name] : [],
+          ),
+        ),
+      ),
+  );
+}
+
+type PinnedStep = {
+  id: string;
+  pieceName?: string | null;
+  pieceVersion?: string | null;
+};
+
+/** The part of a workflow's state that says which piece versions it runs. */
+export type PinnedWorkflow = {
+  steps?: PinnedStep[] | null;
+  published?: { steps?: PinnedStep[] | null } | null;
+};
+
+/**
+ * The operations that move a workflow's grants steps onto the grants piece
+ * the server holds, and publish it again so runs use them. Empty when every
+ * step, drafted and published, already names that version.
+ *
+ * A step pins an exact version. After the package's version changes, a
+ * workflow made before it still names the old one, and the server fetches
+ * that old version from the registry and runs it: new code never reaches the
+ * jobs (ADR 0024). Publishing again also publishes any other draft change.
+ */
+export function repinActions(
+  state: PinnedWorkflow,
+  version: string,
+  publishedAt: string,
+): { type: string; input: Record<string, unknown> }[] {
+  const stale = (steps: PinnedStep[] | null | undefined) =>
+    (steps ?? []).filter(
+      (step) =>
+        step.pieceName === PIECES.grants && step.pieceVersion !== version,
+    );
+  const drafted = stale(state.steps);
+  const published = state.published ? stale(state.published.steps) : [];
+  if (drafted.length === 0 && published.length === 0) return [];
+  return [
+    ...drafted.map((step) => ({
+      type: "UPDATE_STEP",
+      input: { id: step.id, pieceVersion: version },
+    })),
+    ...(state.published
+      ? [{ type: "PUBLISH_WORKFLOW", input: { publishedAt } }]
+      : []),
+  ];
+}
+
+/**
+ * The switched-on workflows whose published grants steps pin another version
+ * of the piece than the server's own package. The runtime fetches that version
+ * from the registry and runs it, so the server's code never reaches those jobs
+ * until they are published again (ADR 0024).
+ */
+export function outdatedWorkflows(
+  found: FoundWorkflow[],
+  version: string,
+): { names: string[]; pinned: string[] } {
+  const names: string[] = [];
+  const pinned = new Set<string>();
+  for (const each of found) {
+    if (each.status !== "ENABLED") continue;
+    const old = (each.published?.steps ?? each.steps ?? []).filter(
+      (step) =>
+        step.pieceName === PIECES.grants &&
+        typeof step.pieceVersion === "string" &&
+        step.pieceVersion !== version,
+    );
+    if (old.length === 0) continue;
+    names.push(each.name ?? "");
+    for (const step of old) pinned.add(step.pieceVersion ?? "");
+  }
+  return { names: names.filter(Boolean).sort(), pinned: [...pinned].sort() };
+}
+
+/**
+ * The schedule workflows an earlier version made, one job each, which
+ * "Grants: morning" now runs one after another (ADR 0026).
+ */
+const RETIRED: readonly { name: string; jobs: readonly string[] }[] = [
+  {
+    name: "Grants: watch",
+    jobs: ["watch-sources", "watch-source", "watch-open-calls"],
+  },
+  { name: "Grants: suggest", jobs: ["suggest"] },
+  { name: "Grants: results", jobs: ["results"] },
+  { name: "Grants: clean up", jobs: ["clean-up"] },
+];
+
+const grantsJobsOf = (workflow: FoundWorkflow) =>
+  (workflow.steps ?? []).flatMap((step) =>
+    step.pieceName === PIECES.grants && step.actionName
+      ? [step.actionName]
+      : [],
+  );
+
+/**
+ * The old workflows to remove, once a switched-on morning workflow runs
+ * their jobs; before that they still do the work, so none is named. A
+ * workflow counts by its name, or after a rename by being a schedule that
+ * runs exactly one old workflow's jobs.
+ */
+export function retiredWorkflows<T extends FoundWorkflow>(found: T[]): T[] {
+  const morning = WORKFLOWS.find((plan) => plan.key === "morning");
+  if (morning === undefined) return [];
+  const runs = signature(
+    morning.trigger.config,
+    morning.steps.flatMap((step) =>
+      step.piece === "grants" ? [step.name] : [],
+    ),
+  );
+  const morningOn = found.some(
+    (each) =>
+      each.status === "ENABLED" &&
+      signature(each.trigger?.config, grantsJobsOf(each)) === runs,
+  );
+  if (!morningOn) return [];
+  const old = new Set(RETIRED.map((each) => signature(null, [...each.jobs])));
+  const names = new Set(RETIRED.map((each) => each.name));
+  return found.filter(
+    (each) =>
+      names.has(each.name ?? "") ||
+      old.has(signature(each.trigger?.config, grantsJobsOf(each))),
+  );
 }

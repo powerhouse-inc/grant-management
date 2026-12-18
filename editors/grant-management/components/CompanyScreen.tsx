@@ -86,6 +86,8 @@ type CompanyScreenProps = {
   selectedCompanyId: string | null;
   onSelectCompany: (companyDocumentId: string) => void;
   people: readonly SettingsPerson[];
+  /** A fact changed or was confirmed, so the company's open applications check again. */
+  onFactsChanged?: (companyDocumentId: string) => void;
 };
 
 export function CompanyScreen({
@@ -94,6 +96,7 @@ export function CompanyScreen({
   selectedCompanyId,
   onSelectCompany,
   people,
+  onFactsChanged,
 }: CompanyScreenProps) {
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -150,6 +153,7 @@ export function CompanyScreen({
         onSelectCompany={onSelectCompany}
         onOpenCreateCompany={() => setCreateOpen(true)}
         people={people}
+        onFactsChanged={onFactsChanged}
       />
 
       {createOpen && (
@@ -170,6 +174,7 @@ type CompanyDetailProps = {
   onSelectCompany: (companyDocumentId: string) => void;
   onOpenCreateCompany: () => void;
   people: readonly SettingsPerson[];
+  onFactsChanged?: (companyDocumentId: string) => void;
 };
 
 /** An award's source in one line: its kind, the evidence file by its title, the page, the link and the day it was seen. */
@@ -208,6 +213,7 @@ function CompanyDetail({
   onSelectCompany,
   onOpenCreateCompany,
   people,
+  onFactsChanged,
 }: CompanyDetailProps) {
   const [liveCompanyDoc, dispatch] = useEditorRecord<
     typeof entry.company,
@@ -319,6 +325,8 @@ function CompanyDetail({
     useState<EvidenceDocument | null>(null);
   const [deletingCompany, setDeletingCompany] = useState(false);
 
+  const factsChanged = () => onFactsChanged?.(entry.company.header.id);
+
   function runCompanyAction(
     actionOrActions: CompanyAction | CompanyAction[],
     onApplied?: () => void,
@@ -357,9 +365,19 @@ function CompanyDetail({
       toast?.(strings.company.nothingChanged, { type: "info" });
       return;
     }
+    // A value that is the person's own is confirmed in the same step.
+    const id = plan.input.id;
     runCompanyAction(
-      GrantCompany.actions.setFact(plan.input),
-      () => setFactDialog(null),
+      plan.confirm
+        ? [
+            GrantCompany.actions.setFact(plan.input),
+            GrantCompany.actions.confirmFact({ id }),
+          ]
+        : GrantCompany.actions.setFact(plan.input),
+      () => {
+        setFactDialog(null);
+        factsChanged();
+      },
       (message) => setDialogError(message),
     );
   }
@@ -488,7 +506,10 @@ function CompanyDetail({
     setFactDialog({ mode: "edit", fact });
   }
   function confirmFact(fact: CompanyFact) {
-    runCompanyAction(GrantCompany.actions.confirmFact({ id: fact.id }));
+    runCompanyAction(
+      GrantCompany.actions.confirmFact({ id: fact.id }),
+      factsChanged,
+    );
   }
   function renderFact(fact: CompanyFact) {
     return (

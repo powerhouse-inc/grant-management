@@ -124,8 +124,15 @@ describe("needsPerson", () => {
             },
           ],
           spending: [{ month: "2027-03", eur: 120 }],
+          modelProblem: { why: "KEY_REFUSED", status: 401, at: NOW },
         },
       ],
+      missingJobs: ["Grants: draft"],
+      outdatedJobs: {
+        version: "0.0.2",
+        names: ["Grants: review"],
+        pinned: ["0.0.1"],
+      },
       sources: [
         {
           id: "source-1",

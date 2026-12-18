@@ -37,6 +37,31 @@ describe("Grant Call v1 dates", () => {
     expect(dropped.state.global.version).toBe(3);
   });
 
+  it("adds no second copy when a parallel reading sends the same date under a new id", () => {
+    const twice = run(
+      actions.setCallDate(cutOff),
+      actions.setCallDate({ ...cutOff, id: "date-cut-off-2" }),
+    );
+    expect(twice.state.global.dates).toHaveLength(1);
+    expect(twice.state.global.version).toBe(1);
+
+    // Another time, or a date that has gone, is no twin.
+    const other = run(
+      twice,
+      actions.setCallDate({
+        ...cutOff,
+        id: "date-cut-off-3",
+        at: "2027-06-22T12:00:00.000Z",
+      }),
+    );
+    expect(other.state.global.dates).toHaveLength(2);
+    const back = run(
+      actions.setCallDate({ ...cutOff, gone: true }),
+      actions.setCallDate({ ...cutOff, id: "date-cut-off-4" }),
+    );
+    expect(back.state.global.dates).toHaveLength(2);
+  });
+
   it("stores a date without a source, and one whose quote has no words", () => {
     const document = run(
       actions.setCallDate({

@@ -1,9 +1,9 @@
 /**
- * Suggestions and AI spending. A decider turns suggestions on and sets the
- * monthly limit. A job records what each use cost.
+ * Suggestions, AI spending and model problems. A decider turns suggestions on and sets the
+ * monthly limit. A job records what each use cost, and when the model service refuses it.
  */
 import { ph } from "document-model";
-import { grantSettingsModel } from "../definition.js";
+import { grantSettingsModel, ModelProblemWhy } from "../definition.js";
 import { InvalidAmount, NotAllowed } from "../errors.js";
 import { requireDecider } from "../signer.js";
 
@@ -64,6 +64,33 @@ export const grantSettingsAi = grantSettingsModel.module("ai", {
         } else {
           month.eur += input.eur;
         }
+      },
+    }),
+
+    reportModelProblem: global({
+      description:
+        "A job reports that the model service refused it, for a reason trying again won't fix. Kept until a model answers again.",
+      input: ph.input({
+        fields: {
+          why: ph.ref(ModelProblemWhy, { required: true }),
+          status: ph.Int({ required: true }),
+          at: ph.DateTime({ required: true }),
+        },
+      }),
+      reduce(state, input) {
+        state.modelProblem = {
+          why: input.why,
+          status: input.status,
+          at: input.at,
+        };
+      },
+    }),
+
+    clearModelProblem: global({
+      description: "A job reports that a model answered again.",
+      input: ph.input({ fields: {} }),
+      reduce(state) {
+        state.modelProblem = null;
       },
     }),
   }),

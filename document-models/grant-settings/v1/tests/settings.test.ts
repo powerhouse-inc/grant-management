@@ -310,6 +310,40 @@ describe("Grant Settings v1 AI", () => {
     ]);
   });
 
+  it("keeps a model problem until a model answers again", () => {
+    expect(team().state.global.modelProblem).toBeNull();
+    let document = reducer(
+      team(),
+      signed(
+        actions.reportModelProblem({
+          why: "KEY_REFUSED",
+          status: 401,
+          at: "2026-12-18T10:28:55.000Z",
+        }),
+        SERVER,
+      ),
+    );
+    expect(document.state.global.modelProblem).toStrictEqual({
+      why: "KEY_REFUSED",
+      status: 401,
+      at: "2026-12-18T10:28:55.000Z",
+    });
+    document = reducer(
+      document,
+      signed(
+        actions.reportModelProblem({
+          why: "NO_CREDIT",
+          status: 402,
+          at: "2026-12-18T11:00:00.000Z",
+        }),
+        SERVER,
+      ),
+    );
+    expect(document.state.global.modelProblem?.why).toBe("NO_CREDIT");
+    document = reducer(document, signed(actions.clearModelProblem({}), SERVER));
+    expect(document.state.global.modelProblem).toBeNull();
+  });
+
   it("refuses a negative cost and a month that isn't YYYY-MM", () => {
     const negative = reducer(
       team(),

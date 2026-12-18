@@ -13,6 +13,7 @@ describe("Grant Settings v1", () => {
       suggesting: false,
       monthlyLimitEur: 100,
       spending: [],
+      modelProblem: null,
       pendingErasures: [],
     });
   });

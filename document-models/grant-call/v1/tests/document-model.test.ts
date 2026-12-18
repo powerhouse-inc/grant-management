@@ -43,6 +43,7 @@ describe("Grant Call v1", () => {
       reading: "NOT_READ",
       readAskedAt: null,
       readWith: null,
+      readingBy: null,
       version: 0,
       fits: [],
       pastAwards: [],

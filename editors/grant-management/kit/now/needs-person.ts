@@ -27,6 +27,9 @@ export const NOW_KINDS = [
   "SOURCE_FAILED",
   "WATCH_NOT_RUN",
   "AI_LIMIT_REACHED",
+  "AI_NOT_WORKING",
+  "JOBS_NOT_SET_UP",
+  "JOBS_OUT_OF_DATE",
   "REQUEST_NOT_FINISHED",
   "UNDO",
 ] as const;
@@ -128,6 +131,8 @@ export type NowSettings = {
     | null;
   monthlyLimitEur: number;
   spending: { month: string; eur: number }[];
+  /** Set when the model service refused a job: the key, the credit or the model name. */
+  modelProblem?: { why: string; status: number; at: string } | null;
 };
 
 export type NowSource = {
@@ -173,6 +178,10 @@ export type NowInput = {
   calls: NowCall[];
   companies?: NowCompany[];
   undos?: NowUndo[];
+  /** The names of the planned workflows the server has no switched-on copy of. */
+  missingJobs?: string[];
+  /** Switched-on workflows that run another version of the grants piece than the server's. */
+  outdatedJobs?: { version: string; names: string[]; pinned: string[] } | null;
 };
 
 /** The rules on AI under which a review can be asked for. */
@@ -517,6 +526,14 @@ export function needsPerson(input: NowInput): NowItem[] {
         title: entry.name,
       });
     }
+    if (settings.modelProblem != null) {
+      add("AI_NOT_WORKING", settings.id, [], {
+        what: settings.modelProblem.why,
+        at: settings.modelProblem.at,
+        documentId: settings.id,
+        documentType: SETTINGS_TYPE,
+      });
+    }
     const spent =
       settings.spending.find((each) => each.month === month)?.eur ?? 0;
     if (spent < settings.monthlyLimitEur) continue;
@@ -524,6 +541,25 @@ export function needsPerson(input: NowInput): NowItem[] {
       what: month,
       documentId: settings.id,
       documentType: SETTINGS_TYPE,
+    });
+  }
+
+  // Without the workflows no job runs at all: no reading, draft or reminder.
+  const missingJobs = input.missingJobs ?? [];
+  if (missingJobs.length > 0) {
+    add("JOBS_NOT_SET_UP", "jobs", [], {
+      count: missingJobs.length,
+      text: missingJobs.join("\n"),
+    });
+  }
+
+  // Jobs pinned to another version run that version's code, not this server's.
+  const outdated = input.outdatedJobs;
+  if (outdated && outdated.names.length > 0) {
+    add("JOBS_OUT_OF_DATE", "jobs-version", [], {
+      count: outdated.names.length,
+      what: outdated.version,
+      text: [outdated.pinned.join(", "), ...outdated.names].join("\n"),
     });
   }
 

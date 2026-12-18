@@ -57,7 +57,32 @@ const readNodes = (value: unknown): GraphNode[] => {
   return (nodes ?? []).filter(eligible);
 };
 
-export type VaultAccess = { url?: string | null; key?: string | null };
+/** A GraphQL answer, from the vault over HTTP or from this Switchboard. */
+type VaultAnswer = {
+  data?: Record<string, unknown> | null;
+  errors?: { message: string }[];
+};
+
+/**
+ * How the jobs reach the knowledge vault. With an address and a key: over
+ * HTTP, a vault on another Switchboard. Otherwise through `inHost`: the
+ * vault's subgraph on this Switchboard, asked as the run's user, so no key
+ * is needed. Neither: no job reads vault notes.
+ */
+export type VaultAccess = {
+  url?: string | null;
+  key?: string | null;
+  inHost?: (
+    query: string,
+    variables: Record<string, string | number>,
+  ) => Promise<VaultAnswer>;
+};
+
+/** The vault's subgraph, as the Switchboard registers it. */
+export const VAULT_SUBGRAPH = "knowledgeGraph";
+
+/** A Switchboard without the vault installed: read as no vault, not as a failure. */
+const NO_VAULT_HERE = /unknown subgraph|is not registered|has no handler/i;
 
 /** Words that say nothing about which note matches. */
 const STOPWORDS = new Set([
@@ -330,11 +355,28 @@ export function searchVariants(text: string): Variant[] {
 export function vaultPort(access: VaultAccess, fetch: Fetch): VaultPort {
   const url = access.url?.trim() ?? "";
   const key = access.key?.trim() ?? "";
+  // Another Switchboard's vault needs its address and a key; without both,
+  // the vault on this Switchboard answers.
+  const remote = url !== "" && key !== "";
+  const inHost = remote ? undefined : access.inHost;
+  const enabled = remote || inHost !== undefined || url !== "";
+  /** Set once this Switchboard turns out to have no vault. */
+  let absent = false;
 
   async function rawAsk(
     query: string,
     variables: Record<string, string | number>,
   ) {
+    if (inHost !== undefined) {
+      try {
+        return Answer.parse(await inHost(query, variables));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!NO_VAULT_HERE.test(message)) throw error;
+        absent = true;
+        return Answer.parse({ data: null });
+      }
+    }
     const response = await fetch(url, {
       method: "POST",
       headers: {
@@ -354,6 +396,7 @@ export function vaultPort(access: VaultAccess, fetch: Fetch): VaultPort {
     variables: Record<string, string | number>,
   ): Promise<Record<string, unknown>> {
     const answer = await rawAsk(query, variables);
+    if (absent) return {};
     const refused = answer.errors?.at(0);
     if (refused !== undefined || answer.data == null) {
       throw new Error(
@@ -469,7 +512,7 @@ ${fields}
 
   return {
     async search(driveId, words, limit) {
-      if (url === "" || words.trim() === "" || limit <= 0) return [];
+      if (!enabled || words.trim() === "" || limit <= 0) return [];
       const semanticHits = await semantic(driveId, words, limit);
       if (semanticHits.length >= limit) return semanticHits.slice(0, limit);
       const variants = searchVariants(words);
@@ -486,7 +529,7 @@ ${fields}
       return found.slice(0, limit);
     },
     async notes(driveId, ids) {
-      if (url === "") return [];
+      if (!enabled) return [];
       const notes: VaultNote[] = [];
       for (let start = 0; start < ids.length; start += BATCH) {
         const batch = ids.slice(start, start + BATCH);

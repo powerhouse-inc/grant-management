@@ -13,7 +13,7 @@ export const grantCallDates = grantCallModel.module("dates", {
   operations: ({ global }) => ({
     setCallDate: global({
       description:
-        "A job adds a date, or replaces the one with this id. A date a person corrected or added stays as it is.",
+        "A job adds a date, or replaces the one with this id. A date a person corrected or added stays as it is. A new date equal to one the call already holds is not added twice.",
       input: ph.input({
         fields: {
           id: ph.OID({ required: true }),
@@ -38,6 +38,12 @@ export const grantCallDates = grantCallModel.module("dates", {
         };
         const index = state.dates.findIndex((date) => date.id === input.id);
         if (index === -1) {
+          // A second reading of the same words adds no second copy of the date.
+          const { id: _id, ...asRead } = read;
+          const twin = state.dates.some(
+            ({ id: _held, ...held }) => !held.gone && same(held, asRead),
+          );
+          if (twin) return;
           state.dates.push(read);
           state.version += 1;
           return;

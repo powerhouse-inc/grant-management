@@ -19,6 +19,11 @@ import { isGrantsDrive } from "../../editors/grant-management/kit/drive/grants-d
 import type { ReadSettings } from "../../editors/grant-management/kit/rules/may-read.js";
 import { GrantsFiles } from "../../processors/grants-files/processor.js";
 import { GrantsIndex } from "../../processors/grants-index/processor.js";
+import {
+  type FoundWorkflow,
+  missingWorkflows,
+  outdatedWorkflows,
+} from "../../pieces/grants/lib/workflows.js";
 import type { GrantsHost, HostDocument } from "./host.js";
 import {
   callRows,
@@ -30,6 +35,72 @@ import {
 } from "./queries.js";
 
 const DRIVE_TYPE = "powerhouse/document-drive";
+const WORKFLOW_TYPE = "powerhouse/workflow";
+/** How long one look at the workflows serves, so Now's polling stays cheap. */
+const JOBS_FRESH_MS = 30_000;
+const PACKAGE_NAME = "@powerhousedao/grant-management";
+
+type OutdatedJobs = { version: string; names: string[]; pinned: string[] };
+type JobsLook = { missing: string[]; outdated: OutdatedJobs | null };
+
+const jobsSeen = new WeakMap<
+  Subgraph,
+  { at: number; look: Promise<JobsLook> }
+>();
+
+let ownVersionRead: Promise<string | null> | undefined;
+
+/**
+ * This package's version, from the nearest package.json of this package
+ * above this module: the source while developing, the installed package on a
+ * server. Null when none is found.
+ */
+export function ownVersion(): Promise<string | null> {
+  ownVersionRead ??= (async () => {
+    const fs = await import("node:fs/promises");
+    const path = await import("node:path");
+    const url = await import("node:url");
+    let dir = path.dirname(url.fileURLToPath(import.meta.url));
+    for (let up = 0; up < 8; up++) {
+      try {
+        const found = JSON.parse(
+          await fs.readFile(path.join(dir, "package.json"), "utf8"),
+        ) as { name?: string; version?: string };
+        if (found.name === PACKAGE_NAME && typeof found.version === "string")
+          return found.version;
+      } catch {
+        // No package.json here: look one folder up.
+      }
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+    return null;
+  })().catch(() => null);
+  return ownVersionRead;
+}
+
+/** The planned workflows the server has no switched-on copy of, and those on another piece version. */
+async function lookForJobs(subgraph: Subgraph): Promise<JobsLook> {
+  const found: FoundWorkflow[] = [];
+  let page = await subgraph.readClient.find({ type: WORKFLOW_TYPE });
+  for (;;) {
+    for (const document of page.results) {
+      found.push((document.state as { global?: FoundWorkflow }).global ?? {});
+    }
+    if (page.next === undefined) break;
+    page = await page.next();
+  }
+  const version = await ownVersion();
+  const outdated = version === null ? null : outdatedWorkflows(found, version);
+  return {
+    missing: missingWorkflows(found).map((plan) => plan.name),
+    outdated:
+      version !== null && outdated && outdated.names.length > 0
+        ? { version, ...outdated }
+        : null,
+  };
+}
 const SETTINGS_TYPE = "grant-management/settings";
 const POWERBD_RELATIONSHIP = "powerbd-opportunity";
 
@@ -128,8 +199,27 @@ export function switchboardHost(
     }
   };
 
+  const jobs = () => {
+    const at = Date.now();
+    let seen = jobsSeen.get(subgraph);
+    if (seen === undefined || at - seen.at > JOBS_FRESH_MS) {
+      // A server that can't list workflows can't tell, and says nothing.
+      seen = {
+        at,
+        look: lookForJobs(subgraph).catch(() => ({
+          missing: [],
+          outdated: null,
+        })),
+      };
+      jobsSeen.set(subgraph, seen);
+    }
+    return seen.look;
+  };
+
   return {
     now,
+    missingJobs: () => jobs().then((look) => look.missing),
+    outdatedJobs: () => jobs().then((look) => look.outdated),
     assertCanRead: async (identifier) => {
       const handle = await subgraph.assertCanRead(identifier, request);
       return subgraph.resolveCanonicalDocumentId(

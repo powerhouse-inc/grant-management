@@ -190,6 +190,11 @@ export function AiRulePanel({
     await onSetApplicationRule(chosen);
   }
 
+  // Ours was never set, and the funder allows AI: adopting its rule is one step.
+  const adoptable =
+    ruling.application === "NOT_STATED" &&
+    (ruling.call === "ALLOWED" || ruling.call === "DISCLOSE");
+
   return (
     <section className="gm-stack-sm" aria-label={text.aiHeading}>
       {ruling.funderBans && (
@@ -213,7 +218,30 @@ export function AiRulePanel({
         </Callout>
       )}
 
-      {!ruling.funderBans &&
+      {adoptable && (
+        <Callout tone="amber" title={text.aiAdoptTitle}>
+          <p>
+            {fill(text.aiAdoptBody, { call: aiRules[ruling.call][0] })}
+          </p>
+          {maySetRule.ok ? (
+            <div className="gm-actions">
+              <Button
+                kind="primary"
+                disabled={applicationRun.busy || writeOff !== undefined}
+                title={writeOff}
+                onClick={() => void onSetApplicationRule(ruling.call)}
+              >
+                {text.aiAdopt}
+              </Button>
+            </div>
+          ) : (
+            <Locked allowed={maySetRule} />
+          )}
+        </Callout>
+      )}
+
+      {!adoptable &&
+        !ruling.funderBans &&
         !ruling.oursLooser &&
         ruling.application !== null &&
         ruling.rule !== ruling.call && (

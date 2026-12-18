@@ -5,6 +5,8 @@ import {
   ItemNotFound,
   MissingWords,
   NoFileToRead,
+  NotAsked,
+  ReadingTaken,
 } from "../errors.js";
 import {
   COPY_B,
@@ -83,17 +85,26 @@ describe("Grant Call v1 reading: a request made while the call is read", () => {
     expect(document.state.global.readAskedAt).toBe(WEDNESDAY);
   });
 
-  it("keeps the newer request when a failed reading answers the older one", () => {
+  it("leaves the call to the newer request when a failed reading answers the older one", () => {
     for (const tryAgain of [true, false]) {
       const document = run(
         askedTwice(),
         actions.failReading({ tryAgain, askedAt: TUESDAY }),
       );
-      expect(document.state.global.reading).toBe(
-        tryAgain ? "NOT_READ" : "FAILED",
-      );
+      expect(document.state.global.reading).toBe("READ");
       expect(document.state.global.readAskedAt).toBe(WEDNESDAY);
     }
+  });
+
+  it("keeps the reading of the run that answered first when a parallel run fails", () => {
+    const asked = run(readCall(), actions.requestReading({ at: TUESDAY }));
+    const document = run(
+      asked,
+      actions.recordReading({ ...nothingRead, askedAt: TUESDAY }),
+      actions.failReading({ tryAgain: false, askedAt: TUESDAY }),
+    );
+    expect(document.state.global.reading).toBe("READ");
+    expect(document.state.global.readAskedAt).toBeNull();
   });
 
   it("keeps a request whose time is earlier, because the clocks differ", () => {
@@ -813,5 +824,68 @@ describe("Grant Call v1 reading: a person's own items", () => {
     );
     expect(MissingWords.is(last(wordless))).toBe(true);
     expect(wordless.state.global).toStrictEqual(before.state.global);
+  });
+});
+
+describe("Grant Call v1 reading: one run reads a request", () => {
+  const asked = () => run(readCall(), actions.requestReading({ at: TUESDAY }));
+
+  it("lets the first run claim the request and refuses a second", () => {
+    const claimed = run(
+      asked(),
+      actions.startReading({ askedAt: TUESDAY, run: "run-1" }),
+    );
+    expect(claimed.state.global.readingBy).toEqual({
+      askedAt: TUESDAY,
+      run: "run-1",
+    });
+    const second = run(
+      claimed,
+      actions.startReading({ askedAt: TUESDAY, run: "run-2" }),
+    );
+    expect(ReadingTaken.is(last(second))).toBe(true);
+    expect(second.state.global.readingBy?.run).toBe("run-1");
+    // A retry of the same run may go on.
+    const retry = run(
+      claimed,
+      actions.startReading({ askedAt: TUESDAY, run: "run-1" }),
+    );
+    expect(last(retry)?.error).toBeUndefined();
+  });
+
+  it("refuses a claim on a request that isn't open", () => {
+    const none = run(
+      readCall(),
+      actions.startReading({ askedAt: TUESDAY, run: "run-1" }),
+    );
+    expect(NotAsked.is(last(none))).toBe(true);
+    expect(none.state.global.readingBy ?? null).toBeNull();
+    const replaced = run(
+      asked(),
+      actions.requestReading({ at: WEDNESDAY }),
+      actions.startReading({ askedAt: TUESDAY, run: "run-1" }),
+    );
+    expect(NotAsked.is(last(replaced))).toBe(true);
+  });
+
+  it("ends the claim with the answer, and leaves a claim on a newer request", () => {
+    const read = run(
+      asked(),
+      actions.startReading({ askedAt: TUESDAY, run: "run-1" }),
+      actions.recordReading({ ...nothingRead, askedAt: TUESDAY }),
+    );
+    expect(read.state.global.readingBy).toBeNull();
+
+    const newer = run(
+      asked(),
+      actions.startReading({ askedAt: TUESDAY, run: "run-1" }),
+      actions.requestReading({ at: WEDNESDAY }),
+      actions.startReading({ askedAt: WEDNESDAY, run: "run-2" }),
+      actions.failReading({ tryAgain: true, askedAt: TUESDAY }),
+    );
+    expect(newer.state.global.readingBy).toEqual({
+      askedAt: WEDNESDAY,
+      run: "run-2",
+    });
   });
 });

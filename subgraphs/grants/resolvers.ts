@@ -196,10 +196,12 @@ export async function grantsNow(
   const callIds = ownOnly(
     applications.flatMap((each) => (each.callId ? [each.callId] : [])),
   );
-  const [calls, sources, undos] = await Promise.all([
+  const [calls, sources, undos, missingJobs, outdatedJobs] = await Promise.all([
     host.documents(callIds),
     host.sourceRows(driveId),
     host.undoRows(driveId, watched),
+    host.missingJobs(),
+    host.outdatedJobs(),
   ]);
   const now = host.now();
 
@@ -224,6 +226,8 @@ export async function grantsNow(
         lastGoodAt: row.last_good_at,
         problem: row.problem,
       })),
+      missingJobs,
+      outdatedJobs,
       undos: undos.map((row) => ({
         documentId: row.document_id,
         documentType: row.document_type,

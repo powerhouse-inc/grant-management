@@ -6,7 +6,7 @@
  * history. Drive administration, workflows, switchboard schemas, the web
  * and the vault's writes are left out.
  *
- * Every result is cleaned before the model reads it (private-data.ts,
+ * Every result is cleaned before the model reads it (ai-reads.ts, private-data.ts,
  * redact.ts). Every write is checked first (chat-actions.ts): the chat never
  * writes a job's operation, a person's own words, UNDO or a drive operation,
  * never creates or deletes Settings, and stops when nobody, or someone else,
@@ -17,11 +17,9 @@
  * built on the drive's Switchboard (tool-client.ts), in place of Connect's.
  */
 import type { ZodRawShape } from "zod";
-import {
-  actionsRefusal,
-  CREATABLE_TYPES,
-} from "./chat-actions.js";
-import { refused } from "./envelope.js";
+import { actionsRefusal, CREATABLE_TYPES } from "./chat-actions.js";
+import { hideByAiRule } from "./ai-reads.js";
+import { answer, refused } from "./envelope.js";
 import { RECENT_CHANGES_TOOL, RECORD_HISTORY_TOOL } from "./history-tools.js";
 import {
   filterRefusedFor,
@@ -56,10 +54,7 @@ export interface ChatTool {
     idempotentHint?: boolean;
     openWorldHint?: boolean;
   };
-  callback(
-    args: Record<string, unknown>,
-    context?: unknown,
-  ): Promise<unknown>;
+  callback(args: Record<string, unknown>, context?: unknown): Promise<unknown>;
 }
 
 /** The reactor's own tools (`reactorTools()` in reactor-mcp) the chat offers. */
@@ -106,7 +101,8 @@ const ABOUT_ONE_NOTE = new Set([
 const VAULT_MARK = "Knowledge vault — ";
 
 const isVaultTool = (tool: ChatTool) =>
-  tool.description?.startsWith(VAULT_MARK) === true && VAULT_READS.has(tool.name);
+  tool.description?.startsWith(VAULT_MARK) === true &&
+  VAULT_READS.has(tool.name);
 
 /** The chat's tools that read or change the Grant Management drive; every other one it offers reads the vault. */
 const DRIVE_TOOLS = new Set([
@@ -123,6 +119,8 @@ export const readsTheVault = (toolName: string) => !DRIVE_TOOLS.has(toolName);
 export interface FoundRecord {
   id: string;
   documentType: string;
+  /** Unfiltered global state, for checking a linked call or a history read. */
+  global?: unknown;
 }
 
 /** Tools Grant Management brings to the chat itself, and what its rules read. */
@@ -137,6 +135,8 @@ export interface OwnTools {
   privacy?: () => ChatPrivacy;
   /** A record by id or slug, or null when none is found. Without it nothing is changed. */
   resolve?: (identifier: string) => Promise<FoundRecord | null>;
+  /** Read the current rules for a list together on Switchboard. */
+  readMany?: (ids: string[]) => Promise<FoundRecord[]>;
   /** Whether a record is filed in this drive. Without it no record is. */
   inDrive?: (documentId: string) => boolean;
   /** Why the agent may not write now (nobody, or someone else, signed in), or null. */
@@ -190,9 +190,14 @@ export function grantChatTools(
   const vault = own.withoutVault
     ? []
     : tools.filter(isVaultTool).map((tool) => vaultTool(tool, rules));
-  const taken = new Set([...reactor, ...vault].map((tool) => tool.name));
   const grant = (own.grant ?? [])
-    .filter((tool) => !taken.has(tool.name))
+    // No new search or page tool until its results can be checked by record.
+    .filter(
+      (tool) =>
+        tool.annotations?.readOnlyHint === true &&
+        (tool.name === RECENT_CHANGES_TOOL ||
+          tool.name === RECORD_HISTORY_TOOL),
+    )
     .map((tool) => grantTool(tool, rules));
   return [...reactor, ...vault, ...grant];
 }
@@ -212,38 +217,51 @@ class Refusal {
   constructor(readonly message: string) {}
 }
 
-/**
- * A tool's result with its value cleaned: the structured value the model
- * reads, and the text beside it made from that value. A refusal or an error
- * from the tool passes as it is.
- */
-function cleanResult(raw: unknown, clean: Clean, privacy: ChatPrivacy): unknown {
-  if (!isObject(raw) || !Array.isArray(raw.content)) {
-    const value = clean(raw);
-    if (value instanceof Refusal) return refused(value.message);
-    return quotesKept(value, privacy) ? refused(KEPT_TEXT_REFUSED) : value;
-  }
-  if (raw.isError === true) return raw;
-  let structured: unknown = raw.structuredContent;
-  if (structured === undefined) {
-    const text = raw.content.find(
-      (part): part is { type: "text"; text: string } =>
-        isObject(part) && part.type === "text" && typeof part.text === "string",
-    )?.text;
-    try {
-      structured = text === undefined ? undefined : (JSON.parse(text) as unknown);
-    } catch {
-      structured = undefined;
+/** Rebuild both forms from one checked value. Extra text, attachments
+ * and unchecked error details never go to the model. */
+async function cleanResult(
+  raw: unknown,
+  clean: Clean,
+  privacy: ChatPrivacy,
+  drive: Rules,
+): Promise<unknown> {
+  if (isObject(raw) && raw.isError === true)
+    return refused(TOOL_REFUSALS.unchecked);
+  const content =
+    isObject(raw) && Array.isArray(raw.content) ? raw.content : null;
+  let structured: unknown = raw;
+  if (content && isObject(raw)) {
+    structured = raw.structuredContent;
+    if (structured === undefined) {
+      const text = content.find(
+        (part): part is { type: "text"; text: string } =>
+          isObject(part) &&
+          part.type === "text" &&
+          typeof part.text === "string",
+      )?.text;
+      if (text === undefined) return refused(TOOL_REFUSALS.unchecked);
+      try {
+        structured = JSON.parse(text) as unknown;
+      } catch {
+        return refused(TOOL_REFUSALS.unchecked);
+      }
     }
-    if (structured === undefined) return refused(TOOL_REFUSALS.unchecked);
   }
   const value = clean(structured);
   if (value instanceof Refusal) return refused(value.message);
   if (quotesKept(value, privacy)) return refused(KEPT_TEXT_REFUSED);
-  return {
-    content: [{ type: "text", text: JSON.stringify(value) }],
-    structuredContent: value,
-  };
+  const checked = await hideByAiRule(value, async (ids) => {
+    const here = ids.filter(drive.inDrive);
+    const { readMany, resolve } = drive.own;
+    if (here.length === 0) return [];
+    if (readMany) return readMany(here).catch(() => []);
+    if (!resolve) return [];
+    const docs = await Promise.all(
+      here.map((id) => resolve(id).catch(() => null)),
+    );
+    return docs.filter((doc) => doc !== null);
+  });
+  return content ? answer(checked) : checked;
 }
 
 /** The result after redact.ts: confidential items and fit scores out. */
@@ -271,12 +289,23 @@ async function changeable(
 }
 
 function reactorTool(tool: ChatTool, rules: Rules): ChatTool {
+  // Writes normally return just a receipt. Check any records returned
+  // alongside it through the same path as an ordinary read.
+  const receipt = (args: Record<string, unknown>, raw: unknown) => {
+    const privacy = rules.privacy();
+    return cleanResult(
+      redacted(args, raw),
+      (value) => hidePrivate(value, privacy),
+      privacy,
+      rules,
+    );
+  };
   const read = (clean: (args: Record<string, unknown>) => Clean): ChatTool => ({
     ...tool,
     callback: async (args, context) => {
       const raw = redacted(args, await tool.callback(args, context));
       const privacy = rules.privacy();
-      return cleanResult(raw, clean(args), privacy);
+      return cleanResult(raw, clean(args), privacy, rules);
     },
   });
   switch (tool.name) {
@@ -289,7 +318,11 @@ function reactorTool(tool: ChatTool, rules: Rules): ChatTool {
         if (!isObject(view) || typeof view.id !== "string")
           return new Refusal(TOOL_REFUSALS.unchecked);
         if (!rules.inDrive(view.id)) return new Refusal(TOOL_REFUSALS.outside);
-        if (args.filter && filterRefusedFor(view.documentType))
+        if (
+          args.filter &&
+          (view.id === rules.drives.driveId ||
+            filterRefusedFor(view.documentType))
+        )
           return new Refusal(FILTER_ON_PRIVATE_REFUSED);
         return hidePrivate(value, rules.privacy());
       });
@@ -297,12 +330,13 @@ function reactorTool(tool: ChatTool, rules: Rules): ChatTool {
       return read(() => (value) => {
         if (!isObject(value) || !Array.isArray(value.documents))
           return new Refusal(TOOL_REFUSALS.unchecked);
-        return {
-          ...value,
-          documents: value.documents.filter(
-            (doc: unknown) => isObject(doc) && typeof doc.id === "string" && rules.inDrive(doc.id),
-          ),
-        };
+        const documents = value.documents.filter(
+          (doc: unknown) =>
+            isObject(doc) &&
+            typeof doc.id === "string" &&
+            rules.inDrive(doc.id),
+        );
+        return hidePrivate({ ...value, documents }, rules.privacy());
       });
     case "addActions":
       return {
@@ -316,7 +350,7 @@ function reactorTool(tool: ChatTool, rules: Rules): ChatTool {
           if (typeof target === "string") return refused(target);
           if (!target.documentType.startsWith("grant-management/"))
             return refused(TOOL_REFUSALS.outside);
-          return redacted(args, await tool.callback(args, context));
+          return receipt(args, await tool.callback(args, context));
         },
       };
     case "createDocument":
@@ -325,10 +359,14 @@ function reactorTool(tool: ChatTool, rules: Rules): ChatTool {
         callback: async (args, context) => {
           const blocked = writeBlocked(rules);
           if (blocked) return blocked;
-          const type = typeof args.documentType === "string" ? args.documentType : "";
+          const type =
+            typeof args.documentType === "string" ? args.documentType : "";
           if (!CREATABLE_TYPES.includes(type))
             return refused(TOOL_REFUSALS.notCreatable(type));
-          if (args.driveId !== undefined && args.driveId !== rules.drives.driveId)
+          if (
+            args.driveId !== undefined &&
+            args.driveId !== rules.drives.driveId
+          )
             return refused(TOOL_REFUSALS.otherDrive);
           const raw = await tool.callback(
             { ...args, driveId: rules.drives.driveId },
@@ -339,7 +377,7 @@ function reactorTool(tool: ChatTool, rules: Rules): ChatTool {
               ? raw.structuredContent.documentId
               : undefined;
           if (typeof made === "string") rules.created.add(made);
-          return redacted(args, raw);
+          return receipt(args, raw);
         },
       };
     case "deleteDocument":
@@ -350,12 +388,16 @@ function reactorTool(tool: ChatTool, rules: Rules): ChatTool {
           if (blocked) return blocked;
           const target = await changeable(rules, targetOf(args));
           if (typeof target === "string") return refused(target);
-          if (target.id === rules.drives.driveId) return refused(TOOL_REFUSALS.driveKept);
+          if (target.id === rules.drives.driveId)
+            return refused(TOOL_REFUSALS.driveKept);
           if (target.documentType === "grant-management/settings")
             return refused(TOOL_REFUSALS.settingsKept);
           if (!target.documentType.startsWith("grant-management/"))
             return refused(TOOL_REFUSALS.outside);
-          return redacted(args, await tool.callback({ documentId: target.id }, context));
+          return receipt(
+            args,
+            await tool.callback({ documentId: target.id }, context),
+          );
         },
       };
     default:
@@ -370,21 +412,16 @@ function reactorTool(tool: ChatTool, rules: Rules): ChatTool {
 
 /** Grant Management's own tools: the history, cleaned like the records it describes. */
 function grantTool(tool: ChatTool, rules: Rules): ChatTool {
-  const history = tool.name === RECENT_CHANGES_TOOL || tool.name === RECORD_HISTORY_TOOL;
   return {
     ...tool,
     callback: async (args, context) => {
-      if (tool.annotations?.readOnlyHint !== true) {
-        const blocked = writeBlocked(rules);
-        if (blocked) return blocked;
-      }
       const raw = redacted(args, await tool.callback(args, context));
       const privacy = rules.privacy();
       return cleanResult(
         raw,
-        (value) =>
-          history ? hidePrivateHistory(value, privacy) : hidePrivate(value, privacy),
+        (value) => hidePrivateHistory(value, privacy),
         privacy,
+        rules,
       );
     },
   };
@@ -401,7 +438,10 @@ function vaultTool(tool: ChatTool, rules: Rules): ChatTool {
       const route = routeVaultCall(args, rules.drives);
       if ("refusal" in route) return refused(route.refusal);
       const privacy = rules.privacy();
-      if (ABOUT_ONE_NOTE.has(tool.name) && !vaultNoteReadable(args.documentId, privacy))
+      if (
+        ABOUT_ONE_NOTE.has(tool.name) &&
+        !vaultNoteReadable(args.documentId, privacy)
+      )
         return refused(NOTE_REFUSED);
       const raw = redacted(args, await tool.callback(route.args, context));
       return cleanResult(
@@ -413,6 +453,7 @@ function vaultTool(tool: ChatTool, rules: Rules): ChatTool {
             : kept;
         },
         privacy,
+        rules,
       );
     },
   };

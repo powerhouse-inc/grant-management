@@ -2,7 +2,7 @@
  * How the Now list is laid out. The subgraph gives the items in order. This
  * picks the one thing to do first, keeps overdue decisions right under it,
  * and sets apart what is always shown in a place of its own: failed sources,
- * a Watch that hasn't run and a reached AI limit.
+ * a Watch that hasn't run, a reached AI limit, and what stops every job.
  */
 import type { GrantsNowItem, GrantsNowKind } from "../grants-types.js";
 
@@ -11,6 +11,19 @@ const STANDING: readonly GrantsNowKind[] = [
   "SOURCE_FAILED",
   "WATCH_NOT_RUN",
   "AI_LIMIT_REACHED",
+  "AI_NOT_WORKING",
+  "JOBS_NOT_SET_UP",
+  "JOBS_OUT_OF_DATE",
+];
+
+/**
+ * Kinds about the jobs themselves: those that stop them, then those that run
+ * old code. They show above everything else.
+ */
+const BLOCKING: readonly GrantsNowKind[] = [
+  "JOBS_NOT_SET_UP",
+  "AI_NOT_WORKING",
+  "JOBS_OUT_OF_DATE",
 ];
 
 /** The order of the sections under the first thing. */
@@ -41,6 +54,8 @@ export type NowLayout = {
   failedSources: GrantsNowItem[];
   watchNotRun: GrantsNowItem | null;
   aiLimit: GrantsNowItem | null;
+  /** What stops the jobs: missing workflows first, then a refused model. */
+  blocking: GrantsNowItem[];
   /** How many things need a person: what the navigation shows beside Now. */
   count: number;
 };
@@ -59,6 +74,9 @@ export function arrangeNow(items: readonly GrantsNowItem[]): NowLayout {
     failedSources: items.filter((item) => item.kind === "SOURCE_FAILED"),
     watchNotRun: items.find((item) => item.kind === "WATCH_NOT_RUN") ?? null,
     aiLimit: items.find((item) => item.kind === "AI_LIMIT_REACHED") ?? null,
+    blocking: BLOCKING.flatMap((kind) =>
+      items.filter((item) => item.kind === kind),
+    ),
     count: items.length,
   };
 }

@@ -54,10 +54,10 @@ Use this to try the app quickly with no account or wallet.
    `grant-management` drive automatically.
 
 4. The `grants-workflows` Switchboard plugin creates the three workflow
-   connections and the 13 workflows from `pieces/grants/lib/workflows.ts` in
+   connections and the 10 workflows from `pieces/grants/lib/workflows.ts` in
    the Workflows drive, switched on, with local defaults for what `.env`
-   leaves out (the app at `http://localhost:2179`, this Switchboard's vault
-   route, a mail relay on `127.0.0.1:1025`). Remind is skipped when the
+   leaves out (the app at `http://localhost:2179`, a mail relay on
+   `127.0.0.1:1025`). Remind is skipped when the
    registry's SMTP piece hasn't loaded within 15 seconds; the log says so.
    Create it, or anything else that is missing, by hand:
 
@@ -113,7 +113,6 @@ This is the recommended local setup when testing the real permission model.
    GRANTS_PUBLISHER_TOKEN=<token made as the publisher>
    GRANTS_PUBLISHER_KEYPAIR=/path/to/publisher/.ph/.keypair.json
    GRANTS_APP_URL=http://localhost:2179
-   GRANTS_VAULT_URL=http://localhost:7179/graphql/knowledgeGraph
    GRANTS_MAIL_FROM=grants@company.example
    GRANTS_SMTP_HOST=127.0.0.1
    GRANTS_SEED_TURN_ON=1
@@ -124,8 +123,11 @@ This is the recommended local setup when testing the real permission model.
    Real service keys do not go in `.env`: paste them into the workflow
    connections in Workflow Studio. The workflow connection values are:
 
-   - **Grants connection**: model endpoint, model name, reviewer model
-     (must be a different model), prices, optional vault address and key,
+   - **Grants connection**: paste your OpenRouter API key into **OpenRouter
+     API key** (under Credentials). That is the one thing to fill in; the
+     model endpoint, model names (the reviewer must be a different model)
+     and prices come filled in. The two **Vault on another server** fields
+     stay empty when the vault runs on this Switchboard. The rest:
      reminder sender, app address, and an optional erasure address with its
      key. The address and the key go in together: the connection is refused
      with an address and no key, so the seed never writes the address.
@@ -137,7 +139,7 @@ This is the recommended local setup when testing the real permission model.
 4. Start the stack and sign in:
 
    ```bash
-   npm run vetra
+   bun run vetra
    ```
 
    Open `http://localhost:2179/d/grant-management` and sign in with Renown.
@@ -233,6 +235,23 @@ before creating it, but this is a best effort, not a lock: set
 switched off, so a duplicate sends no mail and spends nothing until someone
 switches it on.
 
+#### After a version change: the jobs run the piece they pin
+
+Each workflow step pins an exact version of the Grants piece. The runtime
+runs the local build only when its version equals the pin. A workflow made
+under an earlier version still names that version, and the runtime fetches it
+from the package registry and runs it, so the code in this repository never
+reaches the jobs. Now shows **Grant jobs run an older version** while that is
+so.
+
+- With a publisher set, the seed moves the workflows onto the server's
+  version and publishes them again at the next start.
+- On your own machine, with sign-in on and no publisher, run
+  `bun run workflows:update` while Vetra runs. It does the same with your
+  bearer token from `ph access-token`, so the Switchboard signs the writes,
+  and also creates workflows the plan has and the drive lacks, and removes
+  the ones a newer plan replaced (ADR 0026). Never use it on a shared server.
+
 ### Privacy and erasure
 
 The privacy plugin needs authentication, an admin address in `ADMINS` and a
@@ -261,8 +280,14 @@ identity that is separate from every person and every publisher.
    ```graphql
    mutation {
      DocumentDrive {
-       createDocument(name: "Example Grants", slug: "example-grants",
-                      preferredEditor: "grant-management") { id slug }
+       createDocument(
+         name: "Example Grants"
+         slug: "example-grants"
+         preferredEditor: "grant-management"
+       ) {
+         id
+         slug
+       }
      }
    }
    ```
@@ -270,6 +295,7 @@ identity that is separate from every person and every publisher.
    One Switchboard may hold several such drives. Each keeps its own
    settings, sources, calls, companies and applications, and nothing of one
    is read for, shown in or written into another.
+
 3. Give people access to the Grant Management drive under **Settings →
    Access**, or grant it with the Switchboard permission API. Each person
    needs at least **Edit** to prepare applications; **View** is read-only.
@@ -297,8 +323,8 @@ in the seed is logged and never fails the start.
 
 On a server with sign-in on, set `GRANTS_PUBLISHER_TOKEN`,
 `GRANTS_PUBLISHER_KEYPAIR` (or `GRANTS_PUBLISHER_KEY`) and `GRANTS_APP_URL`,
-and name the vault and mail server (`GRANTS_VAULT_URL`, `GRANTS_SMTP_HOST`,
-`GRANTS_MAIL_FROM`); signed, nothing defaults to localhost, and without a mail
+and name the mail server (`GRANTS_SMTP_HOST`, `GRANTS_MAIL_FROM`); the vault
+on the same Switchboard needs nothing; signed, nothing defaults to localhost, and without a mail
 host there is no mail connection and no Remind. The workflows are created
 switched off: check the connections in Workflow Studio, then switch them on
 there, or set `GRANTS_SEED_TURN_ON=1`. Without a publisher the plugin logs
@@ -386,38 +412,44 @@ The knowledge vault is optional. It is provided by
   vault features are wanted.
 - AI may read a vault note only when every one of its topics is approved in
   Settings.
+- The jobs read the vault on the same Switchboard directly, as the
+  workflow's publisher, through the vault's `knowledgeGraph` subgraph. No
+  address or key is needed. A Switchboard without the vault installed reads
+  as no notes, not as a failure. Only a vault on another Switchboard needs
+  `GRANTS_VAULT_URL` (or the connection's **Vault on another server:
+  address**) and a read key.
 
 ## Environment reference
 
-| Variable | Used for |
-| --- | --- |
-| `AUTH_ENABLED` | Turns on sign-in. Needed with document permissions; absent/off gives open mode. |
-| `ADMINS` | Comma-separated admin wallet addresses. Admin bypasses per-document checks. |
-| `DOCUMENT_PERMISSIONS_ENABLED` | Enforces per-document protection and grants. |
-| `DEFAULT_PROTECTION` | Treats a document without a protection row as protected. |
-| `REQUIRE_AUTHENTICATED_CALLER` | Refuses anonymous API callers with HTTP 401. |
-| `PH_ACCESS_TOKEN` | Your own bearer for API calls by hand. Never the workflow publisher's. |
-| `PH_RENOWN_PRIVATE_KEY` | The Switchboard's own identity (JSON keypair); unset, `.ph/.keypair.json`. Never a person's or the publisher's key. |
-| `PH_PRIVACY_ENABLED` | Turns on the privacy plugin's erasure requests. |
-| `PH_PRIVACY_DEPLOYMENT_SECRET` | At least 32 random bytes for the privacy plugin. |
-| `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES` | Lets workflow jobs reach loopback or private addresses. Loopback on your own machine only. |
-| `PH_WORKFLOWS_SECRETS_MASTER_KEY` | Production key for encrypted workflow secrets. |
-| `PH_NO_DOTENV` | `1` reads no `.env`, for the Switchboard and the seed alike. |
-| `KNOWLEDGE_VAULT_OPEN_MODE` | Local only: opens the vault's REST and file routes to anonymous callers with sign-in off. |
-| `GRANTS_OPEN_MODE` | Local only: `1` seeds the workflows with sign-in off, switched on, with local defaults. |
-| `GRANTS_SEED_WORKFLOWS` | `0`, `false`, `off` or `no` stops the automatic workflow creation. |
-| `GRANTS_SEED_TURN_ON` | Signed: `1` creates the workflows switched on. Unset, they start off. |
-| `GRANTS_PUBLISHER_TOKEN` | The workflow publisher's bearer, made with the publisher's own key. |
-| `GRANTS_PUBLISHER_KEYPAIR` / `GRANTS_PUBLISHER_KEY` | The publisher's keypair, as a file path or inline JSON. Never the Switchboard's. |
-| `GRANTS_APP_URL` | The address people open Grant Management at; the reminder links to it. Required signed. |
-| `GRANTS_MODEL_ENDPOINT` / `GRANTS_MODEL_NAME` / `GRANTS_REVIEWER_MODEL_NAME` | Non-secret Grants connection defaults. |
-| `GRANTS_PRICE_IN_EUR_PER_MILLION` / `GRANTS_PRICE_OUT_EUR_PER_MILLION` | The main model's prices, for the monthly AI spending limit. |
-| `GRANTS_REVIEWER_PRICE_IN_EUR_PER_MILLION` / `GRANTS_REVIEWER_PRICE_OUT_EUR_PER_MILLION` | The reviewer model's prices; unset, the main model's count. |
-| `GRANTS_MAX_OUTPUT_TOKENS` | Sent as `max_tokens` when set. |
-| `GRANTS_VAULT_URL` | Knowledge-vault GraphQL route used by the Grants connection. |
-| `GRANTS_MAIL_FROM` | The reminder's sender. |
-| `GRANTS_SMTP_HOST` / `GRANTS_SMTP_PORT` / `GRANTS_SMTP_TLS` / `GRANTS_SMTP_EMAIL` | The mail server Remind sends through. Signed, no host means no mail connection and no Remind. |
-| `GRANTS_ERASURE_URL` | Only repeated in the start-up hint: the erasure address goes into the Grants connection with its admin key, in Workflow Studio. |
+| Variable                                                                                 | Used for                                                                                                                        |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTH_ENABLED`                                                                           | Turns on sign-in. Needed with document permissions; absent/off gives open mode.                                                 |
+| `ADMINS`                                                                                 | Comma-separated admin wallet addresses. Admin bypasses per-document checks.                                                     |
+| `DOCUMENT_PERMISSIONS_ENABLED`                                                           | Enforces per-document protection and grants.                                                                                    |
+| `DEFAULT_PROTECTION`                                                                     | Treats a document without a protection row as protected.                                                                        |
+| `REQUIRE_AUTHENTICATED_CALLER`                                                           | Refuses anonymous API callers with HTTP 401.                                                                                    |
+| `PH_ACCESS_TOKEN`                                                                        | Your own bearer for API calls by hand. Never the workflow publisher's.                                                          |
+| `PH_RENOWN_PRIVATE_KEY`                                                                  | The Switchboard's own identity (JSON keypair); unset, `.ph/.keypair.json`. Never a person's or the publisher's key.             |
+| `PH_PRIVACY_ENABLED`                                                                     | Turns on the privacy plugin's erasure requests.                                                                                 |
+| `PH_PRIVACY_DEPLOYMENT_SECRET`                                                           | At least 32 random bytes for the privacy plugin.                                                                                |
+| `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES`                                                    | Lets workflow jobs reach loopback or private addresses. Loopback on your own machine only.                                      |
+| `PH_WORKFLOWS_SECRETS_MASTER_KEY`                                                        | Production key for encrypted workflow secrets.                                                                                  |
+| `PH_NO_DOTENV`                                                                           | `1` reads no `.env`, for the Switchboard and the seed alike.                                                                    |
+| `KNOWLEDGE_VAULT_OPEN_MODE`                                                              | Local only: opens the vault's REST and file routes to anonymous callers with sign-in off.                                       |
+| `GRANTS_OPEN_MODE`                                                                       | Local only: `1` seeds the workflows with sign-in off, switched on, with local defaults.                                         |
+| `GRANTS_SEED_WORKFLOWS`                                                                  | `0`, `false`, `off` or `no` stops the automatic workflow creation.                                                              |
+| `GRANTS_SEED_TURN_ON`                                                                    | Signed: `1` creates the workflows switched on. Unset, they start off.                                                           |
+| `GRANTS_PUBLISHER_TOKEN`                                                                 | The workflow publisher's bearer, made with the publisher's own key.                                                             |
+| `GRANTS_PUBLISHER_KEYPAIR` / `GRANTS_PUBLISHER_KEY`                                      | The publisher's keypair, as a file path or inline JSON. Never the Switchboard's.                                                |
+| `GRANTS_APP_URL`                                                                         | The address people open Grant Management at; the reminder links to it. Required signed.                                         |
+| `GRANTS_MODEL_ENDPOINT` / `GRANTS_MODEL_NAME` / `GRANTS_REVIEWER_MODEL_NAME`             | Non-secret Grants connection defaults.                                                                                          |
+| `GRANTS_PRICE_IN_EUR_PER_MILLION` / `GRANTS_PRICE_OUT_EUR_PER_MILLION`                   | The main model's prices, for the monthly AI spending limit.                                                                     |
+| `GRANTS_REVIEWER_PRICE_IN_EUR_PER_MILLION` / `GRANTS_REVIEWER_PRICE_OUT_EUR_PER_MILLION` | The reviewer model's prices; unset, the main model's count.                                                                     |
+| `GRANTS_MAX_OUTPUT_TOKENS`                                                               | Sent as `max_tokens` when set.                                                                                                  |
+| `GRANTS_VAULT_URL`                                                                       | Only for a knowledge vault on another Switchboard: its GraphQL route. Leave unset for the vault on this Switchboard.            |
+| `GRANTS_MAIL_FROM`                                                                       | The reminder's sender.                                                                                                          |
+| `GRANTS_SMTP_HOST` / `GRANTS_SMTP_PORT` / `GRANTS_SMTP_TLS` / `GRANTS_SMTP_EMAIL`        | The mail server Remind sends through. Signed, no host means no mail connection and no Remind.                                   |
+| `GRANTS_ERASURE_URL`                                                                     | Only repeated in the start-up hint: the erasure address goes into the Grants connection with its admin key, in Workflow Studio. |
 
 ## Check the setup
 
@@ -437,7 +469,7 @@ Health and smoke checks:
   (`grant-management` for the drive a local Vetra makes).
 - **Settings → Access** shows a grant after an admin adds an address.
 - The Workflows drive contains the `Grants: …` workflows and the three
-  connections: 13 workflows, or 12 when the log says Remind was skipped or no
+  connections: 10 workflows, or 9 when the log says Remind was skipped or no
   mail host was set.
 - `Settings → Sources` shows a failed source with its last worked time
   instead of an empty list.

@@ -109,7 +109,9 @@ export function DatesAndFilesPanel({
         </div>
         {call.rolling && <p className="gm-note">{text.rollingNote}</p>}
         {dates.length === 0 ? (
-          <p className="gm-note">{text.noDates}</p>
+          <p className="gm-note">
+            {readingRuns ? text.datesComeWithReading : text.noDates}
+          </p>
         ) : (
           <ul className="gm-call-list">
             {dates.map((date) => (

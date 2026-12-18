@@ -31,6 +31,9 @@ const LABELS: Partial<Record<string, string>> = {
   SOURCE_FAILED: "A source that failed",
   WATCH_NOT_RUN: "The daily watch has not run",
   AI_LIMIT_REACHED: "The month's AI limit is reached",
+  AI_NOT_WORKING: "AI jobs can't run: the model service refused them",
+  JOBS_NOT_SET_UP: "Some grant jobs aren't set up on the server",
+  JOBS_OUT_OF_DATE: "Some grant jobs run an older version",
   REQUEST_NOT_FINISHED: "A request that didn't finish",
   UNDO: "A change that was taken back outside the app",
 };

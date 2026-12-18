@@ -29,5 +29,6 @@ export const grantsReadCallAction = createAction({
       ...REFRESH_FIELDS,
     ],
   },
-  run: (context) => readCall(portsFor(context), context.propsValue.callId),
+  run: (context) =>
+    readCall(portsFor(context), context.propsValue.callId, context.run.id),
 });

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { PIECES, WORKFLOWS } from "../../pieces/grants/lib/workflows.js";
 import {
   ForbiddenError,
   type ReadableFilter,
@@ -21,7 +23,7 @@ import {
   grantsPage,
   grantsSources,
 } from "./resolvers.js";
-import { switchboardHost } from "./switchboard.js";
+import { ownVersion, switchboardHost } from "./switchboard.js";
 
 const NOW = "2027-03-10T09:00:00.000Z";
 const DRIVE_TYPE = "powerhouse/document-drive";
@@ -560,6 +562,113 @@ describe("switchboardHost", () => {
     expect(await host().powerBdUrl("call-1")).toBeNull();
     relationships.set("call-1", [{ metadata: { url: 7 } }]);
     expect(await host().powerBdUrl("call-1")).toBeNull();
+  });
+
+  it("names the planned workflows the server lacks, over every page, and looks again after a while", async () => {
+    const { subgraph } = await createSwitchboard();
+    const switchedOn = WORKFLOWS.map((plan) => ({
+      state: {
+        global: {
+          status: "ENABLED",
+          trigger: { config: plan.trigger.config },
+          steps: plan.steps.map((step) => ({
+            pieceName: PIECES[step.piece],
+            actionName: step.name,
+          })),
+        },
+      },
+    }));
+    const pages = [switchedOn.slice(0, 5), switchedOn.slice(5, -1)];
+    const find = vi.fn(() => {
+      const [first, second] = pages;
+      return Promise.resolve({
+        results: first,
+        next: () => Promise.resolve({ results: second, next: undefined }),
+      });
+    });
+    const withReader = { ...subgraph, readClient: { find } };
+    const host = () =>
+      switchboardHost(withReader as never, { clients: {} } as never);
+
+    expect(await host().missingJobs()).toEqual([WORKFLOWS.at(-1)?.name]);
+    expect(find).toHaveBeenCalledWith({ type: "powerhouse/workflow" });
+    // A second look within the half minute is served from the first.
+    await host().missingJobs();
+    expect(find).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers({ now: Date.now() + 31_000 });
+    pages[1] = switchedOn.slice(5);
+    try {
+      expect(await host().missingJobs()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(find).toHaveBeenCalledTimes(2);
+  });
+
+  it("names the switched-on workflows that run another version of the grants piece", async () => {
+    const { subgraph } = await createSwitchboard();
+    const version = await ownVersion();
+    expect(version).toBe(
+      (
+        JSON.parse(
+          readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+        ) as { version: string }
+      ).version,
+    );
+    const workflow = (name: string, pinned: string | null | undefined) => ({
+      state: {
+        global: {
+          name,
+          status: "ENABLED",
+          steps: [{ pieceName: PIECES.grants, pieceVersion: pinned }],
+          published: {
+            steps: [{ pieceName: PIECES.grants, pieceVersion: pinned }],
+          },
+        },
+      },
+    });
+    const find = vi.fn(() =>
+      Promise.resolve({
+        results: [
+          workflow("Grants: draft", "0.0.0-old"),
+          workflow("Grants: review", version),
+        ],
+        next: undefined,
+      }),
+    );
+    const host = switchboardHost(
+      { ...subgraph, readClient: { find } } as never,
+      { clients: {} } as never,
+    );
+    expect(await host.outdatedJobs()).toEqual({
+      version,
+      names: ["Grants: draft"],
+      pinned: ["0.0.0-old"],
+    });
+    // One look serves both questions.
+    await host.missingJobs();
+    expect(find).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing about the workflows when the server can't list them", async () => {
+    const { subgraph } = await createSwitchboard();
+    const failing = {
+      ...subgraph,
+      readClient: { find: () => Promise.reject(new Error("no workflows")) },
+    };
+    expect(
+      await switchboardHost(
+        failing as never,
+        { clients: {} } as never,
+      ).missingJobs(),
+    ).toEqual([]);
+    expect(
+      await switchboardHost(
+        failing as never,
+        { clients: {} } as never,
+      ).outdatedJobs(),
+    ).toBeNull();
   });
 
   it("uses the clock unless a test gives one", async () => {

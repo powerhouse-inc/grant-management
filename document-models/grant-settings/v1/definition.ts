@@ -31,6 +31,23 @@ export const MonthSpending = ph.object("MonthSpending", {
   },
 });
 
+export const ModelProblemWhy = ph.enum("ModelProblemWhy", {
+  values: ["KEY_REFUSED", "NO_CREDIT", "MODEL_NOT_FOUND"],
+  description:
+    "Why the model service refused a job: the key was refused, the account has no credit, or the model name isn't known.",
+});
+
+export const ModelProblem = ph.object("ModelProblem", {
+  fields: {
+    why: ph.ref(ModelProblemWhy, { required: true }),
+    status: ph.Int({
+      required: true,
+      description: "The HTTP status the model service answered.",
+    }),
+    at: ph.DateTime({ required: true }),
+  },
+});
+
 const PendingErasure = ph.object("PendingErasure", {
   fields: {
     documentId: ph.PHID({ required: true }),
@@ -85,6 +102,10 @@ export const grantSettingsModel = defineDocumentModel({
           spending: ph.list(ph.ref(MonthSpending, { required: true }), {
             required: true,
           }),
+          modelProblem: ph.ref(ModelProblem, {
+            description:
+              "Set when the model service refused a job, so the screens can say why AI jobs stopped. Cleared when a model answers again.",
+          }),
         },
       }),
       initialValue: {
@@ -96,6 +117,7 @@ export const grantSettingsModel = defineDocumentModel({
         monthlyLimitEur: 100,
         pendingErasures: [],
         spending: [],
+        modelProblem: null,
       },
     },
   },

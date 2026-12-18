@@ -17,7 +17,7 @@ import {
 } from "../../kit/chat/index.js";
 import { strings } from "../../ui/strings.js";
 import type { DriveBackend } from "../data/driveData.js";
-import { serverClient } from "../serverWrites.js";
+import { serverClient, serverDriveSource } from "../serverWrites.js";
 
 /**
  * Connect's reactor client, for what `needs` names. Its type lists fewer reads
@@ -36,14 +36,31 @@ const MODEL_READS = [
   "getDocumentModelModule",
   "getDocumentModelModuleForDocument",
 ] as const satisfies readonly (keyof ModelLookups)[];
-const HISTORY_READS = ["get", "getOutgoingRelationships", "getOperations"] as const satisfies readonly (keyof HistoryClient)[];
+const HISTORY_READS = [
+  "get",
+  "getOutgoingRelationships",
+  "getOperations",
+] as const satisfies readonly (keyof HistoryClient)[];
+
+function foundRecord({
+  header,
+  state,
+}: {
+  header: { id: string; documentType: string };
+  state?: unknown;
+}): FoundRecord {
+  const global =
+    state && typeof state === "object" && "global" in state
+      ? state.global
+      : undefined;
+  return { id: header.id, documentType: header.documentType, global };
+}
 
 /** A record by id or slug, on the client that holds the drive; null when it has none. */
 function finder(client: Pick<HistoryClient, "get">) {
   return async (identifier: string): Promise<FoundRecord | null> => {
     try {
-      const { header } = await client.get(identifier);
-      return { id: header.id, documentType: header.documentType };
+      return foundRecord(await client.get(identifier));
     } catch {
       return null;
     }
@@ -63,6 +80,7 @@ export function ownTools(
 ): OwnTools {
   if (backend) {
     const server = serverClient(backend.base);
+    const source = serverDriveSource(backend.base, driveId, server);
     const client = serverToolClient(
       server,
       connectClient<ModelLookups>(MODEL_READS),
@@ -70,11 +88,15 @@ export function ownTools(
     );
     return {
       // The reactor refuses any other operation too (UNDO, REDO, PRUNE, the drive's).
-      reactor: reactorTools({ allowedActionTypes: CHAT_ACTION_TYPES }).map((tool) =>
-        toMcpTool(tool, { client }),
+      reactor: reactorTools({ allowedActionTypes: CHAT_ACTION_TYPES }).map(
+        (tool) => toMcpTool(tool, { client }),
       ),
-      grant: grantHistoryTools(historySource(server, driveId, nameFor), driveId),
+      grant: grantHistoryTools(
+        historySource(server, driveId, nameFor),
+        driveId,
+      ),
       resolve: finder(server),
+      readMany: async (ids) => (await source.getMany(ids)).map(foundRecord),
     };
   }
   const connect = connectClient<HistoryClient>(HISTORY_READS);

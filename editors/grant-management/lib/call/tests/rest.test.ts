@@ -21,7 +21,14 @@ import {
 import { exclusionsFor } from "../exclusions.js";
 import { isOnPage, markQuote } from "../page.js";
 import { readCallState } from "../read-call.js";
-import { anyRunning, openRequests, requestState } from "../requests.js";
+import {
+  anyRunning,
+  blockedBy,
+  minutesWaited,
+  openRequests,
+  requestState,
+} from "../requests.js";
+import type { GrantsNowItem } from "../../grants-types.js";
 import { syncCallInput } from "../sync.js";
 import {
   fill,
@@ -175,11 +182,41 @@ describe("the funder's rule as a person sets it", () => {
 });
 
 describe("requests", () => {
-  it("counts a request as not finished after an hour", () => {
+  it("counts a request as slow after five minutes and not finished after an hour", () => {
     expect(requestState(null, NOW)).toBe("NONE");
     expect(requestState("not a time", NOW)).toBe("NONE");
-    expect(requestState("2027-03-01T08:00:00.000Z", NOW)).toBe("RUNNING");
+    expect(requestState("2027-03-01T08:55:00.000Z", NOW)).toBe("RUNNING");
+    expect(requestState("2027-03-01T08:54:59.000Z", NOW)).toBe("SLOW");
+    expect(requestState("2027-03-01T08:00:00.000Z", NOW)).toBe("SLOW");
     expect(requestState("2027-03-01T07:59:59.000Z", NOW)).toBe("NOT_FINISHED");
+    expect(minutesWaited("2027-03-01T08:30:00.000Z", NOW)).toBe(30);
+    expect(minutesWaited("2027-03-01T08:59:50.000Z", NOW)).toBe(1);
+  });
+
+  it("says what stops a kind of request: its missing workflow, or a refused model where one is needed", () => {
+    const refused = {
+      key: "settings",
+      kind: "AI_NOT_WORKING",
+      what: "KEY_REFUSED",
+    } as GrantsNowItem;
+    const missing = {
+      key: "jobs",
+      kind: "JOBS_NOT_SET_UP",
+      count: 2,
+      text: "Grants: read call, when asked\nGrants: review",
+    } as GrantsNowItem;
+    expect(blockedBy("READING", [])).toBeNull();
+    expect(blockedBy("READING", [refused])).toBe(refused);
+    expect(blockedBy("DRAFT", [refused])).toBe(refused);
+    expect(blockedBy("REVIEW", [refused])).toBe(refused);
+    // The checks run by code without a model, and a fetch is the processor's.
+    expect(blockedBy("REFRESH", [refused])).toBeNull();
+    expect(blockedBy("FETCH", [refused, missing])).toBeNull();
+    // A missing workflow comes first, and only for the kinds it answers.
+    expect(blockedBy("READING", [refused, missing])).toBe(missing);
+    expect(blockedBy("REVIEW", [missing])).toBe(missing);
+    expect(blockedBy("DRAFT", [missing])).toBeNull();
+    expect(blockedBy("REFRESH", [missing])).toBeNull();
   });
 
   it("lists every request of the call and the application that has no answer", () => {
@@ -198,7 +235,7 @@ describe("requests", () => {
       NOW,
     );
     expect(requests.map((each) => [each.kind, each.state])).toEqual([
-      ["READING", "RUNNING"],
+      ["READING", "SLOW"],
       ["FETCH", "NOT_FINISHED"],
       ["REFRESH", "RUNNING"],
       ["REVIEW", "NOT_FINISHED"],

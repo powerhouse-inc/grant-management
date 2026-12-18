@@ -184,6 +184,7 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
   const secrets: Array<{ value: string; label: string; documentId: string }> =
     [];
   const created: string[] = [];
+  const deleted: string[] = [];
   let driveReads = 0;
   const answer = (query: string, v: Vars) => {
     if (!runtime && query.includes("workflowRuntime")) {
@@ -238,6 +239,11 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
       return doc
         ? { data: { document: { document: structuredClone(doc) } } }
         : { errors: [{ message: `Document not found: ${v.id}` }] };
+    }
+    if (query.includes("deleteDocument")) {
+      deleted.push(v.id ?? "");
+      byId.delete(v.id ?? "");
+      return { data: { deleteDocument: true } };
     }
     if (query.includes("createEmptyDocument")) {
       const id = `new-${created.length + 1}-${v.type?.split("/")[1] ?? "doc"}`;
@@ -309,7 +315,16 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
     },
   );
   const doc = (id: string) => byId.get(id);
-  return { executed, headers, secrets, workflows, created, doc, nodes };
+  return {
+    executed,
+    headers,
+    secrets,
+    workflows,
+    created,
+    deleted,
+    doc,
+    nodes,
+  };
 }
 
 const OPEN = { GRANTS_OPEN_MODE: "1" };
@@ -459,6 +474,7 @@ function existingDocs(
 function workflowDocs(
   keys: string[],
   names: Record<string, string> = {},
+  grantsVersion = versions[PIECES.grants],
 ): Doc[] {
   return WORKFLOWS.filter((plan) => keys.includes(plan.key)).map((plan) => ({
     id: `wf-${plan.key}`,
@@ -474,12 +490,18 @@ function workflowDocs(
           config: plan.trigger.config,
           connectionId: "conn-reactor",
         },
-        steps: plan.steps.map((step) => ({
-          actionName: step.name,
-          pieceName: PIECES[step.piece as keyof typeof PIECES],
-          connectionId: step.piece === "smtp" ? "conn-smtp" : "conn-grants",
-          reactorConnectionId: "conn-reactor",
-        })),
+        steps: plan.steps.map((step, index) => {
+          const pieceName = PIECES[step.piece as keyof typeof PIECES];
+          return {
+            id: `${plan.key}-step-${index}`,
+            actionName: step.name,
+            pieceName,
+            pieceVersion:
+              pieceName === PIECES.grants ? grantsVersion : versions[pieceName],
+            connectionId: step.piece === "smtp" ? "conn-smtp" : "conn-grants",
+            reactorConnectionId: "conn-reactor",
+          };
+        }),
       },
     },
   }));
@@ -505,7 +527,8 @@ describe("settingsFrom", () => {
       reviewerModelName: DEFAULT_REVIEWER_MODEL_NAME,
       priceInEurPerMillion: 0,
       priceOutEurPerMillion: 0,
-      vaultUrl: "http://sb:7179/graphql/knowledgeGraph",
+      // The vault on the same Switchboard is read directly, with no address.
+      vaultUrl: "",
       mailFrom: DEFAULT_MAIL_FROM,
       appUrl: "http://app",
       erasureUrl: "",
@@ -599,7 +622,6 @@ describe("connection operations", () => {
       reviewerModelName: DEFAULT_REVIEWER_MODEL_NAME,
       priceInEurPerMillion: 0,
       priceOutEurPerMillion: 0,
-      vaultUrl: "http://localhost:7179/graphql/knowledgeGraph",
       mailFrom: DEFAULT_MAIL_FROM,
       appUrl: "http://localhost:2179",
     });
@@ -1102,13 +1124,13 @@ describe("seedWorkflows", () => {
     );
   });
 
-  it("creates three connections and publishes all 13 workflows, switched on, in order", async () => {
+  it("creates three connections and publishes all 10 workflows, switched on, in order", async () => {
     const { executed, secrets, doc } = fakeSwitchboard();
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("created");
     expect(result.createdWorkflows).toEqual(WORKFLOWS.map((plan) => plan.key));
-    expect(Object.keys(result.workflows ?? {})).toHaveLength(13);
+    expect(Object.keys(result.workflows ?? {})).toHaveLength(10);
 
     expect(secrets).toEqual([
       {
@@ -1127,9 +1149,9 @@ describe("seedWorkflows", () => {
       "SET_CONFIG",
       "SET_SECRET_REF",
     ]);
+    expect(grantsOps[2].input.config).not.toHaveProperty("vaultUrl");
     expect(grantsOps[2].input.config).toMatchObject({
       modelEndpoint: DEFAULT_MODEL_ENDPOINT,
-      vaultUrl: "http://localhost:7179/graphql/knowledgeGraph",
       mailFrom: DEFAULT_MAIL_FROM,
       appUrl: "http://localhost:2179",
     });
@@ -1175,7 +1197,7 @@ describe("seedWorkflows", () => {
       ),
     ).toBe(true);
     const text = logText(log);
-    expect(text).toContain("Model key");
+    expect(text).toContain("OpenRouter API key");
     expect(text).toContain("SMTP");
     expect(text).toContain("Erasure key");
     expect(text).toContain("PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES");
@@ -1314,6 +1336,90 @@ describe("seedWorkflows", () => {
     expect(log).not.toHaveBeenCalled();
   });
 
+  it("removes the schedule workflows the morning one replaced, once it runs, and only then", async () => {
+    const schedule = {
+      mode: "cron",
+      cron: "0 6 * * *",
+      timezone: "Europe/Berlin",
+    };
+    const oldOne = (id: string, name: string, jobs: string[]): Doc => ({
+      id,
+      documentType: "powerhouse/workflow",
+      state: {
+        global: {
+          name,
+          status: "ENABLED",
+          published: { publishedAt: "2026-12-01T00:00:00.000Z" },
+          trigger: {
+            triggerName: "schedule",
+            pieceName: PIECES.core,
+            config: schedule,
+          },
+          steps: jobs.map((actionName, index) => ({
+            id: `${id}-${index}`,
+            actionName,
+            pieceName: PIECES.grants,
+            pieceVersion: versions[PIECES.grants],
+          })),
+        },
+      },
+    });
+    const old = [
+      oldOne("old-watch", "Grants: watch", [
+        "watch-sources",
+        "watch-source",
+        "watch-open-calls",
+      ]),
+      oldOne("old-suggest", "Grants: suggest", ["suggest"]),
+      oldOne("old-results", "Grants: results", ["results"]),
+      oldOne("old-clean-up", "Grants: clean up", ["clean-up"]),
+    ];
+    const everyButMorning = WORKFLOWS.map((plan) => plan.key).filter(
+      (key) => key !== "morning",
+    );
+    // Without the morning workflow, the old ones still do the work.
+    const before = fakeSwitchboard([
+      ...existingDocs({ workflowKeys: everyButMorning }),
+      ...old,
+    ]);
+    const kept = await seedWorkflows({ ...base(), env: OPEN, log: vi.fn() });
+    expect(kept.retired).toEqual([]);
+    expect(before.deleted).toEqual([]);
+
+    const after = fakeSwitchboard([...existingDocs(), ...old]);
+    const log = vi.fn();
+    const result = await seedWorkflows({ ...base(), env: OPEN, log });
+    expect(after.deleted).toEqual([
+      "old-watch",
+      "old-suggest",
+      "old-results",
+      "old-clean-up",
+    ]);
+    expect(result.retired).toHaveLength(4);
+    expect(logText(log)).toContain("now runs: Grants: watch");
+  });
+
+  it("moves workflows made by an older version onto the grants piece the server holds", async () => {
+    const docs = existingDocs().map((doc) =>
+      doc.id === "wf-draft" ? workflowDocs(["draft"], {}, "0.0.0")[0] : doc,
+    );
+    const { executed } = fakeSwitchboard(docs);
+    const log = vi.fn();
+    const result = await seedWorkflows({ ...base(), env: OPEN, log });
+    expect(result.repinned).toEqual(["draft"]);
+    expect(executed.map((each) => each.id)).toEqual(["wf-draft"]);
+    expect(executed[0]?.actions.map((action) => action.type)).toEqual([
+      ...Array.from(
+        WORKFLOWS.find((plan) => plan.key === "draft")!.steps.filter(
+          (step) => step.piece === "grants",
+        ),
+        () => "UPDATE_STEP",
+      ),
+      "PUBLISH_WORKFLOW",
+    ]);
+    expect(logText(log)).toContain(`onto grants ${versions[PIECES.grants]}`);
+  });
+
   it("keeps saying where to paste the key while the key is the placeholder", async () => {
     const records = {
       "secret://placeholder": { label: PLACEHOLDER_KEY_LABEL, version: 1 },
@@ -1329,12 +1435,12 @@ describe("seedWorkflows", () => {
       });
       const log = vi.fn();
       await seedWorkflows({ ...base(), env: OPEN, log });
-      expect(logText(log).includes("Model key"), ref).toBe(hint);
+      expect(logText(log).includes("OpenRouter API key"), ref).toBe(hint);
     }
     fakeSwitchboard(existingDocs({ modelKey: false }));
     const log = vi.fn();
     await seedWorkflows({ ...base(), env: OPEN, log });
-    expect(logText(log)).toContain("Model key");
+    expect(logText(log)).toContain("OpenRouter API key");
   });
 
   it("reuses handmade connections and creates the workflows when the drive has none", async () => {
@@ -1343,7 +1449,7 @@ describe("seedWorkflows", () => {
     );
     const result = await seedWorkflows({ ...base(), env: OPEN });
     expect(result.outcome).toBe("created");
-    expect(result.createdWorkflows).toHaveLength(13);
+    expect(result.createdWorkflows).toHaveLength(10);
     expect(result.grantsConnectionId).toBe("conn-grants");
     expect(secrets).toEqual([]);
     expect(executed.some((e) => e.id.startsWith("conn-"))).toBe(false);
@@ -1438,7 +1544,7 @@ describe("seedWorkflows", () => {
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("created");
-    expect(result.createdWorkflows).toHaveLength(12);
+    expect(result.createdWorkflows).toHaveLength(9);
     expect(result.workflows?.remind).toBeUndefined();
     expect(JSON.stringify(executed)).not.toContain("Grants: remind");
     expect(logText(log)).toContain(PIECES.smtp);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { askModel, keyOf, type Ask } from "../ask-model.js";
 import { TYPES } from "../documents.js";
+import { ModelRefused, refusalOf } from "../ports.js";
 import {
   APPLICATION,
   CALL,
@@ -691,6 +692,7 @@ describe("askModel, step 5: only the expected shape", () => {
       answer: { items: [] },
       model: "main-model-1",
       notOnPage: 0,
+      missed: [],
     });
   });
 
@@ -698,6 +700,51 @@ describe("askModel, step 5: only the expected shape", () => {
     const w = base().reply(new Error("connect ETIMEDOUT"));
     await expect(askModel(w.ports, ask())).rejects.toThrow("connect ETIMEDOUT");
     expect(w.written).toEqual([]);
+  });
+
+  it.each([
+    [401, "KEY_REFUSED"],
+    [403, "KEY_REFUSED"],
+    [402, "NO_CREDIT"],
+    [404, "MODEL_NOT_FOUND"],
+  ] as const)(
+    "stops when the model service answers %i, and records why on the settings",
+    async (status, why) => {
+      const w = base().reply(new ModelRefused(refusalOf(status)!, status));
+      const asked = await askModel(w.ports, ask());
+      expect(asked).toMatchObject({ ok: false, stopped: "MODEL_REFUSED" });
+      expect(w.settings("settings").modelProblem).toEqual({
+        why,
+        status,
+        at: NOW,
+      });
+    },
+  );
+
+  it("records the same refusal once, and clears it when a model answers again", async () => {
+    const w = base().reply(
+      new ModelRefused("KEY_REFUSED", 401),
+      new ModelRefused("KEY_REFUSED", 401),
+      { items: [] },
+      { items: [] },
+    );
+    await askModel(w.ports, ask());
+    await askModel(w.ports, ask());
+    expect(w.written.map((each) => each.action.type)).toEqual([
+      "REPORT_MODEL_PROBLEM",
+    ]);
+    expect((await askModel(w.ports, ask())).ok).toBe(true);
+    expect(w.settings("settings").modelProblem).toBeNull();
+    await askModel(w.ports, ask());
+    expect(
+      w.written.filter((each) => each.action.type === "CLEAR_MODEL_PROBLEM"),
+    ).toHaveLength(1);
+  });
+
+  it("leaves other failures to the workflow, which tries again", () => {
+    expect(refusalOf(429)).toBeNull();
+    expect(refusalOf(500)).toBeNull();
+    expect(refusalOf(503)).toBeNull();
   });
 });
 
@@ -748,7 +795,14 @@ describe("askModel, step 6: quotes", () => {
       ok: true,
       answer: { items: [{ text: "on its page" }] },
       notOnPage: 4,
+      // The first three misses, so a run can say why it dropped them.
+      missed: [
+        { key: "evidence:extract", page: 2, why: "NOT_ON_PAGE" },
+        { key: "evidence:extract", page: 1, why: "NOT_ON_PAGE" },
+        { key: "evidence:other", page: 1, why: "NO_SUCH_BLOCK" },
+      ],
     });
+    expect(asked.ok && asked.missed).toHaveLength(3);
   });
 });
 

@@ -84,7 +84,8 @@
     "build": "ph-cli build && node scripts/check-browser-imports.mjs",
     "vetra": "ph-cli run vetra",
     "mcp": "ph-cli mcp",
-    "design": "node design-system/build.mjs"
+    "design": "node design-system/build.mjs",
+    "workflows:update": "node scripts/update-workflows.mjs --url http://localhost:7179"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.15",

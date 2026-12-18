@@ -13,6 +13,7 @@ import {
   sourceDraftProblem,
   sourceFromDraft,
   validateFactValue,
+  applicationsToRecheck,
 } from "../companies.js";
 import type { CompanyFact, DriveNodeLike, SourceDraft } from "../companies.js";
 
@@ -224,6 +225,8 @@ describe("saving a fact", () => {
         madeBy: "PERSON",
         source: fact.source,
       },
+      // A model found it: still checked against its source.
+      confirm: false,
     });
   });
 
@@ -270,7 +273,37 @@ describe("saving a fact", () => {
         madeBy: "PERSON",
         source: { kind: "PERSON", seenAt: NOW },
       },
+      // Typing a value is agreeing with it.
+      confirm: true,
     });
+  });
+
+  it("confirms a person's own value when they change it, but never a model's", () => {
+    const own = aFact({
+      madeBy: "PERSON",
+      source: { kind: "PERSON", seenAt: NOW } as never,
+    });
+    expect(
+      planFactSave(
+        own,
+        { key: "EMPLOYEES", year: 2025, value: "14", source: null },
+        next,
+      ),
+    ).toMatchObject({ kind: "SET", input: { id: "f-1" }, confirm: true });
+    expect(
+      planFactSave(
+        { ...own, confirmedBy: ALICE },
+        { key: "EMPLOYEES", year: 2025, value: "14", source: null },
+        next,
+      ),
+    ).toMatchObject({ input: { replaces: "f-1" }, confirm: true });
+    expect(
+      planFactSave(
+        aFact({ confirmedBy: ALICE }),
+        { key: "EMPLOYEES", year: 2025, value: "14", source: null },
+        next,
+      ),
+    ).toMatchObject({ input: { replaces: "f-1" }, confirm: false });
   });
 
   it("counts a changed label of an OTHER fact as a change, and ignores a label on other keys", () => {
@@ -485,5 +518,27 @@ describe("how the last search for facts ended", () => {
         reason: null,
       })?.text,
     ).toContain("ended early");
+  });
+});
+
+describe("applicationsToRecheck", () => {
+  const app = (id: string, companyId: string | null, stage: string) => ({
+    header: { id },
+    state: { global: { companyId, stage } },
+  });
+
+  it("names the company's applications still being decided or prepared", () => {
+    expect(
+      applicationsToRecheck(
+        [
+          app("a", "northwind", "CONSIDERING"),
+          app("b", "northwind", "PREPARING"),
+          app("c", "northwind", "SUBMITTED"),
+          app("d", "other", "CONSIDERING"),
+          app("e", null, "CONSIDERING"),
+        ],
+        "northwind",
+      ),
+    ).toEqual(["a", "b"]);
   });
 });

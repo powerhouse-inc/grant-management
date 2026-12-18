@@ -47,8 +47,7 @@ export const strings = {
       "This app can't tell which server holds the calls. Open the drive from its server, then try again.",
     noVaultServer:
       "This app can't tell which server holds the knowledge vault. Open the vault drive from its server, then try again.",
-    noVaultRoute:
-      "The server has no knowledge vault at its graph address.",
+    noVaultRoute: "The server has no knowledge vault at its graph address.",
     noFileStore:
       "This app has nowhere to send files. It needs a server that stores attachments.",
   },
@@ -58,10 +57,12 @@ export const strings = {
     unavailableBody:
       "Grant Management keeps every document on a Switchboard server. Open this drive from its server, then try again.",
     problemTitle: "This drive could not be loaded",
-    readOnly: "You can view this drive but not change it. Ask an admin for edit access.",
+    readOnly:
+      "You can view this drive but not change it. Ask an admin for edit access.",
     loading: "Loading this drive…",
     noServer: "This drive is not on a server.",
-    setUpFailed: "Some of the drive's setup could not be finished. Reload to try again.",
+    setUpFailed:
+      "Some of the drive's setup could not be finished. Reload to try again.",
     notIndexedTitle: "The server does not work for this drive",
     notIndexedBody:
       "Now, Calls and the daily jobs come from the server, which works only for drives made for Grant Management. This drive was made for another app, so here you can keep companies, evidence and applications, but no call is watched, read or suggested. Make a drive for Grant Management, or ask an admin.",
@@ -91,7 +92,8 @@ export const strings = {
     copyAddress: "Copy address",
     copied: "Copied",
     copyFailed: "Copy failed",
-    reassure: "Signing in again won't change this: an admin has to add your address.",
+    reassure:
+      "Signing in again won't change this: an admin has to add your address.",
   },
   common: {
     confirmed: "Confirmed",
@@ -204,7 +206,8 @@ export const strings = {
       BlockerStaysOpen:
         "A blocking finding closes only when the checks run again and no longer report it.",
       NotChecked: "Run the checks again before building the package to submit.",
-      BlockersOpen: "A blocking finding is open. Fix it and run the checks again.",
+      BlockersOpen:
+        "A blocking finding is open. Fix it and run the checks again.",
       RowsNotConfirmed:
         "Confirm every mandatory row, and every row the funder's open requests name, first.",
       AlreadyAnswered:
@@ -218,17 +221,22 @@ export const strings = {
         "A person rejected the proposed result. Only a decider records the result now.",
       NothingProposed: "No result is proposed.",
       NotFunded: "Files are kept longer only after a funded result.",
-      LessonNotFound: "That lesson is no longer there. Reload to see the latest.",
+      LessonNotFound:
+        "That lesson is no longer there. Reload to see the latest.",
       DateNotFound:
         "That date is no longer on the call. Reload to see the latest.",
       NoFile: "There is no file for this yet. Add the file first.",
       FileNotFound:
         "That file is no longer on the call. Reload to see the latest.",
       NoFileToRead: "Add a file of the call before asking for a reading.",
+      NotAsked:
+        "No reading is waiting, or it was answered since. Reload to see the latest.",
+      ReadingTaken: "The call is already being read. Wait for that reading.",
       DuplicateNumber:
         "Two items would share a number. Give each item its own number.",
       MissingWords: "Every item must quote the call's exact words.",
-      TooMany: "The call holds too many past awards. Keep the most relevant ones.",
+      TooMany:
+        "The call holds too many past awards. Keep the most relevant ones.",
       WrongValueType:
         "That value doesn't have the form this fact needs. Check it and try again.",
       ConfirmedFactDiffers:
@@ -367,7 +375,8 @@ export const strings = {
     openSettingsAction: "Open Settings",
     powerBdLeadsTitle: "Leads in Power BD",
     powerBdLeadsOne: "1 funding lead in Power BD is not in this drive yet.",
-    powerBdLeadsMany: "{count} funding leads in Power BD are not in this drive yet.",
+    powerBdLeadsMany:
+      "{count} funding leads in Power BD are not in this drive yet.",
     powerBdLeadsAction: "Choose leads",
     markReviewedAction: "Mark reviewed",
     loading: "Loading what needs you…",
@@ -407,6 +416,9 @@ export const strings = {
       SOURCE_FAILED: "Source failed",
       WATCH_NOT_RUN: "Watch has not run",
       AI_LIMIT_REACHED: "AI limit reached",
+      AI_NOT_WORKING: "AI jobs can't run",
+      JOBS_NOT_SET_UP: "Grant jobs aren't set up",
+      JOBS_OUT_OF_DATE: "Grant jobs run an older version",
       REQUEST_NOT_FINISHED: "Didn't finish",
       UNDO: "Undone elsewhere",
     },
@@ -439,6 +451,22 @@ export const strings = {
         "Enter the date until which the contract requires you to keep personal files.",
       aiLimit:
         "This month's AI spending has reached the limit. Drafting and review by AI are paused. Work by hand stays open.",
+      aiNotWorking: {
+        KEY_REFUSED:
+          "Since {at} the AI service refuses the key the jobs use. Reading calls, finding facts, drafting and review stop until an admin pastes a working key into “OpenRouter API key” in the Grants connection (Workflows drive). Work by hand stays open.",
+        NO_CREDIT:
+          "Since {at} the AI service account has no credit left. Reading calls, finding facts, drafting and review stop until an admin adds credit. Work by hand stays open.",
+        MODEL_NOT_FOUND:
+          "Since {at} the AI service doesn't know the model the jobs ask for. Reading calls, finding facts, drafting and review stop until an admin corrects the model name of the Grants connection in Workflow Studio. Work by hand stays open.",
+      },
+      jobsNotSetUpOne:
+        "1 grant workflow isn't set up or is switched off on this server, so nothing starts it: {names}. An admin creates it with the seed or switches it on in Workflow Studio.",
+      jobsNotSetUpMany:
+        "{count} grant workflows aren't set up or are switched off on this server, so nothing starts them: {names}. An admin creates them with the seed or switches them on in Workflow Studio.",
+      jobsOutOfDateOne:
+        "1 grant workflow runs version {pinned} of the jobs, not this server's {version}, so fixes in {version} don't reach it: {names}. An admin publishes it again: restart the server with the workflow publisher set, or run the seed.",
+      jobsOutOfDateMany:
+        "{count} grant workflows run version {pinned} of the jobs, not this server's {version}, so fixes in {version} don't reach them. An admin publishes them again: restart the server with the workflow publisher set, or run the seed.",
       notFinished: {
         REFRESH: "Checking the conditions didn't finish. Try again.",
         DRAFT: "Drafting didn't finish. Try again.",
@@ -605,6 +633,11 @@ export const strings = {
       NOTHING: "Nothing to do",
     },
   },
+  steps: {
+    DONE: "Done:",
+    CURRENT: "Current step:",
+    LATER: "Later:",
+  },
   call: {
     title: "Call",
     question: "Can we win this, as this company?",
@@ -623,6 +656,29 @@ export const strings = {
     decisionHeading: "Go or no-go decision",
     sections: "Sections",
     overview: "Overview",
+    stepCheck: "Check the call",
+    stepCheckNow:
+      "Check the title, dates and money against the call, then confirm the reading.",
+    stepCheckDone: "Reading confirmed.",
+    stepRules: "Check that we can apply",
+    stepRulesNow:
+      "Set the AI rule and who applies, then judge each condition: met, not met or not known.",
+    stepRulesLater: "Opens once the reading is confirmed.",
+    stepRulesOpen: "{count} of {total} conditions still to judge.",
+    stepRulesDone: "Every condition is judged.",
+    stepRulesNotKnown:
+      "{count} conditions are not known yet: add the company's missing facts, or judge them by hand.",
+    stepRulesNotKnownOne:
+      "1 condition is not known yet: add the company's missing fact, or judge it by hand.",
+    stepRulesNone:
+      "No conditions were found. Add the call's conditions by hand, or open step 3 if it has none.",
+    stepDecide: "Decide",
+    stepDecideNow: "Go or no-go, with a reason, by {day}.",
+    stepDecideNowNoDay: "Go or no-go, with a reason.",
+    stepDecideLater: "Opens once the conditions are judged.",
+    stepDecideDone: "Decided: {stage}.",
+    stepDecideNoApplication:
+      "Choose the company that applies under step 2 to decide.",
     readingLabel: "Reading",
     datesAndFiles: "Dates and files",
     requirementsLabel: "Requirements",
@@ -681,6 +737,7 @@ export const strings = {
     openPowerBdRecord: "Open the Power BD record",
     noDeadlineRead:
       "No deadline was read from this call. Add the date under Dates if the funder gives one.",
+    deadlineComesWithReading: "The deadline appears here when the reading is done.",
     notKnownYet: "Not known yet",
     ownShareUnknown:
       "Our own share can't be worked out until the call's funding rate and largest grant are known.",
@@ -689,6 +746,9 @@ export const strings = {
     ownShareFromLargest:
       "For the largest grant: the funder pays {rate}% of the cost and we pay the other {own}%.",
     ownShareCapped: "The grant is held at the call's largest grant.",
+    ownShareNothing: "Nothing",
+    ownShareFullyFunded: "The funder pays the whole cost.",
+    noCurrencyNamed: "The call names no currency.",
     grantRange: "A grant is between {min} and {max}.",
     noCurrency: "{amount} (currency not given)",
     noLowerLimit: "no lower limit",
@@ -730,7 +790,7 @@ export const strings = {
     fieldStatus: "Status",
     fieldLanguages: "Languages",
     fieldLanguagesHint: "en, sl",
-    fieldCurrencyHint: "EUR",
+    fieldCurrencyHint: "Code, such as EUR",
     fieldRolling: "Rolling call: the funder set no closing date",
     fieldAmountMin: "Smallest grant",
     fieldAmountMax: "Largest grant",
@@ -761,10 +821,11 @@ export const strings = {
     aimedDeadline: "We aim for this one",
     rollingNote: "Rolling call: the funder set no closing date.",
     noDates: "No dates were read from this call.",
+    datesComeWithReading: "The dates appear here when the reading is done.",
     fieldDateKind: "What the date is",
     fieldDay: "Day",
     fieldTimeZone: "Funder's time zone",
-    fieldTimeZoneHint: "Europe/Vienna",
+    fieldTimeZoneHint: "Such as Europe/Vienna",
     fieldTimeKnown: "The call gives a time of day",
     fieldTime: "Time",
     fieldDateGone: "The call no longer gives this date",
@@ -815,17 +876,48 @@ export const strings = {
     downloadFailed: "Our copy could not be downloaded: {reason}",
 
     // Requests
-    requestReadingRunning: "The call is being read",
+    requestReadingRunning: "Reading the call",
     requestFetchRunning: "The call's files are being fetched",
     requestRefreshRunning: "The checks are running again",
     requestDraftRunning: "A draft is being written",
     requestReviewRunning: "A review is running",
-    requestReadingLate: "The reading didn't finish. Try again.",
-    requestFetchLate: "The fetch didn't finish. Try again.",
-    requestRefreshLate: "The checks didn't finish. Try again.",
+    requestReadingLate: "The reading didn't finish",
+    requestFetchLate: "The fetch didn't finish",
+    requestRefreshLate: "The checks didn't finish",
     requestDraftLate: "The draft didn't finish.",
     requestReviewLate: "The review didn't finish.",
     requestAsked: "Asked for on {when}.",
+    requestUsually: {
+      READING:
+        "A reading usually takes one to three minutes. You can leave this page: Now says when it's done, or why it stopped.",
+      FETCH: "Fetching usually takes under a minute.",
+      REFRESH: "The checks usually take under a minute.",
+      DRAFT:
+        "A draft usually takes a few minutes. You can leave this page: Now says when questions are waiting.",
+      REVIEW:
+        "A review usually takes a few minutes. You can leave this page: Now says when the findings are in.",
+    },
+    requestSlow: {
+      READING: "Reading the call is taking longer than usual",
+      FETCH: "Fetching the files is taking longer than usual",
+      REFRESH: "The checks are taking longer than usual",
+      DRAFT: "The draft is taking longer than usual",
+      REVIEW: "The review is taking longer than usual",
+    },
+    requestSlowBody:
+      "Asked for {minutes} minutes ago. Long calls can take longer, but if nothing changes soon, ask again.",
+    requestLateBody: "Asked for on {when}. It stopped without an answer.",
+    requestBlocked: {
+      READING: "The call can't be read right now",
+      FETCH: "The files can't be fetched right now",
+      REFRESH: "The checks can't run right now",
+      DRAFT: "The draft can't be written right now",
+      REVIEW: "The review can't run right now",
+    },
+    requestByHandHint:
+      "Meanwhile you can enter the call's title, dates and conditions by hand and confirm them.",
+    readingBlockedTitle: "The call can't be read right now",
+    enterByHand: "Enter details by hand",
     requestWaitsFor: "Still waiting for: {files}.",
     requestAgainElsewhere: "Ask again on the Application screen.",
     requestRefresh: "Run the checks again",
@@ -876,6 +968,10 @@ export const strings = {
     aiOursLooserTitle: "Our rule allows more than the funder's",
     aiOursLooser:
       'The funder\'s rule is "{call}" and ours is "{ours}". Ours is what drafting and review follow, so make sure the application keeps to the funder\'s words, or set ours to match.',
+    aiAdoptTitle: "Set our rule on AI",
+    aiAdoptBody:
+      'The funder\'s rule is "{call}". Ours is not set yet, so AI can\'t draft or review this application. Use the funder\'s rule, or set another under Rule details.',
+    aiAdopt: "Use the funder's rule",
     aiOursHoldsTitle: "Our rule holds",
     aiOursHolds: "Our rule for this application counts: {rule}.",
     aiQuoteNeedsFile:
@@ -1847,7 +1943,7 @@ export const strings = {
     awardDateLabel: "Awarded on",
     awardAmountLabel: "Amount (optional)",
     awardCurrencyLabel: "Currency (optional)",
-    awardCurrencyPlaceholder: "EUR",
+    awardCurrencyPlaceholder: "Code, such as EUR",
     awardRequired: "Enter a programme, project and award date.",
     awardInvalidAmount: "Enter a non-negative number for the amount.",
     noAwards: "No past awards recorded yet.",
@@ -2016,7 +2112,8 @@ export const strings = {
     sourcePageLabel: "Page (optional)",
     sourceWordsLabel: "Exact words (optional)",
     sourceWordsPlaceholder: "Copy the words that state it",
-    sourceUrlRequired: "Enter the full link to the page, starting with https://.",
+    sourceUrlRequired:
+      "Enter the full link to the page, starting with https://.",
     sourceFileRequired: "Choose the evidence file it comes from.",
     sourcePageInvalid: "A page is a whole number from 1.",
     sourceNoFiles:
@@ -2182,9 +2279,12 @@ export const strings = {
     accessNote:
       "Who may open and change this drive. View can read it, Edit can change records, and Manage can also change this list.",
     accessLoading: "Reading who has access…",
-    accessAdminOnly: "Only an admin of this drive can see and change who has access.",
-    accessUnavailable: "The server did not hand over who has access to this drive.",
-    accessEmpty: "Only admins can open this drive. Add a wallet address to let someone else in.",
+    accessAdminOnly:
+      "Only an admin of this drive can see and change who has access.",
+    accessUnavailable:
+      "The server did not hand over who has access to this drive.",
+    accessEmpty:
+      "Only admins can open this drive. Add a wallet address to let someone else in.",
     accessAdd: "Add access",
     accessAddTitle: "Add access to this drive",
     accessAddressLabel: "Wallet address",
@@ -2256,7 +2356,8 @@ export const strings = {
     vaultDriveSearchingHelp:
       "Reading the knowledge vault drives running on this switchboard.",
     vaultDriveNoVault: "No vault running on this switchboard",
-    vaultDriveEarlier: "The vault chosen earlier (not found on this switchboard)",
+    vaultDriveEarlier:
+      "The vault chosen earlier (not found on this switchboard)",
     vaultUnnamed: "Unnamed vault",
     vaultDriveHelp:
       "Find facts, drafts and refreshes look up notes in this vault. Knowledge vaults running on this switchboard are listed here.",
@@ -2507,6 +2608,7 @@ export const strings = {
     readsVaultAnd: "and the vault {vault}",
     readsVaultNone: "No vault named in Settings",
     readsVaultLocked: "No access to the vault {vault}",
+    aiWithheld: "AI rules kept some text private.",
     connecting: "Connecting to the agent…",
     unreachableTitle: "The agent cannot be reached",
     unreachableRetry: "Trying again by itself…",
@@ -2602,7 +2704,8 @@ export const strings = {
       newKey: "New key",
       keyLabel: "Key",
       placeholder: "sk-or-v1-…",
-      helpNew: "Tested with OpenRouter before it is kept. The test spends nothing.",
+      helpNew:
+        "Tested with OpenRouter before it is kept. The test spends nothing.",
       helpReplace: "Your current key stays until this one passes the test.",
       saveAndTest: "Save and test",
       testing: "Testing…",
@@ -2621,12 +2724,14 @@ export const strings = {
         "Your key stays in this browser, for you only, and goes only to OpenRouter. The agent never sees it.",
       adminNote: "An admin can set a server key instead, which is safer.",
       refused: "OpenRouter didn't accept this key. Check it and try again.",
-      unreachable: "OpenRouter couldn't be reached. Check your connection and try again.",
+      unreachable:
+        "OpenRouter couldn't be reached. Check your connection and try again.",
     },
     view: {
       clear: "Clear",
       openBeside: "Open beside",
-      openBesideTitle: "Open beside: the chat stays open beside the current screen",
+      openBesideTitle:
+        "Open beside: the chat stays open beside the current screen",
       openFull: "Open full view",
       openSetUp: "Open set-up",
       backToConversation: "Back to the conversation",
@@ -2679,14 +2784,14 @@ export const strings = {
       disclosureLocal:
         "With a model running locally, your messages and what the agent reads stay on this machine.",
       disclosureRemote: "Your messages and what the agent reads go to {host}.",
-      toolNote: "Choose a model that supports tool calling to work with grants.",
+      toolNote:
+        "Choose a model that supports tool calling to work with grants.",
       try: "Try server",
       trying: "Trying…",
       connect: "Connect",
       cancel: "Cancel",
       removeServer: "Remove server",
-      removeQuestion:
-        "Remove this server and its key from this browser?",
+      removeQuestion: "Remove this server and its key from this browser?",
       keepIt: "Keep it",
       storageFailed:
         "Storage unavailable. This change only lasts until reload.",
@@ -2721,7 +2826,8 @@ export const strings = {
     },
     toolsLoadError: "The agent's tools could not load: {detail}",
     noTools: "The agent has no tools to work with.",
-    reactorUnavailable: "The reactor client is not available yet. Try again shortly.",
+    reactorUnavailable:
+      "The reactor client is not available yet. Try again shortly.",
   },
   showcase: {
     skip: "Skip to content",

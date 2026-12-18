@@ -1,3 +1,4 @@
+import type { GrantsNowItem } from "../../lib/grants-types.js";
 import {
   useAttachments,
   usePHToast,
@@ -10,7 +11,7 @@ import { GrantCall } from "document-models/grant-call";
 import { GrantCompany } from "document-models/grant-company";
 import { GrantEvidence } from "document-models/grant-evidence";
 import { GrantSettings } from "document-models/grant-settings";
-import { ArrowLeft, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { aiMayWrite, rulingAiRule } from "../../lib/call/ai-rule.js";
 import {
@@ -50,7 +51,11 @@ import type { JudgementInput, PageRef } from "../../lib/call/judgements.js";
 import { fitNote } from "../../lib/call/marks.js";
 import { ownShare } from "../../lib/call/own-share.js";
 import { readCallState } from "../../lib/call/read-call.js";
-import { anyRunning, openRequests } from "../../lib/call/requests.js";
+import {
+  anyRunning,
+  blockedBy,
+  openRequests,
+} from "../../lib/call/requests.js";
 import type { RequestKind } from "../../lib/call/requests.js";
 import { actionsFor, whoIs } from "../../lib/call/stage-actions.js";
 import { syncCallInput } from "../../lib/call/sync.js";
@@ -83,14 +88,16 @@ import {
   Callout,
   CallStatusBadge,
   Dialog,
+  StepSection,
 } from "../../ui/components.js";
+import { stageLabel } from "../../ui/vocabulary.js";
+import { callSteps, type CallStepId } from "../../lib/call/steps.js";
 import { strings } from "../../ui/strings.js";
 import { AddFileDialog } from "./AddFileDialog.js";
 import { AiRulePanel } from "./AiRulePanel.js";
 import type { CallRuleInput } from "./AiRulePanel.js";
 import { ApplicantPanel } from "./ApplicantPanel.js";
 import type { Applicant } from "./ApplicantPanel.js";
-import { CallNavigation } from "./CallNavigation.js";
 import { CallSummary } from "./CallSummary.js";
 import { ChangeList } from "./ChangeList.js";
 import { ConditionsPanel } from "./ConditionsPanel.js";
@@ -129,6 +136,8 @@ export type CallScreenProps = {
    * decision when Now sends a decider here to decide.
    */
   focus?: "decision" | null;
+  /** What stops the jobs, from Now: missing workflows, a refused model. */
+  blocking?: readonly GrantsNowItem[];
 };
 
 /** The anchor of the decision panel, for a link to it. */
@@ -223,6 +232,7 @@ function CallView({
   onOpenApplication,
   onBack,
   focus,
+  blocking = [],
   found,
   call,
   stale,
@@ -252,6 +262,10 @@ function CallView({
   const [shownId, setShownId] = useState(applicationId);
 
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  // Steps a person opened or closed; the rest follow the current step.
+  const [opened, setOpened] = useState<Partial<Record<CallStepId, boolean>>>(
+    focus === "decision" ? { DECIDE: true } : {},
+  );
   const [page, setPage] = useState<{ ref: PageRef; words: string } | null>(
     null,
   );
@@ -347,9 +361,30 @@ function CallView({
   });
   const count = tally(items);
   const ruling = rulingAiRule(call, application);
-  const requests = openRequests(call, application, now);
+  // A reading asked for before a person confirmed the call by hand is moot.
+  const confirmedAt =
+    application?.readingCheck?.callVersion === call.version
+      ? application.readingCheck.at
+      : null;
+  const requests = openRequests(call, application, now).filter(
+    (each) =>
+      !(
+        each.kind === "READING" &&
+        confirmedAt !== null &&
+        Date.parse(each.askedAt) <= Date.parse(confirmedAt)
+      ),
+  );
+  // Only a request within its usual time holds the person up. A slow one,
+  // or one the server can't run, leaves them free to confirm by hand.
   const running = (kind: RequestKind) =>
-    requests.some((each) => each.kind === kind && each.state === "RUNNING");
+    requests.some(
+      (each) =>
+        each.kind === kind &&
+        each.state === "RUNNING" &&
+        blockedBy(kind, blocking) === null,
+    );
+  const asked = (kind: RequestKind) =>
+    requests.some((each) => each.kind === kind);
   const waiting = anyRunning(requests);
   useEffect(() => onWaiting(waiting), [onWaiting, waiting]);
 
@@ -369,22 +404,19 @@ function CallView({
   );
   const gone = goneItems(call);
   const deleteRefused = deleteRefusal(applications, callId);
-  const hasDecision = application !== null && may !== null;
-
-  // Brought into view once, when the screen opens on the decision.
+  // Brought into view once, when the screen opens on the decision. Its step
+  // starts open in that case (see `opened`).
   const focusedOnce = useRef(false);
   useEffect(() => {
     if (focus !== "decision" || focusedOnce.current) return;
     if (!decisionRef.current) return;
     focusedOnce.current = true;
     // On the next frame, after the shell has brought the new screen to its top.
-    requestAnimationFrame(showDecision);
+    requestAnimationFrame(() => {
+      decisionRef.current?.scrollIntoView({ block: "start" });
+      decisionRef.current?.focus({ preventScroll: true });
+    });
   });
-
-  function showDecision() {
-    decisionRef.current?.scrollIntoView({ block: "start" });
-    decisionRef.current?.focus({ preventScroll: true });
-  }
 
   /** What rules the call out for a company in a role. */
   const exclusionsOf = (id: string | null, as: Applicant["role"]) => {
@@ -711,6 +743,51 @@ function CallView({
     } else onOpenApplication(id);
   };
 
+  const steps = callSteps({
+    confirmed: checkIsCurrent,
+    notJudged: count.notJudged,
+    notKnown: count.notKnown,
+    applies: count.applies,
+    decided: application !== null && application.stage !== "CONSIDERING",
+  });
+  const isOpen = (id: CallStepId) => opened[id] ?? id === steps.current;
+  const toggle = (id: CallStepId) =>
+    setOpened((was) => ({ ...was, [id]: !isOpen(id) }));
+  const decideBy = ourDay(application?.decideBy ?? null);
+  const stepSummary: Record<CallStepId, string> = {
+    CHECK:
+      steps.states.CHECK === "DONE" ? text.stepCheckDone : text.stepCheckNow,
+    RULES:
+      steps.states.RULES === "LATER"
+        ? text.stepRulesLater
+        : count.applies === 0
+          ? text.stepRulesNone
+          : count.notJudged > 0
+            ? fill(text.stepRulesOpen, {
+                count: String(count.notJudged),
+                total: String(count.applies),
+              })
+            : count.notKnown === 1
+              ? text.stepRulesNotKnownOne
+              : count.notKnown > 1
+                ? fill(text.stepRulesNotKnown, {
+                    count: String(count.notKnown),
+                  })
+                : text.stepRulesDone,
+    DECIDE:
+      application === null
+        ? text.stepDecideNoApplication
+        : steps.states.DECIDE === "DONE"
+          ? fill(text.stepDecideDone, { stage: stageLabel(application.stage) })
+          : steps.states.DECIDE === "LATER"
+            ? count.applies === 0 && checkIsCurrent
+              ? text.stepDecideNowNoDay
+              : text.stepDecideLater
+            : decideBy
+              ? fill(text.stepDecideNow, { day: decideBy })
+              : text.stepDecideNowNoDay,
+  };
+
   return (
     <div className="gm-stack gm-call">
       <header
@@ -731,8 +808,6 @@ function CallView({
         <p className="gm-note">{text.question}</p>
       </header>
 
-      <CallNavigation onDecision={hasDecision ? showDecision : null} />
-
       {stale && (
         <Callout
           tone="amber"
@@ -748,43 +823,14 @@ function CallView({
       <RequestsBar
         requests={requests}
         busy={filesRun.busy || decisionRun.busy}
+        now={now}
+        blocking={blocking}
+        readingStopped={call.reading !== "READ"}
         onAgain={requestAgain}
-      />
-
-      <AiRulePanel
-        key={`ai:${shownApplicationId ?? ""}:${application?.aiRule ?? ""}`}
-        call={call}
-        callId={callId}
-        application={application}
-        ruling={ruling}
-        mayBan={may?.BAN_AI ?? { ok: false, why: "STAGE" }}
-        maySetRule={may?.SET_AI_RULE ?? { ok: false, why: "STAGE" }}
-        callRun={callRuleRun}
-        applicationRun={ourRuleRun}
-        onSetCallRule={(input: CallRuleInput) =>
-          callRuleRun.run(
-            () =>
-              thenRefresh(
-                toCall(() =>
-                  GrantCall.actions.correctDetails({ aiRule: input }),
-                ),
-              ),
-            text.aiRuleSaved,
-          )
-        }
-        onSetApplicationRule={(rule: AiRuleKind) =>
-          ourRuleRun.run(
-            () =>
-              thenRefresh(
-                toApplication(() =>
-                  GrantApplication.actions.setAiRule({ rule }),
-                ),
-              ),
-            text.aiRuleSaved,
-          )
-        }
-        onOpenPage={openPage}
-        writeOff={writeOff}
+        onByHand={() => {
+          correctRun.setError(undefined);
+          setDialog({ kind: "DETAILS" });
+        }}
       />
 
       <div className="gm-call-layout">
@@ -797,288 +843,377 @@ function CallView({
           share={share}
           aiOffered={aiMayWrite(ruling)}
           excluded={exclusions.length > 0}
+          reading={running("READING")}
           onOpen={() =>
             shownApplicationId && onOpenApplication(shownApplicationId)
           }
         />
         <div className="gm-stack gm-call-body">
-          <ReadingPanel
-            call={call}
-            powerBdUrl={found.powerBdUrl ?? null}
-            fit={fit}
-            check={
-              check === null
-                ? null
-                : {
-                    current: checkIsCurrent,
-                    by: personName(check.by),
-                    day: ourDay(check.at),
-                  }
-            }
-            changesSinceCheck={[
-              ...(sinceCheck?.found ?? []),
-              ...(sinceCheck?.recorded ?? []),
-            ]}
-            hasApplication={application !== null}
-            readingRuns={running("READING")}
-            mayConfirm={may?.CONFIRM_READING ?? null}
-            run={readingRun}
-            onConfirm={confirm}
-            onCorrectDetails={() => {
-              correctRun.setError(undefined);
-              setDialog({ kind: "DETAILS" });
-            }}
-            writeOff={writeOff}
-          />
+          <StepSection
+            id="gm-step-check"
+            number={1}
+            title={text.stepCheck}
+            state={steps.states.CHECK}
+            summary={stepSummary.CHECK}
+            open={isOpen("CHECK")}
+            onToggle={() => toggle("CHECK")}
+          >
+            <ReadingPanel
+              call={call}
+              powerBdUrl={found.powerBdUrl ?? null}
+              fit={fit}
+              check={
+                check === null
+                  ? null
+                  : {
+                      current: checkIsCurrent,
+                      by: personName(check.by),
+                      day: ourDay(check.at),
+                    }
+              }
+              changesSinceCheck={[
+                ...(sinceCheck?.found ?? []),
+                ...(sinceCheck?.recorded ?? []),
+              ]}
+              hasApplication={application !== null}
+              readingRuns={running("READING")}
+              readingAsked={asked("READING")}
+              mayConfirm={may?.CONFIRM_READING ?? null}
+              run={readingRun}
+              onConfirm={confirm}
+              onCorrectDetails={() => {
+                correctRun.setError(undefined);
+                setDialog({ kind: "DETAILS" });
+              }}
+              writeOff={writeOff}
+            />
 
-          {movedOn && (
-            <Callout
-              tone="amber"
-              role="alert"
-              icon={<TriangleAlert size={18} aria-hidden />}
-              title={text.movedOnTitle}
-            >
-              <p>{text.movedOnBody}</p>
-              <ChangeList changes={movedOn} />
-            </Callout>
-          )}
+            {movedOn && (
+              <Callout
+                tone="amber"
+                role="alert"
+                icon={<TriangleAlert size={18} aria-hidden />}
+                title={text.movedOnTitle}
+              >
+                <p>{text.movedOnBody}</p>
+                <ChangeList changes={movedOn} />
+              </Callout>
+            )}
 
-          {/* Last time's reason before anything else is argued (story 38). */}
-          <HistoryPanel
-            pastAwards={found.pastAwards}
-            earlierDecisions={found.earlierDecisions}
-            companyName={companyName}
-            shownApplicationId={shownApplicationId}
-            onShowApplication={(decision) => openOther(decision.applicationId)}
-          />
+            <DatesAndFilesPanel
+              call={call}
+              callId={callId}
+              now={now}
+              aimedDateId={cutOff?.dateId ?? null}
+              run={filesRun}
+              readingRuns={running("READING")}
+              fetchRuns={running("FETCH")}
+              onAddDate={() => {
+                correctRun.setError(undefined);
+                setDialog({ kind: "DATE", date: null });
+              }}
+              onCorrectDate={(date) => {
+                correctRun.setError(undefined);
+                setDialog({ kind: "DATE", date });
+              }}
+              onRequestReading={requestReading}
+              onRequestFetch={requestFetch}
+              onOpenPage={openPage}
+              writeOff={writeOff}
+              onAddFile={() => setDialog({ kind: "ADD_FILE" })}
+              onDownloadCopy={(file) => void downloadCopy(file)}
+            />
+          </StepSection>
 
-          <DatesAndFilesPanel
-            call={call}
-            callId={callId}
-            now={now}
-            aimedDateId={cutOff?.dateId ?? null}
-            run={filesRun}
-            readingRuns={running("READING")}
-            fetchRuns={running("FETCH")}
-            onAddDate={() => {
-              correctRun.setError(undefined);
-              setDialog({ kind: "DATE", date: null });
-            }}
-            onCorrectDate={(date) => {
-              correctRun.setError(undefined);
-              setDialog({ kind: "DATE", date });
-            }}
-            onRequestReading={requestReading}
-            onRequestFetch={requestFetch}
-            onOpenPage={openPage}
-            writeOff={writeOff}
-            onAddFile={() => setDialog({ kind: "ADD_FILE" })}
-            onDownloadCopy={(file) => void downloadCopy(file)}
-          />
-
-          <ApplicantPanel
-            companies={companies.map((each) => ({
-              id: each.company.header.id,
-              name: each.displayName,
-            }))}
-            others={ofCall.map((each) => ({
-              id: each.header.id,
-              companyName:
-                companyName(each.state.global.companyId) ?? text.unknownCompany,
-              stage: each.state.global.stage,
-            }))}
-            shownApplicationId={shownApplicationId}
-            current={current}
-            applicationOfCompany={(id) =>
-              applicationFor(applications, callId, id)?.header.id ?? null
-            }
-            exclusions={formExclusions}
-            maySetApplicant={may?.SET_APPLICANT ?? null}
-            signedIn={signedIn}
-            run={applicantRun}
-            onStart={start}
-            onSetApplicant={setApplicant}
-            onShowApplication={openOther}
-            value={applicant}
-            onChange={setChoice}
-          />
-
-          <ConditionsPanel
-            items={items}
-            next={application ? nextToJudge(items) : null}
-            count={count}
-            readingConfirmed={checkIsCurrent}
-            hasApplication={application !== null}
-            companyName={companyName(companyId) ?? text.thisCompany}
-            files={call.files}
-            callId={callId}
-            mayJudge={may?.JUDGE ?? null}
-            writeOff={writeOff}
-            evidenceName={evidenceName}
-            onJudge={(condition, outcome) => {
-              judgeRun.setError(undefined);
-              setDialog({ kind: "JUDGE", condition, outcome });
-            }}
-            onCorrect={(condition) => {
-              correctRun.setError(undefined);
-              setDialog({
-                kind: "ITEM",
-                held: { kind: "CONDITION", item: condition },
-                startKind: "CONDITION",
-              });
-            }}
-            onAdd={() => {
-              correctRun.setError(undefined);
-              setDialog({ kind: "ITEM", held: null, startKind: "CONDITION" });
-            }}
-            onOpenPage={openPage}
-          />
-
-          <ItemsPanel
-            requirements={call.requirements.filter((item) => !item.gone)}
-            criteria={call.criteria.filter((item) => !item.gone)}
-            threshold={call.threshold ?? null}
-            readingConfirmed={checkIsCurrent}
-            files={call.files}
-            callId={callId}
-            writeOff={writeOff}
-            onCorrectRequirement={(item) => {
-              correctRun.setError(undefined);
-              setDialog({
-                kind: "ITEM",
-                held: { kind: "REQUIREMENT", item },
-                startKind: "REQUIREMENT",
-              });
-            }}
-            onCorrectCriterion={(item) => {
-              correctRun.setError(undefined);
-              setDialog({
-                kind: "ITEM",
-                held: { kind: "CRITERION", item },
-                startKind: "CRITERION",
-              });
-            }}
-            onAddRequirement={() => {
-              correctRun.setError(undefined);
-              setDialog({ kind: "ITEM", held: null, startKind: "REQUIREMENT" });
-            }}
-            onAddCriterion={() => {
-              correctRun.setError(undefined);
-              setDialog({ kind: "ITEM", held: null, startKind: "CRITERION" });
-            }}
-            onOpenPage={openPage}
-          />
-
-          <GoneItemsPanel
-            items={gone}
-            run={restoreRun}
-            disabledWhy={writeOff}
-            onRestore={(item) => restore(item.id)}
-          />
-
-          {application && may && shownApplicationId && (
-            <section
-              id={DECISION_ANCHOR}
-              ref={decisionRef}
-              tabIndex={-1}
-              aria-label={text.decisionHeading}
-            >
-              <DecisionPanel
-                key={shownApplicationId}
-                application={application}
-                callVersion={call.version}
-                cutOffs={cutOffsOf(call)}
-                later={laterCutOffs(call, application.cutOff)}
-                aimedDateId={cutOff?.dateId ?? null}
-                suggestedDecideBy={defaultDecideBy(cutOff, now)}
-                defaultDecideByFor={(each: CutOff) =>
-                  defaultDecideBy(each, now)
-                }
-                now={now}
-                count={count}
-                excluded={exclusions.length > 0}
-                may={{
-                  setDecideBy: may.SET_DECIDE_BY,
-                  sync: may.SYNC_CALL,
-                  go: may.DECIDE_GO,
-                  noGo: may.DECIDE_NO_GO,
-                  explainMissed: may.EXPLAIN_MISSED,
-                  reopen: may.REOPEN_MISSED,
-                  refresh: may.REQUEST_REFRESH,
-                }}
-                run={decisionRun}
-                changed={goChanged}
-                personName={personName}
-                onSetDecideBy={(input) =>
-                  void decisionRun.run(
-                    () =>
-                      toApplication(() =>
-                        GrantApplication.actions.setDecideBy(input),
+          <StepSection
+            id="gm-step-rules"
+            number={2}
+            title={text.stepRules}
+            state={steps.states.RULES}
+            summary={stepSummary.RULES}
+            open={isOpen("RULES")}
+            onToggle={() => toggle("RULES")}
+          >
+            <AiRulePanel
+              key={`ai:${shownApplicationId ?? ""}:${application?.aiRule ?? ""}`}
+              call={call}
+              callId={callId}
+              application={application}
+              ruling={ruling}
+              mayBan={may?.BAN_AI ?? { ok: false, why: "STAGE" }}
+              maySetRule={may?.SET_AI_RULE ?? { ok: false, why: "STAGE" }}
+              callRun={callRuleRun}
+              applicationRun={ourRuleRun}
+              onSetCallRule={(input: CallRuleInput) =>
+                callRuleRun.run(
+                  () =>
+                    thenRefresh(
+                      toCall(() =>
+                        GrantCall.actions.correctDetails({ aiRule: input }),
                       ),
-                    text.decideBySaved,
-                  )
-                }
-                onSync={() =>
-                  void decisionRun.run(
-                    () =>
+                    ),
+                  text.aiRuleSaved,
+                )
+              }
+              onSetApplicationRule={(rule: AiRuleKind) =>
+                ourRuleRun.run(
+                  () =>
+                    thenRefresh(
                       toApplication(() =>
-                        GrantApplication.actions.syncCall(
-                          syncCallInput(call, application, {
-                            now: nowIso(),
-                            newId: generateId,
+                        GrantApplication.actions.setAiRule({ rule }),
+                      ),
+                    ),
+                  text.aiRuleSaved,
+                )
+              }
+              onOpenPage={openPage}
+              writeOff={writeOff}
+            />
+
+            <ApplicantPanel
+              companies={companies.map((each) => ({
+                id: each.company.header.id,
+                name: each.displayName,
+              }))}
+              others={ofCall.map((each) => ({
+                id: each.header.id,
+                companyName:
+                  companyName(each.state.global.companyId) ??
+                  text.unknownCompany,
+                stage: each.state.global.stage,
+              }))}
+              shownApplicationId={shownApplicationId}
+              current={current}
+              applicationOfCompany={(id) =>
+                applicationFor(applications, callId, id)?.header.id ?? null
+              }
+              exclusions={formExclusions}
+              maySetApplicant={may?.SET_APPLICANT ?? null}
+              signedIn={signedIn}
+              run={applicantRun}
+              onStart={start}
+              onSetApplicant={setApplicant}
+              onShowApplication={openOther}
+              value={applicant}
+              onChange={setChoice}
+            />
+
+            <ConditionsPanel
+              items={items}
+              next={application ? nextToJudge(items) : null}
+              count={count}
+              readingConfirmed={checkIsCurrent}
+              hasApplication={application !== null}
+              companyName={companyName(companyId) ?? text.thisCompany}
+              files={call.files}
+              callId={callId}
+              mayJudge={may?.JUDGE ?? null}
+              writeOff={writeOff}
+              evidenceName={evidenceName}
+              onJudge={(condition, outcome) => {
+                judgeRun.setError(undefined);
+                setDialog({ kind: "JUDGE", condition, outcome });
+              }}
+              onCorrect={(condition) => {
+                correctRun.setError(undefined);
+                setDialog({
+                  kind: "ITEM",
+                  held: { kind: "CONDITION", item: condition },
+                  startKind: "CONDITION",
+                });
+              }}
+              onAdd={() => {
+                correctRun.setError(undefined);
+                setDialog({ kind: "ITEM", held: null, startKind: "CONDITION" });
+              }}
+              onOpenPage={openPage}
+            />
+
+            <ItemsPanel
+              requirements={call.requirements.filter((item) => !item.gone)}
+              criteria={call.criteria.filter((item) => !item.gone)}
+              threshold={call.threshold ?? null}
+              readingConfirmed={checkIsCurrent}
+              files={call.files}
+              callId={callId}
+              writeOff={writeOff}
+              onCorrectRequirement={(item) => {
+                correctRun.setError(undefined);
+                setDialog({
+                  kind: "ITEM",
+                  held: { kind: "REQUIREMENT", item },
+                  startKind: "REQUIREMENT",
+                });
+              }}
+              onCorrectCriterion={(item) => {
+                correctRun.setError(undefined);
+                setDialog({
+                  kind: "ITEM",
+                  held: { kind: "CRITERION", item },
+                  startKind: "CRITERION",
+                });
+              }}
+              onAddRequirement={() => {
+                correctRun.setError(undefined);
+                setDialog({
+                  kind: "ITEM",
+                  held: null,
+                  startKind: "REQUIREMENT",
+                });
+              }}
+              onAddCriterion={() => {
+                correctRun.setError(undefined);
+                setDialog({ kind: "ITEM", held: null, startKind: "CRITERION" });
+              }}
+              onOpenPage={openPage}
+            />
+
+            <GoneItemsPanel
+              items={gone}
+              run={restoreRun}
+              disabledWhy={writeOff}
+              onRestore={(item) => restore(item.id)}
+            />
+
+            {may?.REQUEST_REFRESH.ok && (
+              <div className="gm-between">
+                <span className="gm-note">{text.refreshNote}</span>
+                <Button disabled={decisionRun.busy} onClick={refresh}>
+                  <RefreshCw size={15} aria-hidden />
+                  {text.requestRefresh}
+                </Button>
+              </div>
+            )}
+          </StepSection>
+
+          <StepSection
+            id="gm-step-decide"
+            number={3}
+            title={text.stepDecide}
+            state={steps.states.DECIDE}
+            summary={stepSummary.DECIDE}
+            open={isOpen("DECIDE")}
+            onToggle={() => toggle("DECIDE")}
+          >
+            {/* Last time's reason before anything else is argued (story 38). */}
+            <HistoryPanel
+              pastAwards={found.pastAwards}
+              earlierDecisions={found.earlierDecisions}
+              companyName={companyName}
+              shownApplicationId={shownApplicationId}
+              onShowApplication={(decision) =>
+                openOther(decision.applicationId)
+              }
+            />
+
+            {application && may && shownApplicationId && (
+              <section
+                id={DECISION_ANCHOR}
+                ref={decisionRef}
+                tabIndex={-1}
+                aria-label={text.decisionHeading}
+              >
+                <DecisionPanel
+                  key={shownApplicationId}
+                  application={application}
+                  callVersion={call.version}
+                  cutOffs={cutOffsOf(call)}
+                  later={laterCutOffs(call, application.cutOff)}
+                  aimedDateId={cutOff?.dateId ?? null}
+                  suggestedDecideBy={defaultDecideBy(cutOff, now)}
+                  defaultDecideByFor={(each: CutOff) =>
+                    defaultDecideBy(each, now)
+                  }
+                  now={now}
+                  count={count}
+                  excluded={exclusions.length > 0}
+                  may={{
+                    setDecideBy: may.SET_DECIDE_BY,
+                    sync: may.SYNC_CALL,
+                    go: may.DECIDE_GO,
+                    noGo: may.DECIDE_NO_GO,
+                    explainMissed: may.EXPLAIN_MISSED,
+                    reopen: may.REOPEN_MISSED,
+                    refresh: may.REQUEST_REFRESH,
+                  }}
+                  run={decisionRun}
+                  changed={goChanged}
+                  personName={personName}
+                  onSetDecideBy={(input) =>
+                    void decisionRun.run(
+                      () =>
+                        toApplication(() =>
+                          GrantApplication.actions.setDecideBy(input),
+                        ),
+                      text.decideBySaved,
+                    )
+                  }
+                  onSync={() =>
+                    void decisionRun.run(
+                      () =>
+                        toApplication(() =>
+                          GrantApplication.actions.syncCall(
+                            syncCallInput(call, application, {
+                              now: nowIso(),
+                              newId: generateId,
+                            }),
+                          ),
+                        ),
+                      text.synced,
+                    )
+                  }
+                  onGo={go}
+                  onNoGo={(reason) => {
+                    setGoChanged(null);
+                    void decisionRun.run(
+                      () =>
+                        toApplication(() =>
+                          GrantApplication.actions.decide({
+                            go: false,
+                            reason,
+                            at: nowIso(),
                           }),
                         ),
-                      ),
-                    text.synced,
-                  )
-                }
-                onGo={go}
-                onNoGo={(reason) => {
-                  setGoChanged(null);
-                  void decisionRun.run(
-                    () =>
-                      toApplication(() =>
-                        GrantApplication.actions.decide({
-                          go: false,
-                          reason,
+                      text.noGoDone,
+                    );
+                  }}
+                  onExplainMissed={(why) =>
+                    void decisionRun.run(
+                      () =>
+                        toApplication(() =>
+                          GrantApplication.actions.explainMissed({ why }),
+                        ),
+                      text.missedWhySaved,
+                    )
+                  }
+                  onReopen={(input) =>
+                    void decisionRun.run(async () => {
+                      const refused = await toApplication(() =>
+                        GrantApplication.actions.setDecideBy(input),
+                      );
+                      if (refused !== null) return refused;
+                      // The stage is "considering" again, so the checks can be asked for.
+                      const refresh = await sendToApplication(
+                        write,
+                        shownApplicationId,
+                        GrantApplication.actions.requestRefresh({
                           at: nowIso(),
                         }),
-                      ),
-                    text.noGoDone,
-                  );
-                }}
-                onExplainMissed={(why) =>
-                  void decisionRun.run(
-                    () =>
-                      toApplication(() =>
-                        GrantApplication.actions.explainMissed({ why }),
-                      ),
-                    text.missedWhySaved,
-                  )
-                }
-                onReopen={(input) =>
-                  void decisionRun.run(async () => {
-                    const refused = await toApplication(() =>
-                      GrantApplication.actions.setDecideBy(input),
-                    );
-                    if (refused !== null) return refused;
-                    // The stage is "considering" again, so the checks can be asked for.
-                    const refresh = await sendToApplication(
-                      write,
-                      shownApplicationId,
-                      GrantApplication.actions.requestRefresh({ at: nowIso() }),
-                      signedIn,
-                    );
-                    return refresh === null
-                      ? null
-                      : fill(text.savedButNoRefresh, { reason: refresh });
-                  }, text.reopened)
-                }
-                onRefresh={refresh}
-                onOpenApplication={() => onOpenApplication(shownApplicationId)}
-              />
-            </section>
-          )}
+                        signedIn,
+                      );
+                      return refresh === null
+                        ? null
+                        : fill(text.savedButNoRefresh, { reason: refresh });
+                    }, text.reopened)
+                  }
+                  onRefresh={refresh}
+                  onOpenApplication={() =>
+                    onOpenApplication(shownApplicationId)
+                  }
+                />
+              </section>
+            )}
+          </StepSection>
 
           <div className="gm-actions">
             <Button

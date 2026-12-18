@@ -22,7 +22,7 @@ import { modelPort } from "./adapters/model-http.js";
 import { pagesPort } from "./adapters/pages.js";
 import { documentsPort, writerPort } from "./adapters/reactor.js";
 import { undosPort } from "./adapters/undos.js";
-import { vaultPort } from "./adapters/vault-graphql.js";
+import { VAULT_SUBGRAPH, vaultPort } from "./adapters/vault-graphql.js";
 import { webPort } from "./adapters/web.js";
 import type { GrantsConnection } from "./auth.js";
 import {
@@ -71,7 +71,13 @@ export function portsFor(
     writer: writerPort(reactor),
     pages: pagesPort(reactor),
     vault: vaultPort(
-      { url: connection.vaultUrl, key: connection.vaultKey },
+      {
+        url: connection.vaultUrl,
+        key: connection.vaultKey,
+        // The vault on this Switchboard, read as the workflow's publisher.
+        inHost: (query, variables) =>
+          reactor.query({ subgraph: VAULT_SUBGRAPH, query, variables }),
+      },
       net.fetch,
     ),
     web: webPort({

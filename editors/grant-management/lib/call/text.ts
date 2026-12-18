@@ -44,6 +44,15 @@ export function storedDay(day: string | null | undefined): string {
   return formatDay(day);
 }
 
+/** An amount as a plain number, for a card that says once that no currency is named. */
+export function plainAmount(amount: number): string {
+  const whole = Number.isInteger(amount);
+  return new Intl.NumberFormat("en-IE", {
+    maximumFractionDigits: whole ? 0 : 2,
+    minimumFractionDigits: whole ? 0 : 2,
+  }).format(amount);
+}
+
 /**
  * An amount with its currency. When the call names none, the number is
  * shown with "currency not given", never taken for euros.

@@ -30,6 +30,7 @@ import type {
   PendingApproval,
   ReactorChatAgent,
 } from "@powerhousedao/reactor-browser/ai";
+import { hasAiNotice } from "./ai-reads.js";
 import { documentsIn } from "./citations.js";
 import type { ChoiceStorage } from "./person-choice.js";
 
@@ -124,7 +125,11 @@ export interface KeptLimits {
   resultChars: number;
 }
 
-const LIMITS: KeptLimits = { conversations: 6, chars: 300_000, resultChars: 4_000 };
+const LIMITS: KeptLimits = {
+  conversations: 6,
+  chars: 300_000,
+  resultChars: 4_000,
+};
 
 /** In a step whose result was left out of the kept copy. */
 export const RESULT_NOT_KEPT =
@@ -143,7 +148,8 @@ const KEPT_DOCUMENTS = 30;
 /** What the model reads where a long result was. */
 const RESULT_LEFT_OUT =
   "This result was not kept. Call the tool again with the same input if you need it.";
-const IMAGE_LEFT_OUT = "(An image was attached here; it is no longer available.)";
+const IMAGE_LEFT_OUT =
+  "(An image was attached here; it is no longer available.)";
 
 const PREFIX = "gm:chat:";
 const INDEX = `${PREFIX}index`;
@@ -189,7 +195,12 @@ export function keptConversations({
       if (!entry) {
         entry = {
           person,
-          chat: conversation(key, keeps(person) ? shelf : NO_SHELF, limit, newId),
+          chat: conversation(
+            key,
+            keeps(person) ? shelf : NO_SHELF,
+            limit,
+            newId,
+          ),
         };
         open.set(key, entry);
       }
@@ -240,7 +251,9 @@ function conversation(
   /** Keeps a copy as it is now, or removes it when there is nothing, or too much, to keep. */
   function save() {
     if (view.messages.length === 0) return shelf.remove(key);
-    let text = JSON.stringify(copyOf(view, history, limit.resultChars, connection));
+    let text = JSON.stringify(
+      copyOf(view, history, limit.resultChars, connection),
+    );
     if (text.length > limit.chars)
       text = JSON.stringify(copyOf(view, history, 0, connection));
     if (text.length > limit.chars) shelf.remove(key);
@@ -260,7 +273,9 @@ function conversation(
   const inStep = (toolCallId: string, change: Partial<ToolPart>) =>
     inAnswer((parts) =>
       parts.map((p) =>
-        p.type === "tool" && p.toolCallId === toolCallId ? { ...p, ...change } : p,
+        p.type === "tool" && p.toolCallId === toolCallId
+          ? { ...p, ...change }
+          : p,
       ),
     );
 
@@ -421,7 +436,11 @@ function conversation(
         if (turn === epoch) {
           busy = false;
           abort = null;
-          history = current.getHistory();
+          // A ban can arrive between messages. Re-read records under the
+          // current rules instead of replaying the previous tool payload.
+          history = current
+            .getHistory()
+            .map((message) => withoutResults(message, false));
           chatImages = current.getChatImages();
           show({ isStreaming: false });
         }
@@ -484,6 +503,26 @@ function restore(copy: Copy | undefined): {
 const longer = (value: unknown, chars: number) =>
   ((JSON.stringify(value) as string | undefined)?.length ?? 0) > chars;
 
+const RECORD_READS = new Set([
+  "getDocument",
+  "getDocuments",
+  "getDrive",
+  "getRecordHistory",
+  "getRecentChanges",
+]);
+
+function withoutResults(message: ModelMessage, all: boolean): ModelMessage {
+  if (message.role !== "tool") return message;
+  return {
+    ...message,
+    content: message.content.map((part) =>
+      part.type === "tool-result" && (all || RECORD_READS.has(part.toolName))
+        ? { ...part, output: { type: "text" as const, value: RESULT_LEFT_OUT } }
+        : part,
+    ),
+  };
+}
+
 /**
  * What is kept of a conversation: the person's messages and the model's,
  * without images, tool results, or a tool input longer than `chars`.
@@ -501,28 +540,22 @@ function copyOf(
     messages: view.messages.map((message) => ({
       ...message,
       parts: message.parts.map((part): ChatPart => {
-        if (part.type === "image") return { type: "text", text: IMAGE_NOT_KEPT };
+        if (part.type === "image")
+          return { type: "text", text: IMAGE_NOT_KEPT };
         if (part.type !== "tool") return part;
         return {
           ...part,
-          args: longer(part.args, chars) ? { note: RESULT_NOT_KEPT } : part.args,
-          ...(part.result !== undefined ? { result: notKept(part.result) } : {}),
+          args: longer(part.args, chars)
+            ? { note: RESULT_NOT_KEPT }
+            : part.args,
+          ...(part.result !== undefined
+            ? { result: notKept(part.result) }
+            : {}),
         };
       }),
     })),
     history: history.map((message): ModelMessage => {
-      if (message.role === "tool")
-        return {
-          ...message,
-          content: message.content.map((part) =>
-            part.type === "tool-result"
-              ? {
-                  ...part,
-                  output: { type: "text" as const, value: RESULT_LEFT_OUT },
-                }
-              : part,
-          ),
-        };
+      if (message.role === "tool") return withoutResults(message, true);
       if (message.role === "user" && Array.isArray(message.content))
         return {
           ...message,
@@ -543,6 +576,7 @@ function copyOf(
  * their titles once the page closes.
  */
 function notKept(result: unknown) {
+  if (hasAiNotice(result)) return { note: RESULT_NOT_KEPT, aiWithheld: true };
   const documents = documentsIn(result, KEPT_DOCUMENTS);
   return documents.length > 0
     ? { note: RESULT_NOT_KEPT, documents }
@@ -616,10 +650,7 @@ function shelfIn(
   };
   const drop = (s: ChoiceStorage, key: string) => {
     s.removeItem(key);
-    s.setItem(
-      INDEX,
-      JSON.stringify(listIn(s).filter((k) => k !== key)),
-    );
+    s.setItem(INDEX, JSON.stringify(listIn(s).filter((k) => k !== key)));
   };
   return {
     read(key) {
@@ -662,7 +693,10 @@ function shelfIn(
       attempt((s) => {
         const list = listIn(s);
         for (const key of list) if (!key.endsWith(ending)) s.removeItem(key);
-        s.setItem(INDEX, JSON.stringify(list.filter((key) => key.endsWith(ending))));
+        s.setItem(
+          INDEX,
+          JSON.stringify(list.filter((key) => key.endsWith(ending))),
+        );
       });
     },
   };

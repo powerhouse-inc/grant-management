@@ -68,8 +68,11 @@ import {
   useDriveProblem,
   useDriveHeader,
   useDriveWritable,
+  useDriveWrite,
   useRefreshDrive,
 } from "./data/driveData.js";
+import { sendToApplication } from "./call/writes.js";
+import { applicationsToRecheck } from "../lib/companies.js";
 import { FirstRunScreen } from "./FirstRunScreen.js";
 import { AddCallDialog } from "./now/AddCallDialog.js";
 import { NowScreen } from "./now/NowScreen.js";
@@ -257,6 +260,25 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
     [rawDocuments],
   );
 
+  const write = useDriveWrite();
+  /**
+   * A changed or confirmed fact can change a check, so the company's open
+   * applications ask the refresh job to judge again. A refused request only
+   * means the checks stay as they were until the next refresh.
+   */
+  const recheckCompany = (companyId: string) => {
+    for (const id of applicationsToRecheck(applications, companyId)) {
+      void sendToApplication(
+        write,
+        id,
+        GrantApplication.actions.requestRefresh({
+          at: new Date().toISOString(),
+        }),
+        Boolean(auth.address),
+      );
+    }
+  };
+
   const ready =
     settingsDoc !== undefined &&
     hasDeciderWithAddress(settingsDoc.state.global.people);
@@ -265,6 +287,15 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
     GRANTS_NOW_QUERY,
     { driveId },
     { skip: !ready, refreshMs: NOW_REFRESH_MS },
+  );
+  /** What stops the jobs, so a screen waiting on one can say why. */
+  const blocking = useMemo(
+    () =>
+      (now.data?.grantsNow.items ?? []).filter(
+        (item) =>
+          item.kind === "AI_NOT_WORKING" || item.kind === "JOBS_NOT_SET_UP",
+      ),
+    [now.data],
   );
 
   // The first read is suspended on; a failed read has no documents to show.
@@ -419,6 +450,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
             callId={route.callId}
             applicationId={route.applicationId}
             focus={route.focus ?? null}
+            blocking={blocking}
             onOpenApplication={(applicationId) =>
               go({ screen: "application", applicationId })
             }
@@ -454,6 +486,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
               go({ screen: "company", companyId }, { replace: true });
             }}
             people={settings.people}
+            onFactsChanged={recheckCompany}
           />
         );
       case "settings":

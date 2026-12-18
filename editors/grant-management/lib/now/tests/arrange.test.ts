@@ -60,6 +60,7 @@ describe("arrangeNow", () => {
       failedSources: [],
       watchNotRun: null,
       aiLimit: null,
+      blocking: [],
       count: 0,
     });
   });
@@ -88,6 +89,7 @@ describe("arrangeNow", () => {
       ...layout.overdue,
       ...layout.sections.flatMap((section) => section.items),
       ...layout.failedSources,
+      ...layout.blocking,
     ];
     // Watch and the AI limit are single notices: the list holds one of each at most.
     const single = items.filter(
@@ -98,6 +100,16 @@ describe("arrangeNow", () => {
     expect(shown.length).toBe(items.length - single.length);
     expect(layout.count).toBe(items.length);
   });
+});
+
+it("puts missing workflows before a refused model, and never makes either the first thing", () => {
+  const refused = item("AI_NOT_WORKING", { documentId: "settings" });
+  const missing = item("JOBS_NOT_SET_UP", { documentId: null });
+  const question = item("QUESTION", { applicationId: "app" });
+  const layout = arrangeNow([refused, question, missing]);
+  expect(layout.blocking).toEqual([missing, refused]);
+  expect(layout.first).toBe(question);
+  expect(layout.sections).toEqual([]);
 });
 
 it("groups overdue decisions first and routes sections to decisions, follow-up and retries", () => {

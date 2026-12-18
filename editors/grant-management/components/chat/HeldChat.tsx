@@ -5,10 +5,15 @@
  * kept outside the app (keptChats.ts), so it is there again when the person
  * comes back, and after a reload.
  */
-import { ChatPanel, type AiConnection } from "@powerhousedao/reactor-browser/ai";
+import {
+  ChatPanel,
+  type AiConnection,
+} from "@powerhousedao/reactor-browser/ai";
 import { Info, Lock, Shield } from "lucide-react";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
+import { hasAiNotice } from "../../kit/chat/ai-reads.js";
+import { Callout } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import type { ChatSlots } from "./ChatHolder.js";
 import { agentRequests } from "../../kit/chat/index.js";
@@ -152,6 +157,11 @@ function HeldConversation({
   }, [send]);
 
   const text = strings.chat;
+  const withheld = chat.messages.some((message) =>
+    message.parts.some(
+      (part) => part.type === "tool" && hasAiNotice(part.result),
+    ),
+  );
   return (
     <>
       {createPortal(
@@ -181,6 +191,15 @@ function HeldConversation({
             }
           />
           <div className="gm-chat__foot">
+            {withheld ? (
+              <Callout
+                tone="amber"
+                role="status"
+                icon={<Lock size={16} aria-hidden />}
+              >
+                {text.aiWithheld}
+              </Callout>
+            ) : null}
             {autoApprove ? (
               <p className="gm-reassure">
                 <Info size={14} aria-hidden />

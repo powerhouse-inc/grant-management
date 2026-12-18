@@ -256,4 +256,81 @@ describe("watchText", () => {
       "Watch has never checked a source. It should run every day, so new calls may be missing.",
     );
   });
+  it("says since when and why AI jobs stopped, and who can fix it", () => {
+    const refused = describeNow(
+      item("AI_NOT_WORKING", {
+        what: "KEY_REFUSED",
+        at: "2026-12-18T10:28:55.000Z",
+      }),
+      context,
+    );
+    expect(refused.label).toBe("AI jobs can't run");
+    expect(refused.text).toContain("Since 18 Dec 2026, 11:28");
+    expect(refused.text).toContain("refuses the key");
+    expect(refused.text).toContain("OpenRouter API key");
+    expect(
+      describeNow(item("AI_NOT_WORKING", { what: "NO_CREDIT" }), context).text,
+    ).toContain("no credit left");
+    expect(
+      describeNow(item("AI_NOT_WORKING", { what: "MODEL_NOT_FOUND" }), context)
+        .text,
+    ).toContain("doesn't know the model");
+    // A reason this screen doesn't know yet reads as a refused key.
+    expect(
+      describeNow(item("AI_NOT_WORKING", { what: "SOMETHING_NEW" }), context)
+        .text,
+    ).toContain("refuses the key");
+  });
+
+  it("names the workflows the server lacks, one or several", () => {
+    expect(
+      describeNow(
+        item("JOBS_NOT_SET_UP", {
+          count: 1,
+          text: "Grants: read call, when asked",
+        }),
+        context,
+      ).text,
+    ).toBe(
+      "1 grant workflow isn't set up or is switched off on this server, so nothing starts it: Grants: read call, when asked. An admin creates it with the seed or switches it on in Workflow Studio.",
+    );
+    expect(
+      describeNow(
+        item("JOBS_NOT_SET_UP", {
+          count: 2,
+          text: "Grants: draft\nGrants: review",
+        }),
+        context,
+      ).text,
+    ).toContain(
+      "2 grant workflows aren't set up or are switched off on this server, so nothing starts them: Grants: draft, Grants: review.",
+    );
+  });
+
+  it("says which workflows run an older version and how an admin moves them on", () => {
+    const one = describeNow(
+      item("JOBS_OUT_OF_DATE", {
+        count: 1,
+        what: "0.0.2",
+        text: "0.0.1\nGrants: read call, when asked",
+      }),
+      context,
+    );
+    expect(one.label).toBe("Grant jobs run an older version");
+    expect(one.text).toBe(
+      "1 grant workflow runs version 0.0.1 of the jobs, not this server's 0.0.2, so fixes in 0.0.2 don't reach it: Grants: read call, when asked. An admin publishes it again: restart the server with the workflow publisher set, or run the seed.",
+    );
+    expect(
+      describeNow(
+        item("JOBS_OUT_OF_DATE", {
+          count: 2,
+          what: "0.0.2",
+          text: "0.0.1\nGrants: draft\nGrants: review",
+        }),
+        context,
+      ).text,
+    ).toBe(
+      "2 grant workflows run version 0.0.1 of the jobs, not this server's 0.0.2, so fixes in 0.0.2 don't reach them. An admin publishes them again: restart the server with the workflow publisher set, or run the seed.",
+    );
+  });
 });

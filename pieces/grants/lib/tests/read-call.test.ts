@@ -1,3 +1,4 @@
+import { ModelRefused } from "../ports.js";
 import { describe, expect, it } from "vitest";
 import { TYPES } from "../documents.js";
 import { readCall } from "../jobs/read-call.js";
@@ -340,6 +341,7 @@ describe("Read call: a good reading", () => {
       dropped: 0,
     });
     expect(w.wrote("call")).toEqual([
+      "START_READING",
       "SET_CALL_AI_RULE",
       "SET_CALL_DETAILS",
       "SET_CALL_DATE",
@@ -500,6 +502,22 @@ describe("Read call: a good reading", () => {
     expect(w.call("call")).toMatchObject({ reading: "READ", readAskedAt: NOW });
   });
 
+  it("lets only the first of two runs for one request ask the model", async () => {
+    const w = asked().reply(facts(), items());
+    // The request and the file's arrival each started a run.
+    const [first, second] = await Promise.all([
+      readCall(w.ports, "call", "run-request"),
+      readCall(w.ports, "call", "run-file"),
+    ]);
+    const results = [first, second];
+    expect(results.filter((each) => each.reading === "READ")).toHaveLength(1);
+    expect(
+      results.filter((each) => each.skipped === "ALREADY_READING"),
+    ).toHaveLength(1);
+    expect(w.sent).toHaveLength(2);
+    expect(w.call("call")).toMatchObject({ reading: "READ", readingBy: null });
+  });
+
   it("matches a second reading to the first by number, so items keep their id", async () => {
     const w = asked().reply(facts(), items(), facts(), items({ criteria: [] }));
     await readCall(w.ports, "call");
@@ -571,6 +589,31 @@ describe("Read call: what is dropped", () => {
     expect(w.call("call").requirements).toMatchObject([
       { number: "4.2", formFileId: null },
     ]);
+  });
+
+  it("keeps items whose number, page or test value the model wrote as a number", async () => {
+    const plain = condition();
+    const w = asked().reply(
+      facts(),
+      items({
+        conditions: [
+          {
+            ...plain,
+            number: 1,
+            page: String(plain.page ?? 1),
+            test: { fact: "EMPLOYEES", op: "AT_MOST", values: [49] },
+          },
+        ],
+        requirements: [{ ...requirement(), number: 2 }],
+        criteria: [],
+      }),
+    );
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({ reading: "READ", items: 2, dropped: 0 });
+    expect(w.call("call").conditions).toMatchObject([
+      { number: "1", test: { values: ["49"] } },
+    ]);
+    expect(w.call("call").requirements).toMatchObject([{ number: "2" }]);
   });
 
   it("drops an amount, a rate and a date whose words aren't on the page", async () => {
@@ -732,7 +775,11 @@ describe("Read call: what is dropped", () => {
       aiRule: "NOT_STATED",
       reading: "READ",
     });
-    expect(w.wrote("call")).toEqual(["SET_CALL_AI_RULE", "RECORD_READING"]);
+    expect(w.wrote("call")).toEqual([
+      "START_READING",
+      "SET_CALL_AI_RULE",
+      "RECORD_READING",
+    ]);
     expect(w.call("call").aiRule).toEqual({ rule: "NOT_STATED", source: null });
   });
 });
@@ -823,8 +870,27 @@ describe("Read call: a reading that ends without items", () => {
       reading: "NOT_READ",
       readAskedAt: null,
     });
-    expect(w.wrote("call")).toEqual(["FAIL_READING"]);
+    expect(w.wrote("call")).toEqual(["START_READING", "FAIL_READING"]);
     expect(w.sent).toEqual([]);
+  });
+
+  it("goes back to not read, and closes the request, when the model service refuses the key", async () => {
+    const w = asked().reply(new ModelRefused("KEY_REFUSED", 401));
+    const result = await readCall(w.ports, "call");
+    expect(result).toMatchObject({
+      stopped: "MODEL_REFUSED",
+      reading: "NOT_READ",
+      items: 0,
+    });
+    expect(w.call("call")).toMatchObject({
+      reading: "NOT_READ",
+      readAskedAt: null,
+    });
+    expect(w.wrote("call")).toEqual(["START_READING", "FAIL_READING"]);
+    expect(w.settings("settings").modelProblem).toMatchObject({
+      why: "KEY_REFUSED",
+      status: 401,
+    });
   });
 
   it("goes back to not read when the limit is reached between the two asks", async () => {
@@ -851,7 +917,7 @@ describe("Read call: a reading that ends without items", () => {
       stopped: "BAD_ANSWER",
       reading: "FAILED",
     });
-    expect(w.wrote("call")).toEqual(["FAIL_READING"]);
+    expect(w.wrote("call")).toEqual(["START_READING", "FAIL_READING"]);
   });
 
   it("fails when not a single item survives", async () => {
@@ -1134,6 +1200,7 @@ describe("Read call: a page that gives the app orders", () => {
         w.written.map((each) => `${each.documentId} ${each.action.type}`),
       ),
     ]).toEqual([
+      "call START_READING",
       "settings RECORD_SPENDING",
       "call SET_CALL_AI_RULE",
       "call SET_CALL_DETAILS",

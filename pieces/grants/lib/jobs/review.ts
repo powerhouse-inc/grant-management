@@ -266,6 +266,8 @@ export async function review(
       SPENDING_LIMIT: "The monthly AI spending limit has been reached.",
       SAME_MODEL: "Choose a different model for review.",
       BAD_ANSWER: "The reviewer did not return a usable answer.",
+      MODEL_REFUSED:
+        "The model service refused the review. An admin checks the Grants connection.",
     };
     await write(ports, {
       do: "RUN",

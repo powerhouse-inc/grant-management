@@ -111,6 +111,9 @@ export function leadsTo(
     case "WATCH_NOT_RUN":
     case "ERASURE_NEEDED":
     case "AI_LIMIT_REACHED":
+    case "AI_NOT_WORKING":
+    case "JOBS_NOT_SET_UP":
+    case "JOBS_OUT_OF_DATE":
       return SETTINGS;
   }
 }
