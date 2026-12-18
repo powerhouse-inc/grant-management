@@ -30,6 +30,7 @@ import {
   publisherSigner,
   reactorConnectionOps,
   seedWorkflows,
+  switchboardOrigin,
   settingsFrom,
   smtpConnectionOps,
   tokenClaims,
@@ -2160,5 +2161,22 @@ describe("seedWorkflows", () => {
     expect(result.workflows?.remind).toBeUndefined();
     expect(JSON.stringify(executed)).not.toContain("Grants: remind");
     expect(logText(log)).toContain(PIECES.smtp);
+  });
+});
+
+describe("the Switchboard address a seed is given", () => {
+  it("takes the origin or the GraphQL address, as the two guides give it", () => {
+    for (const url of [
+      "https://switchboard.example",
+      "https://switchboard.example/",
+      "https://switchboard.example/graphql",
+      "https://switchboard.example/graphql/",
+      " https://switchboard.example/graphql ",
+    ]) {
+      expect(switchboardOrigin(url)).toBe("https://switchboard.example");
+    }
+    expect(switchboardOrigin("http://localhost:7179")).toBe(
+      "http://localhost:7179",
+    );
   });
 });

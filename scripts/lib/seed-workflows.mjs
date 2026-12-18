@@ -264,6 +264,18 @@ export function localGraphqlUrl(server) {
  * }} ActionSigner
  */
 
+/**
+ * The Switchboard's origin from `--url`, which may be the origin or its
+ * GraphQL address: the guides give both, and the scripts add `/graphql`.
+ * @param {string} url @returns {string}
+ */
+export function switchboardOrigin(url) {
+  return url
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/graphql$/, "");
+}
+
 /** A GraphQL caller for a Switchboard, with an optional bearer token. @param {string} url @param {string | undefined} [token] @returns {Gql} */
 export function client(url, token) {
   return async (query, variables = {}) => {

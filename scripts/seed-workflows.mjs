@@ -18,16 +18,19 @@
 // workflows on (GRANTS_SEED_TURN_ON=1).
 import { join, resolve } from "node:path";
 import config from "../powerhouse.config.json" with { type: "json" };
-import { envWithDotEnv, seedWorkflows } from "./lib/seed-workflows.mjs";
+import {
+  envWithDotEnv,
+  seedWorkflows,
+  switchboardOrigin,
+} from "./lib/seed-workflows.mjs";
 
 const defaultPort = config.reactor?.port ?? 4001;
 const argOf = (/** @type {string} */ name) => {
   const at = process.argv.indexOf(name);
   return at > 0 && process.argv[at + 1] ? process.argv[at + 1] : undefined;
 };
-const origin = (argOf("--url") ?? `http://localhost:${defaultPort}`).replace(
-  /\/+$/,
-  "",
+const origin = switchboardOrigin(
+  argOf("--url") ?? `http://localhost:${defaultPort}`,
 );
 
 // The Switchboard read .env when it started; read the same file, without overriding the shell.
@@ -53,8 +56,8 @@ try {
     waitMs: 10_000,
     force: process.argv.includes("--force"),
     ...(argOf("--drive") !== undefined ? { drive: argOf("--drive") } : {}),
-  // Run by hand, the seed makes a Workflow Studio drive when there is none.
-  createDrive: true,
+    // Run by hand, the seed makes a Workflow Studio drive when there is none.
+    createDrive: true,
   });
   console.log(JSON.stringify(result));
 } catch (error) {

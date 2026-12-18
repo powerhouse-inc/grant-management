@@ -88,6 +88,8 @@ export type ActionSigner = {
   ) => Promise<string[]>;
 };
 
+/** The Switchboard's origin from `--url`, which may be the origin or its GraphQL address. */
+export function switchboardOrigin(url: string): string;
 export function client(url: string, token?: string): Gql;
 export function tokenClaims(
   token: string,

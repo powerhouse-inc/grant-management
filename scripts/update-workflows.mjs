@@ -15,15 +15,15 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import config from "../powerhouse.config.json" with { type: "json" };
-import { seedWorkflows } from "./lib/seed-workflows.mjs";
+import { seedWorkflows, switchboardOrigin } from "./lib/seed-workflows.mjs";
 
 const argOf = (/** @type {string} */ name) => {
   const at = process.argv.indexOf(name);
   return at > 0 && process.argv[at + 1] ? process.argv[at + 1] : undefined;
 };
-const origin = (
-  argOf("--url") ?? `http://localhost:${config.reactor?.port ?? 4001}`
-).replace(/\/+$/, "");
+const origin = switchboardOrigin(
+  argOf("--url") ?? `http://localhost:${config.reactor?.port ?? 4001}`,
+);
 const appUrl = argOf("--app") ?? "http://localhost:2179";
 const keypair =
   argOf("--keypair") ??
