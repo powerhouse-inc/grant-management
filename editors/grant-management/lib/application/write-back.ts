@@ -14,6 +14,7 @@
  * the screen and the grants piece can both use it.
  */
 import { quotesKeptText } from "../../kit/sensitivity/check-sensitivity.js";
+import { formatDay } from "../dates.js";
 
 export type WriteBackKind = "BRIEF" | "ROW" | "DECISION" | "LESSON";
 
@@ -154,7 +155,13 @@ const ALWAYS_PRIVATE = new Set(["CV", "EMPLOYMENT_FORM"]);
 /** A heading longer than this is cut, since an item's text can be a paragraph. */
 const MOST_HEADING = 140;
 
-const day = (value: string) => value.slice(0, 10);
+/**
+ * A day as people read it, "20 Nov 2026", in the text that goes to the vault
+ * too. The person approves the very text that goes, so it can't be a code
+ * the screen translates; and the vault keeps its own date in the source's
+ * `publishedAt`, so its readers, people and models, get words, not ISO.
+ */
+const day = (value: string) => formatDay(value) || value.slice(0, 10);
 
 const number = (value: number) => String(Math.round(value * 100) / 100);
 
@@ -179,6 +186,41 @@ function cutAtWord(text: string, most: number): string {
   const part = flat.slice(0, most - 1);
   const space = part.lastIndexOf(" ");
   return `${(space > most / 2 ? part.slice(0, space) : part).trimEnd()}…`;
+}
+
+/** The headings of the parts that are one of a kind, and of a lesson. */
+const BRIEF_HEADING = "Project brief";
+const DECISION_HEADING = "The funder's decision";
+const LESSON_HEADING = "Lesson";
+const LESSON_ABOUT = "Lesson about ";
+/** The most of a general lesson's words that name it in the list. */
+const MOST_SUBJECT = 90;
+
+/**
+ * What a part is about, for the person choosing what goes: the item it
+ * answers, the item or criterion a lesson is about, or a general lesson's
+ * first words. Null for the brief and the decision, which are one of a kind,
+ * so the screen names them by their kind alone and never says "Lesson:
+ * Lesson". It reads the headings this file writes, so a part kept from an
+ * earlier approval reads the same.
+ */
+export function partSubject(
+  part: Pick<WriteBackPart, "kind" | "heading" | "text">,
+): string | null {
+  switch (part.kind) {
+    case "BRIEF":
+    case "DECISION":
+      return null;
+    case "ROW":
+      return part.heading;
+    case "LESSON":
+      if (part.heading.startsWith(LESSON_ABOUT)) {
+        return part.heading.slice(LESSON_ABOUT.length);
+      }
+      return part.heading === LESSON_HEADING
+        ? cutAtWord(part.text, MOST_SUBJECT)
+        : part.heading;
+  }
 }
 
 const named = (numberText: string | null | undefined, text: string) =>
@@ -329,7 +371,7 @@ function briefPart(input: WriteBackInput): WriteBackPart | null {
   return {
     kind: "BRIEF",
     fromId: null,
-    heading: "Project brief",
+    heading: BRIEF_HEADING,
     text: lines.join("\n"),
     byAi: false,
   };
@@ -360,7 +402,7 @@ function decisionPart(input: WriteBackInput): WriteBackPart | null {
   return {
     kind: "DECISION",
     fromId: null,
-    heading: "The funder's decision",
+    heading: DECISION_HEADING,
     text: lines.join("\n"),
     byAi: false,
   };
@@ -375,7 +417,7 @@ function lessonHeading(
       (each) => each.id === lesson.requirementId,
     );
     if (asked !== undefined) {
-      return `Lesson about ${named(asked.number, asked.text)}`;
+      return `${LESSON_ABOUT}${named(asked.number, asked.text)}`;
     }
   }
   if (lesson.criterionId != null) {
@@ -383,10 +425,10 @@ function lessonHeading(
       (each) => each.id === lesson.criterionId,
     );
     if (criterion !== undefined) {
-      return `Lesson about ${named(criterion.number, criterion.name ?? "")}`;
+      return `${LESSON_ABOUT}${named(criterion.number, criterion.name ?? "")}`;
     }
   }
-  return "Lesson";
+  return LESSON_HEADING;
 }
 
 /**

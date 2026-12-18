@@ -2,6 +2,7 @@ import {
   CalendarX2,
   ClipboardCheck,
   FileText,
+  LibraryBig,
   ListChecks,
   Mail,
   Package,
@@ -11,6 +12,7 @@ import { blockers, openCount } from "../../lib/application/findings.js";
 import { countRows } from "../../lib/application/rows.js";
 import { fill } from "../../lib/application/text.js";
 import type { ApplicationState } from "../../lib/application/types.js";
+import type { WriteBackStatus } from "../../lib/application/write-back-status.js";
 import { Button } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { jumpTo } from "./parts.js";
@@ -21,6 +23,7 @@ const labels = t.sections;
 /** Use the same visibility gates as the panels, including lessons on closed applications. */
 export function ApplicationSections({
   state,
+  writeBack,
   showRows,
   showChecks,
   showPackage,
@@ -28,6 +31,8 @@ export function ApplicationSections({
   showLessonsOnly,
 }: {
   state: ApplicationState;
+  /** Where the write-back stands, or null where its panel doesn't show. */
+  writeBack: Exclude<WriteBackStatus["kind"], "HIDDEN"> | null;
   showRows: boolean;
   showChecks: boolean;
   showPackage: boolean;
@@ -94,6 +99,14 @@ export function ApplicationSections({
       label: showLessonsOnly ? t.lessonsHeading : labels.after,
       icon: Mail,
       visible: showAfter || showLessonsOnly,
+    },
+    {
+      id: "gm-app-write-back",
+      label: t.writeBack.heading,
+      icon: LibraryBig,
+      visible: writeBack !== null,
+      detail: writeBack === null ? undefined : labels.writeBack[writeBack],
+      alert: writeBack === "FAILED",
     },
   ].filter((section) => section.visible);
 

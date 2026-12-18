@@ -33,6 +33,7 @@ import {
   ChangedBadge,
   ConditionOutcomeBadge,
 } from "../../ui/components.js";
+import { ExpandableTable } from "../../ui/ExpandableTable.js";
 import { strings } from "../../ui/strings.js";
 import { conditionOutcomes, makers, sourceKinds } from "../../ui/vocabulary.js";
 import { Locked, QuoteBlock } from "./shared.js";
@@ -52,6 +53,59 @@ const APPLIES: Record<Condition["appliesTo"], string> = {
   LEAD: text.appliesLead,
   PARTNER: text.appliesPartner,
 };
+
+const COLUMNS = [
+  { key: "condition", label: text.conditionsTable.condition },
+  {
+    key: "outcome",
+    label: text.conditionsTable.outcome,
+    className: "gm-xt-fit",
+  },
+  { key: "by", label: text.conditionsTable.judgedBy, className: "gm-xt-fit" },
+  { key: "marks", label: text.conditionsTable.marks, className: "gm-xt-fit" },
+];
+
+/** A condition's outcome, or that nobody judged it yet, as an icon; the opened card says it in words. */
+function OutcomeCell({ item }: { item: JudgedCondition }) {
+  return item.judgement ? (
+    <ConditionOutcomeBadge value={item.judgement.outcome} iconOnly />
+  ) : (
+    <span
+      className="gm-badge gm-badge-icon"
+      data-tone="slate"
+      title={text.notJudged}
+    >
+      <CircleDashed size={14} aria-hidden />
+      <span className="gm-visually-hidden">{text.notJudged}</span>
+    </span>
+  );
+}
+
+/** What the card marks besides, as icons: corrected by a person, changed by the call. */
+function MarksCell({
+  corrected,
+  change,
+}: {
+  corrected: boolean;
+  change: ChangeMark | null;
+}) {
+  if (!corrected && change === null) return null;
+  return (
+    <span className="gm-xt-facts">
+      {corrected && (
+        <span
+          className="gm-badge gm-badge-icon"
+          data-tone="green"
+          title={text.correctedByPerson}
+        >
+          <UserCheck size={14} aria-hidden />
+          <span className="gm-visually-hidden">{text.correctedByPerson}</span>
+        </span>
+      )}
+      {change !== null && <ChangedBadge version={change.version} iconOnly />}
+    </span>
+  );
+}
 
 const CHECKED_BY: Record<Condition["checkedBy"], string> = {
   REGISTER: text.checkedRegister,
@@ -381,22 +435,59 @@ export function ConditionsPanel({
       {items.length === 0 ? (
         <p className="gm-note">{text.noConditions}</p>
       ) : (
-        items.map((item) => (
-          <ConditionCard
-            key={item.condition.id}
-            item={item}
-            change={marks.get(item.condition.id) ?? null}
-            readingConfirmed={readingConfirmed}
-            files={files}
-            callId={callId}
-            mayJudge={mayJudge}
-            writeOff={writeOff}
-            evidenceName={evidenceName}
-            onJudge={onJudge}
-            onCorrect={onCorrect}
-            onOpenPage={onOpenPage}
-          />
-        ))
+        <ExpandableTable
+          labelledBy="gm-call-conditions"
+          columns={COLUMNS}
+          rows={items.map((item) => {
+            const { condition, judgement } = item;
+            const change = marks.get(condition.id) ?? null;
+            return {
+              id: condition.id,
+              tone: item.applies ? undefined : "muted",
+              cells: {
+                condition: (
+                  <>
+                    <span className="gm-num">{condition.number}</span>
+                    <span className="gm-xt-text">{condition.text}</span>
+                    {!item.applies && (
+                      <span className="gm-note">
+                        {fill(text.notForOurRole, {
+                          who: APPLIES[condition.appliesTo],
+                        })}
+                      </span>
+                    )}
+                  </>
+                ),
+                outcome: <OutcomeCell item={item} />,
+                by: judgement ? (
+                  <Badge
+                    entry={makers[judgement.madeBy]}
+                    labelOverride={JUDGED_BY[judgement.madeBy]}
+                    iconOnly
+                  />
+                ) : null,
+                marks: (
+                  <MarksCell corrected={condition.corrected} change={change} />
+                ),
+              },
+              detail: () => (
+                <ConditionCard
+                  item={item}
+                  change={change}
+                  readingConfirmed={readingConfirmed}
+                  files={files}
+                  callId={callId}
+                  mayJudge={mayJudge}
+                  writeOff={writeOff}
+                  evidenceName={evidenceName}
+                  onJudge={onJudge}
+                  onCorrect={onCorrect}
+                  onOpenPage={onOpenPage}
+                />
+              ),
+            };
+          })}
+        />
       )}
     </section>
   );

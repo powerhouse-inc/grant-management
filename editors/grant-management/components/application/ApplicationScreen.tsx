@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRenownAuth } from "@powerhousedao/reactor-browser";
 import { GrantApplication } from "document-models/grant-application";
 import { GrantCompany } from "document-models/grant-company";
@@ -37,6 +37,7 @@ import {
   deadlinePassed,
 } from "../../lib/application/deadline.js";
 import { nextThing } from "../../lib/application/rows.js";
+import { writeBackStatus } from "../../lib/application/write-back-status.js";
 import type { NextThing } from "../../lib/application/rows.js";
 import {
   actorOf,
@@ -81,6 +82,7 @@ import {
   StageBadge,
   StageTracker,
 } from "../../ui/components.js";
+import type { ExpandableTableHandle } from "../../ui/ExpandableTable.js";
 import { strings } from "../../ui/strings.js";
 import {
   useDriveDocuments,
@@ -266,6 +268,8 @@ function ApplicationView({
 
   const actor = actorOf(state.people, auth.address);
   const may = useMemo(() => allowed(state, actor), [state, actor]);
+  // "Go to item" and a request's items open an item through its table.
+  const rowsTable = useRef<ExpandableTableHandle>(null);
   const aiRule = shownAiRule(state, call);
   const offered = aiOffered(state, call);
   const items = useMemo(() => askedItems(state, call), [state, call]);
@@ -303,6 +307,11 @@ function ApplicationView({
       callId === null
         ? null
         : (focus) => onOpenCall(callId, applicationId, focus),
+    showRow: (rowId) => {
+      if (rowsTable.current?.reveal(rowId) !== true) {
+        jumpTo(`gm-app-row-${rowId}`);
+      }
+    },
   };
   const packages = usePackages(ctx);
 
@@ -363,7 +372,13 @@ function ApplicationView({
     "rowId" in next
       ? items.find((item) => item.row.id === next.rowId)
       : undefined;
+  // The side menu names the write-back only where its panel shows.
+  const writeBack =
+    stage === "DECIDED" || state.writeBack != null
+      ? writeBackStatus(state, drive.hasVault, now).kind
+      : "HIDDEN";
   const sections = {
+    writeBack: writeBack === "HIDDEN" ? null : writeBack,
     showRows,
     showChecks,
     showPackage,
@@ -543,6 +558,7 @@ function ApplicationView({
           <NextStep
             next={next}
             item={nextItem && itemLine(nextItem)}
+            showRow={ctx.showRow}
             openCall={
               callId === null
                 ? null
@@ -555,12 +571,12 @@ function ApplicationView({
         <div className="gm-stack gm-app-work">
           {stage === "MISSED" && <MissedPanel ctx={ctx} />}
           <BriefPanel ctx={ctx} earlierBriefs={drive.earlierBriefs} />
-          {showRows && <RowsSection ctx={ctx} />}
+          {showRows && <RowsSection ctx={ctx} table={rowsTable} />}
           {showRows && <BudgetPanel ctx={ctx} />}
           {showChecks && <ChecksPanel ctx={ctx} packages={packages} />}
           {showPackage && <PackagePanel ctx={ctx} packages={packages} />}
           {showAfter && <AfterPanel ctx={ctx} />}
-          {stage === "DECIDED" || state.writeBack != null ? (
+          {writeBack !== "HIDDEN" ? (
             <WriteBackPanel
               ctx={ctx}
               hasVault={drive.hasVault}
@@ -919,7 +935,9 @@ const NEXT_TEXT: Record<NextThing["kind"], string> = {
 };
 
 /** Where on the screen the next thing is. Null when there is nowhere to go. */
-function placeOf(next: NextThing) {
+function placeOf(
+  next: NextThing,
+): { id: string; label: string; rowId?: string } | null {
   const label = t.nextAction;
   switch (next.kind) {
     case "WRITE_BRIEF":
@@ -931,7 +949,11 @@ function placeOf(next: NextThing) {
     case "FIX_BLOCKER":
       return next.rowId === null
         ? { id: "gm-app-checks", label: label.checks }
-        : { id: `gm-app-row-${next.rowId}`, label: label.item };
+        : {
+            id: `gm-app-row-${next.rowId}`,
+            label: label.item,
+            rowId: next.rowId,
+          };
     case "BUILD_PACKAGE":
     case "RECORD_SUBMISSION":
       return { id: "gm-app-package", label: label.package };
@@ -954,10 +976,13 @@ function NextStep({
   next,
   item,
   openCall,
+  showRow,
 }: {
   next: NextThing;
   item: string | undefined;
   openCall: (() => void) | null;
+  /** Opens an item in its table and brings it into view. */
+  showRow: (rowId: string) => void;
 }) {
   if (next.kind === "NOTHING") return null;
   const place = placeOf(next);
@@ -968,7 +993,12 @@ function NextStep({
         <ArrowRight size={15} aria-hidden />
       </Button>
     ) : place !== null ? (
-      <Button kind="primary" onClick={() => jumpTo(place.id)}>
+      <Button
+        kind="primary"
+        onClick={() =>
+          place.rowId === undefined ? jumpTo(place.id) : showRow(place.rowId)
+        }
+      >
         {place.label}
         <ArrowRight size={15} aria-hidden />
       </Button>

@@ -104,6 +104,7 @@ function render(
     run: () => Promise.resolve({ ok: true, message: null }),
     busy: false,
     openCall: null,
+    showRow: () => {},
   };
   return renderToStaticMarkup(
     <WriteBackPanel
@@ -135,21 +136,49 @@ const approved = {
 };
 
 describe("the Give back to the vault panel", () => {
-  it("shows every part as it goes, with a box to leave it out, and never the budget", () => {
+  it("lists every part with a box to leave it out, and never the budget", () => {
     const html = render(decided());
     expect(html).toContain("Give back to the vault");
     expect(html).toContain("Grant application: Pilot lines for small makers");
-    expect(html).toContain("## 1 Describe the pilot line.");
-    expect(html).toContain("[Written by AI] Our line presses offcuts");
-    expect(html).toContain("## Lesson");
-    expect(html).toContain("## The funder&#x27;s decision");
+    expect(html).toContain('aria-labelledby="gm-app-write-back-parts"');
     expect(html.match(/type="checkbox"/g)).toHaveLength(3);
+    expect(html).toContain(
+      'aria-label="Send Answer: 1 Describe the pilot line."',
+    );
     expect(html).toContain("Written by AI");
     // The budget row is named as withheld, its words never shown.
     expect(html).not.toContain("40,000");
     expect(html).toContain("a budget item");
     expect(html).toContain("Approve and send");
     expect(html).not.toMatch(/undo/i);
+  });
+
+  it("names each part once, by its kind and what it is about", () => {
+    const html = render(decided());
+    const labels = [
+      ...html.matchAll(/<span class="gm-xt-text">([^<]*)<\/span>/g),
+    ].map((each) => each[1]);
+    expect(labels).toEqual([
+      "Answer: 1 Describe the pilot line.",
+      "Funder&#x27;s decision",
+      "Lesson: Show the waste figures early.",
+    ]);
+    expect(html).not.toContain("Lesson: Lesson");
+    expect(html).not.toContain("decision: The funder");
+  });
+
+  it("keeps each part's text closed until a person opens it", () => {
+    const html = render(decided());
+    expect(html.match(/aria-expanded="false"/g)).toHaveLength(3);
+    expect(html).not.toContain("## 1 Describe the pilot line.");
+    expect(html).not.toContain("[Written by AI] Our line presses offcuts");
+  });
+
+  it("writes the day the funder decided in words, never as a code", () => {
+    const html = render(decided());
+    expect(html).toContain("Decided on: 20 Sep 2026");
+    expect(html).toContain("decided 20 Sep 2026");
+    expect(html).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
 
   it("is not there without a vault or before a result", () => {
@@ -196,7 +225,9 @@ describe("the Give back to the vault panel", () => {
     expect(html).toContain("The vault couldn&#x27;t be reached.");
     expect(html).toContain("Approve again and send");
     // Only the lesson was approved, so the answer and the decision start left out.
-    expect(html.match(/Left out/g)).toHaveLength(2);
+    // Each shows as an icon, its words on hover and for screen readers.
+    expect(html.match(/title="Left out"/g)).toHaveLength(2);
+    expect(html.match(/gm-visually-hidden">Left out</g)).toHaveLength(2);
   });
 
   it("says when and by whom it was sent, even once the vault is gone", () => {

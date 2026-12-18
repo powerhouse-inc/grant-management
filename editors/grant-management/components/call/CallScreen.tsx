@@ -89,7 +89,7 @@ import {
 import { GRANTS_CALL_QUERY } from "../../lib/grants-types.js";
 import type { GrantsCall, GrantsCallData } from "../../lib/grants-types.js";
 import { APPLICATION_TYPE } from "../../lib/now/add-call.js";
-import type { CallFocus } from "../../lib/routes.js";
+import { focusedRequirement, type CallFocus } from "../../lib/routes.js";
 import { grantsQuery } from "../../lib/server.js";
 import { shortAddress } from "../../lib/settings.js";
 import { useGrantsQuery } from "../../lib/use-grants.js";
@@ -108,6 +108,7 @@ import {
 } from "../../ui/components.js";
 import { stageLabel } from "../../ui/vocabulary.js";
 import { callSteps, type CallStepId } from "../../lib/call/steps.js";
+import type { ExpandableTableHandle } from "../../ui/ExpandableTable.js";
 import { strings } from "../../ui/strings.js";
 import { CALL_FILE_TYPES } from "../../lib/call/add-file.js";
 import { FilePreviewDialog } from "../FilePreviewDialog.js";
@@ -468,13 +469,21 @@ function CallView({
   // the decision. Its step starts open (see `opened`). The part may come
   // later, such as the decision once the application has loaded.
   const focusedOnce = useRef(false);
+  // A link to one item opens its line in the items table.
+  const itemsTable = useRef<ExpandableTableHandle>(null);
   useEffect(() => {
     if (focus == null || focusedOnce.current) return;
     const target = document.getElementById(anchorOfFocus(focus));
     if (target === null) return;
     focusedOnce.current = true;
+    const requirementId = focusedRequirement(focus);
     // On the next frame, after the shell has brought the new screen to its top.
-    requestAnimationFrame(() => bringIntoView(target));
+    requestAnimationFrame(() => {
+      if (requirementId !== null && itemsTable.current?.reveal(requirementId)) {
+        return;
+      }
+      bringIntoView(target);
+    });
   });
 
   /** What rules the call out for a company in a role. */
@@ -1148,6 +1157,7 @@ function CallView({
             />
 
             <ItemsPanel
+              table={itemsTable}
               requirements={call.requirements.filter((item) => !item.gone)}
               criteria={call.criteria.filter((item) => !item.gone)}
               threshold={call.threshold ?? null}

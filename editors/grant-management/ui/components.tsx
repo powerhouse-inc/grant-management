@@ -60,29 +60,55 @@ export function Badge({
   entry,
   labelOverride,
   dashed,
+  iconOnly,
 }: {
   entry: VocabEntry;
   labelOverride?: string;
   dashed?: boolean;
+  /**
+   * Shows the icon alone, as in a table column; the words stay for screen
+   * readers and on hover. Always a solid circle, never dashed, so every
+   * table's icons look alike; the opened card shows the dashed badge.
+   */
+  iconOnly?: boolean;
 }) {
   const [label, tone, Icon] = entry;
+  const text = labelOverride ?? label;
   return (
     <span
-      className={"gm-badge" + (dashed ? " gm-badge-dashed" : "")}
+      className={
+        "gm-badge" +
+        (dashed && !iconOnly ? " gm-badge-dashed" : "") +
+        (iconOnly ? " gm-badge-icon" : "")
+      }
       data-tone={tone}
+      title={iconOnly ? text : undefined}
     >
       <Icon size={14} aria-hidden />
-      {labelOverride ?? label}
+      {iconOnly ? <span className="gm-visually-hidden">{text}</span> : text}
     </span>
   );
 }
 
 /** An item of the call that a newer version added or changed, with that version. */
-export function ChangedBadge({ version }: { version: number }) {
+export function ChangedBadge({
+  version,
+  iconOnly,
+}: {
+  version: number;
+  iconOnly?: boolean;
+}) {
+  const text = fillIn(strings.common.changedInVersion, {
+    version: String(version),
+  });
   return (
-    <span className="gm-badge" data-tone="amber">
+    <span
+      className={"gm-badge" + (iconOnly ? " gm-badge-icon" : "")}
+      data-tone="amber"
+      title={iconOnly ? text : undefined}
+    >
       <FileDiff size={14} aria-hidden />
-      {fillIn(strings.common.changedInVersion, { version: String(version) })}
+      {iconOnly ? <span className="gm-visually-hidden">{text}</span> : text}
     </span>
   );
 }
@@ -104,26 +130,46 @@ export function StageBadge({
   );
 }
 
-export function RowStateBadge({ value }: { value: RowState }) {
+export function RowStateBadge({
+  value,
+  iconOnly,
+}: {
+  value: RowState;
+  iconOnly?: boolean;
+}) {
   return (
     <Badge
       entry={rowStates[value]}
       dashed={value === "DRAFTED" || value === "ASKED"}
+      iconOnly={iconOnly}
     />
   );
 }
 
-export function ConditionOutcomeBadge({ value }: { value: ConditionOutcome }) {
+export function ConditionOutcomeBadge({
+  value,
+  iconOnly,
+}: {
+  value: ConditionOutcome;
+  iconOnly?: boolean;
+}) {
   return (
     <Badge
       entry={conditionOutcomes[value]}
       dashed={value === "NOT_KNOWN" || value === "TO_DECLARE"}
+      iconOnly={iconOnly}
     />
   );
 }
 
-export function MakerBadge({ value }: { value: Maker }) {
-  return <Badge entry={makers[value]} />;
+export function MakerBadge({
+  value,
+  iconOnly,
+}: {
+  value: Maker;
+  iconOnly?: boolean;
+}) {
+  return <Badge entry={makers[value]} iconOnly={iconOnly} />;
 }
 
 export function AiRuleBadge({ value }: { value: AiRule }) {

@@ -57,4 +57,6 @@ export type ScreenContext = {
   busy: boolean;
   /** Opens the application's call on a part of it. Null when the application has no call. */
   openCall: ((focus?: CallFocus) => void) | null;
+  /** Opens an item's card in the items table and brings it into view. */
+  showRow: (rowId: string) => void;
 };

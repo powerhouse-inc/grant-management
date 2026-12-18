@@ -54,7 +54,7 @@ import {
 import { strings } from "../../ui/strings.js";
 import type { ScreenContext } from "./context.js";
 import { evidenceTitle, itemLine, signerName } from "./labels.js";
-import { Problem, WhyOff, jumpTo, offText } from "./parts.js";
+import { Problem, WhyOff, offText } from "./parts.js";
 
 const t = strings.application;
 
@@ -516,7 +516,7 @@ function RequestCard({
             <button
               type="button"
               className="gm-app-jump"
-              onClick={() => jumpTo(`gm-app-row-${each.row.id}`)}
+              onClick={() => ctx.showRow(each.row.id)}
             >
               {itemLine(each)}
             </button>

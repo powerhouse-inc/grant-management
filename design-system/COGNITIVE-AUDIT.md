@@ -9,13 +9,13 @@ Grant Management serves two groups of people working in short windows:
 
 This audit is a design hypothesis grounded in that workflow. Test it with both groups before shipping.
 
-| Mind       | Question on arrival                                              | Design response                                                                                                                                                     |
-| ---------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Vision     | What needs my attention right now?                               | Pin one overdue Go/No-go decision at the top of Now. Put unconfirmed items on a dashed warm surface and confirmed items on a solid white or dark surface.            |
-| Wayfinding | Which screen, company and person am I working as?                | Keep the five screens in a fixed sidebar (Now, Calls, Applications, Company, Settings) and show the active company in the top bar. Keep the stage strip on top of every application. |
-| Memory     | Where did that number or rule come from?                         | Show the source file, page number, exact quote and date seen beside every condition, finding and proposed result. Keep the same call id and stage order everywhere. |
-| Language   | Is this fact checked, who wrote it, and what is the deadline?    | Use plain words from `CONTEXT.md`: Call, Condition, Requirement, Row, Finding, Decider, Signer. Show both the funder's time zone and our time zone, or say time not given or no deadline. |
-| Decision   | Can we win this as this company, and is it safe to send?         | Show own share, total cost, AI rule, numbered conditions with quotes and past awards before the Go/No-go box. Block packaging until every blocking finding is fixed or dismissed with a reason and every row is confirmed. |
+| Mind       | Question on arrival                                                            | Design response                                                                                                                                                                                                                                                    |
+| ---------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Vision     | What needs my attention right now?                                             | Pin one overdue Go/No-go decision at the top of Now. Put unconfirmed items on a dashed warm surface and confirmed items on a solid white or dark surface.                                                                                                          |
+| Wayfinding | Which screen, company and person am I working as?                              | Keep the five screens in a fixed sidebar (Now, Calls, Applications, Company, Settings) and show the active company in the top bar. Keep the stage strip on top of every application.                                                                               |
+| Memory     | Where did that number or rule come from?                                       | Show the source file, page number, exact quote and date seen beside every condition, finding and proposed result. Keep the same call id and stage order everywhere.                                                                                                |
+| Language   | Is this fact checked, who wrote it, and what is the deadline?                  | Use plain words from `CONTEXT.md`: Call, Condition, Requirement, Row, Finding, Decider, Signer. Show both the funder's time zone and our time zone, or say time not given or no deadline.                                                                          |
+| Decision   | Can we win this as this company, and is it safe to send?                       | Show own share, total cost, AI rule, numbered conditions with quotes and past awards before the Go/No-go box. Block packaging until every blocking finding is fixed or dismissed with a reason and every row is confirmed.                                         |
 | Emotion    | Did AI sneak into a banned call? Did a file leak? Did a source break silently? | Remove AI buttons and show a red banner when a funder bans AI. Keep AI text marked Written by AI even after a person edits it. Default every uploaded file to Confidential and ask before accepting Not confidential. Keep failed or empty sources visible on Now. |
 
 ## Divergent concepts evaluated
@@ -70,15 +70,32 @@ After a person sends an application back to the vault, the question is whether t
 
 Every vault title is a link in link green with the vault's book icon, the one shown beside the vault in Settings. It opens the vault app in this window, which a note under the heading says, so nobody looks for a new tab; Back returns. "No notes yet" says the vault's pipeline makes them, with **Check again**, rather than an empty list that reads as lost work. A cited note on a row or a condition links the note and the source it came from in the same way, and a decided application on Applications carries an "In the vault" link.
 
+## Long lists as tables
+
+A call reads into a hundred items and as many conditions, and each was a full card: a person scrolled thousands of pixels to find the three items still to go. Three layouts were compared:
+
+- **A folded card per entry** (a native `<details>`, as the call's items had): cheapest, but each summary line has its own shape, so state, AI and files can't be compared down the list.
+- **A table whose lines open to the card (chosen):** one line per entry with the facts a person scans for in aligned columns, and the name as the toggle that opens the same card, unchanged, in a full-width row under it. It reads like a register, and every action stays inside the card.
+- **A list beside a detail pane:** fastest for keyboard triage on a wide screen, but it halves the width a person writes an answer in, and on a phone becomes two screens and a Back.
+
+- **Vision.** Columns line up the state, who wrote it, files and open findings, so the three items to go stand out among a hundred confirmed. An open line keeps a soft background, tying it to its card.
+- **Wayfinding.** "Go to item", a funder's request and a blocking finding's link to the call open the named line and bring it to the top; the side menu's entries still go to each section, now with **Give back to the vault** among them once that panel shows.
+- **Memory.** Every long list on Call and Application uses the same table, so the chevron, the columns and the open card look the same everywhere. The one question that waits starts open, so the one-question-at-a-time flow is unchanged.
+- **Language.** Column headings are plain words, and a part going to the vault is named once, by its kind and what it is about ("Lesson: 1.1 Describe the pilot line."), never "Lesson: Lesson".
+- **Decision.** Every card's actions stay inside it; nothing is decided from a line. Each part going to the vault keeps its box on its line, and opening it shows exactly the text the vault gets, days in words.
+- **Emotion.** Closed by default makes a long call look finite; the count above the table ("101 confirmed, 3 to go") says how much is left.
+
+Test with people whether a state shown as an icon alone (words on hover and for screen readers) is still read on a phone, where there is no hover, and whether a person finds the question that waits when it isn't the first line.
+
 ## Six Minds mapping by screen
 
-| Screen      | Attention and orientation                                         | Familiar terms and conventions                       | Decision and reassurance                                                                 |
-| ----------- | ----------------------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Now         | Priority task, then decisions and follow-up | Counts in sidebar, plain headings, last-worked dates | Shows failed or empty sources openly; limits suggestions to five; flags external undos   |
-| Call        | AI rule banner, own share and deadline above numbered conditions  | Company, role and AI rule pickers; past awards table | Quotes exact call words and pages; requires a reason for Go/No-go; guards non-deciders   |
+| Screen      | Attention and orientation                                         | Familiar terms and conventions                       | Decision and reassurance                                                                  |
+| ----------- | ----------------------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Now         | Priority task, then decisions and follow-up                       | Counts in sidebar, plain headings, last-worked dates | Shows failed or empty sources openly; limits suggestions to five; flags external undos    |
+| Call        | AI rule banner, own share and deadline above numbered conditions  | Company, role and AI rule pickers; past awards table | Quotes exact call words and pages; requires a reason for Go/No-go; guards non-deciders    |
 | Application | Stage strip with dates across top, then AI rule and project brief | Required items list, check findings, package box     | One question at a time; keeps AI mark on edit; blocks packaging on open blocking findings |
-| Company     | Company name, size and Upload file button above facts and files   | Company switcher, issue and expiry dates, signers    | Defaults uploads to Confidential and asks again before accepting Not confidential        |
-| Settings    | Single-column list of people, vault topics, AI blocks and sources | Checkboxes, euro spending meter (no percentages)     | Protects the last decider; shows how many vault notes each approved topic opens          |
+| Company     | Company name, size and Upload file button above facts and files   | Company switcher, issue and expiry dates, signers    | Defaults uploads to Confidential and asks again before accepting Not confidential         |
+| Settings    | Single-column list of people, vault topics, AI blocks and sources | Checkboxes, euro spending meter (no percentages)     | Protects the last decider; shows how many vault notes each approved topic opens           |
 
 ## Test with people
 

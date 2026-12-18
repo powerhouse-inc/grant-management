@@ -150,8 +150,11 @@ describe("Give back to the vault", () => {
       w.application("application").writeBack?.approvedAt,
     );
     expect(source.title).toBe(
-      "Grant application: Clean energy storage pilots by Northwind Storage d.o.o., not funded (below the threshold), 31 points, decided 2027-02-20",
+      "Grant application: Clean energy storage pilots by Northwind Storage d.o.o., not funded (below the threshold), 31 points, decided 20 Feb 2027",
     );
+    // The day is in words in the text; the vault's own date is publishedAt.
+    expect(source.content).toContain("Decided on: 20 Feb 2027");
+    expect(source.content).not.toMatch(/\d{4}-\d{2}-\d{2}/);
     expect(source.content).toContain("Funder: Northwind Fund");
     expect(source.content).toContain(
       "Outcome: not funded (below the threshold), 31 points",

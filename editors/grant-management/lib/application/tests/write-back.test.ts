@@ -5,6 +5,7 @@ import {
   AI_MARK,
   chosenParts,
   partKey,
+  partSubject,
   prepareWriteBack,
   recheckWriteBack,
   writeBackContent,
@@ -200,6 +201,43 @@ const prepared = (changes: Partial<WriteBackInput> = {}) => {
 const part = (kind: string, fromId: string | null = null) =>
   prepared().parts.find((each) => partKey(each) === `${kind}:${fromId ?? ""}`);
 
+describe("what a part is about", () => {
+  it("is nothing more for the brief and the decision, which are one of a kind", () => {
+    expect(partSubject(part("BRIEF")!)).toBeNull();
+    expect(partSubject(part("DECISION")!)).toBeNull();
+  });
+
+  it("is the item an answer gives", () => {
+    const answer = prepared().parts.find((each) => each.kind === "ROW")!;
+    expect(partSubject(answer)).toBe(answer.heading);
+  });
+
+  it("is the item or criterion a lesson is about, without saying lesson twice", () => {
+    expect(partSubject(part("LESSON", "lesson-1")!)).toBe(
+      "1.1 Describe the pilot line.",
+    );
+    expect(partSubject(part("LESSON", "lesson-2")!)).toBe("B Impact");
+  });
+
+  it("is a general lesson's first words", () => {
+    const general = {
+      kind: "LESSON" as const,
+      heading: "Lesson",
+      text: "Gather the signed forms first: on this call the slowest file, not the writing, decides when the application is complete, and partners sign late.",
+    };
+    expect(partSubject(general)).toBe(
+      "Gather the signed forms first: on this call the slowest file, not the writing, decides…",
+    );
+    expect(partSubject({ ...general, text: "Ask early." })).toBe("Ask early.");
+  });
+
+  it("keeps a heading it doesn't know as it is", () => {
+    expect(
+      partSubject({ kind: "LESSON", heading: "Older heading", text: "x" }),
+    ).toBe("Older heading");
+  });
+});
+
 describe("what a decided application gives back", () => {
   it("prepares nothing before the result", () => {
     expect(
@@ -210,14 +248,14 @@ describe("what a decided application gives back", () => {
   it("names the call, funder, company, outcome and day in the title and header", () => {
     const draft = prepared();
     expect(draft.title).toBe(
-      "Grant application: Pilot lines for small makers by Quiet Press Works, funded, 52 points, decided 2026-11-20",
+      "Grant application: Pilot lines for small makers by Quiet Press Works, funded, 52 points, decided 20 Nov 2026",
     );
     expect(draft.header.split("\n")).toEqual([
       "Call: Pilot lines for small makers",
       "Funder: Harbour Innovation Fund",
       "Applicant: Quiet Press Works",
       "Outcome: funded, 52 points",
-      "Decided on: 2026-11-20",
+      "Decided on: 20 Nov 2026",
       `Given back by Grant Management after the funder's decision, as a person approved it. Text marked ${AI_MARK} was written by an AI model.`,
     ]);
     const refused = prepared({
@@ -242,7 +280,7 @@ describe("what a decided application gives back", () => {
       companyName: "Quiet Press Works",
     });
     expect(draft.title).toBe(
-      "Grant application: Public call for grants to develop and produce strategic technologies for Europe in small and… by Quiet Press Works, funded, 52 points, decided 2026-11-20",
+      "Grant application: Public call for grants to develop and produce strategic technologies for Europe in small and… by Quiet Press Works, funded, 52 points, decided 20 Nov 2026",
     );
     // The header keeps the call's whole name.
     expect(draft.header).toContain(`Call: ${long}`);
@@ -328,7 +366,7 @@ describe("what a decided application gives back", () => {
         "Points: 52 in total.",
         "- A Excellence: 30 of 40. A clear plan.",
         "- B Impact: 22 of 30",
-        "Decided on 2026-11-20.",
+        "Decided on 20 Nov 2026.",
       ].join("\n"),
     );
     expect(part("DECISION")?.text).not.toContain("60");
@@ -338,7 +376,7 @@ describe("what a decided application gives back", () => {
       }),
     });
     expect(refused.parts.find((each) => each.kind === "DECISION")?.text).toBe(
-      "Not funded: the funder ran out of money.\nDecided on 2026-11-20.",
+      "Not funded: the funder ran out of money.\nDecided on 20 Nov 2026.",
     );
   });
 
@@ -349,6 +387,15 @@ describe("what a decided application gives back", () => {
       byAi: false,
     });
     expect(part("LESSON", "lesson-2")?.heading).toBe("Lesson about B Impact");
+  });
+
+  it("writes the day in words, the same day in the title, header and decision", () => {
+    const draft = prepared();
+    const days = [draft.title, draft.header, part("DECISION")?.text ?? ""]
+      .join("\n")
+      .match(/\d{1,2} [A-Z][a-z]{2} \d{4}/g);
+    expect(days).toEqual(["20 Nov 2026", "20 Nov 2026", "20 Nov 2026"]);
+    expect(writeBackContent(draft)).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
 
   it("leaves out a part that quotes text kept from models", () => {

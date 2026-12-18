@@ -1,11 +1,15 @@
 import { useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, RefObject } from "react";
 import { generateId } from "document-model";
 import { GrantApplication } from "document-models/grant-application";
 import { Plus, Sparkles } from "lucide-react";
 import type { AskedItem } from "../../lib/application/call.js";
 import { changeMarks } from "../../lib/application/call-changes.js";
-import { groupFindings } from "../../lib/application/findings.js";
+import {
+  blockers,
+  groupFindings,
+  openCount,
+} from "../../lib/application/findings.js";
 import { countRows, openQuestion } from "../../lib/application/rows.js";
 import { deciderNames } from "../../lib/application/stages.js";
 import { fill } from "../../lib/application/text.js";
@@ -20,11 +24,24 @@ import {
   toMidnightUtc,
 } from "../../lib/dates.js";
 import { readNumber } from "../../lib/numbers.js";
-import { Button, Callout, Dialog, Panel } from "../../ui/components.js";
+import {
+  Button,
+  Callout,
+  ChangedBadge,
+  Dialog,
+  MakerBadge,
+  Panel,
+  RowStateBadge,
+} from "../../ui/components.js";
+import {
+  ExpandableTable,
+  type ExpandableTableHandle,
+} from "../../ui/ExpandableTable.js";
 import { strings } from "../../ui/strings.js";
 import { aiRules, requirementKinds } from "../../ui/vocabulary.js";
 import type { ScreenContext } from "./context.js";
 import { PasteReminder, Problem, WhyOff, offText } from "./parts.js";
+import { itemLabel, itemText } from "./labels.js";
 import { RowCard } from "./RowCard.js";
 
 const t = strings.application;
@@ -36,8 +53,41 @@ type ItemDialog =
   | { from: "LEAD" | "FUNDER"; item: null }
   | { from: "LEAD" | "FUNDER"; item: AskedItem };
 
-/** One row per item the call asks for, plus what the lead or the funder asked for besides. */
-export function RowsSection({ ctx }: { ctx: ScreenContext }) {
+const columns = [
+  { key: "item", label: t.rowsTable.item },
+  { key: "state", label: t.rowsTable.state, className: "gm-xt-fit" },
+  { key: "by", label: t.rowsTable.writtenBy, className: "gm-xt-fit" },
+  { key: "files", label: t.rowsTable.files, className: "gm-xt-fit" },
+  { key: "findings", label: t.rowsTable.findings, className: "gm-xt-fit" },
+];
+
+/** Who wrote an item's answer: AI when any of its statements came from a model. */
+function writtenBy(item: AskedItem) {
+  const { statements } = item.row;
+  if (statements.length === 0) return null;
+  const byModel = statements.some((each) => each.madeBy === "MODEL");
+  return <MakerBadge value={byModel ? "MODEL" : "PERSON"} iconOnly />;
+}
+
+function filesLine(count: number): string {
+  if (count === 0) return "";
+  return count === 1
+    ? t.rowsTable.fileOne
+    : fill(t.rowsTable.filesMany, { count });
+}
+
+/**
+ * One line per item the call asks for, plus what the lead or the funder
+ * asked for besides. Each line opens the item's card.
+ */
+export function RowsSection({
+  ctx,
+  table,
+}: {
+  ctx: ScreenContext;
+  /** How the screen's links, such as "Go to item", open an item. */
+  table: RefObject<ExpandableTableHandle | null>;
+}) {
   const { state, items, allowed, run } = ctx;
   const [dialog, setDialog] = useState<ItemDialog | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -124,10 +174,20 @@ export function RowsSection({ ctx }: { ctx: ScreenContext }) {
       )}
       <Problem message={problem} />
 
-      {question !== null && question.waiting > 0 && (
-        <p className="gm-note">
-          {fill(t.questionsWaiting, { count: question.waiting })}
-        </p>
+      {question !== null && (
+        <div className="gm-row gm-wrap-row">
+          {question.waiting > 0 && (
+            <p className="gm-note">
+              {fill(t.questionsWaiting, { count: question.waiting })}
+            </p>
+          )}
+          <Button
+            kind="quiet"
+            onClick={() => table.current?.reveal(question.item.row.id)}
+          >
+            {t.rowsTable.toQuestion}
+          </Button>
+        </div>
       )}
 
       {items.length === 0 && (
@@ -138,26 +198,81 @@ export function RowsSection({ ctx }: { ctx: ScreenContext }) {
         </Panel>
       )}
 
-      {items.map((item) => (
-        <RowCard
-          key={item.row.id}
-          ctx={ctx}
-          item={item}
-          findings={groups.byRow.get(item.row.id) ?? []}
-          isTheQuestion={question?.item.row.id === item.row.id}
-          change={
-            item.asker === "CALL"
-              ? (marks.get(item.row.askedById) ?? null)
-              : null
-          }
-          onChangeItem={(changed) =>
-            setDialog({
-              from: changed.extraItem?.from ?? "FUNDER",
-              item: changed,
-            })
-          }
-        />
-      ))}
+      {items.length > 0 && (
+        <div className="gm-xt-wrap">
+          <ExpandableTable
+            ref={table}
+            labelledBy="gm-app-rows"
+            columns={columns}
+            // The one question that waits starts open, so it is answered here.
+            initiallyOpen={question === null ? [] : [question.item.row.id]}
+            rows={items.map((item) => {
+              const { row } = item;
+              const findings = groups.byRow.get(row.id) ?? [];
+              const open = openCount(findings);
+              const blocking = openCount(blockers(findings));
+              const change =
+                item.asker === "CALL"
+                  ? (marks.get(row.askedById) ?? null)
+                  : null;
+              return {
+                id: row.id,
+                cells: {
+                  item: (
+                    <>
+                      {item.number !== null ? (
+                        <span className="gm-num">{item.number}</span>
+                      ) : (
+                        <strong>{itemLabel(item)}</strong>
+                      )}
+                      <span className="gm-xt-text">{itemText(item)}</span>
+                      {!row.mandatory && (
+                        <span className="gm-note">{t.rowOptional}</span>
+                      )}
+                    </>
+                  ),
+                  state: (
+                    <span className="gm-xt-facts">
+                      <RowStateBadge value={row.state} iconOnly />
+                      {change !== null && (
+                        <ChangedBadge version={change.version} iconOnly />
+                      )}
+                    </span>
+                  ),
+                  by: writtenBy(item),
+                  files: filesLine(row.evidenceIds.length),
+                  findings:
+                    open === 0 ? null : (
+                      <span
+                        className="gm-badge"
+                        data-tone={blocking > 0 ? "red" : "amber"}
+                      >
+                        {blocking > 0
+                          ? fill(t.rowsTable.blocking, { count: blocking })
+                          : fill(t.rowsTable.open, { count: open })}
+                      </span>
+                    ),
+                },
+                detail: () => (
+                  <RowCard
+                    ctx={ctx}
+                    item={item}
+                    findings={findings}
+                    isTheQuestion={question?.item.row.id === row.id}
+                    change={change}
+                    onChangeItem={(changed) =>
+                      setDialog({
+                        from: changed.extraItem?.from ?? "FUNDER",
+                        item: changed,
+                      })
+                    }
+                  />
+                ),
+              };
+            })}
+          />
+        </div>
+      )}
 
       <div className="gm-actions">
         {state.role === "PARTNER" && (

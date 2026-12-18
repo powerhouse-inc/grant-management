@@ -237,6 +237,13 @@
   outline: 1.5px dashed var(--ink);
   outline-offset: -1.5px;
 }
+/* A badge as its icon alone, where a table column repeats it on every line.
+   Its words stay for screen readers and on hover; the opened card shows them. */
+.gm-badge.gm-badge-icon {
+  position: relative;
+  gap: 0;
+  padding: 4px;
+}
 .gm-callout {
   display: flex;
   align-items: flex-start;
@@ -2493,5 +2500,187 @@
   }
   .grant-management .gm-vault-notes li::before {
     top: 22px;
+  }
+}
+
+/*
+ * Expandable tables (ui/ExpandableTable.tsx): a long list as one line per
+ * entry, with the facts a person scans for in columns. The toggle on the name
+ * opens the entry's whole card in the row under it. Inside a narrow workspace
+ * the lines stack: the name on top, the facts under it, no sideways scroll.
+ */
+.grant-management .gm-xt {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--gm-small);
+}
+.grant-management .gm-xt thead th {
+  padding: var(--gm-2) var(--gm-3);
+  border-bottom: 1px solid var(--gm-line);
+  color: var(--gm-muted);
+  font-weight: 550;
+  text-align: start;
+  white-space: nowrap;
+}
+.grant-management .gm-xt-line > th,
+.grant-management .gm-xt-line > td {
+  padding: var(--gm-1) var(--gm-3);
+  border-bottom: 1px solid var(--gm-line);
+  text-align: start;
+  vertical-align: middle;
+}
+.grant-management .gm-xt-line > .gm-xt-name {
+  padding: 0;
+  font-weight: inherit;
+}
+.grant-management .gm-xt .gm-xt-fit {
+  width: 1%;
+  white-space: nowrap;
+}
+/* A fact keeps its words on one line, where a screen would let a badge wrap. */
+.grant-management .gm-xt .gm-xt-fit .gm-badge {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+.grant-management .gm-xt-line[data-open="true"] > th,
+.grant-management .gm-xt-line[data-open="true"] > td {
+  border-bottom-color: transparent;
+  background: var(--gm-soft);
+}
+.grant-management .gm-xt-line[data-tone="muted"] .gm-xt-label {
+  color: var(--gm-muted);
+}
+.grant-management .gm-xt-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--gm-2);
+  width: 100%;
+  min-height: var(--gm-control);
+  padding: var(--gm-1) var(--gm-3);
+  border: 0;
+  border-radius: var(--gm-radius-sm);
+  background: none;
+  color: var(--gm-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.grant-management .gm-xt-toggle:hover {
+  background: var(--gm-soft);
+}
+.grant-management .gm-xt-chevron {
+  flex: none;
+  color: var(--gm-muted);
+  transition: transform 120ms var(--gm-ease);
+}
+.grant-management .gm-xt-toggle[aria-expanded="true"] .gm-xt-chevron {
+  transform: rotate(90deg);
+}
+.grant-management .gm-xt-label {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gm-1) var(--gm-2);
+  min-width: 0;
+}
+.grant-management .gm-xt-text {
+  display: -webkit-box;
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+/* A box in its own column, such as "Send" for a part that goes to the vault. Its label is the tap area. */
+.grant-management .gm-xt-hit {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--gm-control);
+  min-height: var(--gm-control);
+  cursor: pointer;
+}
+.grant-management .gm-xt-box {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--gm-link);
+}
+.grant-management .gm-xt-facts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--gm-1);
+}
+.grant-management .gm-xt-detail > td {
+  padding: var(--gm-2) 0 var(--gm-4);
+  border-bottom: 1px solid var(--gm-line);
+}
+.grant-management .gm-xt-detail > td > :first-child {
+  margin-top: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .grant-management .gm-xt-chevron {
+    transition: none;
+  }
+}
+@media (max-width: 600px), (pointer: coarse) {
+  .grant-management .gm-xt-toggle {
+    min-height: 44px;
+  }
+}
+@container work (max-width: 700px) {
+  .grant-management .gm-xt,
+  .grant-management .gm-xt tbody,
+  .grant-management .gm-xt-detail,
+  .grant-management .gm-xt-detail > td {
+    display: block;
+    width: 100%;
+  }
+  .grant-management .gm-xt thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .grant-management .gm-xt-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gm-1) var(--gm-2);
+    padding: 0 var(--gm-2) var(--gm-2);
+    border-bottom: 1px solid var(--gm-line);
+  }
+  .grant-management .gm-xt-line[data-open="true"] {
+    border-bottom-color: transparent;
+    background: var(--gm-soft);
+  }
+  .grant-management .gm-xt-line > th,
+  .grant-management .gm-xt-line > td,
+  .grant-management .gm-xt-line[data-open="true"] > th,
+  .grant-management .gm-xt-line[data-open="true"] > td {
+    display: block;
+    width: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .grant-management .gm-xt .gm-xt-fit {
+    flex: none;
+    width: auto;
+    max-width: 100%;
+    white-space: normal;
+  }
+  .grant-management .gm-xt-line > .gm-xt-name {
+    flex: 1 1 75%;
+    min-width: 0;
+  }
+  .grant-management .gm-xt-line > td:empty {
+    display: none;
+  }
+  .grant-management .gm-xt-toggle {
+    padding-inline: 0;
   }
 }

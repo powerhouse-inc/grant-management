@@ -18,9 +18,11 @@ import type { AllowedPerson } from "../../lib/application/types.js";
 import {
   partContent,
   partKey,
+  partSubject,
   prepareWriteBack,
   type WriteBackDraft,
   type WriteBackInput,
+  type WriteBackPart,
 } from "../../lib/application/write-back.js";
 import {
   approvalInput,
@@ -37,6 +39,7 @@ import {
   MakerBadge,
   Panel,
 } from "../../ui/components.js";
+import { ExpandableTable } from "../../ui/ExpandableTable.js";
 import { strings } from "../../ui/strings.js";
 import type { VocabEntry } from "../../ui/vocabulary.js";
 import { VaultSourceTree } from "../vault/VaultSourceTree.js";
@@ -46,6 +49,25 @@ import { Problem, WhyOff, offText } from "./parts.js";
 
 const t = strings.application.writeBack;
 const LEFT_OUT: VocabEntry = [t.leftOut, "slate", CircleMinus, t.leftOutNote];
+
+/** A part as the list names it: its kind, and what it is about when there is more than one of its kind. */
+export function partLabel(
+  part: Pick<WriteBackPart, "kind" | "heading" | "text">,
+): string {
+  const subject = partSubject(part);
+  return subject === null
+    ? t.kinds[part.kind]
+    : fill(t.partLabel, { kind: t.kinds[part.kind], subject });
+}
+
+const SENT_COLUMNS = [
+  { key: "part", label: t.table.part },
+  { key: "by", label: t.table.madeBy, className: "gm-xt-fit" },
+];
+const CHOOSE_COLUMNS = [
+  { key: "send", label: t.table.send, className: "gm-xt-fit" },
+  ...SENT_COLUMNS,
+];
 
 type Approved = Exclude<
   WriteBackStatus,
@@ -231,17 +253,23 @@ function WhatWasSent({
         {"\n\n"}
         {approved.header}
       </div>
-      <ul className="gm-app-plain gm-stack-sm gm-app-give-sent">
-        {approved.parts.map((part) => (
-          <li key={partKey(part)} className="gm-app-give-part">
-            <div className="gm-app-give-head">
-              <span className="gm-app-break">{t.kinds[part.kind]}</span>
-              {part.byAi && <MakerBadge value="MODEL" />}
-            </div>
+      <h3 id="gm-app-write-back-sent" className="gm-visually-hidden">
+        {sent ? t.sentWhat : t.approvedWhat}
+      </h3>
+      <ExpandableTable
+        labelledBy="gm-app-write-back-sent"
+        columns={SENT_COLUMNS}
+        rows={approved.parts.map((part) => ({
+          id: partKey(part),
+          cells: {
+            part: <span className="gm-xt-text">{partLabel(part)}</span>,
+            by: part.byAi ? <MakerBadge value="MODEL" iconOnly /> : null,
+          },
+          detail: () => (
             <div className="gm-app-give-text">{partContent(part)}</div>
-          </li>
-        ))}
-      </ul>
+          ),
+        }))}
+      />
     </details>
   );
 }
@@ -312,38 +340,46 @@ function Chooser({
       </section>
 
       <section className="gm-stack-sm">
-        <h3>{t.partsLabel}</h3>
-        <ul className="gm-app-plain gm-stack-sm">
-          {draft.parts.map((part) => {
+        <h3 id="gm-app-write-back-parts">{t.partsLabel}</h3>
+        <p className="gm-note">{t.partsNote}</p>
+        <ExpandableTable
+          labelledBy="gm-app-write-back-parts"
+          columns={CHOOSE_COLUMNS}
+          toggleColumn={1}
+          rows={draft.parts.map((part) => {
             const key = partKey(part);
             const out = leftOut.has(key);
-            return (
-              <li key={key} className="gm-app-give-part" data-left-out={out}>
-                <div className="gm-app-give-head">
-                  <label className="gm-check">
+            const label = partLabel(part);
+            return {
+              id: key,
+              tone: out ? "muted" : undefined,
+              cells: {
+                send: (
+                  <label className="gm-xt-hit">
                     <input
                       type="checkbox"
+                      className="gm-xt-box"
                       checked={!out}
+                      aria-label={fill(t.includePart, { part: label })}
                       onChange={() => toggle(key)}
                     />
-                    <span className="gm-app-break">
-                      {t.kinds[part.kind]}: {part.heading}
-                    </span>
                   </label>
-                  {(part.byAi || out) && (
-                    <span className="gm-row">
-                      {part.byAi && <MakerBadge value="MODEL" />}
-                      {out && <Badge entry={LEFT_OUT} />}
+                ),
+                part: <span className="gm-xt-text">{label}</span>,
+                by:
+                  part.byAi || out ? (
+                    <span className="gm-xt-facts">
+                      {part.byAi && <MakerBadge value="MODEL" iconOnly />}
+                      {out && <Badge entry={LEFT_OUT} iconOnly />}
                     </span>
-                  )}
-                </div>
-                {!out && (
-                  <div className="gm-app-give-text">{partContent(part)}</div>
-                )}
-              </li>
-            );
+                  ) : null,
+              },
+              detail: () => (
+                <div className="gm-app-give-text">{partContent(part)}</div>
+              ),
+            };
           })}
-        </ul>
+        />
         {draft.withheld.length > 0 && (
           <div className="gm-note">
             <p>{t.withheld}</p>

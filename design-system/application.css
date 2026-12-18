@@ -255,32 +255,7 @@
   gap: var(--gm-3);
 }
 
-/* Give back to the vault: each part in its own box, with its text exactly as it goes. */
-.grant-management .gm-app-give-part {
-  display: grid;
-  gap: var(--gm-2);
-  padding: var(--gm-3);
-  border: 1px solid var(--gm-line);
-  border-radius: var(--gm-radius);
-  background: var(--gm-surface);
-}
-/* A part left out keeps its box, dashed and quiet, so it can be ticked again. */
-.grant-management .gm-app-give-part[data-left-out="true"] {
-  border-style: dashed;
-  background: transparent;
-  color: var(--gm-muted);
-}
-.grant-management .gm-app-give-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gm-2);
-}
-.grant-management .gm-app-give-head .gm-check {
-  flex: 1 1 16rem;
-  min-width: 0;
-}
+/* Give back to the vault: a part's text exactly as it goes, opened from the parts table. */
 .grant-management .gm-app-give-text {
   margin: 0;
   padding: var(--gm-3);
@@ -289,9 +264,6 @@
   font-size: var(--gm-small);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.grant-management .gm-app-give-sent {
-  margin-top: var(--gm-2);
 }
 
 /* Writing, packaging and submitting are laptop work. A phone gets one line that says so. */
