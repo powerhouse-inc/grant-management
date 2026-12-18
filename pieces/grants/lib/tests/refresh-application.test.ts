@@ -886,6 +886,41 @@ describe("Refresh application says in words what code tested", () => {
   });
 });
 
+describe("Refresh application and a company's size", () => {
+  it("waits for a person to confirm a size a model proposed", async () => {
+    const w = scene({ callRule: "BANNED" });
+    w.act(
+      "call",
+      CALL.addItem({
+        condition: {
+          id: "9",
+          number: "9",
+          text: "Only small companies may apply.",
+          appliesTo: "EVERYONE",
+          checkedBy: "REGISTER",
+          test: { fact: "SIZE", op: "AT_MOST", values: ["SMALL"] },
+          source: { fileId: "f1", page: 1, words: "Applicants" },
+        },
+      }),
+    );
+    w.act(
+      "company",
+      COMPANY.setFact({
+        id: "size-1",
+        key: "SIZE",
+        value: "LARGE",
+        madeBy: "MODEL",
+        source: { kind: "EVIDENCE", documentId: "extract", seenAt: NOW },
+      }),
+    );
+    await refreshApplication(w.ports, "application");
+    expect(judgementOf(w, "9")).toMatchObject({
+      outcome: "NOT_KNOWN",
+      why: "A model proposed the company's SIZE, and a person hasn't confirmed it yet.",
+    });
+  });
+});
+
 describe("Refresh application when something is missing", () => {
   it("judges nothing and still runs the checks when the company is gone", async () => {
     const w = scene({ callRule: "BANNED", stage: "PREPARING" });

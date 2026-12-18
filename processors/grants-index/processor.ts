@@ -39,6 +39,7 @@ import type {
   RuleFact,
   RuleStage,
 } from "../../editors/grant-management/kit/rules/types.js";
+import { makerOf } from "../../editors/grant-management/kit/rules/test-condition.js";
 import { up } from "./migrations.js";
 import type { DB } from "./schema.js";
 
@@ -235,6 +236,8 @@ export class GrantsIndex extends RelationalDbProcessor<DB> {
             value: fact.value,
             year: fact.year ?? null,
             confirmedBy: fact.confirmedBy ?? null,
+            // A size a model proposed isn't used until a person confirms it.
+            madeBy: makerOf(fact),
           })),
         ),
         awards: JSON.stringify(

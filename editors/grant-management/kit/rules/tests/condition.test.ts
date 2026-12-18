@@ -43,6 +43,59 @@ const microOrSmall = condition({
   year: null,
 });
 
+describe("a size only a person settles", () => {
+  const judge = (...facts: RuleFact[]) =>
+    testCondition(microOrSmall, { facts, awards: [] });
+
+  it("waits for a person to confirm a size a model proposed", () => {
+    const proposed = fact("SIZE", "SMALL", { madeBy: "MODEL" });
+    expect(judge(proposed)).toMatchObject({
+      outcome: "NOT_KNOWN",
+      why: "UNCONFIRMED",
+      missing: "SIZE",
+    });
+    // A proposal can't rule the company out either.
+    expect(judge(fact("SIZE", "LARGE", { madeBy: "MODEL" }))).toMatchObject({
+      outcome: "NOT_KNOWN",
+      why: "UNCONFIRMED",
+    });
+    const confirmed = { ...proposed, confirmedBy: "0xabc" };
+    expect(judge(confirmed)).toMatchObject({
+      outcome: "MET",
+      factIds: [confirmed.id],
+    });
+  });
+
+  it("uses a size a person entered, and leaves a model's beside it out", () => {
+    const entered = fact("SIZE", "MEDIUM", { madeBy: "PERSON" });
+    const proposed = fact("SIZE", "SMALL", { madeBy: "MODEL" });
+    expect(judge(entered, proposed)).toMatchObject({
+      outcome: "NOT_MET",
+      factIds: [entered.id],
+    });
+  });
+
+  it("reads who made an older fact from its source, and keeps a fact that says nothing", () => {
+    expect(
+      judge(fact("SIZE", "SMALL", { source: { kind: "DOCUMENT" } })),
+    ).toMatchObject({ outcome: "NOT_KNOWN", why: "UNCONFIRMED" });
+    expect(
+      judge(fact("SIZE", "SMALL", { source: { kind: "PERSON" } })),
+    ).toMatchObject({ outcome: "MET" });
+    expect(judge(fact("SIZE", "SMALL", { source: {} }))).toMatchObject({
+      outcome: "MET",
+    });
+    expect(judge(fact("SIZE", "SMALL"))).toMatchObject({ outcome: "MET" });
+  });
+
+  it("still judges other facts a model proposed", () => {
+    const registered = fact("REGISTERED_ON", "2025-06-01", { madeBy: "MODEL" });
+    expect(
+      testCondition(registeredInWindow, { facts: [registered], awards: [] }),
+    ).toMatchObject({ outcome: "MET", factIds: [registered.id] });
+  });
+});
+
 describe("testCondition", () => {
   it.each([
     ["2024-12-31", "NOT_MET"],

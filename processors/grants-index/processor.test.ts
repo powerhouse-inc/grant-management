@@ -160,7 +160,13 @@ const noEarlierAward = {
   test: { fact: "EARLIER_AWARD", op: "NONE_OF", values: ["Open Tools"] },
 };
 
-function companyState(size: string, awards: unknown[] = []) {
+function companyState(
+  size: string,
+  awards: unknown[] = [],
+  fact: Record<string, unknown> = {
+    confirmedBy: "0x1111111111111111111111111111111111111111",
+  },
+) {
   return {
     facts: [
       {
@@ -168,7 +174,9 @@ function companyState(size: string, awards: unknown[] = []) {
         key: "SIZE",
         value: size,
         year: null,
-        confirmedBy: "0x1111111111111111111111111111111111111111",
+        confirmedBy: null,
+        source: { kind: "PERSON", seenAt: "2027-01-01T00:00:00.000Z" },
+        ...fact,
       },
     ],
     awards,
@@ -266,6 +274,36 @@ describe("GrantsIndex", () => {
         condition_id: "condition-size",
         condition_number: "2.1",
         fact_ids: '["fact-size"]',
+      }),
+    ]);
+  });
+
+  it("doesn't rule a company out on a size a model proposed until a person confirms it", async () => {
+    const { processor, store } = await createProcessor();
+    const proposed = { madeBy: "MODEL", confirmedBy: null };
+    await processor.onOperations([
+      op("call-1", CALL_TYPE, callState({ conditions: [smallOnly] })),
+      op("company-1", COMPANY_TYPE, companyState("LARGE", [], proposed)),
+      // An older fact says who made it through its source.
+      op(
+        "company-2",
+        COMPANY_TYPE,
+        companyState("LARGE", [], { source: { kind: "EVIDENCE" } }),
+      ),
+    ]);
+    expect(await reasons(store)).toEqual([]);
+
+    await processor.onOperations([
+      op(
+        "company-1",
+        COMPANY_TYPE,
+        companyState("LARGE", [], { ...proposed, confirmedBy: "0x2222" }),
+      ),
+    ]);
+    expect(await reasons(store)).toEqual([
+      expect.objectContaining({
+        company_id: "company-1",
+        kind: "FAILED_CONDITION",
       }),
     ]);
   });

@@ -260,6 +260,7 @@ function codedJudgements(
           MISSING: `The company has no fact for ${name}.`,
           CONFLICTING: `The company's facts for ${name} disagree.`,
           BAD_TEST: `The condition's test can't be run on ${name}.`,
+          UNCONFIRMED: `A model proposed the company's ${name}, and a person hasn't confirmed it yet.`,
         }[result.why];
         judged = { outcome: "NOT_KNOWN", why, sources: [fromCall] };
       } else {

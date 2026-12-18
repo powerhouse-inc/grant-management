@@ -45,6 +45,9 @@ export type RuleFact = {
   value: string;
   year?: number | null;
   confirmedBy?: string | null;
+  /** Who made it. Older facts say it through their source's kind instead. */
+  madeBy?: "PERSON" | "MODEL" | null;
+  source?: { kind?: string | null } | null;
 };
 
 export type RuleAward = { id: string; programme: string; project: string };
