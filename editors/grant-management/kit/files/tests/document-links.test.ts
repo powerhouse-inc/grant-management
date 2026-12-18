@@ -36,6 +36,7 @@ const MAIN = `
     <li><a href="https://files.northwind-gov.example/open-tools-3/decision.pdf">Decision</a></li>
     <li><a href="files/form-1.docx">Form 1 again</a></li>
     <li><a href="files/old-form.doc">Old form</a></li>
+    <li><a href="files/old-budget.XLS?dl=1">Old budget sheet</a></li>
     <li><a href="files/poster.png"><img src="files/poster.png" alt="Poster"></a></li>
     <li><a href="mailto:calls@northwind.example">Write to us</a></li>
     <li><a href="/news/">News</a></li>
@@ -54,8 +55,22 @@ describe("callDocumentLinks", () => {
       `${PAGE}files/financial-plan.xlsx`,
       `${PAGE}files/all-forms.zip`,
       "https://files.northwind-gov.example/open-tools-3/decision.pdf",
+      `${PAGE}files/old-form.doc`,
+      `${PAGE}files/old-budget.XLS?dl=1`,
       "https://files.northwind-gov.example/open-tools-3/rules.pdf",
     ]);
+  });
+
+  it("keeps a form in an old Word or Excel format, so a person learns it exists", () => {
+    const links = callDocumentLinks(callPage(MAIN), PAGE);
+    expect(links).toContainEqual({
+      href: `${PAGE}files/old-form.doc`,
+      text: "Old form",
+    });
+    expect(links).toContainEqual({
+      href: `${PAGE}files/old-budget.XLS?dl=1`,
+      text: "Old budget sheet",
+    });
   });
 
   it("keeps the words of each link", () => {
@@ -128,11 +143,15 @@ describe("isDocumentLink", () => {
     expect(isDocumentLink("https://x.example/a/forms.zip")).toBe(true);
   });
 
-  it("doesn't take a page, a picture, an old Word file or a link that isn't one", () => {
+  it("knows an old Word or Excel file, which isn't read but is the call's", () => {
+    expect(isDocumentLink("https://x.example/a/form.doc")).toBe(true);
+    expect(isDocumentLink("https://x.example/a/budget.XLS?v=2")).toBe(true);
+  });
+
+  it("doesn't take a page, a picture or a link that isn't one", () => {
     expect(isDocumentLink("https://x.example/calls/open-tools-3/")).toBe(false);
     expect(isDocumentLink("https://x.example/a/page.html")).toBe(false);
     expect(isDocumentLink("https://x.example/a/poster.png")).toBe(false);
-    expect(isDocumentLink("https://x.example/a/form.doc")).toBe(false);
     expect(isDocumentLink("ftp://x.example/a/guide.pdf")).toBe(false);
     expect(isDocumentLink("not a link.pdf")).toBe(false);
   });

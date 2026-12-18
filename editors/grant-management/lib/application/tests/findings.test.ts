@@ -3,6 +3,8 @@ import type { CodeFinding } from "../../../kit/rules/index.js";
 import {
   blockers,
   budgetPlace,
+  callFocusOf,
+  callSourceOf,
   codedFindingId,
   groupFindings,
   isBudgetCheck,
@@ -10,7 +12,7 @@ import {
   openCount,
   toCheckFindings,
 } from "../findings.js";
-import { finding, row } from "./fixtures.js";
+import { aCall, finding, requirement, row } from "./fixtures.js";
 
 const coded = (changes: Partial<CodeFinding> = {}): CodeFinding => ({
   check: "row.missing",
@@ -126,5 +128,106 @@ describe("blockers and openCount", () => {
     ];
     expect(blockers(findings).map((each) => each.id)).toEqual(["f1"]);
     expect(openCount(findings)).toBe(2);
+  });
+});
+
+describe("callSourceOf", () => {
+  const rows = [
+    row("a", { askedById: "req-3" }),
+    row("b", { askedById: "extra-1" }),
+    row("c", { askedById: "req-gone" }),
+    row("d", { askedById: "req-sign" }),
+  ];
+  const call = aCall({
+    requirements: [
+      requirement("req-3"),
+      requirement("req-gone", { gone: true }),
+      requirement("req-sign", { number: "4", kind: "DECLARATION" }),
+    ],
+  });
+  const blocker = (check: string, rowId: string | null = "a") =>
+    finding("f", { check, blocks: true, rowId });
+
+  it("leads a blocker about what a requirement says to that requirement", () => {
+    for (const check of [
+      "row.missing",
+      "row.over-limit",
+      "row.too-few-copies",
+      "row.same-supplier",
+      "evidence.too-old",
+      "evidence.wrong-format",
+    ]) {
+      expect(callSourceOf(blocker(check), rows, call)).toEqual({
+        kind: "REQUIREMENT",
+        requirementId: "req-3",
+        number: "3",
+      });
+    }
+  });
+
+  it("leads a missing signature to the requirement only when the call asks for a declaration", () => {
+    expect(callSourceOf(blocker("evidence.unsigned", "d"), rows, call)).toEqual(
+      { kind: "REQUIREMENT", requirementId: "req-sign", number: "4" },
+    );
+    expect(callSourceOf(blocker("evidence.unsigned", "a"), rows, call)).toBe(
+      null,
+    );
+  });
+
+  it("leads a ban on AI to the funder's rule, and the call's limits to its details", () => {
+    expect(callSourceOf(blocker("ai.banned-text"), rows, call)).toEqual({
+      kind: "AI_RULE",
+    });
+    expect(
+      callSourceOf(blocker("ai.banned-judgement", null), rows, null),
+    ).toEqual({ kind: "AI_RULE" });
+    for (const check of [
+      "budget.over-rate",
+      "budget.over-max",
+      "budget.below-min",
+    ]) {
+      expect(callSourceOf(blocker(check, null), rows, call)).toEqual({
+        kind: "DETAILS",
+      });
+    }
+  });
+
+  it("finds nothing on the call for a fault that is ours alone", () => {
+    for (const check of [
+      "evidence.missing",
+      "evidence.expired",
+      "evidence.wrong-signer",
+      "budget.no-request",
+      "budget.over-eligible",
+      "form.answer-differs",
+      "form.total-differs",
+    ]) {
+      expect(callSourceOf(blocker(check), rows, call)).toBeNull();
+    }
+  });
+
+  it("finds nothing for an extra item, a requirement that is gone, a row that is gone or a call not loaded", () => {
+    expect(callSourceOf(blocker("row.missing", "b"), rows, call)).toBeNull();
+    expect(callSourceOf(blocker("row.missing", "c"), rows, call)).toBeNull();
+    expect(callSourceOf(blocker("row.missing", "x"), rows, call)).toBeNull();
+    expect(callSourceOf(blocker("row.missing", null), rows, call)).toBeNull();
+    expect(callSourceOf(blocker("row.missing"), rows, null)).toBeNull();
+  });
+
+  it("only leads an open blocker of the checks to the call", () => {
+    const missing = blocker("row.missing");
+    expect(callSourceOf({ ...missing, blocks: false }, rows, call)).toBeNull();
+    expect(callSourceOf({ ...missing, from: "MODEL" }, rows, call)).toBeNull();
+    expect(callSourceOf({ ...missing, state: "FIXED" }, rows, call)).toBeNull();
+  });
+});
+
+describe("callFocusOf", () => {
+  it("opens the Call screen on the part a finding rests on", () => {
+    expect(
+      callFocusOf({ kind: "REQUIREMENT", requirementId: "req-3", number: "3" }),
+    ).toBe("requirement:req-3");
+    expect(callFocusOf({ kind: "AI_RULE" })).toBe("ai-rule");
+    expect(callFocusOf({ kind: "DETAILS" })).toBe("details");
   });
 });

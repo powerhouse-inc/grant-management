@@ -21,6 +21,7 @@ import {
   isDocumentLink,
   kindOfFile,
   MAX_LINKED_FILES,
+  topicDataLink,
   type FileKind,
   type FileText,
 } from "../../editors/grant-management/kit/files/index.js";
@@ -329,7 +330,8 @@ async function addLinkedDocuments(
  * text keeps the copy we hold and says the text isn't new, so the call
  * isn't read again (ADR 0033). When the file is the call's page, the
  * documents it links to are added to the call first, so the reading waits
- * for them too.
+ * for them too. A link to an EU topic's page is fetched from the topic's
+ * JSON, which holds the page's text (ADR 0042).
  */
 export async function fetchCallFile(
   ports: FilesPorts,
@@ -402,7 +404,9 @@ export async function fetchCallFile(
         );
 
   try {
-    const fetched = await safeFetch(file.url, ports, ports.limits);
+    // The portal's page of an EU topic is an app shell; its text is in a JSON file (ADR 0042).
+    const from = topicDataLink(file.url) ?? file.url;
+    const fetched = await safeFetch(from, ports, ports.limits);
     if (!fetched.ok) return await fail(fetched.problem);
     const name = readableName(file.name, fetched.url);
     const text = await readBytes(

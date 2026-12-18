@@ -3,9 +3,10 @@
  * edited answer becomes the input of `writeRow`.
  */
 import { rowText } from "../../kit/rules/index.js";
+import { requestState } from "../dates.js";
 import type { AskedItem } from "./call.js";
 import { rowCanChange } from "./stages.js";
-import type { RuleState } from "./stages.js";
+import type { Off, RuleState } from "./stages.js";
 import type { ApplicationState, LimitUnit, Row } from "./types.js";
 
 /** The next thing a row needs from a person. */
@@ -57,6 +58,41 @@ export function openQuestion(
   );
   if (asking.length === 0) return null;
   return { item: asking[0], waiting: asking.length - 1 };
+}
+
+/**
+ * True when a question waits that a person can answer now, other than the
+ * one in `exceptRowId`: the questions the screen shows one at a time.
+ */
+export function questionsLeft(
+  state: NeedState & Pick<ApplicationState, "rows">,
+  exceptRowId: string | null = null,
+): boolean {
+  return state.rows.some(
+    (row) =>
+      row.id !== exceptRowId &&
+      row.state === "ASKED" &&
+      row.question != null &&
+      rowCanChange(state, row) === null,
+  );
+}
+
+/**
+ * Whether the screen asks for a draft by itself once a person answered the
+ * row's question. Only when the answer leaves no question waiting, and only
+ * when the Draft button would be there and on: drafting is offered,
+ * `requestDraft` is allowed (stage, AI rule, confirmed brief, a person on
+ * the list), and no draft request is open. The next draft then cites the
+ * answers.
+ */
+export function draftAfterAnswer(
+  state: NeedState & Pick<ApplicationState, "rows" | "draftAskedAt">,
+  answeredRowId: string,
+  context: { aiOffered: boolean; draftOff: Off; nowMs: number },
+): boolean {
+  if (!context.aiOffered || context.draftOff !== null) return false;
+  if (requestState(state.draftAskedAt, context.nowMs) !== "NONE") return false;
+  return !questionsLeft(state, answeredRowId);
 }
 
 export type RowCounts = {

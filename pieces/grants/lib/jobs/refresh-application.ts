@@ -256,13 +256,21 @@ function codedJudgements(
     if (test !== null && result !== null) {
       const name = `${test.fact}${test.year == null ? "" : ` for ${test.year}`}`;
       if (result.outcome === "NOT_KNOWN") {
+        const maybe = company.awards.filter((award) =>
+          (result.awardIds ?? []).includes(award.id),
+        );
         const why = {
           MISSING: `The company has no fact for ${name}.`,
           CONFLICTING: `The company's facts for ${name} disagree.`,
           BAD_TEST: `The condition's test can't be run on ${name}.`,
           UNCONFIRMED: `A model proposed the company's ${name}, and a person hasn't confirmed it yet.`,
+          UNSURE_MATCH: `The company has an award from ${maybe.map((award) => award.programme).join(", ")}, and code can't tell whether it is the programme the call means.`,
         }[result.why];
-        judged = { outcome: "NOT_KNOWN", why, sources: [fromCall] };
+        judged = {
+          outcome: "NOT_KNOWN",
+          why,
+          sources: [fromCall, ...maybe.map(sourceOfFact)],
+        };
       } else {
         const facts = company.facts.filter((fact) =>
           result.factIds.includes(fact.id),

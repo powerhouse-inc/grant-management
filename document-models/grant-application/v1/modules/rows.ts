@@ -30,6 +30,7 @@ import { CutOffInput, StatementInput } from "../inputs.js";
 import {
   endsOpenRequest,
   findRow,
+  forgetChange,
   hasContent,
   isAskedFor,
   newRow,
@@ -40,6 +41,7 @@ import {
   toSources,
   touch,
 } from "../rules.js";
+import type { ApplicationState } from "../rules.js";
 import { requirePerson } from "../signer.js";
 
 export const SyncRequirementInput = ph.input("SyncRequirementInput", {
@@ -68,6 +70,31 @@ export const SyncConditionInput = ph.input("SyncConditionInput", {
   },
 });
 
+/**
+ * Marks each item the call added or changed after the version we matched,
+ * and forgets the mark of an item that is gone. The first match marks
+ * nothing: there was no earlier version to compare with.
+ */
+function markChanges(
+  state: ApplicationState,
+  items: readonly { id: string; gone: boolean; changedIn: number }[],
+  matched: number,
+): void {
+  const marks = new Map(
+    (state.changedByCall ?? []).map((each) => [each.itemId, each]),
+  );
+  let changed = false;
+  for (const item of items) {
+    if (item.gone) {
+      changed = marks.delete(item.id) || changed;
+    } else if (matched > 0 && item.changedIn > matched) {
+      marks.set(item.id, { itemId: item.id, changedIn: item.changedIn });
+      changed = true;
+    }
+  }
+  if (changed) state.changedByCall = [...marks.values()];
+}
+
 const LEAD_STAGES = ["PREPARING"] as const;
 const FUNDER_STAGES = ["SUBMITTED", "ANSWERING"] as const;
 
@@ -76,7 +103,7 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
   operations: ({ global }) => ({
     syncCall: global({
       description:
-        "Match the application to its call while it is being considered or prepared. Adds a row for each requirement without one, sets a row to not needed when its requirement is gone, reopens a row whose requirement changed, and removes the judgement of a changed or gone condition, even a person's. A newer call version empties the reading check and marks every package outdated. A partner's rows are left alone. An older call version changes nothing.",
+        "Match the application to its call while it is being considered or prepared. Adds a row for each requirement without one, sets a row to not needed when its requirement is gone, reopens a row whose requirement changed, and removes the judgement of a changed or gone condition, even a person's. After the first match, it marks each item a newer version added or changed until a person acts on it, and forgets the mark of an item that is gone. A newer call version empties the reading check and marks every package outdated. A partner's rows are left alone. An older call version changes nothing.",
       input: ph.input({
         fields: {
           callVersion: ph.Int({ required: true }),
@@ -156,6 +183,7 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
         state.judgements = state.judgements.filter(
           (each) => !stale.has(each.conditionId),
         );
+        markChanges(state, [...requirements, ...input.conditions], matched);
 
         if (input.callVersion > matched) {
           state.readingCheck = null;
@@ -408,7 +436,7 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
 
     writeRow: global({
       description:
-        "A person writes the row. A new statement is stored as the person's. A statement a model wrote, matched by id, stays the model's and is marked edited. The row then needs a new confirmation.",
+        "A person writes the row. A new statement is stored as the person's. A statement a model wrote, matched by id, stays the model's and is marked edited. The row then needs a new confirmation. It ends the mark a call change left on the row.",
       input: ph.input({
         fields: {
           rowId: ph.OID({ required: true }),
@@ -442,13 +470,14 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
         }));
         row.evidenceIds = [...input.evidenceIds];
         row.state = hasContent(row) ? "DRAFTED" : "OPEN";
+        forgetChange(state, row.askedById);
         touch(state);
       },
     }),
 
     confirmRow: global({
       description:
-        "A person confirms the row as it stands. It needs a statement or evidence.",
+        "A person confirms the row as it stands. It needs a statement or evidence. It ends the mark a call change left on the row.",
       input: ph.input({ fields: { rowId: ph.OID({ required: true }) } }),
       errors: [NotAllowed, RowNotFound, WrongStage, NotAskedFor, EmptyRow],
       reduce(state, input, { action, errors }) {
@@ -462,6 +491,7 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
           );
         }
         row.state = "CONFIRMED";
+        forgetChange(state, row.askedById);
         touch(state);
       },
     }),
@@ -486,7 +516,8 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
     }),
 
     skipRow: global({
-      description: "A person marks an optional row as not needed.",
+      description:
+        "A person marks an optional row as not needed. It ends the mark a call change left on the row.",
       input: ph.input({ fields: { rowId: ph.OID({ required: true }) } }),
       errors: [NotAllowed, RowNotFound, WrongStage, RowIsMandatory],
       reduce(state, input, { action, errors }) {
@@ -497,6 +528,7 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
           throw new errors.RowIsMandatory("A mandatory row can't be skipped.");
         }
         row.state = "NOT_NEEDED";
+        forgetChange(state, row.askedById);
         touch(state);
       },
     }),

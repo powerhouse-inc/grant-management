@@ -144,6 +144,17 @@ export function todayHere(now: Date = new Date(), zone = viewerZone()): string {
   return inZone(now.getTime(), zone).day;
 }
 
+/**
+ * Today where we are, stored the way the `Date` scalar keeps a day: midnight
+ * UTC (ADR 0012). An application that closes now closes on this day.
+ */
+export function todayAsDay(
+  now: Date = new Date(),
+  zone = viewerZone(),
+): string {
+  return toMidnightUtc(todayHere(now, zone));
+}
+
 /** Formats an instant as a day and a time where we are, e.g. `1 Nov 2026, 06:02`. */
 export function formatDayTime(
   iso: string | null | undefined,

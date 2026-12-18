@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { GrantApplication } from "document-models/grant-application";
+import { FileText } from "lucide-react";
 import { saidFinding } from "../../lib/application/finding-words.js";
+import {
+  callFocusOf,
+  callSourceOf,
+  type CallSource,
+} from "../../lib/application/findings.js";
+import { fill } from "../../lib/application/text.js";
 import type { Finding } from "../../lib/application/types.js";
 import {
   Badge,
@@ -15,10 +22,16 @@ import { Problem } from "./parts.js";
 
 const t = strings.application;
 
+/** The item's number, for the words about a requirement of the call. */
+const numberOf = (source: CallSource): Record<string, string> =>
+  source.kind === "REQUIREMENT" ? { number: source.number } : {};
+
 /**
  * One stored finding. A person marks one that doesn't block as fixed, or
  * dismisses it with a reason. A blocking one says how it closes instead,
- * because only a new run of the checks closes it.
+ * because only a new run of the checks closes it. When it rests on the
+ * call, such as a requirement's limit, it opens the call there, so a person
+ * who finds the call wrong can correct it.
  */
 export function FindingLine({
   ctx,
@@ -31,6 +44,10 @@ export function FindingLine({
   const [reason, setReason] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const open = finding.state === "OPEN";
+  const fromCall =
+    ctx.openCall === null
+      ? null
+      : callSourceOf(finding, ctx.state.rows, ctx.call);
 
   async function close(dismissed: boolean) {
     setProblem(null);
@@ -71,6 +88,19 @@ export function FindingLine({
       )}
       {finding.blocks && open && (
         <p className="gm-note">{t.findingBlockerNote}</p>
+      )}
+      {fromCall !== null && (
+        <>
+          <p className="gm-note">
+            {fill(t.findingFromCall[fromCall.kind], numberOf(fromCall))}
+          </p>
+          <div className="gm-actions">
+            <Button onClick={() => ctx.openCall?.(callFocusOf(fromCall))}>
+              <FileText size={15} aria-hidden />
+              {fill(t.findingOpenOnCall[fromCall.kind], numberOf(fromCall))}
+            </Button>
+          </div>
+        </>
       )}
       <Problem message={problem} />
       {open &&

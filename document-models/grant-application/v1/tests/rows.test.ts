@@ -312,6 +312,112 @@ describe("Grant Application v1 rows: syncCall", () => {
     }
   });
 
+  it("marks nothing on the first match: there was no earlier version", () => {
+    const document = run(
+      started(),
+      sync(3, [requirement("r1", true, 3)], [condition("c1", 2)]),
+    );
+    expect(document.state.global.changedByCall).toBeNull();
+  });
+
+  it("marks each item a newer version added or changed, rows and conditions", () => {
+    const document = run(
+      ready(),
+      sync(
+        3,
+        [
+          requirement("r1", true, 3),
+          requirement("r2", false),
+          requirement("r3", true, 2),
+        ],
+        [condition("c1", 2), condition("c2")],
+      ),
+    );
+    expect(document.state.global.changedByCall).toStrictEqual([
+      { itemId: "r1", changedIn: 3 },
+      { itemId: "r3", changedIn: 2 },
+      { itemId: "c1", changedIn: 2 },
+    ]);
+  });
+
+  it("keeps a mark through a later version, moves it on a new change, and forgets a gone item", () => {
+    const first = run(
+      ready(),
+      sync(
+        2,
+        [requirement("r1", true, 2), requirement("r2", false, 2)],
+        [condition("c1", 2), condition("c2")],
+      ),
+    );
+    const document = run(
+      first,
+      sync(
+        3,
+        [requirement("r1", true, 3), requirement("r2", false, 3, true)],
+        [condition("c1", 2), condition("c2")],
+      ),
+    );
+    expect(document.state.global.changedByCall).toStrictEqual([
+      { itemId: "r1", changedIn: 3 },
+      { itemId: "c1", changedIn: 2 },
+    ]);
+    const same = run(document, sync(3, [requirement("r1", true, 3)], []));
+    expect(same.state.global.changedByCall).toStrictEqual(
+      document.state.global.changedByCall,
+    );
+  });
+
+  it("marks only conditions for a partner, whose rows don't follow the call", () => {
+    const document = run(
+      partner(),
+      sync(2, [requirement("r1", true, 2)], [condition("c1", 2)]),
+    );
+    expect(document.state.global.changedByCall).toStrictEqual([
+      { itemId: "c1", changedIn: 2 },
+    ]);
+  });
+
+  it("leaves a mark until a person writes, confirms or skips the row", () => {
+    const changed = run(
+      ready(),
+      sync(2, [requirement("r1", true, 2), requirement("r2", false, 2)]),
+    );
+    const marks = (document: Doc) =>
+      (document.state.global.changedByCall ?? []).map((each) => each.itemId);
+    expect(marks(changed)).toStrictEqual(["r1", "r2"]);
+    // Giving the row to someone is no work on it.
+    expect(
+      marks(
+        run(
+          changed,
+          bob(actions.assignRow({ rowId: "row-r1", ownerId: "p-1" })),
+        ),
+      ),
+    ).toStrictEqual(["r1", "r2"]);
+    expect(marks(run(changed, write("row-r1", "s-2")))).toStrictEqual(["r2"]);
+    expect(
+      marks(run(changed, bob(actions.confirmRow({ rowId: "row-r1" })))),
+    ).toStrictEqual(["r2"]);
+    expect(
+      marks(run(changed, bob(actions.skipRow({ rowId: "row-r2" })))),
+    ).toStrictEqual(["r1"]);
+  });
+
+  it("acts on a state kept before marks were stored", () => {
+    const old = ready();
+    old.state.global.changedByCall = undefined;
+    const document = run(
+      old,
+      bob(actions.reopenRow({ rowId: "row-r1" })),
+      write("row-r1", "s-2"),
+    );
+    expect(document.state.global.changedByCall).toBeUndefined();
+    const marked = run(old, sync(2, [requirement("r1", true, 2)], []));
+    expect(marked.state.global.changedByCall).toStrictEqual([
+      { itemId: "r1", changedIn: 2 },
+    ]);
+  });
+
   it("follows the call after a no-go, so a later go is for the call as it is now", () => {
     const changed = run(noGo(), sync(2, [requirement("r1", true, 2)]));
     expect(changed.state.global.stage).toBe("NO_GO");

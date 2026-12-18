@@ -10,6 +10,7 @@ export {
   mediaTypeOf,
 } from "./kind-of-file.js";
 export { decodeText } from "./decode-text.js";
+export { topicDataLink, topicText } from "./eu-topic.js";
 export {
   callDocumentLinks,
   isDocumentLink,

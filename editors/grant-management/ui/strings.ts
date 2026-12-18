@@ -212,6 +212,7 @@ export const strings = {
     timeNotGiven: "time not given",
     noDeadline: "no deadline",
     noDeadlineNote: "Rolling call — funder set no closing date.",
+    changedInVersion: "Changed in version {version}",
     daysLeft: "days left",
     dayLeft: "day left",
     dueToday: "Due today",
@@ -1596,6 +1597,10 @@ export const strings = {
     judgeNeedsApplication: "Choose who we apply as to judge the conditions.",
     notJudged: "Not judged yet",
     notForOurRole: "Not for our role ({who})",
+    conditionChanged:
+      "The call changed this, so any judgement from before was removed.",
+    conditionChangedUnmatched:
+      "The call changed this after the version our application follows. The judgement shown may be out of date.",
     appliesEveryone: "Every applicant",
     appliesLead: "The lead only",
     appliesPartner: "Partners only",
@@ -1980,11 +1985,17 @@ export const strings = {
     callChanged:
       "We matched version {ours} of the call. The call is now at version {theirs}. Items may have changed.",
     callChangedItems:
-      "We matched version {ours} of the call. Version {theirs} changed these items; match the call again to update our rows:",
+      "We matched version {ours} of the call. Version {theirs} changed these; match the call again to update our rows and judgements:",
     callItemChange: {
       NEW: "Item {number} is new: {text}",
       CHANGED: "Item {number} changed, so our answer may need redoing: {text}",
       GONE: "Item {number} was dropped, so our answer is no longer needed: {text}",
+    },
+    callConditionChange: {
+      NEW: "Condition {number} is new or changed: {text}",
+      CHANGED:
+        "Condition {number} changed, so our judgement of it is removed: {text}",
+      GONE: "Condition {number} was dropped, so our judgement of it is removed: {text}",
     },
     callMatchAgain: "Match the call again",
     refreshWorking: "Matching the application to its call again…",
@@ -2140,6 +2151,10 @@ export const strings = {
     rowMandatory: "Must be sent",
     rowOptional: "Optional",
     rowGone: "The call no longer asks for this.",
+    rowChanged:
+      "The call changed this. Check our item against the funder's words, then confirm it.",
+    rowChangedUnmatched:
+      "The call changed this after the version our items follow. Match the call again to update it.",
     rowLimit: "at most {limit} {unit}",
     rowCopies: "{copies} copies",
     rowMaxAge: "not older than {days} days",
@@ -2154,6 +2169,8 @@ export const strings = {
     rowEmpty: "Nothing here yet.",
     rowAnsweredNoDraft:
       "The question is answered. Ask for a draft again, or write the answer.",
+    rowAnsweredDraftWaits:
+      "The question is answered. A new draft is asked for once no question is left. Or write the answer now.",
     rowWrite: "Write",
     rowSkip: "Not needed",
     rowReopen: "Reopen",
@@ -2188,6 +2205,10 @@ export const strings = {
     evidenceUploadNote: "Upload new files on the Company screen.",
     draftAsk: "Draft the open items with AI",
     draftWorking: "A draft is being written. This can take a few minutes.",
+    draftAfterAnswers:
+      "Every question is answered, so a new draft was asked for.",
+    draftAfterAnswersRefused:
+      "Your answer is saved, but a new draft couldn't be asked for: {why}",
     draftDidNotFinish: "The draft didn't finish.",
     draftNotOffered: "No drafting with AI: the rule is “{rule}”.",
     extraAddLead: "Add an item the lead asked for",
@@ -2266,6 +2287,19 @@ export const strings = {
     findingsByRowNote: "A finding about one item shows on that item.",
     findingBlockerNote:
       "This stops the package to submit. It closes when the fault is fixed and the checks run again.",
+    findingFromCall: {
+      REQUIREMENT:
+        "If the call is wrong about item {number}, correct the item there and the checks run again.",
+      AI_RULE:
+        "If the funder's rule on AI is wrong, correct it on the call and the checks run again.",
+      DETAILS:
+        "If the call's amounts or funding rate are wrong, correct its details there and the checks run again.",
+    },
+    findingOpenOnCall: {
+      REQUIREMENT: "Open item {number} on the call",
+      AI_RULE: "Open the funder's rule on AI",
+      DETAILS: "Open the call's details",
+    },
     findingDismissedBecause: "Dismissed because:",
     reviewHeading: "Review by a second model",
     reviewNote:
@@ -3027,7 +3061,7 @@ export const strings = {
     keptDocumentPrefix: "Document",
     suggestionsHeading: "Suggestions",
     suggestionsNote:
-      "When on, jobs may suggest calls that fit a company. At most five suggestions wait at once.",
+      "When on, jobs may suggest calls that fit a company. At most five suggestions wait at once. They are on trial: they haven't yet passed the test against past applications, so check each one before you rely on it.",
     suggestionsOn: "Suggestions on",
     suggestionsOff: "Suggestions off",
     suggestionsToggleLabel: "Turn call suggestions on",

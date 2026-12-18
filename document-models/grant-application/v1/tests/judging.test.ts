@@ -204,6 +204,38 @@ describe("Grant Application v1 judging: judgeCondition", () => {
     );
   });
 
+  it("ends the mark a call change left on the condition, and a job's judgement doesn't", () => {
+    const changed = run(
+      considering(),
+      job(
+        actions.syncCall({
+          callVersion: 2,
+          requirements: [],
+          conditions: [
+            { id: "c1", gone: false, changedIn: 2 },
+            { id: "c2", gone: false, changedIn: 2 },
+          ],
+        }),
+      ),
+      propose(proposed("j-1", "c2", false)),
+    );
+    const document = run(
+      changed,
+      bob(
+        actions.judgeCondition({
+          id: "j-2",
+          conditionId: "c1",
+          outcome: "NOT_KNOWN",
+          why: "No record yet.",
+          sources: [],
+        }),
+      ),
+    );
+    expect(document.state.global.changedByCall).toStrictEqual([
+      { itemId: "c2", changedIn: 2 },
+    ]);
+  });
+
   it("needs a source for met and not met", () => {
     for (const outcome of ["MET", "NOT_MET"] as const) {
       refused(
@@ -260,8 +292,27 @@ describe("Grant Application v1 judging: confirmReading and decide", () => {
       ),
     );
     expect(fromPreparing.state.global.stage).toBe("NO_GO");
-    expect(fromPreparing.state.global.closedOn).toBe(at(8));
+    expect(fromPreparing.state.global.closedOn).toBe(at(8, 0));
     expect(fromPreparing.state.global.decision?.go).toBe(false);
+  });
+
+  it("closes on the day the person names, stored as midnight UTC", () => {
+    // 23:30 UTC is already the next day where the team is.
+    const lateEvening = run(
+      preparing(),
+      alice(
+        actions.decide({
+          go: false,
+          reason: "We lost the partner.",
+          at: "2026-03-08T23:30:00.000Z",
+          closedOn: at(9, 5),
+        }),
+      ),
+    );
+    expect(lateEvening.state.global.closedOn).toBe(at(9, 0));
+    expect(lateEvening.state.global.decision?.at).toBe(
+      "2026-03-08T23:30:00.000Z",
+    );
   });
 
   it("needs a reason either way", () => {
@@ -304,7 +355,7 @@ describe("Grant Application v1 judging: missed deadlines", () => {
   it("marks an application missed and closes it", () => {
     const document = run(preparing(), job(actions.markMissed({ at: at(21) })));
     expect(document.state.global.stage).toBe("MISSED");
-    expect(document.state.global.closedOn).toBe(at(21));
+    expect(document.state.global.closedOn).toBe(at(21, 0));
   });
 
   it("does not mark a submitted or closed application missed", () => {

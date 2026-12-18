@@ -23,6 +23,8 @@ import {
   setCallInput,
   startApplication,
 } from "../../lib/call/applicant.js";
+import { conditionMarks } from "../../lib/application/call-changes.js";
+import type { ChangeMark } from "../../lib/application/call-changes.js";
 import { changesSinceCheck } from "../../lib/call/changes.js";
 import type { Change } from "../../lib/call/changes.js";
 import type {
@@ -41,6 +43,11 @@ import {
   laterCutOffs,
 } from "../../lib/call/cut-off.js";
 import { exclusionsFor } from "../../lib/call/exclusions.js";
+import {
+  DECISION_ANCHOR,
+  anchorOfFocus,
+  stepOfFocus,
+} from "../../lib/call/focus.js";
 import { goneItems, restoreItem } from "../../lib/call/gone.js";
 import { confirmReading, decideGo } from "../../lib/call/go.js";
 import type { GoPorts } from "../../lib/call/go.js";
@@ -82,6 +89,7 @@ import {
 import { GRANTS_CALL_QUERY } from "../../lib/grants-types.js";
 import type { GrantsCall, GrantsCallData } from "../../lib/grants-types.js";
 import { APPLICATION_TYPE } from "../../lib/now/add-call.js";
+import type { CallFocus } from "../../lib/routes.js";
 import { grantsQuery } from "../../lib/server.js";
 import { shortAddress } from "../../lib/settings.js";
 import { useGrantsQuery } from "../../lib/use-grants.js";
@@ -112,6 +120,7 @@ import { CallSummary } from "./CallSummary.js";
 import { ChangeList } from "./ChangeList.js";
 import { ConditionsPanel } from "./ConditionsPanel.js";
 import { DateDialog } from "./DateDialog.js";
+import { todayAsDay } from "../../lib/dates.js";
 import { DatesAndFilesPanel } from "./DatesAndFilesPanel.js";
 import { DecisionPanel } from "./DecisionPanel.js";
 import type { CallChanged } from "./DecisionPanel.js";
@@ -145,17 +154,27 @@ export type CallScreenProps = {
   onBack: () => void;
   /**
    * The part of the screen to bring into view when it opens, such as the
-   * decision when Now sends a decider here to decide.
+   * decision when Now sends a decider here to decide, or the requirement a
+   * blocking finding rests on.
    */
-  focus?: "decision" | null;
+  focus?: CallFocus | null;
   /** What can stop the jobs, from Now: no workflows, a missing or troubled one, a refused model, the AI limit. */
   blocking?: Blocking;
 };
 
-/** The anchor of the decision panel, for a link to it. */
-export const DECISION_ANCHOR = "gm-call-decision";
-
 const nowIso = () => new Date().toISOString();
+
+/**
+ * Brings a part of the screen into view and gives it the keyboard focus. A
+ * folded card opens first, and its summary takes the focus.
+ */
+function bringIntoView(target: HTMLElement) {
+  const card = target instanceof HTMLDetailsElement ? target : null;
+  if (card !== null) card.open = true;
+  target.scrollIntoView({ block: "start" });
+  const summary = card?.querySelector("summary") ?? null;
+  (summary ?? target).focus({ preventScroll: true });
+}
 
 /**
  * The Call screen: can we win this, as this company? Calls and
@@ -284,14 +303,13 @@ function CallView({
       if (writeOff === undefined) setDialog({ kind: "ADD_FILE", dropped });
     },
   });
-  const decisionRef = useRef<HTMLElement>(null);
 
   const [shownId, setShownId] = useState(applicationId);
 
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   // Steps a person opened or closed; the rest follow the current step.
   const [opened, setOpened] = useState<Partial<Record<CallStepId, boolean>>>(
-    focus === "decision" ? { DECIDE: true } : {},
+    focus == null ? {} : { [stepOfFocus(focus)]: true },
   );
   const [page, setPage] = useState<{ ref: PageRef; words: string } | null>(
     null,
@@ -388,6 +406,12 @@ function CallView({
     role,
   });
   const count = tally(items);
+  const marks = application
+    ? conditionMarks(
+        application,
+        items.map(({ condition, applies }) => ({ ...condition, applies })),
+      )
+    : new Map<string, ChangeMark>();
   const ruling = rulingAiRule(call, application);
   // A reading asked for before a person confirmed the call by hand is moot.
   const confirmedAt =
@@ -440,18 +464,17 @@ function CallView({
   );
   const gone = goneItems(call);
   const deleteRefused = deleteRefusal(applications, callId);
-  // Brought into view once, when the screen opens on the decision. Its step
-  // starts open in that case (see `opened`).
+  // Brought into view once, when the screen opens on a part of it, such as
+  // the decision. Its step starts open (see `opened`). The part may come
+  // later, such as the decision once the application has loaded.
   const focusedOnce = useRef(false);
   useEffect(() => {
-    if (focus !== "decision" || focusedOnce.current) return;
-    if (!decisionRef.current) return;
+    if (focus == null || focusedOnce.current) return;
+    const target = document.getElementById(anchorOfFocus(focus));
+    if (target === null) return;
     focusedOnce.current = true;
     // On the next frame, after the shell has brought the new screen to its top.
-    requestAnimationFrame(() => {
-      decisionRef.current?.scrollIntoView({ block: "start" });
-      decisionRef.current?.focus({ preventScroll: true });
-    });
+    requestAnimationFrame(() => bringIntoView(target));
   });
 
   /** What rules the call out for a company in a role. */
@@ -1094,6 +1117,7 @@ function CallView({
 
             <ConditionsPanel
               items={items}
+              marks={marks}
               next={application ? nextToJudge(items) : null}
               count={count}
               readingConfirmed={checkIsCurrent}
@@ -1203,7 +1227,6 @@ function CallView({
             {application && may && shownApplicationId && (
               <section
                 id={DECISION_ANCHOR}
-                ref={decisionRef}
                 tabIndex={-1}
                 aria-label={text.decisionHeading}
               >
@@ -1266,6 +1289,7 @@ function CallView({
                             go: false,
                             reason,
                             at: nowIso(),
+                            closedOn: todayAsDay(),
                           }),
                         ),
                       text.noGoDone,

@@ -348,6 +348,105 @@ describe("testCondition", () => {
       why: "BAD_TEST",
     });
   });
+
+  describe("matching an earlier award's programme", () => {
+    const noWinOf = (values: string[], year: number | null = null) =>
+      condition({ fact: "EARLIER_AWARD", op: "NONE_OF", values, year });
+    const won = (programme: string, awardedOn?: string | null): RuleAward => ({
+      id: "a-1",
+      programme,
+      project: "Pilot",
+      awardedOn,
+    });
+    const judge = (test: RuleCondition, award: RuleAward) =>
+      testCondition(test, { facts: [], awards: [award] });
+
+    it("doesn't count case, accents or punctuation", () => {
+      expect(
+        judge(
+          noWinOf(["Example Start-up Fund 2025"]),
+          won("EXAMPLE START UP FUND, 2025"),
+        ),
+      ).toMatchObject({ outcome: "NOT_MET", awardIds: ["a-1"] });
+      expect(
+        judge(noWinOf(["Fundación Ejemplo"]), won("fundacion ejemplo")),
+      ).toMatchObject({ outcome: "NOT_MET" });
+    });
+
+    it("takes a year in one name as the year the award was made", () => {
+      expect(
+        judge(
+          noWinOf(["Example Start-up Fund 2025"]),
+          won("Example Start-up Fund", "2025-06-01T00:00:00.000Z"),
+        ),
+      ).toMatchObject({ outcome: "NOT_MET", awardIds: ["a-1"] });
+    });
+
+    it("doesn't count an award from another year than the one asked for", () => {
+      expect(
+        judge(
+          noWinOf(["Example Start-up Fund"], 2025),
+          won("Example Start-up Fund", "2024-06-01T00:00:00.000Z"),
+        ),
+      ).toMatchObject({ outcome: "MET", awardIds: [] });
+      expect(
+        judge(
+          noWinOf(["Example Start-up Fund"], 2025),
+          won("Example Start-up Fund", "2025-06-01T00:00:00.000Z"),
+        ),
+      ).toMatchObject({ outcome: "NOT_MET" });
+      expect(
+        judge(
+          noWinOf(["Example Start-up Fund 2025"]),
+          won("Example Start-up Fund 2024"),
+        ),
+      ).toMatchObject({ outcome: "MET" });
+    });
+
+    it("asks a person when one name holds the other, instead of calling it met", () => {
+      expect(
+        judge(noWinOf(["Example Fund"]), won("Example Fund for Start-ups")),
+      ).toMatchObject({
+        outcome: "NOT_KNOWN",
+        why: "UNSURE_MATCH",
+        awardIds: ["a-1"],
+      });
+      expect(
+        judge(
+          noWinOf(["Example Start-up Fund"], 2025),
+          won("Example Start-up Fund"),
+        ),
+      ).toMatchObject({ outcome: "NOT_KNOWN", why: "UNSURE_MATCH" });
+      const call = {
+        id: "call-a",
+        conditions: [noWinOf(["Example Fund"])],
+      };
+      expect(
+        excludes({
+          call,
+          company: { facts: [], awards: [won("Example Fund for Start-ups")] },
+          others: [],
+        }),
+      ).toStrictEqual([]);
+    });
+
+    it("keeps a sure match when another award only may match", () => {
+      const result = testCondition(noWinOf(["Example Fund"]), {
+        facts: [],
+        awards: [
+          won("Example Fund for Start-ups"),
+          { ...won("Example Fund"), id: "a-2" },
+        ],
+      });
+      expect(result).toMatchObject({ outcome: "NOT_MET", awardIds: ["a-2"] });
+    });
+
+    it("tells a different programme apart", () => {
+      expect(judge(noWinOf(["P2"]), won("P2R"))).toMatchObject({
+        outcome: "MET",
+      });
+    });
+  });
 });
 
 describe("excludes", () => {

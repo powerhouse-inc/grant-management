@@ -384,7 +384,7 @@ describe("Remind marks missed applications", () => {
     expect(result.missed).toEqual(["late"]);
     expect(w.application("late")).toMatchObject({
       stage: "MISSED",
-      closedOn: NOW,
+      closedOn: "2027-03-01T00:00:00.000Z",
     });
     expect(w.application("application").stage).toBe("CONSIDERING");
     expect(w.mails).toHaveLength(1);

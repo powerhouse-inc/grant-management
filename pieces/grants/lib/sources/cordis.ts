@@ -4,10 +4,10 @@
  * tables. Two of them are read: `project.csv`, one line for each funded
  * project, and `organization.csv`, one line for each participant.
  *
- * The column names below were written from the published format and have
- * not been checked against a real download. A table without the columns it
- * needs is reported as unreadable, so a changed format shows as a failed
- * source and never as an empty list of winners.
+ * The column names below match the real download of 4 December 2026
+ * (24,628 projects, each with its amount, year and coordinator). A table
+ * without the columns it needs is reported as unreadable, so a changed format
+ * shows as a failed source and never as an empty list of winners.
  */
 import { unzipFiles } from "../../../../editors/grant-management/kit/files/zip-files.js";
 import type { Problem } from "./found.js";

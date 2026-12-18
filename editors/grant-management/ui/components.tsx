@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CircleCheck,
   Clock3,
+  FileDiff,
   FilePenLine,
   Quote,
   ShieldAlert,
@@ -72,6 +73,16 @@ export function Badge({
     >
       <Icon size={14} aria-hidden />
       {labelOverride ?? label}
+    </span>
+  );
+}
+
+/** An item of the call that a newer version added or changed, with that version. */
+export function ChangedBadge({ version }: { version: number }) {
+  return (
+    <span className="gm-badge" data-tone="amber">
+      <FileDiff size={14} aria-hidden />
+      {fillIn(strings.common.changedInVersion, { version: String(version) })}
     </span>
   );
 }

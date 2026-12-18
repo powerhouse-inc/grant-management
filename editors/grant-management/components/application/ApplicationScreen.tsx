@@ -114,7 +114,7 @@ const CALL_REFRESH_MS = 120_000;
 type Props = {
   driveId: string;
   applicationId: string;
-  /** Opens the call; on the decision when the person is sent there to decide. */
+  /** Opens the call, on the part named: the decision, or the part of the call a blocking finding rests on. */
   onOpenCall: (
     callId: string,
     applicationId: string,
@@ -131,7 +131,7 @@ type Props = {
 export function ApplicationScreen(props: {
   driveId: string;
   applicationId: string;
-  /** Opens the call; on the decision when the person is sent there to decide. */
+  /** Opens the call, on the part named: the decision, or the part of the call a blocking finding rests on. */
   onOpenCall: (
     callId: string,
     applicationId: string,
@@ -293,6 +293,10 @@ function ApplicationView({
     now,
     run,
     busy,
+    openCall:
+      callId === null
+        ? null
+        : (focus) => onOpenCall(callId, applicationId, focus),
   };
   const packages = usePackages(ctx);
 
@@ -764,7 +768,7 @@ function ApplyBan({ ctx }: { ctx: ScreenContext }) {
   );
 }
 
-/** Which items of the call changed since the rows were matched, or that some may have. */
+/** Which items and conditions of the call changed since the application was matched, or that some may have. */
 function CallChanges({
   ours,
   call,
@@ -783,14 +787,19 @@ function CallChanges({
       <span>{fill(t.callChangedItems, { ours, theirs: call.version })}</span>
       <ul className="gm-plain-list">
         {items.map((item) => (
-          <li key={`${item.how}-${item.number}`}>
-            {fill(t.callItemChange[item.how], {
-              number: item.number,
-              text:
-                item.text.length > 90
-                  ? `${item.text.slice(0, 89)}…`
-                  : item.text,
-            })}
+          <li key={`${item.kind}-${item.how}-${item.number}`}>
+            {fill(
+              (item.kind === "CONDITION"
+                ? t.callConditionChange
+                : t.callItemChange)[item.how],
+              {
+                number: item.number,
+                text:
+                  item.text.length > 90
+                    ? `${item.text.slice(0, 89)}…`
+                    : item.text,
+              },
+            )}
           </li>
         ))}
       </ul>

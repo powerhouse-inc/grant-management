@@ -42,3 +42,6 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0038. A proven AI rule replaces a guessed one](0038-a-proven-ai-rule-replaces-a-guessed-one.md)
 - [0039. A company's size counts once a person confirms it](0039-a-company-size-counts-once-a-person-confirms-it.md)
 - [0040. Ranking compares calls in English](0040-ranking-compares-calls-in-english.md)
+- [0041. A changed call item stays marked until a person acts on it](0041-a-changed-call-item-stays-marked.md)
+- [0042. The EU portal as it really answers](0042-the-eu-portal-as-it-really-answers.md)
+- [0044. Four choices after the spec audit](0044-four-choices-after-the-spec-audit.md)

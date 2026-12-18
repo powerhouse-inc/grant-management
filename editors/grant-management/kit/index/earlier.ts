@@ -54,10 +54,12 @@ export type EarlierDecision = {
 };
 
 /**
- * Our applications to calls of one programme that got as far as a decision,
- * a missed deadline or a result. The newest first.
+ * Our applications to this call, or to calls of its programme, that got as
+ * far as a decision, a missed deadline or a result. The newest first. A call
+ * without a programme still shows what we decided on it before.
  */
 export function earlierDecisions(input: {
+  callId?: string | null;
   programme: string | null | undefined;
   applications: EarlierApplication[];
   calls: EarlierCall[];
@@ -66,7 +68,9 @@ export function earlierDecisions(input: {
   const found: EarlierDecision[] = [];
   for (const application of input.applications) {
     const call = calls.get(application.callId ?? "");
-    if (call === undefined || !same(call.programme, input.programme)) continue;
+    if (call === undefined) continue;
+    if (call.id !== input.callId && !same(call.programme, input.programme))
+      continue;
     const decision = application.decision ?? null;
     const result = application.result ?? null;
     const missedWhy = application.missedWhy ?? null;

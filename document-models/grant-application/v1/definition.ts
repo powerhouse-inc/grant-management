@@ -370,12 +370,31 @@ export const Lesson = ph.object("Lesson", {
   },
 });
 
+export const ChangedByCall = ph.object("ChangedByCall", {
+  description:
+    "An item of the call that a newer version added or changed after we had matched an earlier one.",
+  fields: {
+    itemId: ph.OID({
+      required: true,
+      description: "A requirement or a condition of the call.",
+    }),
+    changedIn: ph.Int({
+      required: true,
+      description: "The call version that changed it.",
+    }),
+  },
+});
+
 export const GrantApplicationStateRoot = ph.object("GrantApplicationState", {
   fields: {
     callId: ph.PHID(),
     callVersion: ph.Int({
       required: true,
       description: "The call version we last matched.",
+    }),
+    changedByCall: ph.list(ph.ref(ChangedByCall, { required: true }), {
+      description:
+        "The items a newer call version added or changed, so the screens can mark them. One goes when a person acts on it: writes, confirms or skips its row, or judges the condition. Null on an application no call change reached since this was kept.",
     }),
     companyId: ph.PHID({ description: "Who we apply as." }),
     role: ph.ref(Role, { required: true }),
@@ -475,6 +494,7 @@ export const grantApplicationModel = defineDocumentModel({
       initialValue: {
         callId: null,
         callVersion: 0,
+        changedByCall: null,
         companyId: null,
         role: "ALONE",
         leadName: null,

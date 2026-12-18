@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { TYPES } from "../documents.js";
-import { listSources, refetchOpenCalls, watchSource } from "../jobs/watch.js";
+import {
+  listedDetails,
+  listSources,
+  refetchOpenCalls,
+  watchSource,
+} from "../jobs/watch.js";
 import { fingerprintOf } from "../sources/web-page.js";
 import {
   APPLICATION,
@@ -65,6 +70,30 @@ const euResult = (id: string, over: object = {}) => ({
     type: ["1"],
     deadlineDate: ["2027-06-10T00:00:00.000+0200"],
     ...over,
+  },
+});
+const CASCADE_PAGE =
+  "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/competitive-calls-cs/";
+/** The link the portal gives every cascade call of one EU topic. */
+const SHARED_LINK = `${CASCADE_PAGE}900001`;
+/** A cascade call of the EU portal's search, invented: its identifier and title are its EU topic's. */
+const cascadeResult = (
+  topic: string,
+  number: string,
+  over: { url?: string; summary?: string } = {},
+) => ({
+  reference: `${number}COMPETITIVE_CALLen`,
+  summary: over.summary ?? `Cascade ${number}`,
+  url: over.url ?? SHARED_LINK,
+  metadata: {
+    identifier: [topic],
+    title: [`Call ${topic}`],
+    callccm2Id: [number],
+    caName: [`Cascade call ${number}`],
+    projectAcronym: ["EX-PROJECT"],
+    status: ["31094502"],
+    type: ["8"],
+    deadlineDate: ["2027-06-10T00:00:00.000+0200"],
   },
 });
 const euPage = (results: unknown[]) => () => ({
@@ -558,6 +587,50 @@ describe("Watch: a web page", () => {
   });
 });
 
+describe("Watch: what a listing changes on a call", () => {
+  const held = {
+    title: "Javni razpis za hranilnike",
+    funder: "Severni sklad",
+    programme: "Hranilniki",
+    url: "https://fund.example/old",
+    summary: "Kratek opis.",
+    status: "UPCOMING" as const,
+    setByPerson: [],
+  };
+  const listing = {
+    title: "Javni razpis za hranilnike 2027",
+    funder: "Severni sklad d.o.o.",
+    programme: "Hranilniki 2027",
+    url: "https://fund.example/new",
+    summary: "Daljši opis razpisa.",
+    status: "OPEN",
+  };
+
+  it("keeps a read call's own words, and its link and status in step", () => {
+    const { details, changes } = listedDetails(
+      { ...held, reading: "READ" },
+      listing,
+      false,
+    );
+    expect(details).toEqual({ url: listing.url, status: "OPEN" });
+    expect(changes).toEqual([
+      { what: "status", before: "UPCOMING", after: "OPEN" },
+    ]);
+  });
+
+  it("keeps a call that wasn't read in step with every listed detail", () => {
+    for (const reading of ["NOT_READ", "FAILED"] as const) {
+      const { details, changes } = listedDetails(
+        { ...held, reading },
+        listing,
+        false,
+      );
+      expect(details).toEqual(listing);
+      expect(changes.map((change) => change.what)).toEqual(["title", "status"]);
+    }
+  });
+});
+
 describe("Watch: the EU portal", () => {
   it("adds calls with their days, without any model", async () => {
     const w = euSource();
@@ -722,10 +795,11 @@ describe("Watch: the EU portal", () => {
     });
   });
 
-  it("creates a call whose link isn't a web address once, without the link", async () => {
+  it("makes a cascade call once, under its own number, with the portal's page for it", async () => {
     const w = euSource();
-    const relative = euResult("EX-1", { type: ["8"] });
-    const listing = euPage([{ ...relative, url: "/topic-details/ex-1.json" }]);
+    const listing = euPage([
+      cascadeResult("EX-TOPIC", "77", { url: "/topic-details/ex-1.json" }),
+    ]);
     w.webAnswers.push(listing, listing);
     expect(await watchSource(w.ports, "source")).toMatchObject({
       added: 1,
@@ -737,10 +811,12 @@ describe("Watch: the EU portal", () => {
     });
     expect(callsOf(w)).toHaveLength(1);
     expect(w.call(callsOf(w)[0])).toMatchObject({
-      externalId: "EX-1",
+      externalId: "CASCADE-77",
       sourceId: "source",
-      url: null,
-      title: "Call EX-1",
+      url: `${CASCADE_PAGE}77`,
+      title: "Cascade call 77",
+      funder: "EX-PROJECT",
+      programme: "Call EX-TOPIC",
     });
   });
 
@@ -902,6 +978,169 @@ describe("Watch: the EU portal", () => {
     expect(await watchSource(w.ports, "source")).toMatchObject({
       error: "Error: reactor is down",
     });
+  });
+});
+
+describe("Watch: a call the portal now lists under another id", () => {
+  /** A call the reader before ADR 0042 made: under its EU topic's id, with the last of its calls' details. */
+  function heldCall(
+    w: World,
+    details: { externalId: string; url: string; summary: string | null },
+  ) {
+    return w.put(
+      TYPES.call,
+      "held",
+      COMPANY_DRIVE,
+      CALL.setCallDetails({
+        ...details,
+        sourceId: "source",
+        title: "Call EX-TOPIC",
+        funder: "European Commission",
+        status: "OPEN",
+      }),
+    );
+  }
+
+  it("moves a cascade call made under its EU topic's id to its own id, and makes none twice", async () => {
+    const w = heldCall(euSource(), {
+      externalId: "EX-TOPIC",
+      url: SHARED_LINK,
+      summary: "Cascade 12",
+    }).put(
+      TYPES.application,
+      "application",
+      COMPANY_DRIVE,
+      APPLICATION.setCall({
+        callId: "held",
+        companyId: "company",
+        role: "ALONE",
+        people,
+      }),
+    );
+    w.webAnswers.push(
+      euPage([
+        cascadeResult("EX-TOPIC", "11"),
+        cascadeResult("EX-TOPIC", "12"),
+      ]),
+    );
+    const result = await watchSource(w.ports, "source");
+    expect(result).toMatchObject({
+      found: 2,
+      added: 1,
+      changed: 1,
+      failed: 0,
+      refresh: { refreshed: ["application"] },
+    });
+    expect(callsOf(w)).toHaveLength(2);
+    expect(w.call("held")).toMatchObject({
+      externalId: "CASCADE-12",
+      title: "Cascade call 12",
+      funder: "EX-PROJECT",
+      url: `${CASCADE_PAGE}12`,
+      status: "OPEN",
+      changes: [
+        { what: "title", before: "Call EX-TOPIC", after: "Cascade call 12" },
+        { what: "Date added", after: "CUT_OFF 2027-06-10" },
+      ],
+    });
+    const made = callsOf(w).find((id) => id !== "held") ?? "";
+    expect(w.call(made)).toMatchObject({
+      externalId: "CASCADE-11",
+      title: "Cascade call 11",
+    });
+  });
+
+  it("goes by the link alone when only one listed call had it", async () => {
+    const w = heldCall(euSource(), {
+      externalId: "EX-TOPIC",
+      url: "https://ec.europa.eu/info/funding-tenders/opportunities/data/topicDetails/12COMPETITIVE_CALLen",
+      summary: "A summary a reading wrote",
+    });
+    w.webAnswers.push(
+      euPage([
+        cascadeResult("EX-TOPIC", "11"),
+        cascadeResult("EX-TOPIC", "12", {
+          url: "https://ec.europa.eu/info/funding-tenders/opportunities/data/topicDetails/12COMPETITIVE_CALLen",
+        }),
+      ]),
+    );
+    expect(await watchSource(w.ports, "source")).toMatchObject({ added: 1 });
+    expect(w.call("held").externalId).toBe("CASCADE-12");
+    expect(callsOf(w)).toHaveLength(2);
+  });
+
+  it("moves nothing when the link and the summary don't pick out one call, and closes the held one", async () => {
+    const w = heldCall(euSource(), {
+      externalId: "EX-TOPIC",
+      url: SHARED_LINK,
+      summary: "A summary a reading wrote",
+    });
+    w.webAnswers.push(
+      euPage([
+        cascadeResult("EX-TOPIC", "11"),
+        cascadeResult("EX-TOPIC", "12"),
+      ]),
+    );
+    expect(await watchSource(w.ports, "source")).toMatchObject({
+      added: 2,
+      changed: 1,
+    });
+    expect(callsOf(w)).toHaveLength(3);
+    expect(w.call("held")).toMatchObject({
+      externalId: "EX-TOPIC",
+      status: "CLOSED",
+    });
+  });
+
+  it("keeps a topic it holds under that id, and makes the topic's cascade calls apart", async () => {
+    const w = heldCall(euSource(), {
+      externalId: "EX-TOPIC",
+      url: "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/topic-details/ex-topic",
+      summary: "Summary of EX-TOPIC",
+    });
+    w.webAnswers.push(
+      euPage([euResult("EX-TOPIC"), cascadeResult("EX-TOPIC", "11")]),
+    );
+    expect(await watchSource(w.ports, "source")).toMatchObject({ added: 1 });
+    expect(w.call("held")).toMatchObject({
+      externalId: "EX-TOPIC",
+      status: "OPEN",
+      funder: "European Commission",
+    });
+    expect(callsOf(w)).toHaveLength(2);
+  });
+
+  it("tries a move that failed again next time, and makes and closes nothing meanwhile", async () => {
+    const w = heldCall(euSource(), {
+      externalId: "EX-TOPIC",
+      url: SHARED_LINK,
+      summary: "Cascade 11",
+    });
+    const listing = euPage([cascadeResult("EX-TOPIC", "11")]);
+    w.webAnswers.push(listing, listing);
+    const execute = w.ports.writer.execute.bind(w.ports.writer);
+    w.ports.writer.execute = (id, actions) =>
+      id === "held"
+        ? Promise.reject(new Error("locked"))
+        : execute(id, actions);
+    expect(await watchSource(w.ports, "source")).toMatchObject({
+      added: 0,
+      changed: 0,
+      failed: 1,
+    });
+    expect(callsOf(w)).toEqual(["held"]);
+    expect(w.call("held")).toMatchObject({
+      externalId: "EX-TOPIC",
+      status: "OPEN",
+    });
+
+    w.ports.writer.execute = execute;
+    expect(await watchSource(w.ports, "source")).toMatchObject({
+      changed: 1,
+      failed: 0,
+    });
+    expect(callsOf(w)).toEqual(["held"]);
+    expect(w.call("held").externalId).toBe("CASCADE-11");
   });
 });
 

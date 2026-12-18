@@ -1,4 +1,5 @@
 import { FileText, Pencil, Plus, UserCheck } from "lucide-react";
+import { requirementAnchor } from "../../lib/call/focus.js";
 import type { PageRef } from "../../lib/call/judgements.js";
 import { fill } from "../../lib/call/text.js";
 import type { CallFile, Criterion, Requirement } from "../../lib/call/types.js";
@@ -100,7 +101,11 @@ export function ItemsPanel({
           const form = formLine(item, files);
           const limit = limitText(item);
           return (
-            <details key={item.id} className={cardClass}>
+            <details
+              key={item.id}
+              id={requirementAnchor(item.id)}
+              className={cardClass}
+            >
               <summary className="gm-call-summary">
                 <span className="gm-num">{item.number}</span>
                 <span className="gm-call-grow">{item.text}</span>

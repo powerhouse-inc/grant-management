@@ -173,6 +173,16 @@ export function touch(state: ApplicationState): void {
 }
 
 /**
+ * A person acted on an item a call change marked, so the mark goes. A
+ * state kept before the marks were stored has none.
+ */
+export function forgetChange(state: ApplicationState, itemId: string): void {
+  const marks = state.changedByCall ?? [];
+  if (!marks.some((each) => each.itemId === itemId)) return;
+  state.changedByCall = marks.filter((each) => each.itemId !== itemId);
+}
+
+/**
  * An application that closes ends every request still open: no job answers
  * a closed application, and no person can ask again to end one.
  */
@@ -180,6 +190,18 @@ export function endRequests(state: ApplicationState): void {
   state.refreshAskedAt = null;
   state.draftAskedAt = null;
   state.reviewAskedAt = null;
+}
+
+/**
+ * The day an application closes, stored as midnight UTC (ADR 0012). The
+ * caller names the day where the team is; an older action that named none
+ * closes on the UTC day of its moment.
+ */
+export function closedDay(input: {
+  at: string;
+  closedOn?: string | null;
+}): string {
+  return `${(input.closedOn ?? input.at).slice(0, 10)}T00:00:00.000Z`;
 }
 
 /**

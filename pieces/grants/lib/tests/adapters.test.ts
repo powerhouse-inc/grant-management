@@ -99,6 +99,51 @@ describe("the model adapter", () => {
     expect(cost).toBe(0.004);
   });
 
+  it("counts the cost the provider tells, when it is more than the prices give", async () => {
+    const told = net({
+      body: completion({
+        usage: { prompt_tokens: 1000, completion_tokens: 200, cost: 0.05 },
+      }),
+    });
+    const free = {
+      ...CONNECTION,
+      priceInEurPerMillion: 0,
+      priceOutEurPerMillion: 0,
+    };
+    const ask = (port: ReturnType<typeof modelPort>) =>
+      port.complete({ which: "MAIN", system: "s", user: "u" });
+    expect((await ask(modelPort(free, told.fetch))).costEur).toBe(0.05);
+    // A provider that tells nothing, or nonsense, leaves the prices to count.
+    const nonsense = net({
+      body: completion({
+        usage: { prompt_tokens: 1000, completion_tokens: 200, cost: -1 },
+      }),
+    });
+    expect((await ask(modelPort(CONNECTION, nonsense.fetch))).costEur).toBe(
+      0.004,
+    );
+    // Only OpenRouter is asked to tell the cost; others may refuse the field.
+    const sentBody = (sent: { body?: string }[]) =>
+      JSON.parse(sent[0].body ?? "{}") as Record<string, unknown>;
+    expect(sentBody(told.sent).usage).toBeUndefined();
+    const router = net({ body: completion() });
+    await ask(
+      modelPort(
+        {
+          ...CONNECTION,
+          modelEndpoint: "https://openrouter.ai/api/v1/chat/completions",
+        },
+        router.fetch,
+      ),
+    );
+    expect(sentBody(router.sent).usage).toEqual({ include: true });
+    const broken = net({ body: completion() });
+    await ask(
+      modelPort({ ...CONNECTION, modelEndpoint: "not a url" }, broken.fetch),
+    );
+    expect(sentBody(broken.sent).usage).toBeUndefined();
+  });
+
   it("counts a token for every three characters when the provider counts none", async () => {
     const { fetch } = net({ body: completion({ usage: null }) });
     const answer = await modelPort(CONNECTION, fetch).complete({

@@ -9,6 +9,10 @@ import type { Action, OperationWithContext } from "document-model";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GrantCall } from "../../document-models/grant-call/index.js";
 import { GrantEvidence } from "../../document-models/grant-evidence/index.js";
+import {
+  PROBLEMS,
+  readFileText,
+} from "../../editors/grant-management/kit/files/index.js";
 import { grantsFilesFactoryBuilder, hostDrives, hostPorts } from "./factory.js";
 import {
   CALL_TYPE,
@@ -1650,6 +1654,68 @@ describe("fetchCallFile", () => {
     expect(error).toHaveBeenCalledTimes(2);
   });
 
+  it("fetches a link to an EU topic's page from the topic's JSON, reads its text and adds no linked file", async () => {
+    const world = createWorld();
+    const page =
+      "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/topic-details/EXAMPLE-2027-TOOLS-01";
+    const data =
+      "https://ec.europa.eu/info/funding-tenders/opportunities/data/topicDetails/example-2027-tools-01.json";
+    world.hosts.set("ec.europa.eu", ["93.184.216.34"]);
+    world.web.set(
+      data,
+      () =>
+        new Response(
+          JSON.stringify({
+            TopicDetails: {
+              identifier: "EXAMPLE-2027-TOOLS-01",
+              title: "Open tools for research data",
+              description:
+                '<p>Projects build open tools. See <a href="https://northwind.example/guide.pdf">the guide</a>.</p>',
+            },
+          }),
+          { headers: { "content-type": "application/json" } },
+        ),
+    );
+    const file = { id: "file-page", name: "Call page", url: page };
+    const call = GrantCall.reducer(
+      newCall(),
+      GrantCall.actions.addCallFile(file),
+    );
+    world.calls.set(call.header.id, call);
+    const saved: { pages: string[]; kind: string | null }[] = [];
+
+    const outcome = await fetchCallFile(
+      {
+        ...world.ports,
+        readFileText,
+        savePages: (record) => {
+          saved.push(record);
+          return Promise.resolve();
+        },
+      },
+      { callId: call.header.id, file, askedAt: NOW },
+    );
+    expect(world.fetched).toEqual([data]);
+    expect(outcome).toMatchObject({ pages: 1, problem: null, reported: true });
+    expect(saved).toMatchObject([
+      {
+        kind: "TEXT",
+        pages: [
+          "Open tools for research data\nTopic: EXAMPLE-2027-TOOLS-01\n\nDescription\n\nProjects build open tools. See the guide.",
+        ],
+      },
+    ]);
+    // The file keeps the page's link, for a person to open.
+    expect(world.sent.map((each) => each.action.type)).toEqual([
+      "SET_FILE_COPY",
+    ]);
+    expect(fileOf(world, call.header.id)).toMatchObject({
+      url: page,
+      pages: 1,
+      problem: null,
+    });
+  });
+
   it("keeps a result off the document when asked, and reports pages that couldn't be kept", async () => {
     const world = createWorld();
     world.pdf(GUIDE_URL, "Who may apply");
@@ -1912,6 +1978,52 @@ describe("GrantsFiles: the documents a call's page links to", () => {
     ).toBe(true);
     const pages = await pagesOf(store, id);
     expect(pages.map((page) => page.text)).toContain("Funding rate 60%");
+    expect(processor.lastFailure).toBeNull();
+  });
+
+  it("keeps a form in an old Word or Excel format as a file of the call, and its problem asks for a copy that can be read", async () => {
+    const { world, html } = linkedWorld();
+    const OLD_FORM = `${PAGE_URL}files/old-form.doc`;
+    const OLD_SHEET = `${PAGE_URL}files/old-budget.xls`;
+    html(
+      PAGE_URL,
+      pageHtml(
+        `<a href="files/old-form.doc">Form</a> <a href="files/old-budget.xls">Budget</a>`,
+      ),
+    );
+    // The first bytes of every old Office file.
+    const oldOffice = new Uint8Array([
+      0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0,
+    ]);
+    for (const [url, type] of [
+      [OLD_FORM, "application/msword"],
+      [OLD_SHEET, "application/vnd.ms-excel"],
+    ]) {
+      world.web.set(
+        url,
+        () => new Response(oldOffice, { headers: { "content-type": type } }),
+      );
+    }
+    // The real reader, so the problem is the one a person sees.
+    const { processor } = await createProcessor({
+      ...world,
+      ports: { ...world.ports, readFileText },
+    });
+    const call = callAddedByLink(world);
+    const id = call.header.id;
+
+    await processor.onOperations(delivery(call));
+    await deliverFrom(processor, world, id, 2);
+
+    expect(world.fetched).toEqual([PAGE_URL, OLD_FORM, OLD_SHEET]);
+    expect(
+      filesOf(world, id)
+        .slice(1)
+        .map((file) => [file.name, file.problem, file.copy !== null]),
+    ).toEqual([
+      ["old-form.doc", PROBLEMS.oldDoc, true],
+      ["old-budget.xls", PROBLEMS.oldXls, true],
+    ]);
     expect(processor.lastFailure).toBeNull();
   });
 

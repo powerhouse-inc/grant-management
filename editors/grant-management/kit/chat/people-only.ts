@@ -45,7 +45,7 @@ export const PEOPLE_ONLY_STEPS: Record<PeopleOnlyAction, string> = {
   MARK_SUBMITTED: "recording a submission",
   UNDO_SUBMISSION: "taking back a submission recorded by mistake",
   RECORD_RESULT: "recording the funder's result",
-  UNDO_RESULT: "taking back a proposed result",
+  UNDO_RESULT: "taking back a recorded result",
   SET_AI_RULE: "setting the AI rule to allowed or must be disclosed",
   SET_PEOPLE: "changing who may act on an application",
   SET_APPLICANT: "choosing the company that applies",

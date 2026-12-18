@@ -18,6 +18,7 @@ import {
 import { FileRefInput } from "../inputs.js";
 import {
   applyBan,
+  closedDay,
   endRequests,
   isSettled,
   openRequestRowIds,
@@ -173,7 +174,15 @@ export const grantApplicationSending = grantApplicationModel.module("sending", {
     withdraw: global({
       description:
         "A decider withdraws the application. It closes and its open requests end.",
-      input: ph.input({ fields: { at: ph.DateTime({ required: true }) } }),
+      input: ph.input({
+        fields: {
+          at: ph.DateTime({ required: true }),
+          closedOn: ph.Date({
+            description:
+              "The day it closes, where the team is (ADR 0012). Without it, the day of `at`.",
+          }),
+        },
+      }),
       errors: [NotAllowed, WrongStage],
       reduce(state, input, { action }) {
         requireDecider(state.people, action);
@@ -183,7 +192,7 @@ export const grantApplicationSending = grantApplicationModel.module("sending", {
           "Only an application that is being prepared or was submitted can be withdrawn.",
         );
         state.stage = "WITHDRAWN";
-        state.closedOn = input.at;
+        state.closedOn = closedDay(input);
         endRequests(state);
       },
     }),

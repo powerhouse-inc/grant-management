@@ -105,6 +105,7 @@ export function aCall(changes: Partial<CallView> = {}): CallView {
     files: [{ id: "file-guide", name: "guide.pdf" }],
     cutOffs: [],
     requirements: [],
+    conditions: [],
     criteria: [],
     ...changes,
   };

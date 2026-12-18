@@ -21,6 +21,7 @@ import {
 import { callHistory } from "../../lib/call/changes.js";
 import { detailConflicts } from "../../lib/call/conflicts.js";
 import type { ConflictField, ConflictLine } from "../../lib/call/conflicts.js";
+import { DETAILS_ANCHOR } from "../../lib/call/focus.js";
 import type { PageRef } from "../../lib/call/judgements.js";
 import {
   leftOutFiles,
@@ -384,6 +385,7 @@ export function ReadingPanel({
         </span>
         <div className="gm-row gm-wrap-row">
           <Button
+            id={DETAILS_ANCHOR}
             onClick={onCorrectDetails}
             disabled={run.busy || writeOff !== undefined}
             title={writeOff}

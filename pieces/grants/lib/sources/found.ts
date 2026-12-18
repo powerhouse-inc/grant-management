@@ -19,6 +19,12 @@ export type FoundCall = {
    * the reading of the call sets them.
    */
   dates: { kind: "OPENS" | "CUT_OFF"; day: string; timeZone: string }[] | null;
+  /**
+   * How an earlier reader listed this call, when it gave it another id: that
+   * id, and the link and summary it wrote with it. Watch moves a call it
+   * holds under that id to this one instead of making a second (ADR 0042).
+   */
+  formerly?: { externalId: string; url: string | null; summary: string | null };
 };
 
 export type Problem = NonNullable<SourceState["problem"]>;

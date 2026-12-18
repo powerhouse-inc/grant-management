@@ -16,8 +16,10 @@ import {
 } from "../errors.js";
 import { SourceRefInput } from "../inputs.js";
 import {
+  closedDay,
   endRequests,
   endsOpenRequest,
+  forgetChange,
   isBlank,
   requireStage,
   toSources,
@@ -140,7 +142,7 @@ export const grantApplicationJudging = grantApplicationModel.module("judging", {
 
     judgeCondition: global({
       description:
-        "A person judges one condition. It replaces any earlier judgement of that condition.",
+        "A person judges one condition. It replaces any earlier judgement of that condition, and ends the mark a call change left on it.",
       input: ph.input({
         fields: {
           id: ph.OID({ required: true }),
@@ -167,6 +169,7 @@ export const grantApplicationJudging = grantApplicationModel.module("judging", {
           why: input.why,
           sources: toSources(input.sources),
         });
+        forgetChange(state, input.conditionId);
       },
     }),
 
@@ -198,6 +201,10 @@ export const grantApplicationJudging = grantApplicationModel.module("judging", {
           go: ph.Boolean({ required: true }),
           reason: ph.String({ required: true }),
           at: ph.DateTime({ required: true }),
+          closedOn: ph.Date({
+            description:
+              "The day it closes, where the team is (ADR 0012). Without it, the day of `at`.",
+          }),
         },
       }),
       errors: [NotAllowed, WrongStage, ReasonRequired, ReadingNotChecked],
@@ -225,7 +232,7 @@ export const grantApplicationJudging = grantApplicationModel.module("judging", {
           at: input.at,
         };
         state.stage = input.go ? "PREPARING" : "NO_GO";
-        state.closedOn = input.go ? null : input.at;
+        state.closedOn = input.go ? null : closedDay(input);
         if (!input.go) endRequests(state);
       },
     }),
@@ -233,7 +240,15 @@ export const grantApplicationJudging = grantApplicationModel.module("judging", {
     markMissed: global({
       description:
         "A job marks the application as missed when its deadline passed without a submission. It closes and its open requests end.",
-      input: ph.input({ fields: { at: ph.DateTime({ required: true }) } }),
+      input: ph.input({
+        fields: {
+          at: ph.DateTime({ required: true }),
+          closedOn: ph.Date({
+            description:
+              "The day it closes, where the team is (ADR 0012). Without it, the day of `at`.",
+          }),
+        },
+      }),
       errors: [WrongStage],
       reduce(state, input) {
         requireStage(
@@ -242,7 +257,7 @@ export const grantApplicationJudging = grantApplicationModel.module("judging", {
           "Only an application that is being considered or prepared can be missed.",
         );
         state.stage = "MISSED";
-        state.closedOn = input.at;
+        state.closedOn = closedDay(input);
         endRequests(state);
       },
     }),

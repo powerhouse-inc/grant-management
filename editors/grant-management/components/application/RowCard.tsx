@@ -20,8 +20,14 @@ import {
 import { lessonsForKind } from "../../lib/application/after.js";
 import type { AskedItem } from "../../lib/application/call.js";
 import { fileName } from "../../lib/application/call.js";
+import type { ChangeMark } from "../../lib/application/call-changes.js";
 import { writeInHint } from "../../lib/application/language.js";
-import { answerLength, rowNeed } from "../../lib/application/rows.js";
+import {
+  answerLength,
+  draftAfterAnswer,
+  questionsLeft,
+  rowNeed,
+} from "../../lib/application/rows.js";
 import { citationOf } from "../../lib/application/sources.js";
 import type { StatementDraft } from "../../lib/application/rows.js";
 import { sameAnswer, toWriteInput } from "../../lib/application/rows.js";
@@ -31,6 +37,7 @@ import type { Finding, Statement } from "../../lib/application/types.js";
 import { formatDay, formatDayHere } from "../../lib/dates.js";
 import {
   Button,
+  ChangedBadge,
   EvidenceKindBadge,
   MakerBadge,
   RequirementKindBadge,
@@ -155,6 +162,7 @@ export function RowCard({
   item,
   findings,
   isTheQuestion,
+  change,
   onChangeItem,
 }: {
   ctx: ScreenContext;
@@ -162,6 +170,8 @@ export function RowCard({
   findings: readonly Finding[];
   /** True for the one row whose question is shown now. */
   isTheQuestion: boolean;
+  /** Set while a change of the call to this item waits for a person. */
+  change: ChangeMark | null;
   /** Opens the dialog that changes or removes an extra item. */
   onChangeItem: (item: AskedItem) => void;
 }) {
@@ -170,6 +180,12 @@ export function RowCard({
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  // The draft this row's answer asked for, said here while it is the one open.
+  const [draftAskedAt, setDraftAskedAt] = useState<string | null>(null);
+  const draftFromAnswer =
+    draftAskedAt !== null &&
+    state.draftAskedAt != null &&
+    Date.parse(state.draftAskedAt) === Date.parse(draftAskedAt);
 
   // The row's stage first, then whether this visitor may change anything here.
   const off = rowCanChange(state, row) ?? ctx.allowed.person;
@@ -213,14 +229,36 @@ export function RowCard({
     else setProblem(result.message);
   }
 
-  function saveAnswer() {
-    void send(
+  /** Saves the answer, then asks for the draft that cites it once no question is left. */
+  async function saveAnswer() {
+    setProblem(null);
+    const answered = await run(
       GrantApplication.actions.answerQuestion({
         rowId: row.id,
         answer: answer.trim(),
       }),
-      () => setAnswer(""),
     );
+    if (!answered.ok) {
+      setProblem(answered.message);
+      return;
+    }
+    setAnswer("");
+    const ask = draftAfterAnswer(state, row.id, {
+      aiOffered: ctx.aiOffered,
+      draftOff: ctx.allowed.requestDraft,
+      nowMs: Date.now(),
+    });
+    if (!ask) return;
+    const at = new Date().toISOString();
+    const asked = await run(GrantApplication.actions.requestDraft({ at }));
+    if (asked.ok) setDraftAskedAt(at);
+    else {
+      setProblem(
+        fill(t.draftAfterAnswersRefused, {
+          why: asked.message ?? strings.errors.notSaved,
+        }),
+      );
+    }
   }
 
   return (
@@ -246,11 +284,17 @@ export function RowCard({
           <span className="gm-note">
             {row.mandatory ? t.rowMandatory : t.rowOptional}
           </span>
+          {change !== null && <ChangedBadge version={change.version} />}
         </div>
         <RowStateBadge value={row.state} />
       </div>
       <h3>{itemText(item)}</h3>
       {item.gone && <p className="gm-note">{t.rowGone}</p>}
+      {change !== null && (
+        <p className="gm-note">
+          {change.matched ? t.rowChanged : t.rowChangedUnmatched}
+        </p>
+      )}
       {limits !== "" && <p className="gm-note">{limits}</p>}
       {form !== null && (
         <p className="gm-note gm-row">
@@ -302,7 +346,7 @@ export function RowCard({
               <Button
                 kind="primary"
                 disabled={answer.trim() === "" || ctx.busy || off !== null}
-                onClick={saveAnswer}
+                onClick={() => void saveAnswer()}
               >
                 {t.saveAnswer}
               </Button>
@@ -332,6 +376,11 @@ export function RowCard({
             <dd>{row.answer}</dd>
           </dl>
         )
+      )}
+      {draftFromAnswer && (
+        <p className="gm-note" role="status">
+          {t.draftAfterAnswers}
+        </p>
       )}
 
       {editing ? (
@@ -409,9 +458,13 @@ export function RowCard({
               })}
             </ul>
           )}
-          {!hasContent && row.state === "OPEN" && (
+          {!hasContent && row.state === "OPEN" && !draftFromAnswer && (
             <p className="gm-note">
-              {need === "DRAFT_AGAIN" ? t.rowAnsweredNoDraft : t.rowEmpty}
+              {need !== "DRAFT_AGAIN"
+                ? t.rowEmpty
+                : questionsLeft(state) && ctx.allowed.requestDraft === null
+                  ? t.rowAnsweredDraftWaits
+                  : t.rowAnsweredNoDraft}
             </p>
           )}
         </>

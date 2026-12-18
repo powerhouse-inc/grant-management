@@ -27,8 +27,35 @@ describe("readCall", () => {
       files: [],
       cutOffs: [],
       requirements: [],
+      conditions: [],
       criteria: [],
     });
+  });
+
+  it("reads the conditions, and leaves out one without an id", () => {
+    expect(
+      readCall("call-1", {
+        conditions: [
+          {
+            id: "c1",
+            number: "4.1",
+            text: "Registered in the region",
+            changedIn: 2,
+          },
+          { id: "c2", gone: true },
+          { number: "4.3" },
+        ],
+      })?.conditions,
+    ).toEqual([
+      {
+        id: "c1",
+        number: "4.1",
+        text: "Registered in the region",
+        gone: false,
+        changedIn: 2,
+      },
+      { id: "c2", number: "", text: "", gone: true, changedIn: 0 },
+    ]);
   });
 
   it("reads the funding rates a call sets by company size, without their quotes", () => {
@@ -308,21 +335,85 @@ describe("what changed in the call since the rows were matched", () => {
     });
     expect(view).not.toBeNull();
     const rows = ["r1", "r3", "r4"].map((askedById) => ({ askedById }));
+    const state = (callVersion: number) => ({
+      callVersion,
+      rows: rows as unknown as ApplicationState["rows"],
+      judgements: [],
+    });
+    expect(changesSince(view!, state(1))).toEqual([
+      {
+        kind: "REQUIREMENT",
+        number: "2",
+        text: "Budget table",
+        how: "CHANGED",
+      },
+      {
+        kind: "REQUIREMENT",
+        number: "3",
+        text: "Letter of support",
+        how: "GONE",
+      },
+      {
+        kind: "REQUIREMENT",
+        number: "10",
+        text: "Signed declaration",
+        how: "NEW",
+      },
+    ]);
+    expect(changesSince(view!, state(3))).toEqual([]);
+  });
+
+  it("names the conditions after the requirements: one we judged as changed", () => {
+    const view = readCall("call-1", {
+      version: 2,
+      requirements: [
+        { id: "r1", number: "1", text: "Project description", changedIn: 2 },
+      ],
+      conditions: [
+        { id: "c1", number: "4.2", text: "Fewer than 50 staff", changedIn: 2 },
+        { id: "c2", number: "4.10", text: "No unpaid taxes", changedIn: 2 },
+        { id: "c3", number: "4.1", text: "Registered", changedIn: 1 },
+        {
+          id: "c4",
+          number: "4.3",
+          text: "A site in the region",
+          changedIn: 2,
+          gone: true,
+        },
+      ],
+    });
+    const judgements = [{ conditionId: "c1" }, { conditionId: "c4" }];
     expect(
       changesSince(view!, {
         callVersion: 1,
-        rows: rows as unknown as ApplicationState["rows"],
+        rows: [{ askedById: "r1" }] as unknown as ApplicationState["rows"],
+        judgements: judgements as unknown as ApplicationState["judgements"],
       }),
     ).toEqual([
-      { number: "2", text: "Budget table", how: "CHANGED" },
-      { number: "3", text: "Letter of support", how: "GONE" },
-      { number: "10", text: "Signed declaration", how: "NEW" },
+      {
+        kind: "REQUIREMENT",
+        number: "1",
+        text: "Project description",
+        how: "CHANGED",
+      },
+      {
+        kind: "CONDITION",
+        number: "4.2",
+        text: "Fewer than 50 staff",
+        how: "CHANGED",
+      },
+      {
+        kind: "CONDITION",
+        number: "4.3",
+        text: "A site in the region",
+        how: "GONE",
+      },
+      {
+        kind: "CONDITION",
+        number: "4.10",
+        text: "No unpaid taxes",
+        how: "NEW",
+      },
     ]);
-    expect(
-      changesSince(view!, {
-        callVersion: 3,
-        rows: rows as unknown as ApplicationState["rows"],
-      }),
-    ).toEqual([]);
   });
 });

@@ -1,14 +1,16 @@
 /**
  * Findings: giving a coded finding an id that stays the same from one run
- * of the checks to the next, and sorting findings to the row, the budget or
- * the application they concern.
+ * of the checks to the next, sorting findings to the row, the budget or
+ * the application they concern, and finding the part of the call a
+ * blocking one rests on.
  */
 export {
   codedFindingId,
   toCheckFindings,
   type CheckFindingInput,
 } from "../../kit/rules/finding-id.js";
-import type { Finding, Row } from "./types.js";
+import { requirementFocus, type CallFocus } from "../routes.js";
+import type { CallView, Finding, Row } from "./types.js";
 
 /** Where a budget finding is shown: beside the amount requested, or over the whole budget. */
 export type BudgetPlace = "REQUESTED" | "BUDGET";
@@ -74,4 +76,76 @@ export function blockers<T extends Pick<Finding, "blocks">>(
 /** How many findings still need a person: open, whether they block or not. */
 export function openCount(findings: readonly Pick<Finding, "state">[]): number {
   return findings.filter((each) => each.state === "OPEN").length;
+}
+
+/**
+ * The part of the call a coded finding rests on: a requirement of the call,
+ * the funder's rule on AI, or the call's details (its amounts and funding
+ * rate).
+ */
+export type CallSource =
+  | { kind: "REQUIREMENT"; requirementId: string; number: string }
+  | { kind: "AI_RULE" }
+  | { kind: "DETAILS" };
+
+/** Checks that test a row against what its requirement says: whether it is mandatory, its limit, copies, age or formats. */
+const FROM_REQUIREMENT = new Set([
+  "row.missing",
+  "row.over-limit",
+  "row.too-few-copies",
+  "row.same-supplier",
+  "evidence.too-old",
+  "evidence.wrong-format",
+]);
+const FROM_AI_RULE = new Set(["ai.banned-text", "ai.banned-judgement"]);
+const FROM_DETAILS = new Set([
+  "budget.over-rate",
+  "budget.over-max",
+  "budget.below-min",
+]);
+
+/**
+ * Where on the call an open blocking finding of the checks comes from, so
+ * a person who finds the call wrong can correct it there. Only a new run of
+ * the checks closes a blocker. Null when the fault is ours alone, such as a
+ * file that is gone, expired or signed by someone else, or a budget that
+ * doesn't add up; and for an item the application added itself, or one the
+ * call no longer has.
+ */
+export function callSourceOf(
+  finding: Pick<Finding, "from" | "check" | "blocks" | "state" | "rowId">,
+  rows: readonly Pick<Row, "id" | "askedById">[],
+  call: Pick<CallView, "requirements"> | null,
+): CallSource | null {
+  if (finding.from !== "CODE" || !finding.blocks || finding.state !== "OPEN") {
+    return null;
+  }
+  if (FROM_AI_RULE.has(finding.check)) return { kind: "AI_RULE" };
+  if (FROM_DETAILS.has(finding.check)) return { kind: "DETAILS" };
+  const unsigned = finding.check === "evidence.unsigned";
+  if (!FROM_REQUIREMENT.has(finding.check) && !unsigned) return null;
+  const row = rows.find((each) => each.id === finding.rowId);
+  const requirement = call?.requirements.find(
+    (each) => each.id === row?.askedById,
+  );
+  if (requirement === undefined || requirement.gone) return null;
+  // The call asks for a signature only through a declaration. Any other file is signed for its own kind.
+  if (unsigned && requirement.kind !== "DECLARATION") return null;
+  return {
+    kind: "REQUIREMENT",
+    requirementId: requirement.id,
+    number: requirement.number,
+  };
+}
+
+/** Where the Call screen opens for a finding's source. */
+export function callFocusOf(source: CallSource): CallFocus {
+  switch (source.kind) {
+    case "REQUIREMENT":
+      return requirementFocus(source.requirementId);
+    case "AI_RULE":
+      return "ai-rule";
+    case "DETAILS":
+      return "details";
+  }
 }

@@ -50,7 +50,13 @@ export type RuleFact = {
   source?: { kind?: string | null } | null;
 };
 
-export type RuleAward = { id: string; programme: string; project: string };
+export type RuleAward = {
+  id: string;
+  programme: string;
+  project: string;
+  /** The day it was awarded, as midnight UTC. */
+  awardedOn?: string | null;
+};
 
 export type RuleCondition = {
   id: string;

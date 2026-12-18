@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { callRuleInput, callRuleSetBy } from "../../lib/call/ai-rule.js";
 import type { CallRuleInput, RulingAiRule } from "../../lib/call/ai-rule.js";
+import { AI_RULE_ANCHOR } from "../../lib/call/focus.js";
 import type { PageRef } from "../../lib/call/judgements.js";
 import type { Allowed } from "../../lib/call/stage-actions.js";
 import { fill } from "../../lib/call/text.js";
@@ -248,7 +249,7 @@ export function AiRulePanel({
           </Callout>
         )}
 
-      <details className="gm-call-rule">
+      <details className="gm-call-rule" id={AI_RULE_ANCHOR}>
         <summary className="gm-row">
           <strong>{text.aiRuleLabel}</strong>
           <AiRuleBadge value={ruling.rule} />

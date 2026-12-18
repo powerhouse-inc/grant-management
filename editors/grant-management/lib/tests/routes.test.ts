@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   canGoBack,
+  focusedRequirement,
+  requirementFocus,
   startTrail,
   trailMoved,
   trailOpened,
@@ -41,6 +43,24 @@ const ROUTES: Route[] = [
     callId: "call-1",
     applicationId: "app-1",
     focus: "decision",
+  },
+  {
+    screen: "call",
+    callId: "call-1",
+    applicationId: "app-1",
+    focus: "ai-rule",
+  },
+  {
+    screen: "call",
+    callId: "call-1",
+    applicationId: "app-1",
+    focus: "details",
+  },
+  {
+    screen: "call",
+    callId: "call-1",
+    applicationId: "app-1",
+    focus: requirementFocus("req-3"),
   },
   { screen: "application", applicationId: "app-1" },
 ];
@@ -114,6 +134,35 @@ describe("routes", () => {
     expect(
       routeFromParams({ gm: "call", gmCall: "call-1", gmFocus: "elsewhere" }),
     ).toEqual({ screen: "call", callId: "call-1", applicationId: null });
+  });
+
+  it("keeps a jump to one requirement in the address, and drops one without its id", () => {
+    expect(
+      inAddress({
+        screen: "call",
+        callId: "call-1",
+        applicationId: "app-1",
+        focus: requirementFocus("req-3"),
+      }),
+    ).toEqual({
+      gm: "call",
+      gmCall: "call-1",
+      gmApp: "app-1",
+      gmFocus: "requirement:req-3",
+    });
+    for (const gmFocus of ["requirement:", "requirement: ", "requirement"]) {
+      expect(
+        routeFromParams({ gm: "call", gmCall: "call-1", gmFocus }),
+      ).toEqual({ screen: "call", callId: "call-1", applicationId: null });
+    }
+  });
+
+  it("tells which requirement a focus is on", () => {
+    expect(focusedRequirement(requirementFocus("req-3"))).toBe("req-3");
+    expect(focusedRequirement("decision")).toBeNull();
+    expect(focusedRequirement("details")).toBeNull();
+    expect(focusedRequirement(null)).toBeNull();
+    expect(focusedRequirement(undefined)).toBeNull();
   });
 
   it("lights the list's entry while one of its documents shows", () => {

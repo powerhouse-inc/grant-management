@@ -17,6 +17,7 @@ import type {
   CallView,
 } from "../../lib/application/types.js";
 import type { GrantsLesson } from "../../lib/grants-types.js";
+import type { CallFocus } from "../../lib/routes.js";
 import type { SettingsPerson } from "../../lib/settings.js";
 
 export type RunResult = { ok: boolean; message: string | null };
@@ -54,4 +55,6 @@ export type ScreenContext = {
   run: Run;
   /** True while a change is on its way. */
   busy: boolean;
+  /** Opens the application's call on a part of it. Null when the application has no call. */
+  openCall: ((focus?: CallFocus) => void) | null;
 };

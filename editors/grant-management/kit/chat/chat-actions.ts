@@ -38,7 +38,6 @@ const JOBS_ONLY = [
   "RECORD_REVIEW",
   "FINISH_REVIEW",
   "LOG_AI_USE",
-  "ADD_PACKAGE",
   "PROPOSE_RESULT",
   // Grant Call
   "SET_CALL_DETAILS",
@@ -68,6 +67,12 @@ const JOBS_ONLY = [
   // Grant Source
   "RECORD_CHECK",
 ] as const;
+
+/**
+ * Operations the screen writes as one step of its own work: a package is
+ * built in the browser and uploaded before it is recorded.
+ */
+const SCREEN_ONLY = ["ADD_PACKAGE"] as const;
 
 /** Operations that store a person's own words; the chat's would pass as theirs. */
 const PERSONS_WORDS = [
@@ -166,6 +171,7 @@ export const CHAT_ACTION_TYPES: readonly string[] = [
 const ALLOWED = new Set(CHAT_ACTION_TYPES);
 const JOBS = new Set<string>(JOBS_ONLY);
 const WORDS = new Set<string>(PERSONS_WORDS);
+const SCREEN = new Set<string>(SCREEN_ONLY);
 
 /** The kinds of record the chat may create. Settings is one per drive, made by the app. */
 export const CREATABLE_TYPES: readonly string[] = [
@@ -182,6 +188,8 @@ export const ACTION_REFUSALS = {
     `Refused: ${type} is written by a Grant Management job, never from the chat. Ask for the job instead (REQUEST_REFRESH, REQUEST_DRAFT, REQUEST_REVIEW, REQUEST_READING, REQUEST_FETCH, REQUEST_FACTS or REQUEST_FILE_READING), or tell the user what to do on the screen.`,
   words: (type: string) =>
     `Refused: ${type} stores a person's own words, and what you write is the model's. Never write rows, answers, the brief, budget lines, judgements, an evidence file's details or lessons for the user; to have rows drafted, send REQUEST_DRAFT, which the drafting job answers under the AI rules. Offer your text in the conversation for the user to write in themselves.`,
+  screen: (type: string) =>
+    `Refused: ${type} is written by the Application screen when it builds a package. Tell the user to build it under Package on the Application screen.`,
   personFact:
     "Refused: a fact from the chat is the model's. Send SET_FACT with madeBy MODEL and a source other than PERSON; the user confirms it on the company screen.",
   aiRule:
@@ -194,11 +202,13 @@ export const ACTION_REFUSALS = {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-export type ChatActionKind = "jobs" | "words" | "asked" | "ordinary" | "other";
+export type ChatActionKind =
+  "jobs" | "screen" | "words" | "asked" | "ordinary" | "other";
 
 /** How the chat treats an operation type. */
 export function chatActionKind(type: string): ChatActionKind {
   if (JOBS.has(type)) return "jobs";
+  if (SCREEN.has(type)) return "screen";
   if (WORDS.has(type)) return "words";
   if (ALWAYS_ASKED.has(type)) return "asked";
   return ALLOWED.has(type) ? "ordinary" : "other";
@@ -210,6 +220,7 @@ function refusalFor(action: unknown): string | null {
     isObject(action) && typeof action.type === "string" ? action.type : "";
   const kind = chatActionKind(type);
   if (kind === "jobs") return ACTION_REFUSALS.jobs(type);
+  if (kind === "screen") return ACTION_REFUSALS.screen(type);
   if (kind === "words") return ACTION_REFUSALS.words(type);
   if (kind === "other")
     return ACTION_REFUSALS.other(type || "An action without a type");

@@ -4,6 +4,7 @@ import { generateId } from "document-model";
 import { GrantApplication } from "document-models/grant-application";
 import { Plus, Sparkles } from "lucide-react";
 import type { AskedItem } from "../../lib/application/call.js";
+import { changeMarks } from "../../lib/application/call-changes.js";
 import { groupFindings } from "../../lib/application/findings.js";
 import { countRows, openQuestion } from "../../lib/application/rows.js";
 import { deciderNames } from "../../lib/application/stages.js";
@@ -44,6 +45,7 @@ export function RowsSection({ ctx }: { ctx: ScreenContext }) {
   const counts = countRows(state.rows);
   const question = openQuestion(state, items);
   const groups = groupFindings(state.findings, state.rows);
+  const marks = changeMarks(state, ctx.call?.requirements ?? []);
   const drafting = requestState(state.draftAskedAt, Date.parse(ctx.now));
   const draftOff = offText(allowed.requestDraft, "requestDraft", state.people);
   const leadOff = allowed.addLeadItem;
@@ -143,6 +145,11 @@ export function RowsSection({ ctx }: { ctx: ScreenContext }) {
           item={item}
           findings={groups.byRow.get(item.row.id) ?? []}
           isTheQuestion={question?.item.row.id === item.row.id}
+          change={
+            item.asker === "CALL"
+              ? (marks.get(item.row.askedById) ?? null)
+              : null
+          }
           onChangeItem={(changed) =>
             setDialog({
               from: changed.extraItem?.from ?? "FUNDER",

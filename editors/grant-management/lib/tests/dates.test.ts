@@ -8,6 +8,7 @@ import {
   formatDayHere,
   isDayString,
   toMidnightUtc,
+  todayAsDay,
   todayUtc,
 } from "../dates.js";
 
@@ -58,5 +59,15 @@ describe("dates", () => {
     expect(dayHere("2026-11-01")).toBe("2026-11-01");
     expect(dayHere(null)).toBe("");
     expect(dayHere("not a day")).toBe("");
+  });
+
+  it("stores today where we are as midnight UTC", () => {
+    const lateEvening = new Date("2026-03-08T23:30:00.000Z");
+    expect(todayAsDay(lateEvening, "Europe/Ljubljana")).toBe(
+      "2026-03-09T00:00:00.000Z",
+    );
+    expect(todayAsDay(lateEvening, "America/Los_Angeles")).toBe(
+      "2026-03-08T00:00:00.000Z",
+    );
   });
 });

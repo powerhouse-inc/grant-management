@@ -53,6 +53,15 @@ export type CallRequirement = {
   changedIn: number;
 };
 
+/** A condition of the call, in the few fields the Application screen reads. */
+export type CallCondition = {
+  id: string;
+  number: string;
+  text: string;
+  gone: boolean;
+  changedIn: number;
+};
+
 export type CallCriterion = {
   id: string;
   number: string;
@@ -86,5 +95,6 @@ export type CallView = {
   /** The deadlines the call gives now, the earliest first. */
   cutOffs: CallCutOff[];
   requirements: CallRequirement[];
+  conditions: CallCondition[];
   criteria: CallCriterion[];
 };

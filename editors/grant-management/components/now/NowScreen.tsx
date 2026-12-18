@@ -31,7 +31,12 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { deadlineInfo } from "../../lib/calls/deadline-info.js";
 import type { DriveCompanyEntry } from "../../lib/companies.js";
-import { formatDay, formatDayTime, formatDayHere } from "../../lib/dates.js";
+import {
+  formatDay,
+  formatDayTime,
+  formatDayHere,
+  todayAsDay,
+} from "../../lib/dates.js";
 import type {
   GrantsNowData,
   GrantsNowItem,
@@ -272,6 +277,7 @@ export function NowScreen({
             go: false,
             reason,
             at: new Date().toISOString(),
+            closedOn: todayAsDay(),
           })
         : GrantApplication.actions.explainMissed({ why: reason });
     const refusal = await dispatchTo(

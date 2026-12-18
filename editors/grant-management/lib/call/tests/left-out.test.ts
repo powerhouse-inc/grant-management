@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PROBLEMS } from "../../../kit/files/problems.js";
 import { leftOutFiles, leftOutStatus, unreadLeftOut } from "../left-out.js";
 import { aCall } from "./fixtures.js";
 
@@ -35,6 +36,17 @@ describe("files the AI couldn't read", () => {
     ]);
     expect(leftOutStatus(leftOutFiles(call)[0], String, String)).toBe(
       "Not read: the file has no text the AI can read",
+    );
+  });
+
+  it("lists a form in an old Word format that the call's page brought, so a person learns it exists (ADR 0028)", () => {
+    const oldForm = {
+      ...file("linked-0a1b2c3d4e5f6a7b", "old-form.doc", 0, PROBLEMS.oldDoc),
+      url: "https://fund.northwind.example/calls/open-tools-3/old-form.doc",
+    };
+    const call = aCall({ files: [guide, oldForm], leftOut: [] });
+    expect(unreadLeftOut(call).map((line) => [line.name, line.noText])).toEqual(
+      [["old-form.doc", true]],
     );
   });
 

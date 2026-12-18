@@ -81,6 +81,10 @@ The series a call belongs to. A reopened call is recognised by its programme.
 **Funder**:
 The body that publishes a call and decides on applications.
 
+**Cascade call**:
+A call an EU-funded project runs with money it got for that, listed on the EU portal as cascade funding. Its funder is the project, and its programme the EU topic the project was funded under.
+_Avoid_: Competitive call, open call (for the kind)
+
 **Reading**:
 Turning a call's files into numbered conditions, requirements and criteria, each with its page and exact words.
 _Avoid_: Parsing, extraction, analysis
@@ -217,4 +221,4 @@ An application that ended: no-go, missed, withdrawn or decided. Closing starts t
 - An application points at one call and one company. It copies the people list from the settings when it is created.
 - A row belongs to a requirement of the call or to an extra item of the application.
 - A judgement belongs to a condition of the call, for the company the application applies as. Changing the company removes every judgement.
-- A call's version goes up only when its dates, its AI rule or its numbered items change. An application remembers the version it last matched.
+- A call's version goes up only when its dates, its AI rule or its numbered items change. An application remembers the version it last matched, and marks each item a newer version changed until a person acts on it.

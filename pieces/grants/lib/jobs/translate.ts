@@ -41,7 +41,6 @@ import { isLive, nextCutOff } from "./suggest.js";
 
 /** At most this many calls are translated in one run. The rest wait a day. */
 export const MOST_TRANSLATED = 60;
-const BATCH = 10;
 /** Translating stops after this long, so Suggest still has its time. */
 export const TRANSLATE_TIME_MS = 3 * 60_000;
 const TITLE_CHARS = 500;
@@ -224,32 +223,20 @@ export async function translate(ports: Ports): Promise<TranslateResult> {
       return reply;
     };
 
-    for (let at = 0; at < queue.length; at += BATCH) {
+    // One call for each request: a call's own words then can't sway what
+    // the model says about another call (ADR 0044).
+    for (const [index, call] of queue.entries()) {
       if (outOfTime()) {
-        result.left += queue.length - at;
+        result.left += queue.length - index;
         break;
       }
-      const batch = queue.slice(at, at + BATCH);
-      const reply = await sendCalls(batch);
+      const reply = await sendCalls([call]);
       if (reply.ok) continue;
       if (ENDS_RUN.includes(reply.stopped)) {
         result.stopped = reply.stopped;
         return result;
       }
-      // One call can spoil a batch: try each alone.
-      if (batch.length === 1) {
-        fail(batch[0].id);
-        continue;
-      }
-      for (const call of batch) {
-        const alone = await sendCalls([call]);
-        if (alone.ok) continue;
-        fail(call.id);
-        if (ENDS_RUN.includes(alone.stopped)) {
-          result.stopped = alone.stopped;
-          return result;
-        }
-      }
+      fail(call.id);
     }
 
     // 2. What each company does.

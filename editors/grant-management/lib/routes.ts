@@ -13,8 +13,40 @@ export type CallsShow = "open" | "ruled-out" | "closed";
 
 const CALLS_SHOWS: readonly CallsShow[] = ["open", "ruled-out", "closed"];
 
-/** The part of the Call screen to bring into view when it opens. */
-export type CallFocus = "decision";
+/**
+ * The part of the Call screen to bring into view when it opens: the
+ * decision, the funder's rule on AI, the call's details (its amounts and
+ * funding rate), or one requirement, by its id.
+ */
+export type CallFocus =
+  "decision" | "ai-rule" | "details" | `requirement:${string}`;
+
+const REQUIREMENT = "requirement:";
+
+/** The focus on one requirement of the call. */
+export function requirementFocus(requirementId: string): CallFocus {
+  return `${REQUIREMENT}${requirementId}`;
+}
+
+/** The requirement a focus is on, or null for a focus on something else. */
+export function focusedRequirement(
+  focus: CallFocus | null | undefined,
+): string | null {
+  return focus?.startsWith(REQUIREMENT) === true
+    ? focus.slice(REQUIREMENT.length)
+    : null;
+}
+
+/** A focus read from the address. One this app doesn't know is no focus. */
+function readFocus(value: string | null): CallFocus | null {
+  if (value === "decision" || value === "ai-rule" || value === "details") {
+    return value;
+  }
+  const requirementId = value?.startsWith(REQUIREMENT)
+    ? value.slice(REQUIREMENT.length)
+    : "";
+  return requirementId.trim() === "" ? null : requirementFocus(requirementId);
+}
 
 export type Route =
   | { screen: "now" }
@@ -70,18 +102,17 @@ export function routeFromParams(params: Record<string, string>): Route {
       return { screen: "company", companyId: filled(params.gmCompany) };
     case "settings":
       return { screen: "settings" };
-    case "call":
+    case "call": {
       // A call link without its id has nothing to show.
-      return callId === null
-        ? { screen: "calls", show: "open" }
-        : {
-            screen: "call",
-            callId,
-            applicationId,
-            ...(params.gmFocus === "decision"
-              ? { focus: "decision" as const }
-              : {}),
-          };
+      if (callId === null) return { screen: "calls", show: "open" };
+      const focus = readFocus(filled(params.gmFocus));
+      return {
+        screen: "call",
+        callId,
+        applicationId,
+        ...(focus === null ? {} : { focus }),
+      };
+    }
     case "application":
       return applicationId === null
         ? { screen: "applications" }

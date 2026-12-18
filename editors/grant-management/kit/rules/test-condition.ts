@@ -18,7 +18,10 @@ export type ConditionResult =
       outcome: "NOT_KNOWN";
       missing: TestedFact;
       year: number | null;
-      why: "MISSING" | "CONFLICTING" | "BAD_TEST" | "UNCONFIRMED";
+      why:
+        "MISSING" | "CONFLICTING" | "BAD_TEST" | "UNCONFIRMED" | "UNSURE_MATCH";
+      /** Awards that may be the one the call means, when code can't tell. */
+      awardIds?: string[];
     };
 
 const SIZES = ["MICRO", "SMALL", "MEDIUM", "LARGE"];
@@ -33,6 +36,38 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const NUMBER = /^\d+(\.\d+)?$/;
 
 const text = (value: string) => value.trim().toLowerCase();
+
+/** A programme's name as words: case, accents and punctuation don't count. */
+function nameWords(value: string): string[] {
+  return value
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word !== "");
+}
+
+/**
+ * Whether an award is from a programme the call names. The same words are
+ * the same programme, and so is a name that only adds the year the award was
+ * made. A name inside the other, such as "Fund" and "Fund for Start-ups", may
+ * be the same programme or another one, and code can't tell which.
+ */
+function awardMatch(
+  wanted: string[],
+  award: string[],
+  year: number | null,
+): "SAME" | "NEAR" | null {
+  const withoutYear = (words: string[]) =>
+    year === null ? words : words.filter((word) => word !== String(year));
+  if (wanted.join(" ") === award.join(" ")) return "SAME";
+  if (withoutYear(wanted).join(" ") === withoutYear(award).join(" "))
+    return "SAME";
+  if (wanted.length === 0 || award.length === 0) return null;
+  const [short, long] =
+    wanted.length <= award.length ? [wanted, award] : [award, wanted];
+  return short.every((word) => long.includes(word)) ? "NEAR" : null;
+}
 
 /** A value as something that can be ordered, or null when this fact has no order or the value doesn't parse. */
 function ordered(fact: TestedFact, value: string): number | string | null {
@@ -112,7 +147,8 @@ export function testCondition(
   const test = condition.test;
   if (test == null) return null;
   const unknown = (
-    why: "MISSING" | "CONFLICTING" | "BAD_TEST" | "UNCONFIRMED",
+    why:
+      "MISSING" | "CONFLICTING" | "BAD_TEST" | "UNCONFIRMED" | "UNSURE_MATCH",
   ): ConditionResult => ({
     outcome: "NOT_KNOWN",
     missing: test.fact,
@@ -127,16 +163,29 @@ export function testCondition(
     ) {
       return unknown("BAD_TEST");
     }
-    const wanted = test.values.map(text);
-    const awards = company.awards.filter((award) =>
-      wanted.includes(text(award.programme)),
-    );
-    const met = test.op === "ONE_OF" ? awards.length > 0 : awards.length === 0;
-    return {
-      outcome: met ? "MET" : "NOT_MET",
-      factIds: [],
-      awardIds: awards.map((award) => award.id),
-    };
+    const wanted = test.values.map(nameWords);
+    const sure: string[] = [];
+    const unsure: string[] = [];
+    for (const award of company.awards) {
+      const year = award.awardedOn ? Number(award.awardedOn.slice(0, 4)) : null;
+      const words = nameWords(award.programme);
+      const matches = wanted.map((each) => awardMatch(each, words, year));
+      const match = matches.includes("SAME")
+        ? "SAME"
+        : matches.includes("NEAR")
+          ? "NEAR"
+          : null;
+      if (match === null) continue;
+      // An award from another year than the one asked for doesn't count.
+      if (test.year != null && year !== null && year !== test.year) continue;
+      if (match === "SAME" && (test.year == null || year !== null))
+        sure.push(award.id);
+      else unsure.push(award.id);
+    }
+    if (sure.length === 0 && unsure.length > 0)
+      return { ...unknown("UNSURE_MATCH"), awardIds: unsure };
+    const met = test.op === "ONE_OF" ? sure.length > 0 : sure.length === 0;
+    return { outcome: met ? "MET" : "NOT_MET", factIds: [], awardIds: sure };
   }
 
   const found = pick(test, company.facts);

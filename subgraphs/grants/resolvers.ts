@@ -375,6 +375,7 @@ export async function grantsCall(
       page: award.page ?? null,
     })),
     earlierDecisions: earlierDecisions({
+      callId,
       programme: state.programme,
       applications,
       calls,

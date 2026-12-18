@@ -677,21 +677,32 @@ describe("earlierDecisions", () => {
     expect(found[3]).toMatchObject({ missedWhy: "Forgot.", go: null });
   });
 
-  it("gives nothing for a call without a programme", () => {
+  it("gives a call without a programme its own decisions only", () => {
+    const applications = [
+      {
+        id: "a",
+        callId: "call-none",
+        stage: "NO_GO",
+        decision: { go: false, reason: "Too small for us.", at: NOW },
+      },
+      {
+        id: "b",
+        callId: "call-x",
+        stage: "NO_GO",
+        decision: { go: false, reason: "Another call.", at: NOW },
+      },
+    ];
     expect(
       earlierDecisions({
+        callId: "call-none",
         programme: null,
         calls,
-        applications: [
-          {
-            id: "a",
-            callId: "call-none",
-            stage: "NO_GO",
-            decision: { go: false, reason: "x", at: NOW },
-          },
-        ],
+        applications,
       }),
-    ).toEqual([]);
+    ).toMatchObject([{ applicationId: "a", reason: "Too small for us." }]);
+    expect(earlierDecisions({ programme: null, calls, applications })).toEqual(
+      [],
+    );
   });
 });
 

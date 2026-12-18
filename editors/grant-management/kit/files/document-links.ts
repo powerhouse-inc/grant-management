@@ -12,8 +12,11 @@ import type { HtmlLink } from "./types.js";
 export const MAX_LINKED_FILES = 15;
 
 /**
- * The kinds of document the readers take, by the end of the link. Old Word
- * and Excel files aren't read (ADR 0008), and pictures and pages aren't
+ * The kinds of document a call's page brings, by the end of the link: the
+ * ones the readers take, and old Word and Excel files. Those aren't read
+ * (ADR 0008), but a funder's form often comes as one. As a file of the call
+ * it is fetched, and its problem asks for a DOCX, XLSX or PDF copy, so a
+ * person learns the form exists (ADR 0028). Pictures and pages aren't
  * documents of the call.
  */
 const DOCUMENT_EXTENSIONS = new Set([
@@ -23,13 +26,15 @@ const DOCUMENT_EXTENSIONS = new Set([
   "xlsx",
   "xlsm",
   "zip",
+  "doc",
+  "xls",
 ]);
 
 /** The parts of a site that are the same on every page, not the call's. */
 const SITE_PARTS =
   'header, nav, footer, [role="banner"], [role="navigation"], [role="contentinfo"]';
 
-/** Whether a web link names a document the readers take. */
+/** Whether a web link names a document of the call: one the readers take, or an old Word or Excel file. */
 export function isDocumentLink(href: string): boolean {
   try {
     const url = new URL(href);

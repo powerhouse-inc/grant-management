@@ -142,7 +142,12 @@ async function markMissed(
       await write(ports, {
         do: "RUN",
         on: application,
-        actions: [GrantApplication.actions.markMissed({ at: now })],
+        actions: [
+          GrantApplication.actions.markMissed({
+            at: now,
+            closedOn: asDay(inZone(now, OUR_ZONE).day),
+          }),
+        ],
       });
       missed.push(application.id);
     } catch (error) {

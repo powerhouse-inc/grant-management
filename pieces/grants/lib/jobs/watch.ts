@@ -11,7 +11,9 @@
  * A new call gets its source's id first, in a write of its own, so a call
  * half made is found again on the next run instead of made twice. A call
  * is closed only when a good check no longer lists it and no longer shows
- * it at all (ADR 0033).
+ * it at all (ADR 0033). A call the reader now gives another id, such as a
+ * cascade call it used to list under its EU topic's id, moves to that id
+ * and is not made twice (ADR 0042).
  */
 import { GrantCall } from "../../../../document-models/grant-call/index.js";
 import { GrantSource } from "../../../../document-models/grant-source/index.js";
@@ -51,6 +53,12 @@ const WATCHED = [
   "summary",
   "status",
 ] as const;
+
+/** What the listing still decides once a reading described the call. */
+const LISTED_AFTER_READING: readonly (typeof WATCHED)[number][] = [
+  "url",
+  "status",
+];
 
 /**
  * The sources Watch reads: active ones that list calls and have a reader, in
@@ -115,6 +123,38 @@ const wantedDates = (found: FoundCall): WantedDate[] =>
     source: null,
   }));
 
+type Change = { what: string; before: string | null; after: string | null };
+
+/**
+ * The details a listing changes on a call, and the changes to record. A
+ * field a person set stays, a source that gives nothing empties nothing, and
+ * once the call is read its own words describe it: the listing then keeps
+ * only its link and whether it is open.
+ */
+export function listedDetails(
+  state: Pick<CallState, (typeof WATCHED)[number] | "setByPerson" | "reading">,
+  given: Partial<Record<(typeof WATCHED)[number], string | null>>,
+  isNew: boolean,
+): {
+  details: Partial<Pick<CallState, (typeof WATCHED)[number]>>;
+  changes: Change[];
+} {
+  const details: Partial<Pick<CallState, (typeof WATCHED)[number]>> = {};
+  const changes: Change[] = [];
+  for (const field of WATCHED) {
+    const value = given[field];
+    if (value == null || value === state[field]) continue;
+    if (state.setByPerson.includes(field)) continue;
+    if (state.reading === "READ" && !LISTED_AFTER_READING.includes(field))
+      continue;
+    Object.assign(details, { [field]: value });
+    if (!isNew && (field === "title" || field === "status")) {
+      changes.push({ what: field, before: state[field] ?? null, after: value });
+    }
+  }
+  return { details, changes };
+}
+
 /**
  * Brings one call in step with what the source lists. A call that never
  * was, such as one just made or one half made on an earlier run, records
@@ -129,24 +169,12 @@ async function update(
   const { state } = call;
   const isNew = state.title == null;
   const now = ports.clock.now();
-  const details: Partial<Pick<CallState, (typeof WATCHED)[number]>> = {};
-  const changes: {
-    what: string;
-    before: string | null;
-    after: string | null;
-  }[] = [];
   // A link the model can't take is left out, never the call.
-  const given = { ...found, url: webLink(found.url) };
-  for (const field of WATCHED) {
-    const value = given[field];
-    // A field a person set stays, and a source that gives nothing empties nothing.
-    if (value == null || value === state[field]) continue;
-    if (state.setByPerson.includes(field)) continue;
-    Object.assign(details, { [field]: value });
-    if (!isNew && (field === "title" || field === "status")) {
-      changes.push({ what: field, before: state[field] ?? null, after: value });
-    }
-  }
+  const { details, changes } = listedDetails(
+    state,
+    { ...found, url: webLink(found.url) },
+    isNew,
+  );
   const dates =
     found.dates === null
       ? { set: [], changes: [] }
@@ -221,6 +249,41 @@ async function createCall(
     ...call,
     state: { ...call.state, externalId: found.externalId, sourceId },
   };
+}
+
+/**
+ * The calls held under an id the source's reader no longer gives them, each
+ * with the listed call it now is (ADR 0042). A held call is taken only when
+ * its link, and where several listed calls had that link its summary too,
+ * picks out one listed call. Otherwise it stays as it is, and is closed once
+ * no longer listed, like any other.
+ */
+function moved(
+  calls: FoundCall[],
+  held: Map<string, Doc<CallState>>,
+): { found: FoundCall; call: Doc<CallState>; formerId: string }[] {
+  const candidates = new Map<
+    string,
+    { call: Doc<CallState>; listed: FoundCall[] }
+  >();
+  for (const found of calls) {
+    const was = found.formerly;
+    if (was === undefined || held.has(found.externalId)) continue;
+    const call = held.get(was.externalId);
+    if (call === undefined || call.state.url !== was.url) continue;
+    const entry = candidates.get(was.externalId) ?? { call, listed: [] };
+    entry.listed.push(found);
+    candidates.set(was.externalId, entry);
+  }
+  return [...candidates].flatMap(([formerId, { call, listed }]) => {
+    const picked =
+      listed.length === 1
+        ? listed
+        : listed.filter(
+            (found) => found.formerly?.summary === call.state.summary,
+          );
+    return picked.length === 1 ? [{ found: picked[0], call, formerId }] : [];
+  });
 }
 
 /** Whether Watch may close a call: it is open or coming, and no person set its status. */
@@ -308,7 +371,29 @@ async function watch(
   }
   const touched = new Set<string>();
   const counts = { added: 0, changed: 0, failed: 0 };
+  // A move that fails is tried again next time: until then, neither call is made or closed.
+  const stuck = new Set<string>();
+  for (const { found, call, formerId } of moved(calls, held)) {
+    try {
+      await write(ports, {
+        do: "RUN",
+        on: call,
+        actions: [
+          GrantCall.actions.setCallDetails({ externalId: found.externalId }),
+        ],
+      });
+      held.delete(formerId);
+      held.set(found.externalId, {
+        ...call,
+        state: { ...call.state, externalId: found.externalId },
+      });
+    } catch {
+      counts.failed++;
+      stuck.add(found.externalId).add(formerId);
+    }
+  }
   for (const found of calls) {
+    if (stuck.has(found.externalId)) continue;
     try {
       const known = held.get(found.externalId);
       if (known !== undefined) {
@@ -340,7 +425,7 @@ async function watch(
     const listed = new Set(calls.map((call) => call.externalId));
     const shown = new Set(reading.shown ?? []);
     for (const [externalId, call] of held) {
-      if (listed.has(externalId)) continue;
+      if (listed.has(externalId) || stuck.has(externalId)) continue;
       // Still on the source, though this answer left it out.
       if (shown.has(externalId)) {
         if (closable(call)) kept++;

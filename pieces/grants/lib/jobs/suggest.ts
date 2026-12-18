@@ -94,7 +94,11 @@ export function staleRequest(
 
 /** A model adjusts at most this many calls for one company in one run. */
 export const MOST_REFINED = 40;
-const BATCH = 20;
+/**
+ * One call for each request: a call's own words then can't sway what the
+ * model says about another call (ADR 0044).
+ */
+const BATCH = 1;
 /** Ranking stops after this long, so the step isn't cut off. The rest is ranked the next day. */
 export const RANK_TIME_MS = 4 * 60_000;
 const SUMMARY_CHARS = 1500;

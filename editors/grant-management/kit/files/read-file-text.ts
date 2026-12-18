@@ -1,4 +1,5 @@
 import { charsetInHtml, decodeText, hasByteOrderMark } from "./decode-text.js";
+import { topicText } from "./eu-topic.js";
 import {
   charsetOf,
   extensionOf,
@@ -127,6 +128,13 @@ function readPage(bytes: Uint8Array, hint: FileHint): FileText {
 
 function readText(bytes: Uint8Array, hint: FileHint): FileText {
   const decoded = decodeText(bytes, charsetOf(hint.mimeType));
+  // A topic of the EU portal comes as JSON, and is read as its page shows it.
+  const topic = decoded.trimStart().startsWith("{") ? topicText(decoded) : null;
+  if (topic !== null) {
+    return topic === ""
+      ? fail("TEXT", PROBLEMS.textNoText)
+      : { kind: "TEXT", pages: [topic], problem: null };
+  }
   const markdown =
     /^(md|markdown)$/.test(extensionOf(hint.name)) ||
     mediaTypeOf(hint.mimeType) === "text/markdown";

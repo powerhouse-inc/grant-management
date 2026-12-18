@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { EU_SEARCH_URL, readEuPortal } from "../sources/eu-portal.js";
+import {
+  EU_SEARCH_URL,
+  SUMMARY_MOST,
+  readEuPortal,
+} from "../sources/eu-portal.js";
 import { problemOf } from "../sources/found.js";
 import { callsOnPage, fingerprintOf, sameLink } from "../sources/web-page.js";
 import { world } from "./world.js";
@@ -29,6 +33,41 @@ const result = (
     startDate: ["2027-02-01T00:00:00.000+0100"],
   },
   ...over,
+});
+
+const TOPIC_PAGE =
+  "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/topic-details/";
+const CASCADE_PAGE =
+  "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/opportunities/competitive-calls-cs/";
+
+/**
+ * A cascade funding call, in the shape the portal's search gives one: the
+ * identifier, title and ccm2Id are those of the EU topic the project was
+ * funded under, which its other calls share. Everything is invented.
+ */
+const cascade = (number: string, over: Record<string, unknown> = {}) => ({
+  reference: `${number}COMPETITIVE_CALLen`,
+  summary: `Vouchers for small firms, round ${number}`,
+  url: `${CASCADE_PAGE}900001`,
+  metadata: {
+    identifier: ["EXAMPLE-2026-HUBS-03-COORD"],
+    title: ["Coordinating the national hubs"],
+    ccm2Id: ["900001"],
+    callccm2Id: [number],
+    caName: [`Vouchers for small firms, round ${number} (NH-XY-${number})`],
+    callTitle: [`Vouchers for small firms, round ${number}`],
+    projectAcronym: ["NH-XY"],
+    projectName: ["National Hub of Exampleland"],
+    description: [
+      "<p><strong>Who can apply?</strong></p><ol><li>Small firms &amp; start-ups</li></ol><p>Up to EUR 20 000 per firm.</p>",
+    ],
+    furtherInformation: ["<p>Read the guide first.</p>"],
+    status: ["31094502"],
+    type: ["8"],
+    deadlineDate: ["2027-05-28T21:59:00.000+0000"],
+    startDate: ["2027-03-01T00:00:00.000+0000"],
+    ...over,
+  },
 });
 
 const page =
@@ -89,7 +128,7 @@ describe("the EU portal reader", () => {
     });
   });
 
-  it("reads forthcoming calls, the other kind of call, and falls back to the reference", async () => {
+  it("reads forthcoming calls, and falls back to the reference for a call without an id", async () => {
     const w = world();
     w.webAnswers.push(
       page([
@@ -103,14 +142,8 @@ describe("the EU portal reader", () => {
         }),
         result({
           reference: "B",
-          summary: "Cascade call",
-          metadata: { type: ["8"], deadlineDate: ["not a date"] },
-        }),
-        result({
-          reference: "C",
-          summary: " ",
-          url: undefined,
-          metadata: { title: ["No link"], type: ["8"] },
+          summary: "Topic without an id",
+          metadata: { type: ["1"], deadlineDate: ["not a date"] },
         }),
       ]),
     );
@@ -121,11 +154,11 @@ describe("the EU portal reader", () => {
         { externalId: "A", status: "UPCOMING", programme: null, dates: [] },
         {
           externalId: "B",
-          title: "Cascade call",
-          url: "https://example.org/data/topic-1.json",
+          title: "Topic without an id",
+          url: `${TOPIC_PAGE}b`,
+          summary: null,
           dates: [],
         },
-        { externalId: "C", title: "No link", url: null, summary: null },
       ],
     });
   });
@@ -226,6 +259,7 @@ describe("the EU portal reader", () => {
 
   it("leaves out a link that isn't a web address, and a day the calendar doesn't have", async () => {
     const w = world();
+    // A result of a kind that is neither a topic nor a cascade call gives its own link.
     w.webAnswers.push(
       page([
         result({
@@ -233,19 +267,18 @@ describe("the EU portal reader", () => {
           url: "/topic-details/b.json",
           metadata: {
             title: ["Relative link"],
-            type: ["8"],
             deadlineDate: ["2027-02-30T00:00:00.000+0100", "2027-06-10"],
           },
         }),
         result({
           reference: "C",
           url: "javascript:alert(1)",
-          metadata: { title: ["Script link"], type: ["8"] },
+          metadata: { title: ["Script link"], type: ["2"] },
         }),
         result({
           reference: "D",
           url: "https://example.org/data/topic d.json",
-          metadata: { title: ["Spaced link"], type: ["8"] },
+          metadata: { title: ["Spaced link"], type: ["2"] },
         }),
       ]),
     );
@@ -259,6 +292,341 @@ describe("the EU portal reader", () => {
         },
         { externalId: "C", url: null },
         { externalId: "D", url: "https://example.org/data/topic%20d.json" },
+      ],
+    });
+  });
+
+  it("reads a cascade call by its own number and name, with the project that pays it", async () => {
+    const w = world();
+    w.webAnswers.push(page([cascade("4321")]));
+    expect(await readEuPortal(w.ports)).toEqual({
+      ok: true,
+      calls: [
+        {
+          externalId: "CASCADE-4321",
+          title: "Vouchers for small firms, round 4321 (NH-XY-4321)",
+          url: `${CASCADE_PAGE}4321`,
+          funder: "NH-XY (National Hub of Exampleland)",
+          programme: "Coordinating the national hubs",
+          summary:
+            "Who can apply? Small firms & start-ups Up to EUR 20 000 per firm.",
+          status: "OPEN",
+          dates: [
+            { kind: "OPENS", day: "2027-03-01", timeZone: "Europe/Brussels" },
+            { kind: "CUT_OFF", day: "2027-05-28", timeZone: "Europe/Brussels" },
+          ],
+          formerly: {
+            externalId: "EXAMPLE-2026-HUBS-03-COORD",
+            url: `${CASCADE_PAGE}900001`,
+            summary: "Vouchers for small firms, round 4321",
+          },
+        },
+      ],
+    });
+  });
+
+  it("keeps apart cascade calls that share their EU topic, and merges the results of one call", async () => {
+    const w = world();
+    w.webAnswers.push(
+      page([
+        cascade("11"),
+        cascade("12", { projectAcronym: ["OTHER"] }),
+        cascade("11", {
+          deadlineDate: ["2027-09-30T21:59:00.000+0000"],
+          startDate: ["2027-02-01T00:00:00.000+0000"],
+          status: ["31094501"],
+        }),
+      ]),
+    );
+    const reading = await readEuPortal(w.ports);
+    expect(reading).toMatchObject({
+      ok: true,
+      calls: [
+        {
+          externalId: "CASCADE-11",
+          status: "OPEN",
+          dates: [
+            { kind: "OPENS", day: "2027-02-01" },
+            { kind: "CUT_OFF", day: "2027-05-28" },
+            { kind: "CUT_OFF", day: "2027-09-30" },
+          ],
+        },
+        {
+          externalId: "CASCADE-12",
+          funder: "OTHER (National Hub of Exampleland)",
+        },
+      ],
+    });
+    expect("calls" in reading && reading.calls).toHaveLength(2);
+  });
+
+  it("merges two results of one topic, and calls it forthcoming only when both say so", async () => {
+    const w = world();
+    const listed = (deadline: string, status: string) =>
+      result({
+        metadata: {
+          identifier: ["EXAMPLE-2027-TOOLS-01"],
+          title: ["Open tools for research data"],
+          status: [status],
+          type: ["1"],
+          deadlineDate: [deadline],
+        },
+      });
+    w.webAnswers.push(
+      page([
+        listed("2027-11-04T00:00:00.000+0000", "31094501"),
+        listed("2027-06-10T00:00:00.000+0000", "31094501"),
+        listed("2027-06-10T00:00:00.000+0000", "31094502"),
+      ]),
+    );
+    expect(await readEuPortal(w.ports)).toMatchObject({
+      calls: [
+        {
+          status: "OPEN",
+          dates: [
+            { kind: "CUT_OFF", day: "2027-06-10" },
+            { kind: "CUT_OFF", day: "2027-11-04" },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("falls back to a cascade call's reference, short title and further information", async () => {
+    const w = world();
+    w.webAnswers.push(
+      page([
+        cascade("77", {
+          callccm2Id: undefined,
+          caName: undefined,
+          description: undefined,
+          projectAcronym: undefined,
+        }),
+        cascade("78", {
+          callccm2Id: undefined,
+          caName: undefined,
+          callTitle: undefined,
+          description: undefined,
+          furtherInformation: undefined,
+          projectAcronym: undefined,
+          projectName: undefined,
+        }),
+      ]),
+    );
+    expect(await readEuPortal(w.ports)).toMatchObject({
+      ok: true,
+      calls: [
+        {
+          externalId: "CASCADE-77",
+          title: "Vouchers for small firms, round 77",
+          funder: "National Hub of Exampleland",
+          summary: "Read the guide first.",
+        },
+        {
+          externalId: "CASCADE-78",
+          title: "Vouchers for small firms, round 78",
+          funder: null,
+          summary: null,
+        },
+      ],
+    });
+  });
+
+  it("leaves out a cascade call without a number of its own or a name, never another's", async () => {
+    const w = world();
+    w.webAnswers.push(
+      page([
+        { ...cascade("1", { callccm2Id: undefined }), reference: "ref-1" },
+        { ...cascade("4", { callccm2Id: undefined }), reference: null },
+        {
+          ...cascade("2", { caName: undefined, callTitle: undefined }),
+          summary: " ",
+        },
+        cascade("3"),
+      ]),
+    );
+    const reading = await readEuPortal(w.ports);
+    expect(
+      "calls" in reading && reading.calls.map((call) => call.externalId),
+    ).toEqual(["CASCADE-3"]);
+  });
+
+  it("fills what the first result of a call lacks from a later one", async () => {
+    const w = world();
+    const bare = {
+      description: undefined,
+      furtherInformation: undefined,
+      projectAcronym: undefined,
+      projectName: undefined,
+      title: undefined,
+    };
+    w.webAnswers.push(
+      page([
+        { ...cascade("5", bare), summary: null },
+        cascade("5"),
+        result({
+          reference: "X",
+          url: "/relative",
+          metadata: { title: ["Another kind"], type: ["2"] },
+        }),
+        result({
+          reference: "X",
+          url: "https://example.org/x",
+          metadata: { title: ["Another kind"], type: ["2"] },
+        }),
+      ]),
+    );
+    expect(await readEuPortal(w.ports)).toMatchObject({
+      calls: [
+        {
+          externalId: "CASCADE-5",
+          funder: "NH-XY (National Hub of Exampleland)",
+          programme: "Coordinating the national hubs",
+          summary:
+            "Who can apply? Small firms & start-ups Up to EUR 20 000 per firm.",
+        },
+        { externalId: "X", url: "https://example.org/x" },
+      ],
+    });
+  });
+
+  it("remembers how the reader listed a cascade call before, as far as it can", async () => {
+    const w = world();
+    w.webAnswers.push(
+      page([
+        { ...cascade("6", { identifier: undefined }), summary: null },
+        {
+          ...cascade("7", { identifier: undefined }),
+          reference: null,
+          url: null,
+        },
+      ]),
+    );
+    const reading = await readEuPortal(w.ports);
+    const [listed, unknown] = "calls" in reading ? reading.calls : [];
+    expect(listed.formerly).toEqual({
+      externalId: "6COMPETITIVE_CALLen",
+      url: `${CASCADE_PAGE}900001`,
+      summary: null,
+    });
+    expect(unknown).not.toHaveProperty("formerly");
+    expect(unknown.externalId).toBe("CASCADE-7");
+  });
+
+  it("names a project by its acronym alone when its name is long or the same", async () => {
+    const w = world();
+    w.webAnswers.push(
+      page([
+        cascade("1", { projectName: ["A".repeat(81)] }),
+        cascade("2", { projectName: ["nh-xy"] }),
+      ]),
+    );
+    expect(await readEuPortal(w.ports)).toMatchObject({
+      calls: [{ funder: "NH-XY" }, { funder: "NH-XY" }],
+    });
+  });
+
+  it("gives a topic a summary of its own text, without HTML, cut at a word", async () => {
+    const w = world();
+    const sentence =
+      "<p>Projects build open tools for research data &amp; code.</p>";
+    w.webAnswers.push(
+      page([
+        result({
+          metadata: {
+            identifier: ["LONG"],
+            title: ["Open tools"],
+            type: ["1"],
+            descriptionByte: [sentence.repeat(60)],
+          },
+        }),
+        result({
+          metadata: {
+            identifier: ["SHORT"],
+            title: ["Open tools"],
+            type: ["1"],
+            descriptionByte: [sentence],
+          },
+        }),
+        result({
+          metadata: {
+            identifier: ["ONE-WORD"],
+            title: ["Open tools"],
+            type: ["1"],
+            descriptionByte: [`<p>${"a".repeat(2000)}</p>`],
+          },
+        }),
+      ]),
+    );
+    const reading = await readEuPortal(w.ports);
+    const [long, short, word] = "calls" in reading ? reading.calls : [];
+    // A text without a space to cut at is cut at the cap.
+    expect(word.summary).toBe(`${"a".repeat(SUMMARY_MOST - 1)}…`);
+    expect(short.summary).toBe(
+      "Projects build open tools for research data & code.",
+    );
+    // Cut before the cap, at the end of a word, and marked as cut.
+    const whole = Array(60).fill(short.summary).join(" ");
+    const kept = long.summary?.slice(0, -1) ?? "";
+    expect(long.summary?.length).toBeLessThanOrEqual(SUMMARY_MOST);
+    expect(long.summary?.endsWith("…")).toBe(true);
+    expect(whole.startsWith(kept)).toBe(true);
+    expect(whole[kept.length]).toBe(" ");
+  });
+
+  it("gives no summary that only repeats the title or cuts it short", async () => {
+    const w = world();
+    w.webAnswers.push(
+      page([
+        result({
+          summary: "Safety &amp; data",
+          metadata: {
+            identifier: ["A"],
+            title: ["Safety & data"],
+            type: ["1"],
+          },
+        }),
+        result({
+          summary: "Safety & data for small",
+          metadata: {
+            identifier: ["B"],
+            title: ["Safety & data for small firms"],
+            type: ["1"],
+          },
+        }),
+        cascade("3", { description: undefined, furtherInformation: undefined }),
+      ]),
+    );
+    expect(await readEuPortal(w.ports)).toMatchObject({
+      calls: [{ summary: null }, { summary: null }, { summary: null }],
+    });
+  });
+
+  it("keeps a call whose text has an odd shape, without the text", async () => {
+    const w = world();
+    w.webAnswers.push(
+      page([
+        result({
+          metadata: {
+            identifier: ["A"],
+            title: ["Open tools"],
+            type: ["1"],
+            descriptionByte: { html: "<p>Text</p>" },
+          },
+        }),
+        cascade("2", { caName: 5, description: [7], projectName: "Hub" }),
+      ]),
+    );
+    expect(await readEuPortal(w.ports)).toMatchObject({
+      ok: true,
+      calls: [
+        { externalId: "A", summary: "Tools for open research data" },
+        {
+          externalId: "CASCADE-2",
+          title: "Vouchers for small firms, round 2",
+          funder: "NH-XY",
+          summary: "Read the guide first.",
+        },
       ],
     });
   });

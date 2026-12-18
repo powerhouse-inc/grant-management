@@ -3,14 +3,17 @@ import { askedItems } from "../call.js";
 import {
   answerLength,
   countRows,
+  draftAfterAnswer,
   nextThing,
   openQuestion,
+  questionsLeft,
   rowNeed,
   sameAnswer,
   toWriteInput,
 } from "../rows.js";
 import type { ApplicationState } from "../types.js";
 import {
+  NOW,
   PERSON,
   aCall,
   aPackage,
@@ -126,6 +129,79 @@ describe("openQuestion", () => {
   it("is null when nothing is asked", () => {
     const state = anApplication({ rows: [row("a")] });
     expect(openQuestion(state, itemsOf(state))).toBeNull();
+  });
+});
+
+describe("draftAfterAnswer", () => {
+  const nowMs = Date.parse(NOW);
+  const on = { aiOffered: true, draftOff: null, nowMs };
+  const asking = (
+    rows = [
+      row("a", { state: "CONFIRMED" }),
+      row("b", { state: "ASKED", question: "How many staff?" }),
+    ],
+  ) => anApplication({ brief: confirmedBrief, rows });
+
+  it("asks once the answer leaves no question", () => {
+    expect(draftAfterAnswer(asking(), "b", on)).toBe(true);
+  });
+
+  it("waits while another question is left", () => {
+    const state = asking([
+      row("b", { state: "ASKED", question: "How many staff?" }),
+      row("c", { state: "ASKED", question: "Which site?" }),
+    ]);
+    expect(draftAfterAnswer(state, "b", on)).toBe(false);
+  });
+
+  it("doesn't wait for a question on a row that can't change now", () => {
+    const state = anApplication({
+      stage: "ANSWERING",
+      brief: confirmedBrief,
+      requests: [aRequest("q1", { rowIds: ["b"] })],
+      rows: [
+        row("b", { state: "ASKED", question: "How many staff?" }),
+        row("c", { state: "ASKED", question: "Which site?" }),
+      ],
+    });
+    expect(draftAfterAnswer(state, "b", on)).toBe(true);
+  });
+
+  it("doesn't ask when the Draft button wouldn't", () => {
+    expect(draftAfterAnswer(asking(), "b", { ...on, aiOffered: false })).toBe(
+      false,
+    );
+    for (const draftOff of [
+      "AI_RULE",
+      "STAGE",
+      "BRIEF_NOT_CONFIRMED",
+      "SIGN_IN",
+    ] as const) {
+      expect(draftAfterAnswer(asking(), "b", { ...on, draftOff })).toBe(false);
+    }
+  });
+
+  it("doesn't ask while a draft request is open, even a late one", () => {
+    const waiting = { ...asking(), draftAskedAt: NOW };
+    expect(draftAfterAnswer(waiting, "b", on)).toBe(false);
+    const late = { ...asking(), draftAskedAt: "2026-09-30T09:00:00.000Z" };
+    expect(draftAfterAnswer(late, "b", on)).toBe(false);
+  });
+});
+
+describe("questionsLeft", () => {
+  it("counts the questions a person can answer now, other than one", () => {
+    const state = anApplication({
+      rows: [
+        row("a", { state: "OPEN", question: "Answered?", answer: "Yes" }),
+        row("b", { state: "ASKED", question: "How many staff?" }),
+      ],
+    });
+    expect(questionsLeft(state)).toBe(true);
+    expect(questionsLeft(state, "b")).toBe(false);
+    expect(
+      questionsLeft(anApplication({ stage: "SUBMITTED", rows: state.rows })),
+    ).toBe(false);
   });
 });
 

@@ -13,4 +13,5 @@ A field that holds a day, such as an issue date, an expiry date or a decide-by d
 
 ## Consequences
 
+- The day an application closes (`closedOn`) is a day too. Whoever closes it names today where they are as `closedOn`; an older action without one closes on the UTC day of its moment. The time it happened stays in the decision's `at`.
 - A deadline with a time of day is a different thing: it is a `DateTime` with its time zone and a flag that says whether the time is known.

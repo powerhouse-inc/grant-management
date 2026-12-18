@@ -76,7 +76,6 @@ describe("actionsRefusal", () => {
     "PROPOSE_JUDGEMENTS",
     "RECORD_REVIEW",
     "LOG_AI_USE",
-    "ADD_PACKAGE",
     "SET_FIT",
     "RECORD_SPENDING",
     "REPORT_MODEL_PROBLEM",
@@ -85,6 +84,12 @@ describe("actionsRefusal", () => {
   ])("refuses %s: a job's own", (type) =>
     expect(actionsRefusal([{ type }])).toContain("job"),
   );
+
+  it("refuses ADD_PACKAGE and points to the Application screen", () => {
+    const refusal = actionsRefusal([{ type: "ADD_PACKAGE" }]);
+    expect(refusal).toContain("Application screen");
+    expect(refusal).not.toContain("job");
+  });
 
   it.each([
     "UNDO",

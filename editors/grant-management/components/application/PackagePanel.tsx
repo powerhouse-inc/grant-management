@@ -20,7 +20,7 @@ import {
 import type { Precondition } from "../../lib/application/package.js";
 import { fill, momentInZone } from "../../lib/application/text.js";
 import type { Package, PackagePurpose } from "../../lib/application/types.js";
-import { formatDayTime } from "../../lib/dates.js";
+import { formatDayTime, todayAsDay } from "../../lib/dates.js";
 import { Button, Callout, Dialog, Panel } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import type { ScreenContext } from "./context.js";
@@ -156,7 +156,10 @@ export function PackagePanel({
     setProblem(null);
     const result = await run(
       confirming === "WITHDRAW"
-        ? GrantApplication.actions.withdraw({ at: new Date().toISOString() })
+        ? GrantApplication.actions.withdraw({
+            at: new Date().toISOString(),
+            closedOn: todayAsDay(),
+          })
         : GrantApplication.actions.undoSubmission({}),
     );
     if (result.ok) setConfirming(null);

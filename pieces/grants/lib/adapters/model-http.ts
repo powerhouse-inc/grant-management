@@ -26,9 +26,20 @@ const Answer = z.object({
     .object({
       prompt_tokens: z.number().nullish(),
       completion_tokens: z.number().nullish(),
+      /** What the request cost, when the provider says (OpenRouter: in US dollars). */
+      cost: z.number().nonnegative().nullish().catch(null),
     })
     .nullish(),
 });
+
+/** OpenRouter tells a request's cost when asked; other providers may refuse the field. */
+const tellsCost = (endpoint: string) => {
+  try {
+    return new URL(endpoint).hostname.endsWith("openrouter.ai");
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Tokens of a text when the provider doesn't count them: one for every
@@ -118,6 +129,9 @@ export function modelPort(
         ...(connection.maxOutputTokens == null
           ? {}
           : { max_tokens: connection.maxOutputTokens }),
+        ...(tellsCost(connection.modelEndpoint)
+          ? { usage: { include: true } }
+          : {}),
       });
       for (let tried = 1; ; tried++) {
         const last = tried >= TRIES;
@@ -171,10 +185,15 @@ export function modelPort(
         const tokensIn =
           answer.usage?.prompt_tokens ?? guessTokens(system + user);
         const tokensOut = answer.usage?.completion_tokens ?? guessTokens(text);
+        const priced =
+          (tokensIn * price.in + tokensOut * price.out) / 1_000_000;
+        // The provider's own figure counts when it gives one (ADR 0044). A
+        // dollar is counted as a euro, so the limit is reached early, not late.
+        const told = answer.usage?.cost ?? 0;
         return {
           text,
           model: answer.model?.trim() || name(which),
-          costEur: (tokensIn * price.in + tokensOut * price.out) / 1_000_000,
+          costEur: Math.max(told, priced),
         };
       }
     },

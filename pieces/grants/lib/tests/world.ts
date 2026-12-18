@@ -138,6 +138,7 @@ export class World {
   readonly replies: (string | Error | ((request: ModelRequest) => string))[] =
     [];
   costEur = 0.25;
+  standingReply: string | undefined = undefined;
   modelNames = { MAIN: "main-model-1", REVIEWER: "review-model-1" };
   now = NOW;
   readonly written: Written[] = [];
@@ -281,6 +282,12 @@ export class World {
     return this;
   }
 
+  /** What the model answers once the replies given in order are used up. */
+  alwaysReply(reply: object): this {
+    this.standingReply = JSON.stringify(reply);
+    return this;
+  }
+
   /** Everything that reached a model, as one text. */
   sentText(): string {
     return this.sent.map((each) => `${each.system}\n${each.user}`).join("\n");
@@ -387,7 +394,7 @@ export class World {
       name: (which) => this.modelNames[which],
       complete: (request) => {
         this.sent.push(request);
-        const reply = this.replies.shift();
+        const reply = this.replies.shift() ?? this.standingReply;
         if (reply === undefined) {
           return Promise.reject(new Error("The test gave the model no reply."));
         }

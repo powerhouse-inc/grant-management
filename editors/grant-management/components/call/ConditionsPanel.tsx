@@ -16,6 +16,7 @@ import type {
   ShownSource,
   Tally,
 } from "../../lib/call/judgements.js";
+import type { ChangeMark } from "../../lib/application/call-changes.js";
 import type { Allowed } from "../../lib/call/stage-actions.js";
 import { testInWords } from "../../lib/call/test-words.js";
 import { fill, ourDay } from "../../lib/call/text.js";
@@ -26,7 +27,12 @@ import type {
   Maker,
   Outcome,
 } from "../../lib/call/types.js";
-import { Badge, Button, ConditionOutcomeBadge } from "../../ui/components.js";
+import {
+  Badge,
+  Button,
+  ChangedBadge,
+  ConditionOutcomeBadge,
+} from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { conditionOutcomes, makers, sourceKinds } from "../../ui/vocabulary.js";
 import { Locked, QuoteBlock } from "./shared.js";
@@ -122,6 +128,7 @@ function SourceRow({
 
 function ConditionCard({
   item,
+  change,
   readingConfirmed,
   files,
   callId,
@@ -133,6 +140,8 @@ function ConditionCard({
   onOpenPage,
 }: {
   item: JudgedCondition;
+  /** Set while a change of the call to this condition waits for a person. */
+  change: ChangeMark | null;
   readingConfirmed: boolean;
   files: readonly CallFile[];
   callId: string;
@@ -185,7 +194,15 @@ function ConditionCard({
             {text.correctedByPerson}
           </span>
         )}
+        {change !== null && <ChangedBadge version={change.version} />}
       </div>
+      {change !== null && (
+        <p className="gm-note">
+          {change.matched
+            ? text.conditionChanged
+            : text.conditionChangedUnmatched}
+        </p>
+      )}
 
       {judgement && judgement.why.trim() !== "" && (
         <p className="gm-condition-proof">{judgement.why}</p>
@@ -255,6 +272,7 @@ function ConditionCard({
  */
 export function ConditionsPanel({
   items,
+  marks,
   next,
   count,
   readingConfirmed,
@@ -271,6 +289,8 @@ export function ConditionsPanel({
   onOpenPage,
 }: {
   items: JudgedCondition[];
+  /** The conditions a change of the call left marked, by id. */
+  marks: ReadonlyMap<string, ChangeMark>;
   next: JudgedCondition | null;
   count: Tally;
   readingConfirmed: boolean;
@@ -364,6 +384,7 @@ export function ConditionsPanel({
           <ConditionCard
             key={item.condition.id}
             item={item}
+            change={marks.get(item.condition.id) ?? null}
             readingConfirmed={readingConfirmed}
             files={files}
             callId={callId}

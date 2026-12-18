@@ -9,6 +9,7 @@ import type { SizeRateValue } from "../../kit/rules/funding-rate.js";
 import type {
   AiRuleKind,
   ApplicationState,
+  CallCondition,
   CallCriterion,
   CallCutOff,
   CallFile,
@@ -80,6 +81,18 @@ function requirement(value: Json): CallRequirement | null {
       ? value.formats.filter((each) => typeof each === "string")
       : [],
     source: quote(value.source),
+    gone: value.gone === true,
+    changedIn: number(value.changedIn) ?? 0,
+  };
+}
+
+function condition(value: Json): CallCondition | null {
+  const id = text(value.id);
+  if (id === null) return null;
+  return {
+    id,
+    number: text(value.number) ?? "",
+    text: text(value.text) ?? "",
     gone: value.gone === true,
     changedIn: number(value.changedIn) ?? 0,
   };
@@ -164,30 +177,43 @@ export function readCall(id: string, state: unknown): CallView | null {
       .filter(present)
       .sort((a, b) => a.at.localeCompare(b.at)),
     requirements: list(state.requirements).map(requirement).filter(present),
+    conditions: list(state.conditions).map(condition).filter(present),
     criteria: list(state.criteria).map(criterion).filter(present),
   };
 }
 
-/** How one of the call's items changed since the rows were matched to it. */
+/** How one of the call's items changed since the application was matched to it. */
 export type CallItemChange = {
+  kind: "REQUIREMENT" | "CONDITION";
   number: string;
   text: string;
-  /** NEW: no row answers it yet. GONE: the call dropped it. CHANGED: its row may need redoing. */
+  /**
+   * GONE: the call dropped it. For a requirement, NEW: no row answers it
+   * yet; CHANGED: its row may need redoing. For a condition, CHANGED: we had
+   * judged it, and that judgement goes; NEW: nobody judged it, so it may be
+   * new or changed.
+   */
   how: "NEW" | "CHANGED" | "GONE";
 };
 
+const byNumber = (a: { number: string }, b: { number: string }) =>
+  a.number.localeCompare(b.number, undefined, { numeric: true });
+
 /**
  * The items of the call that changed after the version the application was
- * matched to, so a person sees which of our rows a change touches (FR-8).
+ * matched to, so a person sees which of our rows and judgements a change
+ * touches (FR-8): the requirements first, then the conditions.
  */
 export function changesSince(
   call: CallView,
-  state: Pick<ApplicationState, "callVersion" | "rows">,
+  state: Pick<ApplicationState, "callVersion" | "rows" | "judgements">,
 ): CallItemChange[] {
   const answered = new Set(state.rows.map((row) => row.askedById));
-  return call.requirements
+  const judged = new Set(state.judgements.map((each) => each.conditionId));
+  const requirements = call.requirements
     .filter((item) => item.changedIn > state.callVersion)
     .map((item) => ({
+      kind: "REQUIREMENT" as const,
       number: item.number,
       text: item.text,
       how: item.gone
@@ -196,9 +222,21 @@ export function changesSince(
           ? ("CHANGED" as const)
           : ("NEW" as const),
     }))
-    .sort((a, b) =>
-      a.number.localeCompare(b.number, undefined, { numeric: true }),
-    );
+    .sort(byNumber);
+  const conditions = call.conditions
+    .filter((item) => item.changedIn > state.callVersion)
+    .map((item) => ({
+      kind: "CONDITION" as const,
+      number: item.number,
+      text: item.text,
+      how: item.gone
+        ? ("GONE" as const)
+        : judged.has(item.id)
+          ? ("CHANGED" as const)
+          : ("NEW" as const),
+    }))
+    .sort(byNumber);
+  return [...requirements, ...conditions];
 }
 
 /** Who asked for a row: the call, the lead or the funder. */

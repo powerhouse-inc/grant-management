@@ -281,7 +281,7 @@ describe("Grant Application v1 sending: the submission", () => {
     for (const document of [preparing(), submitted(), answering()]) {
       const gone = run(document, alice(actions.withdraw({ at: at(25) })));
       expect(gone.state.global.stage).toBe("WITHDRAWN");
-      expect(gone.state.global.closedOn).toBe(at(25));
+      expect(gone.state.global.closedOn).toBe(at(25, 0));
     }
     for (const document of [considering(), noGo(), decided(), withdrawn()]) {
       refused(document, alice(actions.withdraw({ at: at(25) })), WrongStage);

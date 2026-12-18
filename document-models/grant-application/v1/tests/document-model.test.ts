@@ -52,6 +52,7 @@ describe("Grant Application v1", () => {
     expect(document.state.global).toStrictEqual({
       callId: null,
       callVersion: 0,
+      changedByCall: null,
       companyId: null,
       role: "ALONE",
       leadName: null,
@@ -263,9 +264,9 @@ describe("How an application moves", () => {
   });
 
   it("sets the closing date on no-go, missed, withdrawn and a result, and empties it on reopening", () => {
-    expect(noGo().state.global.closedOn).toBe(at(3));
-    expect(missed().state.global.closedOn).toBe(at(21));
-    expect(withdrawn().state.global.closedOn).toBe(at(4));
+    expect(noGo().state.global.closedOn).toBe(at(3, 0));
+    expect(missed().state.global.closedOn).toBe(at(21, 0));
+    expect(withdrawn().state.global.closedOn).toBe(at(4, 0));
     expect(decided().state.global.closedOn).toBe(at(30));
     const reopened = [
       run(
