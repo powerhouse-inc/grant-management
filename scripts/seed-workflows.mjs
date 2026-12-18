@@ -18,11 +18,13 @@
 // workflows on (GRANTS_SEED_TURN_ON=1).
 import { join, resolve } from "node:path";
 import config from "../powerhouse.config.json" with { type: "json" };
-import {
-  envWithDotEnv,
-  seedWorkflows,
-  switchboardOrigin,
-} from "./lib/seed-workflows.mjs";
+import { createJiti } from "jiti";
+
+// The library imports the TypeScript plan, so it is loaded through jiti.
+/** @type {typeof import("./lib/seed-workflows.mjs")} */
+const { envWithDotEnv, seedWorkflows, switchboardOrigin } = await createJiti(
+  import.meta.url,
+).import("./lib/seed-workflows.mjs");
 
 const defaultPort = config.reactor?.port ?? 4001;
 const argOf = (/** @type {string} */ name) => {

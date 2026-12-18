@@ -175,6 +175,11 @@ ph access-token --expiry 30d
   `~/grants-publisher/.ph/.keypair.json` (`.env` doesn't expand `~`), or
   `GRANTS_PUBLISHER_KEY` to its JSON, and `GRANTS_PUBLISHER_TOKEN` to the
   token. Don't use your admin token or `PH_ACCESS_TOKEN`.
+- Or merge the publisher's Renown login into the key
+  (`jq -c -s '.[0] + .[1]' .ph/.keypair.json .ph/.renown.json`) and set
+  `GRANTS_PUBLISHER_KEY` to that alone. The seed makes the token from it, and
+  the package's grants subgraph seeds each time the Switchboard starts, on a
+  hosted Switchboard too (ADR 0048).
 
 The seed refuses to sign when the publisher key is the one the Switchboard
 signs with (it asks `workflowRuntime.reactorIdentity`), when the Switchboard
@@ -184,6 +189,8 @@ own key.
 
 With sign-in on, the `grants-workflows` plugin publishes when the
 Switchboard's drives are ready, if the publisher and `GRANTS_APP_URL` are set.
+With `GRANTS_PUBLISHER_KEY` set, the package's grants subgraph seeds instead,
+and the plugin does nothing.
 You can also run the seed by hand; `--token` or `--keypair` signs even where
 `.env` says open mode:
 
@@ -539,8 +546,9 @@ The knowledge vault is optional. It is provided by
 | `GRANTS_SEED_WORKFLOWS`                                                                  | `0`, `false`, `off` or `no` stops the automatic workflow creation.                                                                                                                                       |
 | `GRANTS_SEED_TURN_ON`                                                                    | Signed: `1` creates the workflows switched on. Unset, they start off.                                                                                                                                    |
 | `GRANTS_PUBLISHER_TOKEN`                                                                 | The workflow publisher's bearer, made with the publisher's own key.                                                                                                                                      |
-| `GRANTS_PUBLISHER_KEYPAIR` / `GRANTS_PUBLISHER_KEY`                                      | The publisher's keypair, as a file path or inline JSON. Never the Switchboard's.                                                                                                                         |
+| `GRANTS_PUBLISHER_KEYPAIR` / `GRANTS_PUBLISHER_KEY`                                      | The publisher's keypair, as a file path or inline JSON. Never the Switchboard's. With its login merged in, the key alone seeds at each start (ADR 0048).                                                 |
 | `GRANTS_APP_URL`                                                                         | The address people open Grant Management at; the reminder links to it. Required signed.                                                                                                                  |
+| `GRANTS_SWITCHBOARD_URL`                                                                 | Where the seed at start reaches this Switchboard, when `PORT` and `BASE_PATH` don't say.                                                                                                                 |
 | `GRANTS_MODEL_ENDPOINT` / `GRANTS_MODEL_NAME` / `GRANTS_REVIEWER_MODEL_NAME`             | Non-secret Grants connection defaults.                                                                                                                                                                   |
 | `GRANTS_PRICE_IN_EUR_PER_MILLION` / `GRANTS_PRICE_OUT_EUR_PER_MILLION`                   | The main model's prices, for the monthly AI spending limit. OpenRouter tells each request's cost, and the higher of the two counts. Any other provider needs prices, or nothing counts toward the limit. |
 | `GRANTS_REVIEWER_PRICE_IN_EUR_PER_MILLION` / `GRANTS_REVIEWER_PRICE_OUT_EUR_PER_MILLION` | The reviewer model's prices; unset, the main model's count.                                                                                                                                              |

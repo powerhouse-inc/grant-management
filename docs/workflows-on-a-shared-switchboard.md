@@ -20,7 +20,9 @@ server parts and the Grants piece. It creates no workflows, and it can't:
   decider's rights.
 
 So one signed step by a person stays: the _workflow publisher_ runs the
-seed once. The seed does the rest.
+seed once. The seed does the rest. If you give the Switchboard the
+publisher's key, it runs the seed itself each time it starts (see
+[Let the Switchboard seed itself](#optional-let-the-switchboard-seed-itself)).
 
 ## What you need
 
@@ -126,17 +128,57 @@ job tries it, as **Workflows stopped**. A model service that is down or
 slow doesn't change the pill: the job tries each request three times, then
 stops and says so where it was asked for (ADR 0037).
 
+## Optional: let the Switchboard seed itself
+
+Each workflow pins the Grants piece's exact version, so a release reaches
+the workflows only when the seed runs. You can run it by hand after each
+update (below), or give the Switchboard the publisher's key so it runs the
+seed itself each time it starts (ADR 0048).
+
+1. Make the value: the publisher's keypair and Renown login as one JSON
+   object. From the publisher's folder:
+
+   ```bash
+   cd ~/grants-publisher
+   jq -c -s '.[0] + .[1]' .ph/.keypair.json .ph/.renown.json > publisher-key.json
+   chmod 600 publisher-key.json
+   ```
+
+2. In the Switchboard's settings for the package, set these. They are all
+   in `powerhouse.manifest.json`:
+   - `GRANTS_PUBLISHER_KEY`: the contents of `publisher-key.json`, as a
+     secret.
+   - `GRANTS_APP_URL`: the address of the Grant drive in Connect.
+   - `GRANTS_SEED_TURN_ON`: `true` to switch on what the seed creates.
+   - `GRANTS_WORKFLOWS_DRIVE`: the Workflow Studio drive's slug, if the
+     Switchboard has several.
+   - `GRANTS_SWITCHBOARD_URL`: only if the Switchboard isn't reachable at
+     `PORT` and `BASE_PATH` on its own machine.
+3. Restart the Switchboard. Its log shows lines starting
+   `[grants-workflows]`, which say what the seed did.
+4. Delete `publisher-key.json` once the secret is saved.
+
+The key is the publisher's, never the Switchboard's own: the seed refuses
+that one. It can do what the publisher's access allows and nothing more.
+The login lasts as long as the publisher's `ph login`. When it runs out,
+the log says so: run `ph login` as the publisher and save the new value.
+
+Leave `GRANTS_PUBLISHER_KEY` empty to keep the publisher's key off the
+server. Then run the seed by hand after each update.
+
 ## After an update
 
-**Updating the package doesn't update the workflows.** Each workflow pins
-the Grants piece's exact version, and nothing moves it for you: a hosted
-Switchboard that installs the package from the registry never runs this
-repository's start-up plugin, which only hosts built from its files run
-(`ph vetra`, `ph run switchboard`). The server can't run the seed itself
-either, because the seed must be signed by the publisher, and the
-publisher's private key stays with the publisher, not on the server.
+**With `GRANTS_PUBLISHER_KEY` set,** publish, restart the Switchboard and
+check the pill. The seed runs when the Switchboard starts.
 
-So after every release, on every Switchboard that runs Grant Management:
+**Without it, updating the package doesn't update the workflows.** Each
+workflow pins the Grants piece's exact version, and nothing moves it for
+you. A hosted Switchboard that installs the package from the registry never
+runs this repository's start-up plugin, which only hosts built from its
+files run (`ph vetra`, `ph run switchboard`).
+
+So after every release, on every Switchboard that runs Grant Management
+without the key:
 
 1. **Publish** the new version (README, "Build and publish").
 2. **Restart the Switchboard** so it loads the new version. It fetches the

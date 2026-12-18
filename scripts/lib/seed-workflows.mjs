@@ -37,10 +37,9 @@
  * seed created and named but could not fill are filled on the next run rather
  * than created again.
  */
-import { randomUUID } from "node:crypto";
+import { createPrivateKey, randomUUID, sign } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { isDotenvDisabled } from "@powerhousedao/shared/clis/project-env";
 import {
   actionSignerIdentity,
@@ -49,26 +48,9 @@ import {
   signActionV2,
 } from "@powerhousedao/shared/document-model";
 import dotenv from "dotenv";
-import { createJiti } from "jiti";
-
-const jiti = createJiti(import.meta.url);
-/** @type {{
- *   WORKFLOWS: any[],
- *   PLAN_VARIABLE: string,
- *   workflowActions: (plan: any, options: any) => Op[],
- *   repinActions: (state: any, version: string, publishedAt: string) => Op[],
- *   rebuildActions: (state: any, plan: any, options: any) => { draft: Op[], publish: Op[] },
- *   planFingerprint: (plan: any) => string,
- *   withoutMail: (plan: any) => any,
- *   installedFingerprint: (state: any) => string | null,
- *   retiredWorkflows: <T extends { id: string, name?: string, status?: string }>(found: T[]) => T[],
- *   replacedWorkflows: <T extends { id: string, name?: string, status?: string }>(found: T[]) => T[],
- * }} */
-const workflowsModule = await jiti.import(
-  fileURLToPath(
-    new URL("../../pieces/grants/lib/workflows.ts", import.meta.url),
-  ),
-);
+// A plain import, so the package's server code can bundle this file (ADR 0048).
+// Run by hand, the scripts load this file through jiti, which compiles the plan.
+import * as workflowsModule from "../../pieces/grants/lib/workflows.js";
 
 export const WORKFLOWS = workflowsModule.WORKFLOWS;
 const {
@@ -412,6 +394,72 @@ function publisherJwk({ keypairPath, env }) {
   const jwk = privateOf(saved);
   if (!jwk) throw new Error(`No private key in ${file}.`);
   return jwk;
+}
+
+/**
+ * A bearer token for the publisher, made from its key and Renown login the
+ * way `ph access-token` makes one, with no network call (ADR 0048). Null
+ * when GRANTS_PUBLISHER_KEY holds no login. Errors never repeat the key's text.
+ * @param {NodeJS.ProcessEnv} env
+ * @param {{ now?: number, seconds?: number }} [options]
+ * @returns {string | null}
+ */
+export function tokenFromPublisherKey(
+  env,
+  { now = Date.now(), seconds = 3600 } = {},
+) {
+  const inline = (env.GRANTS_PUBLISHER_KEY ?? "").trim();
+  if (inline === "") return null;
+  /** @type {any} */
+  let saved;
+  try {
+    saved = JSON.parse(inline);
+  } catch {
+    throw new Error("GRANTS_PUBLISHER_KEY is not valid JSON.");
+  }
+  const user = saved?.user;
+  if (user === undefined || user === null) return null;
+  const jwk = saved?.keyPair?.privateKey ?? saved?.privateKey;
+  if (typeof jwk?.d !== "string") {
+    throw new Error("GRANTS_PUBLISHER_KEY holds no private key.");
+  }
+  if (
+    typeof user.address !== "string" ||
+    typeof user.networkId !== "string" ||
+    typeof user.chainId !== "number"
+  ) {
+    throw new Error(
+      "GRANTS_PUBLISHER_KEY's Renown login names no address, network or chain.",
+    );
+  }
+  const expires = Date.parse(user.credential?.expirationDate ?? "");
+  if (Number.isFinite(expires) && expires <= now) {
+    throw new Error(
+      `The publisher's Renown login expired on ${new Date(expires).toISOString().slice(0, 10)}. Run ph login as the publisher and put the new login in GRANTS_PUBLISHER_KEY.`,
+    );
+  }
+  const did = didOfP256Jwk(jwk);
+  const part = (/** @type {unknown} */ value) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  const signing = `${part({ alg: "ES256", typ: "JWT" })}.${part({
+    exp: Math.floor(now / 1000) + seconds,
+    vc: {
+      "@context": ["https://www.w3.org/2018/credentials/v1"],
+      type: ["VerifiableCredential"],
+      credentialSubject: {
+        chainId: user.chainId,
+        networkId: user.networkId,
+        address: user.address,
+      },
+    },
+    sub: did,
+    iss: did,
+  })}`;
+  const signature = sign("sha256", Buffer.from(signing), {
+    key: createPrivateKey({ key: jwk, format: "jwk" }),
+    dsaEncoding: "ieee-p1363",
+  });
+  return `${signing}.${signature.toString("base64url")}`;
 }
 
 /**
@@ -1088,6 +1136,7 @@ async function waitForPieceVersions(gql, waitMs) {
 }
 
 /**
+ * @typedef {import("../../pieces/grants/lib/workflows.js").PublishOptions} PublishOptions
  * @typedef {"grants" | "reactor" | "smtp"} ConnectionKind
  * @typedef {{
  *   id: string,
@@ -1382,9 +1431,11 @@ export async function seedWorkflows(options) {
   let token = "";
   if (!s.openMode) {
     token = (options.token ?? env.GRANTS_PUBLISHER_TOKEN ?? "").trim();
+    // A key that carries its Renown login makes its own token (ADR 0048).
+    if (token === "") token = tokenFromPublisherKey(env) ?? "";
     if (token === "") {
       log(
-        '[grants-workflows] skipped: signed publishing needs the publisher\'s bearer token. Set GRANTS_PUBLISHER_TOKEN or pass --token (see SETUP.md, "The workflow publisher").',
+        "[grants-workflows] skipped: signed publishing needs the publisher's bearer token. Set GRANTS_PUBLISHER_TOKEN, put the publisher's Renown login in GRANTS_PUBLISHER_KEY, or pass --token (see SETUP.md, \"The workflow publisher\").",
       );
       return { outcome: "skipped" };
     }
@@ -1554,6 +1605,20 @@ export async function seedWorkflows(options) {
     );
   }
   /**
+   * What a plan's actions are built from. Each use first leaves out a plan
+   * whose pieces or connections are missing, so whatever the plan reads is
+   * there; a plan doesn't read the ones it doesn't need.
+   * @returns {PublishOptions}
+   */
+  const publishing = () => ({
+    versions: /** @type {PublishOptions["versions"]} */ (versions),
+    connectionId: /** @type {string} */ (grantsId),
+    reactorConnectionId: /** @type {string} */ (reactorId),
+    mailConnectionId: smtpId,
+    publishedAt: new Date().toISOString(),
+    newId: () => randomUUID(),
+  });
+  /**
    * The plan as this server can run it: without its mail steps while there
    * is no mail connection, so Remind still marks missed applications (ADR 0047).
    * @param {any} plan
@@ -1628,12 +1693,7 @@ export async function seedWorkflows(options) {
         continue;
       }
       const { draft, publish } = rebuildActions(state, plan, {
-        versions,
-        connectionId: grantsId,
-        reactorConnectionId: reactorId,
-        mailConnectionId: smtpId,
-        publishedAt: new Date().toISOString(),
-        newId: () => randomUUID(),
+        ...publishing(),
         exists: (/** @type {string} */ id) => found.connectionIds.has(id),
       });
       // What runs is the published workflow; a refused rebuild puts the
@@ -1776,17 +1836,7 @@ export async function seedWorkflows(options) {
         workflowsModule
           .replacedWorkflows(found.everyWorkflow)
           .some((old) => old.status === "ENABLED"));
-    const operations = withStatus(
-      workflowActions(plan, {
-        versions,
-        connectionId: grantsId,
-        reactorConnectionId: reactorId,
-        mailConnectionId: smtpId,
-        publishedAt: new Date().toISOString(),
-        newId: () => randomUUID(),
-      }),
-      turnOn,
-    );
+    const operations = withStatus(workflowActions(plan, publishing()), turnOn);
     await execute(gql, workflowId, operations, signer);
     const written = await readDocument(gql, workflowId);
     const want = turnOn ? "ENABLED" : "DISABLED";

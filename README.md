@@ -87,7 +87,7 @@ ph publish --require-approval
 1. Restart the Switchboard so it loads the new version.
 2. Run the seed as the workflow publisher, with `--force --turn-on`. It moves every Grant workflow onto the new version and creates any the release added.
 
-[After an update](docs/workflows-on-a-shared-switchboard.md#after-an-update) gives the commands and explains why the server can't do this itself.
+[After an update](docs/workflows-on-a-shared-switchboard.md#after-an-update) gives the commands. To skip the second step, give the Switchboard the publisher's key in `GRANTS_PUBLISHER_KEY`, and it seeds each time it starts ([Let the Switchboard seed itself](docs/workflows-on-a-shared-switchboard.md#optional-let-the-switchboard-seed-itself)).
 
 `bun run build` writes the package to `dist/` and checks that its browser bundle has no deep import of `@powerhousedao/document-engineering` that Connect cannot serve (the one shared package the check covers). `ph publish` sends it to the Powerhouse registry; sign in with `ph login` first. The manifest in `powerhouse.manifest.json` lists what the package offers.
 

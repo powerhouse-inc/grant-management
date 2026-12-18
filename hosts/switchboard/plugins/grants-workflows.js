@@ -13,7 +13,8 @@
  * publisher (GRANTS_PUBLISHER_TOKEN and GRANTS_PUBLISHER_KEYPAIR, never the
  * Switchboard's own key), switched off unless GRANTS_SEED_TURN_ON=1, and only
  * with GRANTS_APP_URL set. Without them it leaves the start alone with a log
- * line. Off with GRANTS_SEED_WORKFLOWS=0.
+ * line. Off with GRANTS_SEED_WORKFLOWS=0. With GRANTS_PUBLISHER_KEY set it
+ * does nothing: the package's grants subgraph seeds instead (ADR 0048).
  *
  * The seed is loaded inside the hook, so an error in it or in the workflows
  * it compiles is logged and never fails the Switchboard's start.
@@ -55,6 +56,10 @@ export default {
     // start must never wait on it, let alone fail because of it.
     onDrivesReady: async (ctx) => {
       if (server === undefined) return;
+      // With the publisher's key set, the package's grants subgraph seeds, on
+      // every Switchboard that installs it (ADR 0048). The Switchboard has
+      // read .env into the environment by now.
+      if ((process.env.GRANTS_PUBLISHER_KEY ?? "").trim() !== "") return;
       const at = server;
       const warn = (/** @type {unknown} */ error) => {
         ctx.logger.warn(
@@ -62,7 +67,12 @@ export default {
         );
       };
       void (async () => {
-        const seed = await import("../../../scripts/lib/seed-workflows.mjs");
+        // The library imports the TypeScript plan, so it is loaded through jiti.
+        const { createJiti } = await import("jiti");
+        /** @type {typeof import("../../../scripts/lib/seed-workflows.mjs")} */
+        const seed = await createJiti(import.meta.url).import(
+          "../../../scripts/lib/seed-workflows.mjs",
+        );
         const env = seed.envWithDotEnv(join(process.cwd(), ".env"));
         const graphqlUrl = seed.localGraphqlUrl(at);
         await seed.seedWorkflows({

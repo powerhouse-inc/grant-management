@@ -49,3 +49,4 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0045. The proof runners drive the app's own jobs](0045-proof-runners-drive-the-app-s-own-jobs.md)
 - [0046. Suggestions start on](0046-suggestions-start-on.md)
 - [0047. Remind runs without mail](0047-remind-runs-without-mail.md)
+- [0048. The Switchboard may seed with the publisher's key](0048-the-switchboard-may-seed-with-the-publishers-key.md)

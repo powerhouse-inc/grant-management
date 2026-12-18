@@ -96,6 +96,14 @@ export function tokenClaims(
   now?: number,
 ): { iss?: unknown; sub?: unknown; exp?: unknown; [claim: string]: unknown };
 export function didOfP256Jwk(jwk: { x?: unknown; y?: unknown }): string;
+/**
+ * A bearer token for the publisher, made from GRANTS_PUBLISHER_KEY when it
+ * holds the key and its Renown login. Null when it holds no login.
+ */
+export function tokenFromPublisherKey(
+  env: NodeJS.ProcessEnv,
+  options?: { now?: number; seconds?: number },
+): string | null;
 export function publisherSigner(options: {
   token: string;
   keypairPath?: string;

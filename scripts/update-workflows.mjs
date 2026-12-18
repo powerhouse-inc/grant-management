@@ -15,7 +15,13 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import config from "../powerhouse.config.json" with { type: "json" };
-import { seedWorkflows, switchboardOrigin } from "./lib/seed-workflows.mjs";
+import { createJiti } from "jiti";
+
+// The library imports the TypeScript plan, so it is loaded through jiti.
+/** @type {typeof import("./lib/seed-workflows.mjs")} */
+const { seedWorkflows, switchboardOrigin } = await createJiti(
+  import.meta.url,
+).import("./lib/seed-workflows.mjs");
 
 const argOf = (/** @type {string} */ name) => {
   const at = process.argv.indexOf(name);

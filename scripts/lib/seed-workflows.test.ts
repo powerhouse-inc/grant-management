@@ -34,6 +34,7 @@ import {
   settingsFrom,
   smtpConnectionOps,
   tokenClaims,
+  tokenFromPublisherKey,
   withStatus,
 } from "./seed-workflows.mjs";
 import {
@@ -1065,6 +1066,168 @@ describe("tokenClaims and the publisher's identity", () => {
         address: null,
       }),
     ).not.toThrow();
+  });
+});
+
+/** The Renown login `ph login` saves beside the key, for an invented publisher. */
+const LOGIN = {
+  address: PUBLISHER_ADDRESS,
+  networkId: "eip155",
+  chainId: 1,
+  did: `did:pkh:eip155:1:${PUBLISHER_ADDRESS}`,
+  credential: { expirationDate: "2030-01-01T00:00:00.000Z" },
+};
+
+/** The JSON an admin puts in GRANTS_PUBLISHER_KEY: the key and its login. */
+async function publisherKeyWithLogin(user: Record<string, unknown> = LOGIN) {
+  const publisher = await publisherIdentity();
+  return {
+    publisher,
+    env: {
+      GRANTS_PUBLISHER_KEY: JSON.stringify({
+        keyPair: publisher.keyPair,
+        user,
+      }),
+    },
+  };
+}
+
+function claimsOf(jwt: string): Record<string, any> {
+  return JSON.parse(
+    Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString(),
+  ) as Record<string, any>;
+}
+
+describe("tokenFromPublisherKey", () => {
+  const NOW = Date.UTC(2026, 11, 18, 12);
+
+  it("makes the token `ph access-token` makes, signed with the publisher's key", async () => {
+    const { publisher, env } = await publisherKeyWithLogin();
+    const jwt = tokenFromPublisherKey(env, { now: NOW })!;
+    const [header, payload, signature] = jwt.split(".");
+    expect(JSON.parse(Buffer.from(header, "base64url").toString())).toEqual({
+      alg: "ES256",
+      typ: "JWT",
+    });
+    expect(claimsOf(jwt)).toEqual({
+      exp: Math.floor(NOW / 1000) + 3600,
+      vc: {
+        "@context": ["https://www.w3.org/2018/credentials/v1"],
+        type: ["VerifiableCredential"],
+        credentialSubject: {
+          chainId: 1,
+          networkId: "eip155",
+          address: PUBLISHER_ADDRESS,
+        },
+      },
+      sub: publisher.did,
+      iss: publisher.did,
+    });
+    const key = await crypto.subtle.importKey(
+      "jwk",
+      publisher.keyPair.publicKey,
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["verify"],
+    );
+    expect(
+      await crypto.subtle.verify(
+        { name: "ECDSA", hash: "SHA-256" },
+        key,
+        Buffer.from(signature, "base64url"),
+        Buffer.from(`${header}.${payload}`),
+      ),
+    ).toBe(true);
+    // The seed's own check reads it as a publisher's token.
+    expect(tokenClaims(jwt, NOW).iss).toBe(publisher.did);
+  });
+
+  it("makes none without the variable or without the login, as for a key alone", async () => {
+    const publisher = await publisherIdentity();
+    expect(tokenFromPublisherKey({})).toBeNull();
+    expect(tokenFromPublisherKey({ GRANTS_PUBLISHER_KEY: "  " })).toBeNull();
+    expect(
+      tokenFromPublisherKey({
+        GRANTS_PUBLISHER_KEY: JSON.stringify({ keyPair: publisher.keyPair }),
+      }),
+    ).toBeNull();
+  });
+
+  it("refuses an expired login, and a login or key it can't use, without repeating the key", async () => {
+    const expired = await publisherKeyWithLogin({
+      ...LOGIN,
+      credential: { expirationDate: "2026-12-01T00:00:00.000Z" },
+    });
+    expect(() => tokenFromPublisherKey(expired.env, { now: NOW })).toThrow(
+      "The publisher's Renown login expired on 2026-12-01.",
+    );
+    const nameless = await publisherKeyWithLogin({ did: "did:pkh:x" });
+    expect(() => tokenFromPublisherKey(nameless.env, { now: NOW })).toThrow(
+      "names no address, network or chain",
+    );
+    expect(() =>
+      tokenFromPublisherKey({
+        GRANTS_PUBLISHER_KEY: JSON.stringify({ user: LOGIN }),
+      }),
+    ).toThrow("GRANTS_PUBLISHER_KEY holds no private key.");
+    const secret = '{"keyPair": {"privateKey": {"d": "the-secret-part"';
+    let message = "";
+    try {
+      tokenFromPublisherKey({ GRANTS_PUBLISHER_KEY: secret });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toBe("GRANTS_PUBLISHER_KEY is not valid JSON.");
+    expect(message).not.toContain("the-secret-part");
+  });
+
+  it("writes nothing on a forced run with nothing new, as each start runs one", async () => {
+    const { env } = await publisherKeyWithLogin();
+    const sb = fakeSwitchboard();
+    const options = {
+      ...base(),
+      env: { ...SIGNED, ...env },
+      signed: true,
+      force: true,
+    };
+    await seedWorkflows(options);
+    const count = () =>
+      [sb.executed, sb.secrets, sb.created, sb.deleted, sb.madeDrives].map(
+        (list) => list.length,
+      );
+    const before = count();
+    expect(before[0]).toBeGreaterThan(0);
+    const again = await seedWorkflows(options);
+    expect(again.outcome).toBe("exists");
+    expect(again.createdWorkflows ?? []).toEqual([]);
+    expect(count()).toEqual(before);
+  });
+
+  it("lets the seed run signed from GRANTS_PUBLISHER_KEY alone", async () => {
+    const { publisher, env } = await publisherKeyWithLogin();
+    const { executed, headers } = fakeSwitchboard();
+    const result = await seedWorkflows({
+      ...base(),
+      env: { ...SIGNED, ...env },
+      signed: true,
+    });
+    expect(result.outcome).toBe("created");
+    expect(headers.length).toBeGreaterThan(0);
+    for (const h of headers) {
+      const bearer = h.authorization.replace(/^Bearer /, "");
+      expect(claimsOf(bearer)).toMatchObject({
+        iss: publisher.did,
+        vc: { credentialSubject: { address: PUBLISHER_ADDRESS } },
+      });
+    }
+    const actions = executed.flatMap((entry) => entry.actions);
+    expect(actions.length).toBeGreaterThan(0);
+    for (const action of actions) {
+      expect(action.context?.signer).toMatchObject({
+        user: { address: PUBLISHER_ADDRESS },
+        app: { name: "ph-cli", key: publisher.did },
+      });
+    }
   });
 });
 

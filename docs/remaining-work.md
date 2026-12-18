@@ -107,8 +107,7 @@ invented data and a test model key.
 
 [Build and publish](../README.md#build-and-publish) a version, then follow
 [After an update](workflows-on-a-shared-switchboard.md#after-an-update) on
-each Switchboard: restart it so it loads the new version, then run the seed
-again as the publisher with `--force --turn-on`, so the workflows move onto
-it. Nothing does this on install; a hosted Switchboard never runs the
-start-up plugin, and running the seed on the server would need the
-publisher's private key there.
+each Switchboard: restart it so it loads the new version. A Switchboard
+with `GRANTS_PUBLISHER_KEY` set then seeds itself (ADR 0048). On one
+without it, run the seed again as the publisher with `--force --turn-on`,
+so the workflows move onto it.

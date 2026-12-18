@@ -77,6 +77,37 @@
       "type": "secret",
       "description": "At least 32 random bytes (openssl rand -hex 32) for the privacy plugin. Required when PH_PRIVACY_ENABLED is on.",
       "required": false
+    },
+    {
+      "name": "GRANTS_PUBLISHER_KEY",
+      "type": "secret",
+      "required": false,
+      "description": "Optional. The workflow publisher's keypair and Renown login as one JSON object: {\"keyPair\": …, \"user\": …}, the contents of its .ph/.keypair.json and .ph/.renown.json merged. Set, the Switchboard seeds the Grant workflows itself each time it starts, so an update moves them onto the new release. Left empty, an admin runs scripts/seed-workflows.mjs after each update. Never the Switchboard's own key. The login lasts as long as the publisher's ph login; renew it before then."
+    },
+    {
+      "name": "GRANTS_APP_URL",
+      "type": "var",
+      "required": false,
+      "description": "The address people open Grant Management at, such as https://connect.example.org/d/grants. The reminder mail links to it. Required for the automatic seed."
+    },
+    {
+      "name": "GRANTS_WORKFLOWS_DRIVE",
+      "type": "var",
+      "required": false,
+      "description": "The slug or id of the Workflow Studio drive the seed writes to. Needed only when the Switchboard has several studios and none, or more than one, holds Grant workflows."
+    },
+    {
+      "name": "GRANTS_SEED_TURN_ON",
+      "type": "boolean",
+      "required": false,
+      "default": "false",
+      "description": "Turns on the workflows the seed creates. Off, a new workflow waits for someone to turn it on in Workflow Studio. Workflows that already exist keep their state."
+    },
+    {
+      "name": "GRANTS_SWITCHBOARD_URL",
+      "type": "var",
+      "required": false,
+      "description": "The GraphQL address the automatic seed reaches this Switchboard at. Only when PORT and BASE_PATH don't give it."
     }
   ]
 }
