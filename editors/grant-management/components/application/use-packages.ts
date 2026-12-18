@@ -16,18 +16,17 @@ import {
 import { toCheckFindings } from "../../lib/application/findings.js";
 import type { CheckFindingInput } from "../../lib/application/findings.js";
 import {
-  buildPackage,
-  neededEvidence,
-  planPackage,
-  unsettledFor,
-  withPersonalFiles,
-} from "../../lib/application/package.js";
+  makePackage,
+  PACKAGE_MIME,
+  saidAboutPackage,
+} from "../../lib/application/make-package.js";
+import type { PackagePorts } from "../../lib/application/make-package.js";
+import { withPersonalFiles } from "../../lib/application/package.js";
 import type {
   PackageLabels,
   PersonalFile,
 } from "../../lib/application/package.js";
 import { fill } from "../../lib/application/text.js";
-import { formatUploadTrouble } from "../../lib/errors.js";
 import { uploadTrouble } from "../../lib/evidence.js";
 import type {
   EvidenceState,
@@ -39,8 +38,6 @@ import type { ScreenContext } from "./context.js";
 import { evidenceTitle } from "./labels.js";
 
 const t = strings.application;
-
-const ZIP = "application/zip";
 
 const PACKAGE_LABELS: PackageLabels = {
   purpose: t.packagePurpose,
@@ -81,7 +78,9 @@ type StoredFile = NonNullable<EvidenceState["file"]>;
 
 /** Hands bytes to the browser as a file download. */
 function saveBytes(bytes: Uint8Array, name: string) {
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: ZIP }));
+  const url = URL.createObjectURL(
+    new Blob([bytes as BlobPart], { type: PACKAGE_MIME }),
+  );
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
@@ -187,120 +186,39 @@ export function usePackages(ctx: ScreenContext) {
         say({ ok: false, message: t.packageNoStorage });
         return;
       }
-      const builtAt = new Date().toISOString();
-      let findings: CheckFindingInput[] | null = null;
-      if (purpose === "SUBMIT") {
-        if (ctx.call === null) {
-          say({ ok: false, message: t.checksNoCall });
-          return;
-        }
-        findings = await gatherFindings(builtAt);
-        const blocking = findings.filter((each) => each.blocks).length;
-        const waiting = unsettledFor(ctx.state, "SUBMIT").length;
-        if (blocking > 0 || waiting > 0) {
-          // The findings are stored all the same, so the person sees what to fix.
-          const stored = await ctx.run(
-            GrantApplication.actions.recordChecks({ findings, at: builtAt }),
+      const ports: PackagePorts = {
+        gatherFindings,
+        bytesOf,
+        upload: async (bytes, fileName) => {
+          const prepared = await preprocess(
+            new File([bytes as BlobPart], fileName, { type: PACKAGE_MIME }),
+            { documentId: ctx.applicationId },
           );
-          say({
-            ok: false,
-            message: stored.ok
-              ? fill(t.packageNotBuilt, { blocking, waiting })
-              : stored.message,
-          });
-          return;
-        }
-      }
-
-      const plan = planPackage({
+          try {
+            await upload(prepared);
+            return { ref: prepared.ref, trouble: null };
+          } catch (uploadError) {
+            return { ref: prepared.ref, trouble: uploadTrouble(uploadError) };
+          }
+        },
+        write: ctx.run,
+        newId: generateId,
+        now: () => new Date().toISOString(),
+      };
+      const made = await makePackage(ports, {
         purpose,
         applicationId: ctx.applicationId,
         state: ctx.state,
         call: ctx.call,
         items: ctx.items,
         evidence: ctx.evidence,
-        builtAt,
         labels: PACKAGE_LABELS,
       });
-      const fetched = new Map<string, Uint8Array>();
-      for (const evidenceId of neededEvidence(plan)) {
-        const entry = ctx.evidence.find((each) => each.id === evidenceId);
-        const file = entry?.state.file;
-        const bytes = file == null ? null : await bytesOf(evidenceId, file);
-        if (bytes === null) {
-          say({
-            ok: false,
-            message: fill(t.packageFileNotFetched, {
-              file: evidenceTitle(entry),
-            }),
-          });
-          return;
-        }
-        fetched.set(evidenceId, bytes);
-      }
-      const built = buildPackage(plan, (id) => fetched.get(id));
-      if (!built.ok) {
-        say({
-          ok: false,
-          message: fill(t.packageFileNotFetched, {
-            file: built.missing.join(", "),
-          }),
-        });
-        return;
-      }
-
-      const prepared = await preprocess(
-        new File([built.bytes as BlobPart], plan.fileName, { type: ZIP }),
-        { documentId: ctx.applicationId },
-      );
-      let fileRef = prepared.ref;
-      try {
-        await upload(prepared);
-      } catch (uploadError) {
-        const trouble = uploadTrouble(uploadError);
-        if (trouble.kind !== "ALREADY_STORED") {
-          say({ ok: false, message: formatUploadTrouble(trouble) });
-          return;
-        }
-        // The same package built twice has the same bytes. The server keeps one copy, and its reference is good.
-        fileRef = (trouble.ref as typeof fileRef | null) ?? fileRef;
-      }
-
-      const addPackage = GrantApplication.actions.addPackage({
-        id: generateId(),
-        purpose,
-        file: { ref: fileRef, name: plan.fileName, mimeType: ZIP },
-        personalFileIds: plan.personalFileIds,
-        builtAt,
-        callVersion: ctx.state.callVersion,
-      });
-      // The checks and the package go in one write, so the package never rests on older checks.
-      const result = await ctx.run(
-        findings === null
-          ? addPackage
-          : [
-              GrantApplication.actions.recordChecks({ findings, at: builtAt }),
-              addPackage,
-            ],
-      );
       say(
-        result.ok
-          ? {
-              ok: true,
-              message: fill(t.packageBuilt, {
-                file: plan.fileName,
-                personal: plan.personalFileIds.length,
-              }),
-            }
-          : result,
+        saidAboutPackage(made, (evidenceId) =>
+          evidenceTitle(ctx.evidence.find((each) => each.id === evidenceId)),
+        ),
       );
-    } catch (error) {
-      say({
-        ok: false,
-        message: fill(t.packageFailed, {
-          why: error instanceof Error ? error.message : String(error),
-        }),
-      });
     } finally {
       reset();
       setWorking(null);
