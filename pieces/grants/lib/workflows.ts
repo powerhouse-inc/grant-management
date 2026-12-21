@@ -1154,43 +1154,118 @@ type PinnedStep = {
   pieceVersion?: string | null;
 };
 
-/** The part of a workflow's state that says which piece versions it runs. */
-export type PinnedWorkflow = {
-  steps?: PinnedStep[] | null;
-  published?: { steps?: PinnedStep[] | null } | null;
+type PinnedTrigger = PinnedStep & {
+  triggerName?: string | null;
+  connectionId?: string | null;
+  reactorConnectionId?: string | null;
+  config?: unknown;
+  propertySettings?: Array<{
+    prop: string;
+    mode: string;
+    schema?: unknown;
+  }> | null;
 };
 
+/** The part of a workflow's state that says which piece versions it runs. */
+export type PinnedWorkflow = {
+  trigger?: PinnedTrigger | null;
+  steps?: PinnedStep[] | null;
+  published?: {
+    trigger?: PinnedTrigger | null;
+    steps?: PinnedStep[] | null;
+  } | null;
+};
+
+/** The version of each piece the server holds. A piece it lacks is left out. */
+export type PieceVersions = Partial<Record<PieceKey, string>>;
+
 /**
- * The operations that move a workflow's grants steps onto the grants piece
- * the server holds, and publish it again so runs use them. Empty when every
- * step, drafted and published, already names that version.
+ * The operations that move a workflow's steps and trigger onto the pieces the
+ * server holds, and publish it again so runs use them. Empty when every block,
+ * drafted and published, already names the server's version, and nothing asks
+ * for a publish.
  *
- * A step pins an exact version. After the package's version changes, a
- * workflow made before it still names the old one, and the server fetches
- * that old version from the registry and runs it: new code never reaches the
- * jobs (ADR 0024). Publishing again also publishes any other draft change.
+ * A block pins an exact version. After a release, a workflow made before it
+ * still names the old one, and the server fetches that old version and runs
+ * it: new code never reaches the jobs (ADR 0024). The platform's own pieces
+ * move with the Switchboard the same way.
+ *
+ * `publishAgain` publishes even when nothing moved: the seed asks for it when
+ * someone other than the workflow publisher signed the latest publish, since a
+ * run acts as whoever signed that (ADR 0049). Publishing again also publishes
+ * any other draft change.
  */
 export function repinActions(
   state: PinnedWorkflow,
-  version: string,
+  versions: PieceVersions,
   publishedAt: string,
+  { publishAgain = false }: { publishAgain?: boolean } = {},
 ): { type: string; input: Record<string, unknown> }[] {
-  const stale = (steps: PinnedStep[] | null | undefined) =>
-    (steps ?? []).filter(
-      (step) =>
-        step.pieceName === PIECES.grants && step.pieceVersion !== version,
+  const serverVersion = (pieceName: string | null | undefined) => {
+    const key = (Object.keys(PIECES) as PieceKey[]).find(
+      (each) => PIECES[each] === pieceName,
     );
-  const drafted = stale(state.steps);
-  const published = state.published ? stale(state.published.steps) : [];
-  if (drafted.length === 0 && published.length === 0) return [];
+    return key === undefined ? undefined : versions[key];
+  };
+  const isStale = (block: PinnedStep | null | undefined) => {
+    const version = serverVersion(block?.pieceName);
+    return (
+      version !== undefined &&
+      typeof block?.pieceVersion === "string" &&
+      block.pieceVersion !== version
+    );
+  };
+  const drafted = (state.steps ?? []).filter(isStale);
+  const trigger = state.trigger;
+  // A trigger is set whole, so it moves only when it can be set again as it is.
+  const triggerMoves =
+    trigger != null &&
+    isStale(trigger) &&
+    typeof trigger.triggerName === "string" &&
+    trigger.config !== null &&
+    typeof trigger.config === "object";
+  const published = state.published;
+  const publishedStale =
+    published != null &&
+    ((published.steps ?? []).some(isStale) || isStale(published.trigger));
+  const moves = drafted.length > 0 || triggerMoves;
+  const publish =
+    published != null && (moves || publishedStale || publishAgain);
+  if (!moves && !publish) return [];
   return [
     ...drafted.map((step) => ({
       type: "UPDATE_STEP",
-      input: { id: step.id, pieceVersion: version },
+      input: { id: step.id, pieceVersion: serverVersion(step.pieceName) },
     })),
-    ...(state.published
-      ? [{ type: "PUBLISH_WORKFLOW", input: { publishedAt } }]
+    ...(triggerMoves
+      ? [
+          {
+            type: "SET_TRIGGER",
+            input: {
+              id: trigger.id,
+              pieceName: trigger.pieceName,
+              pieceVersion: serverVersion(trigger.pieceName),
+              triggerName: trigger.triggerName,
+              config: trigger.config,
+              ...(trigger.connectionId
+                ? { connectionId: trigger.connectionId }
+                : {}),
+              ...(trigger.reactorConnectionId
+                ? { reactorConnectionId: trigger.reactorConnectionId }
+                : {}),
+              // Left out, the reducer would drop the trigger's settings.
+              propertySettings: (trigger.propertySettings ?? []).map(
+                ({ prop, mode, schema }) => ({
+                  prop,
+                  mode,
+                  ...(schema == null ? {} : { schema }),
+                }),
+              ),
+            },
+          },
+        ]
       : []),
+    ...(publish ? [{ type: "PUBLISH_WORKFLOW", input: { publishedAt } }] : []),
   ];
 }
 

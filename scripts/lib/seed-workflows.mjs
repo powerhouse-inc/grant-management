@@ -673,6 +673,44 @@ export async function readDocument(gql, idOrSlug) {
   );
 }
 
+/**
+ * Who signed the latest publish of a workflow, in lower case: a run acts as
+ * that person. Null for a publish nobody signed; undefined when the workflow
+ * was never published or the Switchboard can't say, so the caller leaves it be.
+ * @param {Gql} gql @param {string} id
+ * @returns {Promise<string | null | undefined>}
+ */
+export async function lastPublisher(gql, id) {
+  /** @type {string | null | undefined} */
+  let last;
+  /** @type {string | undefined} */
+  let cursor;
+  try {
+    // A cap, so a Switchboard that keeps answering "more" can't hold the seed.
+    for (let page = 0; page < 20; page += 1) {
+      const data = await gql(
+        `query($id: String!, $cursor: String) { document(idOrSlug: $id) { document { operations(filter: { scopes: ["global"], actionTypes: ["PUBLISH_WORKFLOW"] }, paging: { limit: 100, cursor: $cursor }) { items { action { type context { signer { user { address } } } } } hasNextPage cursor } } } }`,
+        { id, cursor },
+      );
+      const operations = data?.document?.document?.operations;
+      if (!Array.isArray(operations?.items)) return undefined;
+      for (const item of operations.items) {
+        if (item?.action?.type !== "PUBLISH_WORKFLOW") continue;
+        const address = item.action.context?.signer?.user?.address;
+        last =
+          typeof address === "string" && address !== ""
+            ? address.toLowerCase()
+            : null;
+      }
+      if (!operations.hasNextPage || !operations.cursor) return last;
+      cursor = operations.cursor;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 /** The editor that marks a drive as Workflow Studio's, as `grant-management` marks a Grant drive (ADR 0023). */
 export const STUDIO_EDITOR = "workflow-studio";
 
@@ -1058,17 +1096,32 @@ export function withStatus(ops, turnOn) {
 /** How long the seed waits for the registry's SMTP piece before skipping Remind for now. */
 export const SMTP_VERSION_WAIT_MS = 15_000;
 
+/** How long the seed asks for the workflow runtime before it takes workflows to be off. */
+export const RUNTIME_WAIT_MS = 60_000;
+
 /**
  * Whether the workflow runtime answers at all. A Switchboard with workflows
- * off has no `workflowRuntime`, which no wait changes.
+ * off has no `workflowRuntime`. One that is starting may not have it yet: the
+ * runtime adds its GraphQL just after the rest, so the seed a package starts
+ * on load can ask first. So it asks again for a while before it gives up.
  * @param {Gql} gql
+ * @param {number} waitMs
  */
-async function runtimeAnswers(gql) {
-  try {
-    await gql(`query { workflowRuntime { health } }`);
-    return true;
-  } catch (error) {
-    return !/Cannot query field "workflowRuntime"/.test(String(error));
+async function runtimeAnswers(gql, waitMs) {
+  const until = Date.now() + Math.min(waitMs, RUNTIME_WAIT_MS);
+  for (;;) {
+    try {
+      await gql(`query { workflowRuntime { health } }`);
+      return true;
+    } catch (error) {
+      if (!/Cannot query field "workflowRuntime"/.test(String(error))) {
+        return true;
+      }
+    }
+    if (Date.now() >= until) return false;
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(2_000, Math.max(0, until - Date.now()))),
+    );
   }
 }
 
@@ -1394,6 +1447,7 @@ const FORCE_HINT =
  *   workflows?: Record<string, string>,
  *   createdWorkflows?: string[],
  *   repinned?: string[],
+ *   republished?: string[],
  *   rebuilt?: string[],
  *   held?: string[],
  *   failed?: string[],
@@ -1462,7 +1516,7 @@ export async function seedWorkflows(options) {
   const gql = client(graphqlUrl, s.openMode ? undefined : token);
 
   // Nothing is created before the runtime and the pieces are known to be there.
-  if (!(await runtimeAnswers(gql))) {
+  if (!(await runtimeAnswers(gql, waitMs))) {
     log(
       "[grants-workflows] skipped: the Switchboard runs no workflows (PH_WORKFLOWS_ENABLED is off), so nothing was created.",
     );
@@ -1648,10 +1702,14 @@ export async function seedWorkflows(options) {
       .map((step) => String(step.actionName ?? ""));
 
   // A workflow built from an older plan is rebuilt on the current one, and
-  // one that pins an older grants piece is moved onto the server's: the
-  // server would otherwise fetch the old piece and run it (ADR 0024, 0036).
+  // one that pins older pieces is moved onto the server's: the server would
+  // otherwise fetch the old piece and run it (ADR 0024, 0036). One someone
+  // else published last is published again as the publisher (ADR 0049).
   /** @type {string[]} */
   const repinned = [];
+  /** Published again as the publisher, after someone else had published them. */
+  /** @type {string[]} */
+  const republished = [];
   /** @type {string[]} */
   const rebuilt = [];
   /** Workflows left as they are, because the server's pieces can't run the plan. */
@@ -1735,7 +1793,20 @@ export async function seedWorkflows(options) {
       continue;
     }
     if (!versions.grants) continue;
-    const ops = repinActions(state, versions.grants, new Date().toISOString());
+    // A run acts as whoever signed the latest publish. Signed by anyone but
+    // the publisher (a person in Connect, the Switchboard), the workflow is
+    // published again as the publisher (ADR 0049).
+    const publishedBy =
+      signer && state.published
+        ? await lastPublisher(gql, existing.id)
+        : undefined;
+    const publishAgain =
+      signer !== undefined &&
+      publishedBy !== undefined &&
+      publishedBy !== signer.user.address.toLowerCase();
+    const ops = repinActions(state, versions, new Date().toISOString(), {
+      publishAgain,
+    });
     if (ops.length === 0) continue;
     const lacking = lacked(jobsIn(state));
     if (lacking.length > 0) {
@@ -1746,7 +1817,8 @@ export async function seedWorkflows(options) {
       continue;
     }
     await execute(gql, existing.id, ops, signer);
-    repinned.push(key);
+    if (ops.some((op) => op.type !== "PUBLISH_WORKFLOW")) repinned.push(key);
+    if (publishAgain) republished.push(key);
   }
   if (rebuilt.length > 0) {
     log(
@@ -1755,7 +1827,12 @@ export async function seedWorkflows(options) {
   }
   if (repinned.length > 0) {
     log(
-      `[grants-workflows] moved ${repinned.length} workflow(s) onto grants ${versions.grants}: ${repinned.join(", ")}`,
+      `[grants-workflows] moved ${repinned.length} workflow(s) onto the pieces this server holds (grants ${versions.grants}${versions.core ? `, core ${versions.core}` : ""}${versions.reactor ? `, reactor ${versions.reactor}` : ""}): ${repinned.join(", ")}`,
+    );
+  }
+  if (republished.length > 0) {
+    log(
+      `[grants-workflows] published ${republished.length} workflow(s) again as the workflow publisher: someone else had published them last, so they ran as that person. Publish Grant workflows only through the seed: ${republished.join(", ")}`,
     );
   }
 
@@ -2023,6 +2100,7 @@ export async function seedWorkflows(options) {
     ),
     createdWorkflows,
     repinned,
+    republished,
     rebuilt,
     held,
     failed,

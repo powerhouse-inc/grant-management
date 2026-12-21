@@ -50,3 +50,4 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0046. Suggestions start on](0046-suggestions-start-on.md)
 - [0047. Remind runs without mail](0047-remind-runs-without-mail.md)
 - [0048. The Switchboard may seed with the publisher's key](0048-the-switchboard-may-seed-with-the-publishers-key.md)
+- [0049. The seed publishes again what someone else published](0049-the-seed-publishes-again-what-someone-else-published.md)

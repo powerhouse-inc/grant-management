@@ -123,6 +123,11 @@ export function studioDrives(
   gql: Gql,
 ): Promise<Array<{ id: string; slug: string | null; name: string }>>;
 export function isLoopbackUrl(url: string): boolean;
+/** Who signed a workflow's latest publish, in lower case; null when nobody did, undefined when unknown. */
+export function lastPublisher(
+  gql: Gql,
+  id: string,
+): Promise<string | null | undefined>;
 export function readDocument(
   gql: Gql,
   idOrSlug: string,
@@ -188,6 +193,8 @@ export function seedWorkflows(options: {
   createdWorkflows?: string[];
   /** Workflows moved onto the grants piece the server holds. */
   repinned?: string[];
+  /** Published again as the publisher, after someone else had published them. */
+  republished?: string[];
   /** Workflows rebuilt on the current plan and published again. */
   rebuilt?: string[];
   /** Workflows left as they are: the server's pieces can't run the plan. */

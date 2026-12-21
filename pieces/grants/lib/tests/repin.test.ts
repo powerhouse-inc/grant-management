@@ -25,7 +25,9 @@ describe("moving workflows onto the grants piece the server holds", () => {
       step("b", PIECES.core, "0.0.1"),
       step("c", PIECES.grants, "0.0.2"),
     ];
-    expect(repinActions({ steps, published: { steps } }, "0.0.2", AT)).toEqual([
+    expect(
+      repinActions({ steps, published: { steps } }, { grants: "0.0.2" }, AT),
+    ).toEqual([
       { type: "UPDATE_STEP", input: { id: "a", pieceVersion: "0.0.2" } },
       { type: "PUBLISH_WORKFLOW", input: { publishedAt: AT } },
     ]);
@@ -33,10 +35,10 @@ describe("moving workflows onto the grants piece the server holds", () => {
 
   it("does nothing when every step already names the version", () => {
     const steps = [step("a", PIECES.grants, "0.0.2")];
-    expect(repinActions({ steps, published: { steps } }, "0.0.2", AT)).toEqual(
-      [],
-    );
-    expect(repinActions({}, "0.0.2", AT)).toEqual([]);
+    expect(
+      repinActions({ steps, published: { steps } }, { grants: "0.0.2" }, AT),
+    ).toEqual([]);
+    expect(repinActions({}, { grants: "0.0.2" }, AT)).toEqual([]);
   });
 
   it("publishes again when only the published snapshot is old", () => {
@@ -46,7 +48,7 @@ describe("moving workflows onto the grants piece the server holds", () => {
           steps: [step("a", PIECES.grants, "0.0.2")],
           published: { steps: [step("a", PIECES.grants, "0.0.1")] },
         },
-        "0.0.2",
+        { grants: "0.0.2" },
         AT,
       ),
     ).toEqual([{ type: "PUBLISH_WORKFLOW", input: { publishedAt: AT } }]);
@@ -56,12 +58,113 @@ describe("moving workflows onto the grants piece the server holds", () => {
     expect(
       repinActions(
         { steps: [step("a", PIECES.grants, "0.0.1")], published: null },
-        "0.0.2",
+        { grants: "0.0.2" },
         AT,
       ),
     ).toEqual([
       { type: "UPDATE_STEP", input: { id: "a", pieceVersion: "0.0.2" } },
     ]);
+  });
+});
+
+describe("moving the platform's pieces and publishing as the publisher", () => {
+  const SERVER = { grants: "0.0.6", core: "6.3.0", reactor: "6.3.0" };
+  const trigger = {
+    id: "t",
+    pieceName: PIECES.reactor,
+    pieceVersion: "6.3.0-dev.27",
+    triggerName: "document-event",
+    config: { drive: "grants" },
+    connectionId: null,
+    reactorConnectionId: "conn-reactor",
+    propertySettings: [{ prop: "drive", mode: "MANUAL", schema: null }],
+  };
+
+  it("moves old core and reactor blocks too, and sets the trigger again as it was", () => {
+    const steps = [
+      step("a", PIECES.grants, "0.0.6"),
+      step("b", PIECES.core, "6.3.0-dev.27"),
+      step("c", PIECES.smtp, "0.6.0"),
+    ];
+    expect(
+      repinActions(
+        { trigger, steps, published: { trigger, steps } },
+        SERVER,
+        AT,
+      ),
+    ).toEqual([
+      { type: "UPDATE_STEP", input: { id: "b", pieceVersion: "6.3.0" } },
+      {
+        type: "SET_TRIGGER",
+        input: {
+          id: "t",
+          pieceName: PIECES.reactor,
+          pieceVersion: "6.3.0",
+          triggerName: "document-event",
+          config: { drive: "grants" },
+          reactorConnectionId: "conn-reactor",
+          propertySettings: [{ prop: "drive", mode: "MANUAL" }],
+        },
+      },
+      { type: "PUBLISH_WORKFLOW", input: { publishedAt: AT } },
+    ]);
+  });
+
+  it("keeps a trigger's connection and a setting's schema", () => {
+    const withSchema = {
+      ...trigger,
+      connectionId: "conn-grants",
+      propertySettings: [{ prop: "drive", mode: "DYNAMIC", schema: { a: 1 } }],
+    };
+    const [set] = repinActions({ trigger: withSchema }, SERVER, AT);
+    expect(set.input).toMatchObject({
+      connectionId: "conn-grants",
+      propertySettings: [{ prop: "drive", mode: "DYNAMIC", schema: { a: 1 } }],
+    });
+    expect(
+      repinActions(
+        { trigger: { ...trigger, propertySettings: null } },
+        SERVER,
+        AT,
+      )[0]?.input.propertySettings,
+    ).toEqual([]);
+  });
+
+  it("leaves a trigger it can't set whole, and blocks that name no version", () => {
+    expect(
+      repinActions(
+        {
+          trigger: { ...trigger, triggerName: null },
+          steps: [{ id: "a", pieceName: PIECES.core }],
+        },
+        SERVER,
+        AT,
+      ),
+    ).toEqual([]);
+    expect(
+      repinActions({ trigger: { ...trigger, config: null } }, SERVER, AT),
+    ).toEqual([]);
+  });
+
+  it("publishes again on request, though nothing moved", () => {
+    const steps = [step("a", PIECES.grants, "0.0.6")];
+    expect(
+      repinActions({ steps, published: { steps } }, SERVER, AT, {
+        publishAgain: true,
+      }),
+    ).toEqual([{ type: "PUBLISH_WORKFLOW", input: { publishedAt: AT } }]);
+    expect(
+      repinActions({ steps, published: null }, SERVER, AT, {
+        publishAgain: true,
+      }),
+    ).toEqual([]);
+  });
+
+  it("publishes again when only the published trigger is old", () => {
+    const fresh = { ...trigger, pieceVersion: "6.3.0" };
+    expect(
+      repinActions({ trigger: fresh, published: { trigger } }, SERVER, AT),
+    ).toEqual([{ type: "PUBLISH_WORKFLOW", input: { publishedAt: AT } }]);
   });
 });
 

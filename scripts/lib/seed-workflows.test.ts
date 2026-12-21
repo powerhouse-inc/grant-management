@@ -62,6 +62,8 @@ type Doc = {
   documentType: string;
   nodeName?: string;
   state: { global: Record<string, any> };
+  /** Who signed each publish, oldest first; null for an unsigned one. */
+  publishedBy?: Array<string | null>;
 };
 type Job = {
   key: string;
@@ -122,6 +124,10 @@ type FakeOptions = {
   grantsActions?: string[];
   /** What `authEnforcement` answers; null makes the field fail. */
   authEnforcement?: boolean | null;
+  /** A Switchboard that can't list a document's operations. */
+  operationsFail?: boolean;
+  /** How many times `workflowRuntime` is missing before the runtime appears, as on a Switchboard still starting. */
+  runtimeLateBy?: number;
 };
 
 const PLANNED_JOBS = [
@@ -243,7 +249,10 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
     ],
     grantsActions = PLANNED_JOBS,
     authEnforcement = false,
+    operationsFail = false,
+    runtimeLateBy = 0,
   } = options;
+  let runtimeAsked = 0;
   const madeDrives: Array<{ name: string; slug: string }> = [];
   const nodes: DriveNode[] = [];
   const byId = new Map<string, Doc>();
@@ -283,7 +292,10 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
   const deleted: string[] = [];
   let driveReads = 0;
   const answer = (query: string, v: Vars) => {
-    if (!runtime && query.includes("workflowRuntime")) {
+    const late =
+      query.includes("workflowRuntime { health }") &&
+      runtimeAsked++ < runtimeLateBy;
+    if ((!runtime || late) && query.includes("workflowRuntime")) {
       return {
         errors: [
           { message: 'Cannot query field "workflowRuntime" on type "Query".' },
@@ -302,6 +314,16 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
               : doc
                 ? apply(doc, action, nodes)
                 : "no such document");
+          if (
+            refused === undefined &&
+            doc &&
+            action.type === "PUBLISH_WORKFLOW"
+          ) {
+            doc.publishedBy = [
+              ...(doc.publishedBy ?? []),
+              action.context?.signer?.user?.address ?? null,
+            ];
+          }
           return refused === undefined
             ? { actionId: action.id, index, kind: "applied" }
             : {
@@ -325,6 +347,27 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
         };
       });
       return { data: { executeBatch: { jobs } } };
+    }
+    if (query.includes("actionTypes")) {
+      if (operationsFail) {
+        return { errors: [{ message: "operations are not available" }] };
+      }
+      const doc = byId.get(v.id ?? "");
+      const items = (doc?.publishedBy ?? []).map((address) => ({
+        action: {
+          type: "PUBLISH_WORKFLOW",
+          context: { signer: address === null ? null : { user: { address } } },
+        },
+      }));
+      return {
+        data: {
+          document: {
+            document: {
+              operations: { items, hasNextPage: false, cursor: null },
+            },
+          },
+        },
+      };
     }
     if (query.includes("document(idOrSlug")) {
       if (v.id === "workflows" || v.id === "workflows-1") {
@@ -1654,6 +1697,20 @@ describe("seedWorkflows", () => {
     expect(logText(log)).toContain("PH_WORKFLOWS_ENABLED");
   });
 
+  it("waits for a workflow runtime that adds its GraphQL just after the rest", async () => {
+    const { created } = fakeSwitchboard([], { runtimeLateBy: 1 });
+    const log = vi.fn();
+    const result = await seedWorkflows({
+      ...base(),
+      env: OPEN,
+      waitMs: 5_000,
+      log,
+    });
+    expect(result.outcome).toBe("created");
+    expect(created.length).toBeGreaterThan(0);
+    expect(logText(log)).not.toContain("PH_WORKFLOWS_ENABLED");
+  });
+
   it("creates nothing while a piece every workflow needs is missing", async () => {
     const withoutGrants = { ...versions, [PIECES.grants]: undefined };
     const { created } = fakeSwitchboard([], { pieceVersions: withoutGrants });
@@ -2223,7 +2280,92 @@ describe("seedWorkflows", () => {
       ),
       "PUBLISH_WORKFLOW",
     ]);
-    expect(logText(log)).toContain(`onto grants ${versions[PIECES.grants]}`);
+    expect(logText(log)).toContain(`(grants ${versions[PIECES.grants]}`);
+  });
+
+  it("publishes again, as the publisher, a workflow someone else published last", async () => {
+    const decider = "0x2222222222222222222222222222222222222222";
+    const docs = existingDocs().map((doc) =>
+      doc.documentType === "powerhouse/workflow"
+        ? {
+            ...doc,
+            publishedBy:
+              doc.id === "wf-draft"
+                ? [PUBLISHER_ADDRESS.toUpperCase(), decider]
+                : doc.id === "wf-review"
+                  ? [PUBLISHER_ADDRESS, null]
+                  : [PUBLISHER_ADDRESS.replace("0x", "0X")],
+          }
+        : doc,
+    );
+    const seeded = fakeSwitchboard(docs);
+    const log = vi.fn();
+    const result = await seedWorkflows({
+      ...base(),
+      env: { ...SIGNED, GRANTS_SMTP_HOST: "smtp.example" },
+      token: fakeToken,
+      signer: fakeSigner,
+      log,
+    });
+    expect([...(result.republished ?? [])].sort()).toEqual(["draft", "review"]);
+    expect(result.repinned).toEqual([]);
+    const sent = seeded.executed.filter(
+      (entry) => entry.id === "wf-draft" || entry.id === "wf-review",
+    );
+    expect(sent.map((entry) => entry.actions.map((a) => a.type))).toEqual([
+      ["PUBLISH_WORKFLOW"],
+      ["PUBLISH_WORKFLOW"],
+    ]);
+    for (const entry of sent) {
+      expect(entry.actions[0]?.context?.signer?.user?.address).toBe(
+        PUBLISHER_ADDRESS,
+      );
+    }
+    expect(seeded.doc("wf-draft")?.publishedBy?.at(-1)).toBe(PUBLISHER_ADDRESS);
+    expect(
+      seeded.executed.some(
+        (entry) =>
+          entry.id !== "wf-draft" &&
+          entry.id !== "wf-review" &&
+          entry.actions.some((a) => a.type === "PUBLISH_WORKFLOW"),
+      ),
+    ).toBe(false);
+    expect(logText(log)).toContain(
+      "published 2 workflow(s) again as the workflow publisher",
+    );
+  });
+
+  it("never publishes again unsigned, nor when the Switchboard can't say who published", async () => {
+    const decider = "0x2222222222222222222222222222222222222222";
+    const byDecider = () =>
+      existingDocs().map((doc) =>
+        doc.documentType === "powerhouse/workflow"
+          ? { ...doc, publishedBy: [decider] }
+          : doc,
+      );
+    const open = fakeSwitchboard(byDecider());
+    const unsigned = await seedWorkflows({
+      ...base(),
+      env: OPEN,
+      log: vi.fn(),
+    });
+    expect(unsigned.republished).toEqual([]);
+    expect(open.executed).toEqual([]);
+
+    const blind = fakeSwitchboard(byDecider(), { operationsFail: true });
+    const signed = await seedWorkflows({
+      ...base(),
+      env: { ...SIGNED, GRANTS_SMTP_HOST: "smtp.example" },
+      token: fakeToken,
+      signer: fakeSigner,
+      log: vi.fn(),
+    });
+    expect(signed.republished).toEqual([]);
+    expect(
+      blind.executed.some((entry) =>
+        entry.actions.some((a) => a.type === "PUBLISH_WORKFLOW"),
+      ),
+    ).toBe(false);
   });
 
   it("keeps saying where to paste the key while the key is the placeholder", async () => {

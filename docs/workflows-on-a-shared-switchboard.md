@@ -166,6 +166,15 @@ the log says so: run `ph login` as the publisher and save the new value.
 Leave `GRANTS_PUBLISHER_KEY` empty to keep the publisher's key off the
 server. Then run the seed by hand after each update.
 
+**Publish Grant workflows only through the seed.** Publishing one from
+Workflow Studio or Connect makes it run as you, and a job that runs as a
+decider acts with a decider's rights. The seed checks who published each
+Grant workflow last. When it wasn't the publisher, the seed publishes it
+again as the publisher (ADR 0049): at the next start with
+`GRANTS_PUBLISHER_KEY` set, or at the next run by hand without it. The same
+run moves the platform's pieces onto the Switchboard's version after a
+platform upgrade.
+
 ## After an update
 
 **With `GRANTS_PUBLISHER_KEY` set,** publish, restart the Switchboard and
