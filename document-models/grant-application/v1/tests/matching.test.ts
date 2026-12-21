@@ -168,3 +168,24 @@ it("accepts app-only writes with the user omitted and serializes claims", () => 
     "NO_VAULT",
   );
 });
+
+it("keeps an answer about both sides and a step still to do", () => {
+  const reason = {
+    itemId: "fit",
+    text: "Can the technology deliver it?",
+    why: "The battery controller already runs such sites.",
+    sources: [],
+  };
+  const reasons = [
+    { ...reason, id: "r1", about: "FIT" as const, outcome: "MET" as const },
+    {
+      ...reason,
+      id: "r2",
+      itemId: "c1",
+      about: "CONDITION" as const,
+      outcome: "TO_DO" as const,
+    },
+  ];
+  const app = run(started(), job(actions.setMatch({ ...result, reasons })));
+  expect(app.state.global.match?.reasons).toMatchObject(reasons);
+});

@@ -4,14 +4,14 @@
 .grant-management {
   height: 100%;
   min-height: 100%;
-  background: var(--gm-surface);
+  background: var(--gm-canvas);
 }
 .grant-management .gm-live-shell {
   display: flex;
   isolation: isolate;
   height: 100%;
   min-height: 100%;
-  background: var(--gm-surface);
+  background: var(--gm-canvas);
   --gm-icon: 17px;
 }
 .grant-management .gm-brand-mark {
@@ -40,13 +40,17 @@
   border: 1px solid var(--gm-line);
   background: var(--gm-rail);
 }
+/* Inside a card it is a well, so the card's outline is the only one. */
+.grant-management .gm-panel .gm-list-item {
+  border-color: transparent;
+}
 .grant-management .gm-list-item.gm-unconfirmed {
   background: var(--gm-unconfirmed);
-  border: 1.5px dashed var(--gm-unconfirmed-line);
+  border-color: transparent;
 }
 .grant-management .gm-list-item.gm-expired {
-  border-color: var(--gm-red);
-  border-width: 1.5px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--gm-red-bg) 55%, var(--gm-surface));
 }
 .grant-management .gm-fact-val {
   font-size: var(--gm-lead);

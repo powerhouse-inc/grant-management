@@ -14,7 +14,7 @@
   border: 1px solid var(--gm-line);
   border-radius: 14px;
   overflow: hidden;
-  background: var(--gm-surface);
+  background: var(--gm-canvas);
   height: max(680px, calc(100dvh - 160px));
   box-shadow: var(--gm-shadow);
   --gm-icon: 17px;
@@ -120,7 +120,7 @@
   content: attr(data-initials);
 }
 .gs-side {
-  background: color-mix(in srgb, var(--gm-soft) 80%, var(--gm-surface));
+  background: var(--gm-canvas);
   width: 220px;
   padding: 0 8px 8px;
   border-right: 1px solid var(--gm-line);

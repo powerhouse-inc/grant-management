@@ -47,7 +47,8 @@ for (const theme of ["light", "dark"]) {
     ["on-primary", "hover"],
     ["ring", "surface", 3],
     ["field", "surface", 3],
-    ["unconfirmed-line", "unconfirmed", 3],
+    ["unconfirmed-muted", "unconfirmed"],
+    ["unconfirmed-tag-ink", "unconfirmed-tag"],
     // The green theme: links, selection and the main button on every surface they sit on.
     ["text", "selected"],
     ["muted", "selected"],

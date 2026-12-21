@@ -98,7 +98,9 @@ export function CallSummary({
 
   return (
     <aside className="gm-call-rail" aria-label={text.overview}>
-      <Panel className="gm-call-overview" unconfirmed={!confirmed}>
+      {/* Nothing to check here, so the card stays plain. The reading itself is
+          the yellow one, and the deadline below says it isn't confirmed. */}
+      <Panel className="gm-call-overview">
         <div className="gm-stack-sm">
           <div className="gm-between">
             <h2>

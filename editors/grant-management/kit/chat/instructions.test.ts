@@ -171,7 +171,7 @@ describe("chatInstructions: how to answer", () => {
       "Asked whether a company matches a call, or whether it can apply",
     );
     expect(text).toContain(
-      "what the product does, its market, its technology and how it is delivered",
+      "the company's technology (its backends, frontends, data, identity, APIs, integrations",
     );
     expect(text).toContain(
       "take their word and search the vault under that name",

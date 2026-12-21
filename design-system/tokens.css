@@ -43,8 +43,10 @@
   --gm-surface: #ffffff;
   --gm-rail: #f6faf8;
   --gm-soft: #e9f1ed;
-  --gm-unconfirmed: #fff9ef;
-  --gm-unconfirmed-line: #b57415;
+  --gm-unconfirmed: #fff5d3;
+  --gm-unconfirmed-tag: #ffdc85;
+  --gm-unconfirmed-tag-ink: #5a3900;
+  --gm-unconfirmed-muted: #6a5520;
   --gm-text: #16211c;
   --gm-muted: #50615a;
   --gm-line: #dbe6e0;
@@ -59,8 +61,8 @@
   --gm-slate-bg: #e8efeb;
   --gm-blue: #175bb5;
   --gm-blue-bg: #e8f2ff;
-  --gm-amber: #8a4b00;
-  --gm-amber-bg: #fff2dc;
+  --gm-amber: #7d4c00;
+  --gm-amber-bg: #fff0c9;
   --gm-green: #2a6a1e;
   --gm-green-bg: #e3f5d8;
   --gm-red: #ac302c;
@@ -79,8 +81,10 @@
   --gm-surface: #141d19;
   --gm-rail: #101815;
   --gm-soft: #1f2c26;
-  --gm-unconfirmed: #292117;
-  --gm-unconfirmed-line: #d49a42;
+  --gm-unconfirmed: #342b0d;
+  --gm-unconfirmed-tag: #f2c661;
+  --gm-unconfirmed-tag-ink: #2a2005;
+  --gm-unconfirmed-muted: #d9cc9f;
   --gm-text: #eef5f1;
   --gm-muted: #b2c4bb;
   --gm-line: #2c3b34;
@@ -95,8 +99,8 @@
   --gm-slate-bg: #27342e;
   --gm-blue: #9acaff;
   --gm-blue-bg: #193858;
-  --gm-amber: #ffcc81;
-  --gm-amber-bg: #422f1b;
+  --gm-amber: #fbd27c;
+  --gm-amber-bg: #3f3211;
   --gm-green: #a8e58c;
   --gm-green-bg: #21391b;
   --gm-red: #ffa9a3;
@@ -107,11 +111,25 @@
   --gm-overlay: #040907d0;
 }
 /* A Drive App with no local theme override takes cards, text and borders from Connect,
-   so it sits in the host's light or dark mode. The greens stay its own. */
+   so it sits in the host's light or dark mode. The greens stay its own. The page,
+   the wells inside a card and the soft fills are mixed from the host's card colour,
+   so every layer keeps one hue and a card always stands clear of the page. */
 .grant-management:not([data-theme]) {
   --gm-surface: var(--card, light-dark(#ffffff, #141d19));
   --gm-text: var(--foreground, light-dark(#16211c, #eef5f1));
   --gm-line: var(--border, light-dark(#dbe6e0, #2c3b34));
+  --gm-canvas: light-dark(
+    #f2f7f4,
+    color-mix(in oklab, var(--gm-surface) 62%, #060b09)
+  );
+  --gm-rail: light-dark(
+    #f6faf8,
+    color-mix(in oklab, var(--gm-surface) 80%, #060b09)
+  );
+  --gm-soft: light-dark(
+    #e9f1ed,
+    color-mix(in oklab, var(--gm-surface) 90%, #cfeee0)
+  );
 }
 @media (prefers-reduced-motion: reduce) {
   .grant-management {

@@ -59,7 +59,7 @@ export type ReadingCheckShown = {
 
 /**
  * What the call is and whether a person has confirmed our reading of it.
- * An unconfirmed reading sits on the dashed warm surface, a confirmed one
+ * An unconfirmed reading sits on the yellow surface, a confirmed one
  * on a plain one.
  */
 export function ReadingPanel({

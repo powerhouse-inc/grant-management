@@ -3,6 +3,7 @@ import {
   CircleCheck,
   CircleHelp,
   CircleX,
+  ListTodo,
   RefreshCw,
 } from "lucide-react";
 import { useId, useState } from "react";
@@ -24,16 +25,35 @@ import { VaultLink } from "../vault/VaultLink.js";
 type Match = NonNullable<ApplicationState["match"]>;
 type Reason = Match["reasons"][number];
 const text = strings.match;
-const outcomes: Record<Reason["outcome"], VocabEntry> = {
-  MET: [text.outcomes.MET, "green", CircleCheck, ""],
-  NOT_MET: [text.outcomes.NOT_MET, "red", CircleX, ""],
-  UNCLEAR: [text.outcomes.UNCLEAR, "amber", CircleHelp, ""],
+const badge = (
+  outcome: Reason["outcome"],
+  labels: Record<Reason["outcome"], string> = text.outcomes,
+): VocabEntry => {
+  const looks = {
+    MET: ["green", CircleCheck],
+    NOT_MET: ["red", CircleX],
+    UNCLEAR: ["amber", CircleHelp],
+    TO_DO: ["slate", ListTodo],
+  } as const;
+  const [tone, icon] = looks[outcome];
+  return [labels[outcome], tone, icon, ""];
 };
 
-function Evidence({ reason }: { reason: Reason }) {
+/** What the grant and the company offer each other, in reading order. */
+const QUESTIONS = ["FIT", "FUNDER_GAIN", "COMPANY_GAIN"] as const;
+type Question = (typeof QUESTIONS)[number];
+const isQuestion = (about: Reason["about"]): about is Question =>
+  QUESTIONS.some((question) => question === about);
+/** Only these can decide against a match, and a step still to do cannot. */
+const decides = ({ about, outcome }: Reason) =>
+  about !== "REQUIREMENT" && about !== "CRITERION" && outcome !== "TO_DO";
+/** A reason's name on screen: ours for a question, the call's for an item. */
+const nameOf = ({ about, text: item }: Reason) =>
+  isQuestion(about) ? text.questions[about] : item || text.purpose;
+
+function Quotes({ reason }: { reason: Reason }) {
   return (
-    <div className="gm-stack-sm">
-      <p>{reason.why || text.unsupported}</p>
+    <>
       {reason.sources.map(({ kind, documentId, title, words }, index) => (
         <blockquote key={index} className="gm-note">
           {kind === "VAULT" ? (
@@ -46,7 +66,97 @@ function Evidence({ reason }: { reason: Reason }) {
           </p>
         </blockquote>
       ))}
+    </>
+  );
+}
+
+function Evidence({ reason }: { reason: Reason }) {
+  return (
+    <div className="gm-stack-sm">
+      <p>{reason.why || text.unsupported}</p>
+      <Quotes reason={reason} />
     </div>
+  );
+}
+
+function BothSides({ match }: { match: Match }) {
+  const answers = QUESTIONS.flatMap((about) =>
+    match.reasons.filter((r) => r.about === about),
+  );
+  if (!answers.length) return null;
+  return (
+    <section className="gm-stack">
+      <h3>{text.bothSides}</h3>
+      {answers.map((r) => (
+        <div className="gm-stack-sm" key={r.id}>
+          <div className="gm-row gm-wrap-row">
+            <h4>{nameOf(r)}</h4>
+            <Badge entry={badge(r.outcome, text.answers)} />
+          </div>
+          <p>{r.why || text.unsupported}</p>
+          {r.sources.length > 0 && (
+            <details>
+              <summary>
+                {fill(text.evidence, { count: r.sources.length })}
+              </summary>
+              <div className="gm-stack-sm">
+                <Quotes reason={r} />
+              </div>
+            </details>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** What stands against a match: what fails, then what nobody could confirm. */
+function Gaps({ match, most }: { match: Match; most?: number }) {
+  const gaps = (["NOT_MET", "UNCLEAR"] as const).flatMap((outcome) =>
+    match.reasons.filter((r) => decides(r) && r.outcome === outcome),
+  );
+  const shown = gaps.slice(0, most);
+  return (
+    <>
+      {(["NOT_MET", "UNCLEAR"] as const).map((outcome) => {
+        const items = shown.filter((r) => r.outcome === outcome);
+        return (
+          items.length > 0 && (
+            <div className="gm-match-gaps" key={outcome}>
+              <strong>{text.gaps[outcome]}</strong>
+              <ul>
+                {items.map((r) => (
+                  <li key={r.id}>
+                    {isQuestion(r.about) ? text.missing[r.about] : nameOf(r)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        );
+      })}
+      {shown.length < gaps.length && (
+        <p className="gm-note">
+          {fill(text.moreGaps, { count: gaps.length - shown.length })}
+        </p>
+      )}
+    </>
+  );
+}
+
+function ToDo({ match }: { match: Match }) {
+  const items = match.reasons.filter((r) => r.outcome === "TO_DO");
+  if (!items.length) return null;
+  return (
+    <section className="gm-stack-sm">
+      <h3>{text.toDo}</h3>
+      <p className="gm-note">{text.toDoNote}</p>
+      <ul>
+        {items.map((r) => (
+          <li key={r.id}>{r.why || r.text}</li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -54,7 +164,9 @@ function Reasons({ match }: { match: Match }) {
   const id = useId();
   return (["CONDITION", "PURPOSE", "REQUIREMENT", "CRITERION"] as const).map(
     (about) => {
-      const reasons = match.reasons.filter((r) => r.about === about);
+      const reasons = match.reasons.filter(
+        (r) => r.about === about && r.outcome !== "TO_DO",
+      );
       if (!reasons.length) return null;
       const heading = id + about;
       return (
@@ -72,8 +184,8 @@ function Reasons({ match }: { match: Match }) {
             rows={reasons.map((r) => ({
               id: r.id,
               cells: {
-                item: r.text || text.purpose,
-                outcome: <Badge entry={outcomes[r.outcome]} />,
+                item: nameOf(r),
+                outcome: <Badge entry={badge(r.outcome)} />,
               },
               detail: () => <Evidence reason={r} />,
             }))}
@@ -94,6 +206,8 @@ function disagrees(match: Match, judgements: ApplicationState["judgements"]) {
     if (r.about !== "CONDITION") return false;
     const outcome = personal.get(r.itemId);
     if (!outcome) return false;
+    // A step can still be done, unless a person says it can't be.
+    if (r.outcome === "TO_DO") return outcome === "NOT_MET";
     return (
       (outcome === "NOT_KNOWN" || outcome === "TO_DECLARE"
         ? "UNCLEAR"
@@ -104,13 +218,14 @@ function disagrees(match: Match, judgements: ApplicationState["judgements"]) {
 
 function steps(match: Match) {
   if (match.toMatch.length) return match.toMatch;
-  return match.reasons.flatMap((r) => {
-    if (r.outcome === "MET") return [];
-    if (r.about === "PURPOSE") return [text.showPurpose];
-    return r.about === "CONDITION"
-      ? [fill(text.showHow, { item: r.text })]
-      : [];
-  });
+  return match.reasons.flatMap((r) =>
+    r.outcome === "MET" ||
+    r.outcome === "TO_DO" ||
+    r.about === "REQUIREMENT" ||
+    r.about === "CRITERION"
+      ? []
+      : [fill(text.showHow[r.about], { item: r.text })],
+  );
 }
 
 export function MatchPanel({
@@ -172,7 +287,9 @@ export function MatchPanel({
         ? text.stale
         : match.role !== application.role
           ? text.roleChanged
-          : null);
+          : match.reasons.some((r) => r.about === "PURPOSE")
+            ? text.older
+            : null);
   const conflict =
     match &&
     (excluded
@@ -203,7 +320,6 @@ export function MatchPanel({
       {matchProblem && (
         <Callout tone="amber">{text.problems[matchProblem.code]}</Callout>
       )}
-      {match && <p className="gm-note">{text.caption}</p>}
       {match && (
         <div className="gm-row gm-wrap-row">
           <Button
@@ -218,6 +334,8 @@ export function MatchPanel({
           </Button>
         </div>
       )}
+      {match?.verdict === "NO_MATCH" && <Gaps match={match} most={3} />}
+      {match && <p className="gm-note">{text.caption}</p>}
       {stale && <Callout tone="amber">{stale}</Callout>}
       {conflict && <p className="gm-note">{conflict}</p>}
       {!waiting &&
@@ -252,6 +370,13 @@ export function MatchPanel({
                 date: ourDay(match.madeAt),
               })}
             </p>
+            <BothSides match={match} />
+            {match.verdict === "NO_MATCH" && (
+              <section className="gm-stack-sm">
+                <h3>{text.inTheWay}</h3>
+                <Gaps match={match} />
+              </section>
+            )}
             {match.verdict === "NO_MATCH" && (
               <section className="gm-stack-sm">
                 <h3>{text.toMatch}</h3>
@@ -262,6 +387,7 @@ export function MatchPanel({
                 </ul>
               </section>
             )}
+            <ToDo match={match} />
             <Reasons match={match} />
             {waiting ?? blocked ?? (
               <Button onClick={request} disabled={busy || !onRequest}>

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
@@ -62,15 +62,13 @@ describe("badges as icons alone, as in a table column", () => {
     }
   });
 
-  it("has no dashed badge style left", () => {
-    const css = readFileSync(
-      new URL("../../../../design-system/components.css", import.meta.url),
-      "utf8",
-    );
-    const badgeRules = css
-      .split("}")
-      .filter((rule) => rule.split("{")[0]?.includes(".gm-badge"));
-    expect(badgeRules.length).toBeGreaterThan(0);
-    for (const rule of badgeRules) expect(rule).not.toContain("dashed");
+  it("has no dashed or dotted line anywhere in the design system", () => {
+    const folder = new URL("../../../../design-system/", import.meta.url);
+    const sheets = readdirSync(folder).filter((name) => name.endsWith(".css"));
+    expect(sheets).toContain("components.css");
+    for (const sheet of sheets) {
+      const css = readFileSync(new URL(sheet, folder), "utf8");
+      expect(css, sheet).not.toMatch(/\b(dashed|dotted)\b/);
+    }
   });
 });

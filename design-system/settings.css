@@ -15,7 +15,7 @@
   top: var(--gm-4);
   display: grid;
   gap: var(--gm-1);
-  background: var(--gm-surface);
+  background: var(--gm-canvas);
 }
 .grant-management .gm-settings-nav button {
   display: flex;

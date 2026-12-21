@@ -163,3 +163,92 @@ it("puts exclusions and conflicting human judgements beside the verdict", () => 
     show({ match: checked, judgements: [{ ...judgement, madeBy: "MODEL" }] }),
   ).not.toContain("judged a condition differently");
 });
+
+const reason = (
+  about: NonNullable<ApplicationState["match"]>["reasons"][number]["about"],
+  outcome: NonNullable<ApplicationState["match"]>["reasons"][number]["outcome"],
+  text = "",
+) => ({
+  id: about + text,
+  itemId: text || about,
+  about,
+  outcome,
+  text,
+  why: "",
+  sources: [],
+});
+
+it("says beside NO MATCH what fails and what nobody could confirm", () => {
+  const html = show({
+    match: {
+      ...match,
+      verdict: "NO_MATCH",
+      reasons: [
+        reason("CONDITION", "UNCLEAR", "Has three staff"),
+        reason("CONDITION", "TO_DO", "Create an account"),
+        reason("CONDITION", "NOT_MET", "Registered in Portugal"),
+        reason("FIT", "NOT_MET", "The question as the model was asked it"),
+        reason("CRITERION", "NOT_MET", "Reach"),
+      ],
+    },
+  });
+  expect(html.indexOf("You don’t meet")).toBeLessThan(
+    html.indexOf("Registered in Portugal"),
+  );
+  expect(html).toContain("Technology that can deliver this grant");
+  expect(html).not.toContain("as the model was asked it");
+  expect(html.indexOf("We couldn’t confirm")).toBeLessThan(
+    html.indexOf("Has three staff"),
+  );
+  for (const absent of ["Create an account", "Reach", "more under Reasons"])
+    expect(html).not.toContain(absent);
+});
+
+it("keeps the card short and shows no gaps beside MATCH", () => {
+  const reasons = ["One", "Two", "Three", "Four", "Five"].map((text) =>
+    reason("CONDITION", "UNCLEAR", text),
+  );
+  const html = show({ match: { ...match, verdict: "NO_MATCH", reasons } });
+  expect(html).toContain("Three");
+  expect(html).not.toContain("Four");
+  expect(html).toContain("and 2 more under Reasons");
+  expect(
+    show({
+      match: { ...match, reasons: [reason("CRITERION", "NOT_MET", "Reach")] },
+    }),
+  ).not.toContain("You don’t meet");
+});
+
+it("offers a new check for one made before the question of both sides", () => {
+  const html = show({
+    match: { ...match, reasons: [reason("PURPOSE", "MET")] },
+  });
+  expect(html).toContain("whether both sides gain");
+  expect(html).toContain("Check again");
+  expect(
+    show({ match: { ...match, reasons: [reason("FIT", "MET")] } }),
+  ).not.toContain("Check again");
+});
+
+it("treats a step a person says can't be done as a disagreement", () => {
+  const checked = {
+    ...match,
+    reasons: [reason("CONDITION", "TO_DO", "c")],
+  };
+  const judged = (outcome: "NOT_MET" | "TO_DECLARE") => [
+    {
+      id: "j",
+      conditionId: "c",
+      outcome,
+      madeBy: "PERSON" as const,
+      why: "",
+      sources: [],
+    },
+  ];
+  expect(show({ match: checked, judgements: judged("NOT_MET") })).toContain(
+    "judged a condition differently",
+  );
+  expect(
+    show({ match: checked, judgements: judged("TO_DECLARE") }),
+  ).not.toContain("judged a condition differently");
+});

@@ -142,7 +142,7 @@ body {
 }
 .gm-list-item.gm-unconfirmed {
   background: var(--gm-unconfirmed);
-  border: 1.5px dashed var(--gm-unconfirmed-line);
+  border-color: transparent;
 }
 .gm-selector-strip {
   display: flex;

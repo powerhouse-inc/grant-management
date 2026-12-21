@@ -31,7 +31,7 @@ Set-up holds the connection card: the server's OpenRouter key for an admin, the 
 This walkthrough takes one fictional call from a suggestion on **Now** to a recorded result. Start as **Tomasz Kowalski** (the default preview person) or click **Reset** first.
 
 1. **Open a suggestion on Now.** Find the suggested call under **Decisions** and select **Open** on **Green Workshop Equipment Grant** (Iberian Innovation Board, rolling call with no deadline, €24,000 own share of €60,000).
-2. **Check the reading on Call.** The reading panel starts with a dashed warm border (`Unconfirmed call reading`). Read the summary, rolling deadline, own share and numbered condition with its quoted words. Change the **AI rule** if needed, then select **Confirm reading** (or **Correct reading** to edit and confirm).
+2. **Check the reading on Call.** The reading panel starts as a yellow card (`Unconfirmed call reading`). Read the summary, rolling deadline, own share and numbered condition with its quoted words. Change the **AI rule** if needed, then select **Confirm reading** (or **Correct reading** to edit and confirm).
 3. **Record a Go decision.** Under **Go or no-go decision**, write a short reason (for example, `Covers Lisbon bench upgrade within Q1 budget`) and select **Decide Go — start application**. Notice the permanent-record note: there is no undo. Select **Open application** inside the green Go callout.
 4. **Answer the question and confirm every item on Application.** In **Items we must send**, answer the one highlighted question (`Equipment list and workshop site`) and select **Save answer**. Select **Confirm item** on both rows so zero unconfirmed items remain.
 5. **Build the package and record submission.** Under **Package and submission**, select **Build package**. Once built, select **Record submission**. The stage tracker updates to **Submitted** with today's date.
@@ -58,30 +58,32 @@ The palette grows from the green of the logo. Green carries emphasis: the main b
 
 The [Foundations](index.html#foundations) view shows Light and Dark side by side. Select any swatch to copy its hex value. Always use semantic `--gm-*` tokens rather than raw hex values.
 
-| Use                          | Token                     | Light                 | Dark                  |
-| ---------------------------- | ------------------------- | --------------------- | --------------------- |
-| Canvas                       | `--gm-canvas`             | `#F2F7F4`             | `#0B1310`             |
-| Surface                      | `--gm-surface`            | `#FFFFFF`             | `#141D19`             |
-| Rail and inset card          | `--gm-rail`               | `#F6FAF8`             | `#101815`             |
-| Soft control fill            | `--gm-soft`               | `#E9F1ED`             | `#1F2C26`             |
-| Unconfirmed surface          | `--gm-unconfirmed`        | `#FFF9EF`             | `#292117`             |
-| Unconfirmed dashed border    | `--gm-unconfirmed-line`   | `#B57415`             | `#D49A42`             |
-| Primary text                 | `--gm-text`               | `#16211C`             | `#EEF5F1`             |
-| Secondary text               | `--gm-muted`              | `#50615A`             | `#B2C4BB`             |
-| Divider line                 | `--gm-line`               | `#DBE6E0`             | `#2C3B34`             |
-| Input border                 | `--gm-field`              | `#6C7D75`             | `#7F958A`             |
-| Primary action               | `--gm-primary`            | `#136F4E`             | `#41CF94`             |
-| Text on primary action       | `--gm-on-primary`         | `#FFFFFF`             | `#06201A`             |
-| Primary action hover         | `--gm-hover`              | `#0C573C`             | `#66DCAB`             |
-| Link and active outline      | `--gm-link`               | `#0E6848`             | `#70DCAF`             |
-| Selected surface             | `--gm-selected`           | `#DCF2E7`             | `#173B2D`             |
-| Focus ring                   | `--gm-ring`               | `#12805A`             | `#50D69D`             |
-| Neutral badge (ink / bg)     | `--gm-slate` / `-bg`      | `#45564E` / `#E8EFEB` | `#CAD8D1` / `#27342E` |
-| Active / code (ink / bg)     | `--gm-blue` / `-bg`       | `#175BB5` / `#E8F2FF` | `#9ACAFF` / `#193858` |
-| Unconfirmed / cap (ink / bg) | `--gm-amber` / `-bg`      | `#8A4B00` / `#FFF2DC` | `#FFCC81` / `#422F1B` |
-| Confirmed / met (ink / bg)   | `--gm-green` / `-bg`      | `#2A6A1E` / `#E3F5D8` | `#A8E58C` / `#21391B` |
-| Banned / blocking (ink / bg) | `--gm-red` / `-bg`        | `#AC302C` / `#FFEBE9` | `#FFA9A3` / `#4A262B` |
-| AI / request (ink / bg)      | `--gm-purple-ink` / `-bg` | `#643CAF` / `#F0EAFF` | `#D1B4FF` / `#382955` |
+| Use                          | Token                      | Light                 | Dark                  |
+| ---------------------------- | -------------------------- | --------------------- | --------------------- |
+| Canvas                       | `--gm-canvas`              | `#F2F7F4`             | `#0B1310`             |
+| Surface                      | `--gm-surface`             | `#FFFFFF`             | `#141D19`             |
+| Rail and inset card          | `--gm-rail`                | `#F6FAF8`             | `#101815`             |
+| Soft control fill            | `--gm-soft`                | `#E9F1ED`             | `#1F2C26`             |
+| Unconfirmed surface          | `--gm-unconfirmed`         | `#FFF5D3`             | `#342B0D`             |
+| Quiet text on unconfirmed    | `--gm-unconfirmed-muted`   | `#6A5520`             | `#D9CC9F`             |
+| Label on unconfirmed (ink)   | `--gm-unconfirmed-tag-ink` | `#5A3900`             | `#2A2005`             |
+| Label on unconfirmed (fill)  | `--gm-unconfirmed-tag`     | `#FFDC85`             | `#F2C661`             |
+| Primary text                 | `--gm-text`                | `#16211C`             | `#EEF5F1`             |
+| Secondary text               | `--gm-muted`               | `#50615A`             | `#B2C4BB`             |
+| Divider line                 | `--gm-line`                | `#DBE6E0`             | `#2C3B34`             |
+| Input border                 | `--gm-field`               | `#6C7D75`             | `#7F958A`             |
+| Primary action               | `--gm-primary`             | `#136F4E`             | `#41CF94`             |
+| Text on primary action       | `--gm-on-primary`          | `#FFFFFF`             | `#06201A`             |
+| Primary action hover         | `--gm-hover`               | `#0C573C`             | `#66DCAB`             |
+| Link and active outline      | `--gm-link`                | `#0E6848`             | `#70DCAF`             |
+| Selected surface             | `--gm-selected`            | `#DCF2E7`             | `#173B2D`             |
+| Focus ring                   | `--gm-ring`                | `#12805A`             | `#50D69D`             |
+| Neutral badge (ink / bg)     | `--gm-slate` / `-bg`       | `#45564E` / `#E8EFEB` | `#CAD8D1` / `#27342E` |
+| Active / code (ink / bg)     | `--gm-blue` / `-bg`        | `#175BB5` / `#E8F2FF` | `#9ACAFF` / `#193858` |
+| Unconfirmed / cap (ink / bg) | `--gm-amber` / `-bg`       | `#7D4C00` / `#FFF0C9` | `#FBD27C` / `#3F3211` |
+| Confirmed / met (ink / bg)   | `--gm-green` / `-bg`       | `#2A6A1E` / `#E3F5D8` | `#A8E58C` / `#21391B` |
+| Banned / blocking (ink / bg) | `--gm-red` / `-bg`         | `#AC302C` / `#FFEBE9` | `#FFA9A3` / `#4A262B` |
+| AI / request (ink / bg)      | `--gm-purple-ink` / `-bg`  | `#643CAF` / `#F0EAFF` | `#D1B4FF` / `#382955` |
 
 Shared accent tokens: `--gm-brand` (`#157F59`), `--gm-progress` (`#329DFF`), `--gm-success` (`#4FC86F`), `--gm-warning` (`#FFA132`), `--gm-destructive` (`#EA4335`), `--gm-purple` (`#8E55EA`).
 
@@ -91,7 +93,9 @@ The [Grant Management icon](app-icon.svg) is a 512 &times; 512 tile with 68-unit
 
 - **Typography and numbers.** Use `Inter Variable` with a system fallback. Use tabular figures (`font-variant-numeric: tabular-nums`) for euro amounts, item numbers and dates. Never display a fit score or anything that reads as a chance of winning.
 - **Grid and touch targets.** Space layouts on a 4 px grid (`--gm-1` to `--gm-12`). Default controls are 40 px tall and step up to 44 px on coarse pointers and viewports 600 px or narrower.
-- **Confirmed vs unconfirmed.** Every unconfirmed reading, proposed fact, AI draft and unconfirmed result uses the dashed warm style (`.gm-unconfirmed`). Confirmed records sit on a solid border and clean surface.
+- **Confirmed vs unconfirmed.** The card that holds something a person has to check is a plain yellow sheet (`.gm-unconfirmed`) with a solid label and its action on it. It has no outline. Use it on that card only: a card that merely repeats unconfirmed facts stays plain and carries the badge.
+- **Depth by tone.** The page is the canvas, a card is the surface, and a part inside a card is a well (`--gm-rail`) without an outline. Never put an outlined card inside another. No line in the app is dashed or dotted, which a test checks.
+- **Deleting.** A button that deletes is quiet red text on a page. It turns solid only where a person confirms it in a dialog.
 - **Deadlines.** Show both the funder's time zone and our time zone (`Funder time` and `Our time`). When a call gives only a date, show `time not given`. When a call is rolling, show `no deadline`.
 - **AI rules and permanence.** When a funder bans AI, hide AI drafting and AI review actions and show a reminder beside every text field. An AI-written statement stays marked `Written by AI` even after a person edits it.
 - **Vault links.** A vault note or source is a link with the book icon that opens the vault app in this window (Connect's navigation), never a new tab; a modified click is the browser's. Without a vault its title stays plain text.

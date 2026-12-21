@@ -106,7 +106,7 @@ type ThemeMode = (typeof modes)[number][0];
 const palettes = [
   [
     "Interface",
-    "canvas surface rail soft unconfirmed unconfirmed-line text muted line field primary on-primary hover link selected ring",
+    "canvas surface rail soft unconfirmed unconfirmed-muted unconfirmed-tag unconfirmed-tag-ink text muted line field primary on-primary hover link selected ring",
   ],
   [
     "Status and meaning",
@@ -247,9 +247,9 @@ function Foundations() {
         <div className="gm-panel gm-stack">
           <h2>Shape, touch and motion</h2>
           <p className="gm-note">
-            Confirmed items sit on a solid border and clean surface. Unconfirmed
-            items use a dashed border on a warm tint so the difference is clear
-            without reading a label.
+            Confirmed items sit on a clean surface. The card that holds
+            something to check is a plain yellow sheet with a solid label, so
+            the difference is clear without reading every card.
           </p>
           {(
             [
@@ -846,7 +846,7 @@ const guidanceRules = [
   [
     "02",
     "Separate confirmed from unconfirmed",
-    "Unconfirmed readings, proposed facts, AI drafts and unconfirmed results always sit on a dashed warm surface. Only a person turns them solid.",
+    "Unconfirmed readings, proposed facts, AI drafts and unconfirmed results sit on a yellow surface. Only a person's confirmation clears it.",
   ],
   [
     "03",

@@ -121,9 +121,14 @@
   padding-inline-start: var(--gm-3);
   border-inline-start: 3px solid var(--gm-line);
 }
-/* A statement a model wrote keeps a purple, dashed edge, also after a person edits it. */
+/* A statement a model wrote keeps a purple edge, also after a person edits it. */
 .grant-management .gm-app-statements > li[data-maker="MODEL"] {
-  border-inline-start: 3px dashed var(--gm-purple);
+  border-inline-start: 3px solid var(--gm-purple);
+}
+/* What someone else saved while this person was writing. */
+.grant-management .gm-app-newer {
+  padding: var(--gm-3) var(--gm-4);
+  border-radius: var(--gm-radius);
 }
 .grant-management .gm-app-statements p {
   margin: 0;

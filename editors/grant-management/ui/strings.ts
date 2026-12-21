@@ -1165,7 +1165,7 @@ export const strings = {
     checking: "Checking the match…",
     late: "The match check didn’t finish.",
     caption:
-      "The verdict covers conditions and purpose. It doesn’t predict your chances of winning.",
+      "The verdict covers whether the company’s technology suits the grant, what both sides gain and the conditions. It doesn’t predict your chances of winning.",
     excluded:
       "The application is marked Excluded. Check the exclusion before deciding.",
     disagreement:
@@ -1180,12 +1180,40 @@ export const strings = {
     purpose: "Call purpose",
     unsupported: "The evidence doesn’t establish this about the company.",
     summary: {
-      MATCH: "The company meets the conditions and the call suits its work.",
+      MATCH:
+        "The company’s technology suits this grant, both sides gain and no condition stands in the way.",
       NO_MATCH:
-        "The evidence doesn’t establish every condition and a suitable purpose.",
+        "Something below stands in the way, or the evidence doesn’t settle it.",
     },
-    showHow: "Show how the company meets this condition — {item}",
-    showPurpose: "Show how the company’s work suits the call’s purpose.",
+    showHow: {
+      CONDITION: "Show how the company meets this condition — {item}",
+      PURPOSE: "Show how the company’s work suits the call’s purpose.",
+      FIT: "Show which parts of the company’s technology would deliver this grant.",
+      FUNDER_GAIN: "Show what the funder gains from the company’s work.",
+      COMPANY_GAIN: "Show what the company gains beyond the money.",
+    },
+    older:
+      "This check was made before we asked whether both sides gain. Check again to see that answer.",
+    gaps: {
+      NOT_MET: "You don’t meet",
+      UNCLEAR: "We couldn’t confirm",
+    },
+    missing: {
+      FIT: "Technology that can deliver this grant",
+      FUNDER_GAIN: "A clear gain for the funder",
+      COMPANY_GAIN: "A gain for the company beyond the money",
+    },
+    moreGaps: "and {count} more under Reasons",
+    questions: {
+      FIT: "Can the company’s technology deliver it?",
+      FUNDER_GAIN: "What the funder gains",
+      COMPANY_GAIN: "What the company gains",
+    },
+    inTheWay: "What stands in the way",
+    bothSides: "Does it work for both sides?",
+    toDo: "To do if you apply",
+    toDoNote: "These steps and promises don’t affect the verdict.",
+    evidence: "Evidence ({count})",
     problems: {
       NO_VAULT: "No vault is named in Settings.",
       NO_CALL: "The application has no call.",
@@ -1216,7 +1244,13 @@ export const strings = {
     },
     item: "Call item",
     outcome: "Outcome",
-    outcomes: { MET: "Met", NOT_MET: "Not met", UNCLEAR: "Unclear" },
+    outcomes: {
+      MET: "Met",
+      NOT_MET: "Not met",
+      UNCLEAR: "Unclear",
+      TO_DO: "To do",
+    },
+    answers: { MET: "Yes", NOT_MET: "No", UNCLEAR: "Unclear", TO_DO: "To do" },
     fact: "Company fact",
   },
   call: {

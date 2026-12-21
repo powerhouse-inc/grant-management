@@ -124,7 +124,7 @@ Whether a call suits a company, with a reason. Its score only orders suggestions
 _Avoid_: Match score, chance, probability
 
 **Match**:
-Whether the company, as the vault and its facts describe it, meets the call's conditions and suits its purpose. A model proposes match or no match with reasons. The verdict carries no score, percentage or chance of winning.
+Whether the company and a grant suit each other, as the vault and the company's facts show: its technology can deliver what the grant wants, the funder and the company both gain, and no condition stands in the way. A model proposes match or no match with reasons. A condition that is only a step or a promise, such as creating an account, is something to do and never decides the match. The verdict carries no score, percentage or chance of winning.
 _Avoid_: Fit score, probability, go or no-go
 
 **Ruled out**:

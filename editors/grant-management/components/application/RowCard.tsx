@@ -618,7 +618,7 @@ export function RowCard({
 function Latest({ item }: { item: AskedItem }) {
   const { row } = item;
   return (
-    <div role="alert" className="gm-stack-sm gm-unconfirmed">
+    <div role="alert" className="gm-stack-sm gm-app-newer gm-unconfirmed">
       <strong>{t.newerRow}</strong>
       {row.answer && <p>{row.answer}</p>}
       {row.statements.map((s) => (

@@ -1,6 +1,6 @@
 # 0051. Check the match against the vault
 
-Status: accepted  
+Status: accepted, with its verdict rule and searches replaced by [ADR 0052](0052-a-match-asks-whether-both-sides-gain.md)  
 Date: 2026-12-21
 
 ## Context

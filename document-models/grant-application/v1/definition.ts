@@ -469,13 +469,26 @@ export const MatchReason = ph.object("MatchReason", {
     itemId: ph.OID({ required: true }),
     about: ph.ref(
       ph.enum("MatchAbout", {
-        values: ["CONDITION", "REQUIREMENT", "CRITERION", "PURPOSE"],
+        values: [
+          "CONDITION",
+          "REQUIREMENT",
+          "CRITERION",
+          // Only on a check made before 0.0.11. FIT and the two gains replace it.
+          "PURPOSE",
+          "FIT",
+          "FUNDER_GAIN",
+          "COMPANY_GAIN",
+        ],
       }),
       { required: true },
     ),
     text: ph.String({ required: true }),
     outcome: ph.ref(
-      ph.enum("MatchOutcome", { values: ["MET", "NOT_MET", "UNCLEAR"] }),
+      // TO_DO marks a condition that is a step or a promise, not a test of
+      // the applicant.
+      ph.enum("MatchOutcome", {
+        values: ["MET", "NOT_MET", "UNCLEAR", "TO_DO"],
+      }),
       { required: true },
     ),
     why: ph.String({ required: true }),

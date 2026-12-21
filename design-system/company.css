@@ -26,7 +26,7 @@
   z-index: 2;
   margin-inline: calc(-1 * var(--gm-2));
   padding: var(--gm-2);
-  background: var(--gm-surface);
+  background: var(--gm-canvas);
   border-bottom: 1px solid var(--gm-line);
 }
 .grant-management .gm-co-nav ul {
@@ -89,7 +89,7 @@
   padding: var(--gm-3) var(--gm-4);
   border: 1px solid var(--gm-line);
   border-radius: var(--gm-radius);
-  background: var(--gm-rail);
+  background: var(--gm-surface);
 }
 
 /* Buttons inside a row are smaller than the screen's own buttons. */
@@ -117,7 +117,7 @@
   gap: var(--gm-1);
 }
 
-/* Facts waiting for a person: dashed and warm, above the register. */
+/* Facts waiting for a person: yellow, above the register. */
 .grant-management .gm-co-waiting {
   display: grid;
   gap: var(--gm-3);
@@ -161,7 +161,7 @@
 }
 .grant-management .gm-co-fact.gm-unconfirmed {
   padding: var(--gm-3) var(--gm-4);
-  border: 1.5px dashed var(--gm-unconfirmed-line);
+  border: 0;
   border-radius: var(--gm-radius);
   background: var(--gm-unconfirmed);
 }

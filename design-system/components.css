@@ -146,10 +146,27 @@
   background: var(--gm-hover);
   color: var(--gm-on-primary);
 }
+/* What deletes stays quiet on a page and turns solid where a person confirms it. */
 .grant-management .gm-btn[data-kind="danger"] {
-  background: var(--gm-red-bg);
+  background: transparent;
   color: var(--gm-red);
   border-color: transparent;
+  box-shadow: none;
+}
+.grant-management .gm-btn[data-kind="danger"]:not(:disabled):hover {
+  background: var(--gm-red-bg);
+  color: var(--gm-red);
+}
+.grant-management .gm-dialog .gm-actions .gm-btn[data-kind="danger"] {
+  background: var(--gm-red);
+  color: var(--gm-surface);
+}
+.grant-management
+  .gm-dialog
+  .gm-actions
+  .gm-btn[data-kind="danger"]:not(:disabled):hover {
+  background: color-mix(in srgb, var(--gm-red) 86%, var(--gm-text));
+  color: var(--gm-surface);
 }
 .gm-segment {
   display: flex;
@@ -234,11 +251,12 @@
   line-height: 1.4;
 }
 .gm-badge.gm-stamp {
-  border: 2px solid currentColor;
-  border-radius: var(--gm-1);
-  font-weight: 750;
-  letter-spacing: 0.06em;
-  padding: var(--gm-1) var(--gm-2);
+  border-radius: var(--gm-radius-sm);
+  font-size: var(--gm-small);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 6px var(--gm-3);
+  --gm-icon: 16px;
 }
 .grant-management .gm-btn.gm-stamp-button {
   padding-inline-start: 0;
@@ -246,6 +264,26 @@
 .gm-match-panel,
 .gm-match-details {
   container: work / inline-size;
+}
+.grant-management .gm-match-details h4 {
+  font-weight: 650;
+}
+.gm-match-gaps {
+  overflow-wrap: anywhere;
+}
+.gm-match-gaps ul,
+.gm-match-details section > ul {
+  margin: var(--gm-1) 0 0;
+  padding-inline-start: var(--gm-5);
+  list-style: disc;
+}
+.gm-match-details summary {
+  cursor: pointer;
+  width: fit-content;
+  color: var(--gm-link);
+}
+.gm-match-details details[open] > summary {
+  margin-block-end: var(--gm-2);
 }
 .gm-match-details blockquote {
   border-inline-start: 2px solid var(--gm-line);
@@ -327,9 +365,27 @@
   padding: var(--gm-5);
   min-width: 0;
 }
-.gm-unconfirmed {
+/* Waiting for a person: a plain yellow sheet with no outline. Quiet words,
+   lines and wells inside it take the yellow's own hue, and its label is solid
+   so it reads first. Use it only on the card that holds the thing to check. */
+.grant-management .gm-unconfirmed {
+  --gm-muted: var(--gm-unconfirmed-muted);
+  --gm-line: color-mix(in srgb, var(--gm-unconfirmed-muted) 28%, transparent);
+  --gm-rail: color-mix(in srgb, var(--gm-surface) 45%, var(--gm-unconfirmed));
+  --gm-soft: color-mix(in srgb, var(--gm-amber) 14%, var(--gm-unconfirmed));
   background: var(--gm-unconfirmed);
-  border: 1.5px dashed var(--gm-unconfirmed-line);
+  border-color: transparent;
+}
+.grant-management .gm-unconfirmed .gm-condition {
+  background: var(--gm-rail);
+  border-color: transparent;
+}
+.grant-management .gm-unconfirmed .gm-question-box {
+  background: var(--gm-surface);
+}
+.grant-management .gm-unconfirmed .gm-badge[data-tone="amber"] {
+  --ink: var(--gm-unconfirmed-tag-ink);
+  --fill: var(--gm-unconfirmed-tag);
 }
 .gm-dialog {
   position: fixed;
@@ -375,7 +431,6 @@
 /* Source citation */
 .gm-citation {
   background: var(--gm-rail);
-  border: 1px solid var(--gm-line);
   border-radius: var(--gm-radius);
   padding: var(--gm-3);
   display: grid;
@@ -389,7 +444,7 @@
   flex-wrap: wrap;
 }
 .gm-citation blockquote {
-  border-left: 3px solid var(--gm-field);
+  border-left: 2px solid var(--gm-line);
   padding-left: var(--gm-3);
   font-size: var(--gm-small);
   color: var(--gm-text);
@@ -405,12 +460,10 @@
   padding: var(--gm-3);
   border-radius: var(--gm-radius);
   background: var(--gm-rail);
-  border: 1px solid var(--gm-line);
 }
 .gm-deadline-compact {
   padding: 0;
   background: transparent;
-  border: 0;
 }
 .gm-deadline-times {
   display: grid;
@@ -445,7 +498,7 @@
 }
 .gm-stage[data-state="current"] {
   background: var(--gm-selected);
-  border-color: var(--gm-link);
+  border-color: transparent;
 }
 .gm-stage[data-state="current"] .gm-stage-dot {
   background: var(--gm-blue-bg);
@@ -482,11 +535,6 @@
   border: 1px solid var(--gm-line);
   background: var(--gm-surface);
 }
-.gm-condition.gm-unconfirmed,
-.gm-req-row.gm-unconfirmed {
-  background: var(--gm-unconfirmed);
-  border: 1.5px dashed var(--gm-unconfirmed-line);
-}
 .gm-num {
   display: inline-grid;
   place-items: center;
@@ -522,8 +570,7 @@
   gap: var(--gm-3);
   padding: var(--gm-4);
   border-radius: var(--gm-radius);
-  background: var(--gm-surface);
-  border: 1.5px solid var(--gm-link);
+  background: var(--gm-selected);
 }
 .gm-question-prompt {
   font-size: var(--gm-lead);
@@ -532,8 +579,8 @@
 
 /* Finding */
 .gm-finding-blocking {
-  border-color: var(--gm-red);
-  border-width: 1.5px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--gm-red-bg) 55%, var(--gm-surface));
 }
 
 /* AI Rule Banner */
@@ -544,7 +591,6 @@
   border-radius: var(--gm-radius);
   background: var(--fill);
   color: var(--ink);
-  border: 1px solid color-mix(in srgb, var(--ink) 32%, transparent);
 }
 .gm-ai-banner-head {
   display: flex;
@@ -647,6 +693,14 @@
   flex-direction: column;
   gap: var(--gm-5);
   container-type: inline-size;
+}
+/* The side column is always narrow, so a notice's buttons go under its words. */
+.grant-management .gm-info-column .gm-callout {
+  flex-wrap: wrap;
+}
+.grant-management .gm-info-column .gm-callout-action {
+  flex-basis: 100%;
+  min-width: 0;
 }
 .grant-management .gm-work-column > .gm-panel {
   gap: var(--gm-3);
@@ -1894,12 +1948,38 @@
 }
 .gm-step {
   border: 1px solid var(--gm-line);
-  border-radius: var(--gm-radius);
+  border-radius: var(--gm-radius-lg);
   background: var(--gm-surface);
 }
+/* A step nobody can start yet lies flat on the page. The open one is raised. */
+.gm-step[data-state="later"]:not([data-open="true"]) {
+  background: transparent;
+}
 .gm-step[data-state="current"] {
-  border-color: var(--gm-link);
-  box-shadow: 0 0 0 1px var(--gm-link);
+  box-shadow: var(--gm-shadow);
+}
+/* A panel inside a step is a well in the sheet, not another outlined card. */
+.gm-step .gm-panel {
+  border-radius: var(--gm-radius);
+  border-color: transparent;
+  padding: var(--gm-4);
+}
+.gm-step .gm-panel:not(.gm-unconfirmed) {
+  background: var(--gm-rail);
+}
+.gm-step .gm-panel h2 {
+  font-size: var(--gm-lead);
+}
+/* The first quiet button of a line starts where the words above it start. */
+.gm-step .gm-panel .gm-row > .gm-btn[data-kind="quiet"]:first-child {
+  margin-inline-start: calc(-1 * var(--gm-2));
+}
+@media (pointer: fine) and (min-width: 601px) {
+  .grant-management .gm-step .gm-panel .gm-btn[data-kind="quiet"] {
+    min-height: 34px;
+    font-size: var(--gm-small);
+    --gm-icon: 16px;
+  }
 }
 .gm-step-head {
   display: flex;
@@ -1914,7 +1994,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  border-radius: var(--gm-radius);
+  border-radius: var(--gm-radius-lg);
 }
 .gm-step-dot {
   width: 28px;
@@ -1929,8 +2009,8 @@
   color: var(--gm-muted);
 }
 .gm-step[data-state="current"] .gm-step-dot {
-  background: var(--gm-link);
-  color: var(--gm-surface);
+  background: var(--gm-primary);
+  color: var(--gm-on-primary);
 }
 .gm-step[data-state="done"] .gm-step-dot {
   background: var(--gm-green-bg);
@@ -1981,7 +2061,7 @@
   gap: var(--gm-2);
   min-height: 88px;
   padding: var(--gm-3);
-  border: 1.5px dashed var(--gm-line);
+  border: 1px solid var(--gm-line);
   border-radius: var(--gm-radius);
   background: var(--gm-rail);
   color: var(--gm-muted);
@@ -2053,7 +2133,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 2px dashed var(--gm-ring);
+  border: 2px solid var(--gm-ring);
   border-radius: var(--gm-radius-lg);
   background: color-mix(in srgb, var(--gm-selected) 85%, transparent);
   color: var(--gm-text);

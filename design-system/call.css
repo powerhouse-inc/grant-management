@@ -1,7 +1,6 @@
 /* Call detail. Size the layout to the space left by the sidebar and chat. */
 .grant-management .gm-call {
   container: call / inline-size;
-  --gm-control: 44px;
   --call-offset: 72px;
 }
 .gm-call .gm-call-header {
@@ -21,7 +20,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--gm-2);
-  min-height: 44px;
+  min-height: var(--gm-control);
   cursor: pointer;
 }
 .gm-call :is(a, summary):hover {
@@ -41,7 +40,7 @@
   gap: var(--gm-2);
   padding-block: var(--gm-2);
   border-block: 1px solid var(--gm-line);
-  background: var(--gm-surface);
+  background: var(--gm-canvas);
   font-size: var(--gm-small);
   font-weight: 550;
 }
@@ -125,9 +124,6 @@
   padding: var(--gm-4);
   font-variant-numeric: tabular-nums;
 }
-.gm-call-overview:not(.gm-unconfirmed) {
-  background: var(--gm-rail);
-}
 .gm-call-overview > div + div {
   margin-top: var(--gm-4);
   padding-top: var(--gm-4);
@@ -169,6 +165,11 @@
 .gm-call-overview .gm-call-rates > div[data-ours] {
   font-weight: 600;
 }
+/* No-go is a decision like Go, not a deletion, so it keeps a button's outline. */
+.grant-management #gm-call-decision .gm-btn[data-kind="danger"] {
+  border-color: var(--gm-line);
+  background: var(--gm-surface);
+}
 /* Let a long funder time zone use the whole row. */
 .gm-call #gm-call-decision .gm-call-inline > label:has(select) {
   flex-basis: 100%;
@@ -206,7 +207,7 @@
   align-items: stretch;
 }
 .gm-call .gm-btn {
-  min-height: 44px;
+  min-height: var(--gm-control);
   max-width: 100%;
 }
 

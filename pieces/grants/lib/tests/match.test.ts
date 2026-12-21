@@ -50,11 +50,19 @@ const answer = {
     reason("c2"),
     reason("c3"),
     {
-      ...reason("purpose", "PURPOSE"),
+      ...reason("fit", "FIT"),
       sources: [evidence, { key: "call", page: 1, words: "Northwind Fund" }],
     },
+    reason("funder-gain", "FUNDER_GAIN"),
+    reason("company-gain", "COMPANY_GAIN"),
   ],
 };
+/** The stored reason for one item of the call. */
+const on = (
+  itemId: string,
+  state: ReturnType<ReturnType<typeof setup>["application"]>,
+) => state.match?.reasons.find((r) => r.itemId === itemId);
+
 it("checks on SET_CALL under not stated, using only eligible notes and facts, and logs both asks", async () => {
   const w = setup().reply(plan, answer);
   const search = vi.spyOn(w.ports.vault, "search");
@@ -78,12 +86,14 @@ it("checks on SET_CALL under not stated, using only eligible notes and facts, an
     toMatch: [],
     madeAt: NOW,
   });
-  expect(state.match?.reasons).toHaveLength(9);
-  expect(state.match?.reasons.at(-1)?.sources).toMatchObject([
+  expect(state.match?.reasons).toHaveLength(11);
+  expect(
+    state.match?.reasons.find((r) => r.about === "FIT")?.sources,
+  ).toMatchObject([
     { kind: "VAULT", title: note.title, words: note.text },
     { kind: "CALL", title: "Clean energy storage pilots" },
   ]);
-  expect(state.match?.reasons[0].sources[0].kind).toBe("FACT");
+  expect(on("c1", state)?.sources[0].kind).toBe("FACT");
   expect(await match(w.ports, "application")).toEqual({
     skipped: "ALREADY_CHECKED",
   });
@@ -92,7 +102,11 @@ it.each([
   "missing",
   "bad quote",
   "call alone",
-  "purpose",
+  "no fit",
+  "nothing for the funder",
+  "nothing for the company",
+  "a fact called a step",
+  "a gain called a step",
   "not met",
   "unclear",
 ])("cannot accept a proposed match with %s", async (problem) => {
@@ -101,7 +115,12 @@ it.each([
   if (problem === "bad quote") reasons[0].sources = [{ ...evidence, page: 2 }];
   if (problem === "call alone")
     reasons[0].sources = [{ key: "call", page: 1, words: "Northwind Fund" }];
-  if (problem === "purpose") reasons[3].outcome = "NOT_MET";
+  if (problem === "no fit") reasons[3].outcome = "NOT_MET";
+  if (problem === "nothing for the funder") reasons[4].outcome = "NOT_MET";
+  if (problem === "nothing for the company") reasons[5].outcome = "UNCLEAR";
+  // c1 tests the country the company is registered in.
+  if (problem === "a fact called a step") reasons[0].outcome = "TO_DO";
+  if (problem === "a gain called a step") reasons[4].outcome = "TO_DO";
   if (problem === "not met") reasons[0].outcome = "NOT_MET";
   if (problem === "unclear") reasons[0].outcome = "UNCLEAR";
   const w = setup().reply(plan, {
@@ -116,7 +135,7 @@ it.each([
   expect(result?.toMatch).toEqual([]);
   expect(result?.summary).toBe("");
   if (problem === "bad quote")
-    expect(result?.reasons[0]).toMatchObject({
+    expect(on("c1", w.application("application"))).toMatchObject({
       outcome: "UNCLEAR",
       sources: [],
     });
@@ -207,7 +226,92 @@ it("reports criteria and missing requirements without vetoing an otherwise suppo
   ).toHaveLength(2);
 });
 
-it("keeps the best sixteen distinct notes and drops kept text", async () => {
+it("lets the funder's own words show what the funder gains, but not what we gain", async () => {
+  const call = { key: "call", page: 1, words: "Northwind Fund" };
+  const cite = (id: string) =>
+    answer.reasons.map((r) => (r.id === id ? { ...r, sources: [call] } : r));
+  const w = setup().reply(plan, { ...answer, reasons: cite("funder-gain") });
+  await match(w.ports, "application");
+  expect(w.application("application").match?.verdict).toBe("MATCH");
+  const other = setup().reply(plan, {
+    ...answer,
+    reasons: cite("company-gain"),
+  });
+  await match(other.ports, "application");
+  expect(on("company-gain", other.application("application"))?.outcome).toBe(
+    "UNCLEAR",
+  );
+});
+
+it("lists a step as something to do, without evidence and without deciding the verdict", async () => {
+  const reasons = structuredClone(answer.reasons);
+  const step = reasons.find((r) => r.id === "c3")!;
+  Object.assign(step, {
+    outcome: "TO_DO",
+    why: "Open an account on the portal.",
+    sources: [],
+  });
+  const w = setup().reply(plan, {
+    ...answer,
+    verdict: "MATCH",
+    summary: "The batteries suit the pilot.",
+    reasons,
+    toMatch: [],
+  });
+  await match(w.ports, "application");
+  const checked = w.application("application").match;
+  expect(checked).toMatchObject({
+    verdict: "MATCH",
+    summary: "The batteries suit the pilot.",
+  });
+  expect(checked?.reasons.find((r) => r.itemId === "c3")).toMatchObject({
+    outcome: "TO_DO",
+    why: "Open an account on the portal.",
+  });
+});
+
+it("plans from the company's overview, then gives each search its own best note", async () => {
+  const w = setup();
+  const own = Array.from({ length: 20 }, (_, i) => ({
+    ...note,
+    id: "own-" + i,
+    title: "Own " + i,
+  }));
+  const theme = Array.from({ length: 30 }, (_, i) => ({
+    ...note,
+    id: "theme-" + i,
+  }));
+  w.notes = [...own, ...theme];
+  // Every planned search ranks the same broad notes high. Only the last
+  // one finds what it looks for, further down everyone else's list.
+  const queries = ["grid control", "metering", "site access"];
+  const search = vi
+    .spyOn(w.ports.vault, "search")
+    .mockImplementation((_, query) =>
+      Promise.resolve(
+        query === "site access"
+          ? [theme[29], ...theme.slice(0, 19)]
+          : queries.includes(query)
+            ? theme.slice(0, 20)
+            : own,
+      ),
+    );
+  w.reply({ queries }, answer);
+  await match(w.ports, "application");
+  const asked = search.mock.calls.map((args) => args[1]).join("\n");
+  for (const part of ["products", "backend", "frontend", "architecture"])
+    expect(asked).toContain(part);
+  // The plan is made knowing what the company has.
+  expect(w.sent[0].user).toContain('label="Own 0');
+  expect(w.sent[0].user.match(/key=note:own-/g)).toHaveLength(6);
+  expect(w.sent[1].user.match(/key=note:own-/g)).toHaveLength(6);
+  expect(w.sent[1].user.match(/key=note:theme-/g)).toHaveLength(18);
+  expect(w.sent[1].user).toContain("key=note:theme-29 ");
+  // Only a test of a fact is marked as one no step can satisfy.
+  expect(w.sent[1].user).toContain('"mustAlreadyBeTrue":true');
+});
+
+it("keeps the best distinct notes and drops kept text", async () => {
   const secret = "The board keeps the trial site under wraps";
   const w = setup()
     .act(
@@ -221,7 +325,8 @@ it("keeps the best sixteen distinct notes and drops kept text", async () => {
     ...Array.from({ length: 25 }, (_, i) => ({ ...note, id: "trial-" + i })),
   ];
   await match(w.ports, "application");
-  expect(w.sent[1].user.match(/key=note:/g)).toHaveLength(16);
+  // Both sets of searches find the same nineteen, and none is sent twice.
+  expect(w.sent[1].user.match(/key=note:/g)).toHaveLength(19);
   expect(w.sent[1].user).not.toContain(secret);
 });
 it.each(["application", "call", "company"])(
@@ -264,9 +369,7 @@ it("retains a fact's source and excludes a fact from a kept note", async () => {
   w.reply(plan, { ...answer, reasons });
   await match(w.ports, "application");
   expect(w.sent[1].user).not.toContain("Hidden form");
-  expect(
-    w.application("application").match?.reasons[0].sources[0],
-  ).toMatchObject({
+  expect(on("c1", w.application("application"))?.sources[0]).toMatchObject({
     kind: "FACT",
     factSourceId: "grid",
     factSourceKind: "VAULT",
@@ -320,7 +423,9 @@ it.each(["request", "company", "role"])(
   async (change) => {
     const w = setup();
     const search = vi.spyOn(w.ports.vault, "search");
+    let before = 0;
     w.reply(() => {
+      before = search.mock.calls.length;
       w.act(
         "application",
         asAlice(
@@ -337,7 +442,7 @@ it.each(["request", "company", "role"])(
     expect(await match(w.ports, "application")).toEqual({
       skipped: "SUPERSEDED",
     });
-    expect(search).not.toHaveBeenCalled();
+    expect(search).toHaveBeenCalledTimes(before);
     expect(w.sent).toHaveLength(1);
     expect(w.application("application").matchProblem).toBeNull();
   },
@@ -375,8 +480,10 @@ it("bounds notes, omits call files and checks quotes only inside the sent text",
   expect(pages).not.toHaveBeenCalled();
   expect(w.sent[1].user).not.toContain("outside excerpt");
   const checked = w.application("application").match;
-  expect(checked?.reasons[1].outcome).toBe("UNCLEAR");
-  expect(checked?.reasons[2].outcome).toBe("MET");
+  expect(checked?.reasons.find((r) => r.itemId === "c2")?.outcome).toBe(
+    "UNCLEAR",
+  );
+  expect(checked?.reasons.find((r) => r.itemId === "c3")?.outcome).toBe("MET");
 });
 
 it("drops malformed details and marks unsupported requirements and criteria unclear", async () => {
@@ -398,7 +505,9 @@ it("drops malformed details and marks unsupported requirements and criteria uncl
   await match(w.ports, "application");
   const checked = w.application("application").match;
   expect(checked?.verdict).toBe("MATCH");
-  expect(checked?.reasons[0].sources).toHaveLength(1);
+  expect(checked?.reasons.find((r) => r.itemId === "c1")?.sources).toHaveLength(
+    1,
+  );
   for (const about of ["REQUIREMENT", "CRITERION"]) {
     expect(checked?.reasons.find((r) => r.about === about)).toMatchObject({
       outcome: "UNCLEAR",
