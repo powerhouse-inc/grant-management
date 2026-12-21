@@ -1,3 +1,4 @@
+import { signatureOf } from "../../../signature.js";
 import { ph, type Action } from "document-model";
 import {
   grantApplicationModel,
@@ -36,7 +37,7 @@ function current(
 ) {
   const signer = signerOf(action);
   if (
-    !signer ||
+    (!signer && !signatureOf(action)?.app?.key) ||
     state.people.some((person) => person.address.toLowerCase() === signer)
   ) {
     throw new NotAllowed("Only a job can report a match.");
@@ -59,6 +60,27 @@ export const grantApplicationMatching = grantApplicationModel.module(
   {
     description: "How the company matches the call",
     operations: ({ global }) => ({
+      claimMatch: global({
+        description:
+          "Reserve one check before spending anything. A stopped worker loses its claim after the step timeout.",
+        input: ph.input({
+          fields: {
+            ...run,
+            id: ph.OID({ required: true }),
+            at: ph.DateTime({ required: true }),
+          },
+        }),
+        errors: [NotAllowed],
+        reduce(state, input, { action }) {
+          if (!current(state, action, input)) return;
+          if (
+            state.matchClaim &&
+            Date.parse(input.at) - Date.parse(state.matchClaim.at) < 1800_000
+          )
+            return;
+          state.matchClaim = { id: input.id, at: input.at };
+        },
+      }),
       requestMatch: global({
         description: "Ask a job to check the company against the call.",
         input: ph.input({
@@ -69,6 +91,7 @@ export const grantApplicationMatching = grantApplicationModel.module(
           requirePerson(state.people, action);
           if (state.aiRule === "BANNED")
             throw new AiNotAllowed("AI is banned on this application.");
+          state.matchClaim = null;
           state.matchRequestedAt = input.requestedAt;
           state.matchProblem = null;
         },
@@ -114,6 +137,7 @@ export const grantApplicationMatching = grantApplicationModel.module(
             madeAt,
             callVersion,
           };
+          state.matchClaim = null;
           state.matchRequestedAt = null;
           state.matchProblem = null;
         },
@@ -129,6 +153,7 @@ export const grantApplicationMatching = grantApplicationModel.module(
         errors: [NotAllowed],
         reduce(state, input, { action }) {
           if (!current(state, action, input)) return;
+          state.matchClaim = null;
           state.matchRequestedAt = null;
           state.matchProblem = { code: input.code, at: input.at };
         },

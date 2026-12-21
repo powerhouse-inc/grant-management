@@ -87,6 +87,7 @@ const WHO: Record<DocumentType, Record<string, string>> = {
     // A decider sets any rule. A person and a job can only ban.
     SET_AI_RULE: "DPJ",
     REQUEST_MATCH: "P",
+    CLAIM_MATCH: "J",
     SET_MATCH: "J",
     MATCH_FAILED: "J",
     REQUEST_REFRESH: "P",

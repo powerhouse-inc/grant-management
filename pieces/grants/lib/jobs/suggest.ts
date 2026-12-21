@@ -94,13 +94,8 @@ export function staleRequest(
 
 /** A model adjusts at most this many calls for one company in one run. */
 export const MOST_REFINED = 40;
-/**
- * One call for each request: a call's own words then can't sway what the
- * model says about another call (ADR 0044).
- */
-const BATCH = 1;
-/** Ranking stops after this long, so the step isn't cut off. The rest is ranked the next day. */
-export const RANK_TIME_MS = 4 * 60_000;
+// Of 60 minutes leave ten for one last request with retries and five for the remaining work.
+export const RANK_TIME_MS = 45 * 60_000;
 const SUMMARY_CHARS = 1500;
 
 type Role = ApplicationState["role"];
@@ -116,7 +111,7 @@ export type SuggestResult = {
   refined: number;
   /** Calls left for the next run because time ran out. */
   unranked: number;
-  /** Why no model ranked, when one could have. */
+  /** Why a model could not rank one or more calls. */
   stopped?: StopReason;
   readingsAsked: number;
   /** Why a drive had no reading asked for: it reached its spending limit. */
@@ -384,6 +379,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
     return others;
   };
 
+  const cappedDrives = new Set<string>();
   if (teams.length > 0) {
     // 1. Rank what is new or changed, for each team from its own calls.
     for (const team of teams) {
@@ -395,6 +391,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
         fail("DRIVE", team.driveId);
         continue;
       }
+
       for (const company of team.companies) {
         // A server error stops only this company's ranking. It is ranked again the next day.
         try {
@@ -406,6 +403,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
               );
               return (
                 held === undefined ||
+                held.refined === false ||
                 held.callVersion < call.state.version ||
                 // Its English came after it was ranked (ADR 0040).
                 (callEnglish(call.state).length > 0 && held.english !== true)
@@ -431,9 +429,14 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
                 ),
             )
             .slice(0, MOST_REFINED);
-          if (toRefine.length > 0 && result.stopped === undefined) {
+          let profile: Material | undefined;
+          const available = () =>
+            !cappedDrives.has(team.driveId) &&
+            result.stopped !== "MODEL_REFUSED" &&
+            result.stopped !== "MODEL_FAILED";
+          if (toRefine.length > 0 && available()) {
             const open = await sendable(ports, company, team.driveId, settings);
-            const profile: Material = {
+            profile = {
               kind: "OURS",
               key: "company",
               label: "The company",
@@ -447,50 +450,63 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
                 ),
               ].join("\n"),
             };
-            for (let at = 0; at < toRefine.length; at += BATCH) {
-              if (Date.parse(ports.clock.now()) - startedAt > RANK_TIME_MS)
-                break;
-              const batch = toRefine.slice(at, at + BATCH);
+          }
+          for (const [index, each] of pending.entries()) {
+            if (Date.parse(ports.clock.now()) - startedAt >= RANK_TIME_MS) {
+              result.unranked += pending.length - index;
+              break;
+            }
+            // One call per request so its words cannot sway another ranking (ADR 0044).
+            if (profile && available() && toRefine.includes(each)) {
               const reply = await askModel(ports, {
                 purpose: "RANK",
                 about: company.id,
                 instructions: INSTRUCTIONS,
                 material: [
                   profile,
-                  ...batch.map((each, index): Material => ({
+                  {
                     kind: "CALL_FILE",
                     callId: each.call.id,
-                    fileId: `c${index + 1}`,
+                    fileId: "c1",
                     name: "A call",
                     pages: [callText(each.call.state)],
-                  })),
+                  },
                 ],
                 shape: Ranked,
-                // A ranking quotes nothing.
                 checkQuotes: (answer) => answer,
               });
-              if (!reply.ok) {
+              if (reply.ok) {
+                const said = reply.answer.calls.find(
+                  (item) => item?.call === "file:c1",
+                );
+                if (said) {
+                  each.fit = refinedFit(each.fit, said);
+                  each.refined = true;
+                }
+              } else if (reply.stopped === "SPENDING_LIMIT") {
+                cappedDrives.add(team.driveId);
                 result.stopped = reply.stopped;
-                break;
-              }
-              for (const said of reply.answer.calls) {
-                const found = /^file:c(\d+)$/.exec(said?.call ?? "");
-                const each =
-                  found === null ? undefined : batch[Number(found[1]) - 1];
-                // An answer for a call that wasn't asked about, or a second one, is dropped.
-                if (said === null || each === undefined || each.refined)
-                  continue;
-                each.fit = refinedFit(each.fit, said);
-                each.refined = true;
-              }
+              } else if (
+                reply.stopped === "MODEL_REFUSED" ||
+                reply.stopped === "MODEL_FAILED"
+              ) {
+                result.stopped = reply.stopped;
+              } else result.stopped ??= reply.stopped;
             }
-          }
-
-          for (const [index, each] of pending.entries()) {
-            if (Date.parse(ports.clock.now()) - startedAt > RANK_TIME_MS) {
-              result.unranked += pending.length - index;
-              break;
-            }
+            // Keep a coded fit eligible without writing identical history every day.
+            const held = each.call.state.fits.find(
+              (f) => f.companyId === company.id,
+            );
+            if (
+              !each.refined &&
+              held?.refined === false &&
+              held.callVersion === each.call.state.version &&
+              held.english === callEnglish(each.call.state).length > 0 &&
+              held.score === each.fit.score &&
+              held.fits === each.fit.fits &&
+              held.because === each.fit.because
+            )
+              continue;
             try {
               await write(ports, {
                 do: "RUN",
@@ -499,6 +515,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
                   GrantCall.actions.setFit({
                     companyId: company.id,
                     ...each.fit,
+                    refined: each.refined,
                     callVersion: each.call.state.version,
                     english: callEnglish(each.call.state).length > 0,
                   }),
@@ -529,7 +546,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
       }
       team.ranked = ranked;
       const settings = team.settings.state;
-      if (limitReached(settings, now)) {
+      if (cappedDrives.has(team.driveId) || limitReached(settings, now)) {
         result.noReadings = "SPENDING_LIMIT";
         continue;
       }

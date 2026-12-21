@@ -23,24 +23,41 @@ export const strings = {
     title: "Grant workflows",
     checking: "Checking how the grant workflows stand…",
     unknown:
-      "This server didn't say which workflows it has, so the app can't tell whether the jobs run. An admin checks them in Workflow Studio.",
+      "We can’t tell whether automatic tasks are running. Ask an admin to check.",
     ready:
       "All {planned} grant workflows are set up and switched on. Calls are read, facts found and reminders sent without anyone starting them.",
     running: "{running} of {planned} grant workflows are switched on.",
     needsIntro:
       "The workflows are switched on, but these connections need something filled in before every job can run:",
     needName: "“{name}” connection",
-    needUnchecked:
-      "Not checked yet. Open it, fill in anything empty, and press “Test connection”.",
+    needUnchecked: "Check the connection settings and test again.",
     needsFix:
       "Open the connection in Workflow Studio, fill it in, then press “Test connection”. The app sees the change within a minute.",
-    adminFixes: "An admin fixes this in Workflow Studio.",
     openStudio: "Open {name}",
     noStudio:
       "This server has no Workflow Studio drive yet. An admin sets the workflows up as SETUP.md describes.",
     runtimeOff:
-      "This server runs no workflows: they are switched off here, or another server runs them. No job starts until an admin switches them on.",
-    serverSaid: "The server said: {detail}",
+      "Automatic tasks are paused, including reading calls and sending reminders. Ask an admin to restart them.",
+    automatic: "automatic grant tasks",
+    forAdmin: "For the admin",
+    tasks: {
+      "find facts": "finding company facts",
+      "read evidence": "reading evidence",
+      morning: "checking sources and suggesting calls",
+      "read call": "reading calls",
+      "refresh application": "updating applications",
+      match: "checking matches",
+      draft: "drafting answers",
+      review: "reviewing applications",
+      "give back to the vault": "sending lessons to the vault",
+      remind: "sending reminders",
+    },
+    aiPaused:
+      "Reading calls, finding facts, checking matches, drafting and review are paused. Ask an admin to check the AI service.",
+    limited:
+      "Some automatic tasks may run twice, use older rules or have reached the spending limit. Ask an admin to check.",
+    adminSteps:
+      "Check permissions and failed runs in Workflow Studio. Test the affected connections. For missing or outdated workflows, run the workflow seed as the publisher and switch on the required workflows.",
     jobProblems: {
       TRIGGER_FAILED: {
         title: "Schedule stopped",
@@ -52,7 +69,7 @@ export const strings = {
       },
       CONNECTION_MISSING: {
         title: "Connection deleted",
-        text: "Uses a connection that was deleted: {workflows}. Pick a connection for the steps in Workflow Studio and publish, or run the seed again.",
+        text: "Restore the missing connection for {workflows} through the workflow seed.",
       },
       RUNS_FAILING: {
         title: "Runs failing",
@@ -60,7 +77,7 @@ export const strings = {
       },
       DUPLICATE: {
         title: "Jobs run twice",
-        text: "{workflows} are both switched on and both run {detail}. Switch one off.",
+        text: "{workflows} run the same tasks. Switch one off.",
       },
       PLAN_OUTDATED: {
         title: "Outdated",
@@ -645,6 +662,8 @@ export const strings = {
         "A person must confirm the brief before anything is drafted.",
       NotPartner: "Only a partner's application holds items asked by the lead.",
       ItemNotFound: "That item is no longer there. Reload to see the latest.",
+      RowChanged:
+        "This item changed while you were editing. Review the latest version before saving.",
       RowNotFound: "That row is no longer there. Reload to see the latest.",
       NoQuestion: "This row holds no question to answer.",
       EmptyRow: "Add a statement or evidence to the row before confirming it.",
@@ -831,7 +850,7 @@ export const strings = {
     activeApplications: "Open applications",
     questions: "Open questions",
     comingUp: "Coming up",
-    localZone: "(Ljubljana)",
+    chooseSources: "Choose sources",
     replyDue: "Reply due",
     closing: "Call closes",
     expiry: "File expires",
@@ -958,14 +977,9 @@ export const strings = {
         MODEL_NOT_FOUND:
           "Since {at} the AI service doesn't know the model the jobs ask for. Reading calls, finding facts, drafting and review stop until an admin corrects the model name of the Grants connection in Workflow Studio. Work by hand stays open.",
       },
-      jobsNotSetUpOne:
-        "1 grant workflow isn't set up or is switched off on this server, so nothing starts it: {names}. An admin creates it with the seed or switches it on in Workflow Studio.",
-      jobsNotSetUpMany:
-        "{count} grant workflows aren't set up or are switched off on this server, so nothing starts them: {names}. An admin creates them with the seed or switches them on in Workflow Studio.",
-      jobsOutOfDateOne:
-        "1 grant workflow runs version {pinned} of the jobs, not this server's {version}, so fixes in {version} don't reach it: {names}. An admin publishes it again: restart the server with the workflow publisher set, or run the seed.",
-      jobsOutOfDateMany:
-        "{count} grant workflows run version {pinned} of the jobs, not this server's {version}, so fixes in {version} don't reach them. An admin publishes them again: restart the server with the workflow publisher set, or run the seed.",
+      jobsPaused: "Paused work includes {names}. Ask an admin to restart it.",
+      jobsOutdated:
+        "Updates are pending for {names}. Ask an admin to update these tasks.",
       notFinished: {
         REFRESH: "Checking the conditions didn't finish. Try again.",
         DRAFT: "Drafting didn't finish. Try again.",
@@ -999,6 +1013,10 @@ export const strings = {
       review: "Open to review",
     },
     addCall: {
+      duplicate: "This drive already has a call with this link.",
+      openExisting: "Open existing call",
+      anyway: "Add anyway",
+      keepOpen: "Please wait. The call will open when adding finishes.",
       intro:
         "Give the call's link, its files, or both. We keep the files, read them, and start an application to consider.",
       companyLabel: "Company that would apply",
@@ -1056,7 +1074,7 @@ export const strings = {
     orderNote: "Open calls, by deadline. Suggested calls appear on Now.",
     emptyOpen: "No open call matches these words.",
     emptyOpenNoSearch:
-      "No open calls yet. Watch adds them each day, and you can add one with Add call.",
+      "No open calls yet. Add a call or choose sources in Settings.",
     emptyRuledOut: "No call is ruled out for a company of this drive.",
     emptyRuledOutSearch: "No ruled-out call matches these words.",
     ruledOutIntro:
@@ -1404,6 +1422,7 @@ export const strings = {
       LARGE: "large",
     },
     noCurrencyNamed: "The call names no currency.",
+    grantUpTo: "A grant is up to {max}.",
     grantRange: "A grant is between {min} and {max}.",
     noCurrency: "{amount} (currency not given)",
     noLowerLimit: "no lower limit",
@@ -1526,6 +1545,11 @@ export const strings = {
     noFiles: "No files",
     fileCopied: "Copied on {day}",
     fileNotCopied: "Not copied yet",
+    filePage: "1 page with text",
+    notReadYet: " · Not read yet",
+    addGuide: "Add the guide",
+    shortReading:
+      "The reading found few or no items. This page may not contain the full call. Add the guide to check what the funder requires.",
     filePages: "{pages} pages with text",
     readFile: "Read",
     readFileOf: "Read the file {name}",
@@ -1988,11 +2012,13 @@ export const strings = {
     goRefusedNext: "Read what changed, confirm the reading again, then decide.",
     behindTitle: "The call has a newer version",
     behindBody:
-      "This application was matched to version {ours}. The call is at version {theirs}. Matching it removes the judgements of changed conditions and empties the reading check.",
-    behindNoGo:
-      "The call changed after the no-go. A go needs the reading confirmed for the current version, and an application can't be matched to its call after a no-go.",
-    syncNow: "Match to the current version",
-    synced: "The application now matches the call.",
+      "This application uses version {ours}. The call is at version {theirs}. Updating removes the judgements of changed conditions and empties the reading check.",
+    needReason: "Enter a reason to enable the decision buttons.",
+    confirmNoGo: "Stop preparing this application?",
+    closePreparation:
+      "No-go closes this application and stops preparation. A decider can choose Go later and resume work.",
+    syncNow: "Update to the latest call",
+    synced: "The application now uses the latest call.",
     openApplication: "Open the application",
 
     // Missed
@@ -2125,9 +2151,9 @@ export const strings = {
     pageNotThere: "That page isn't stored.",
     callChangedTitle: "The call changed",
     callChanged:
-      "We matched version {ours} of the call. The call is now at version {theirs}. Items may have changed.",
+      "We used version {ours} of the call. The call is now at version {theirs}. Items may have changed.",
     callChangedItems:
-      "We matched version {ours} of the call. Version {theirs} changed these; match the call again to update our rows and judgements:",
+      "We used version {ours} of the call. Version {theirs} changed these items. Update to the latest call to refresh rows and judgements.",
     callItemChange: {
       NEW: "Item {number} is new: {text}",
       CHANGED: "Item {number} changed, so our answer may need redoing: {text}",
@@ -2139,9 +2165,9 @@ export const strings = {
         "Condition {number} changed, so our judgement of it is removed: {text}",
       GONE: "Condition {number} was dropped, so our judgement of it is removed: {text}",
     },
-    callMatchAgain: "Match the call again",
-    refreshWorking: "Matching the application to its call again…",
-    refreshDidNotFinish: "Matching the call again didn't finish.",
+    callMatchAgain: "Update to the latest call",
+    refreshWorking: "Updating to the latest call…",
+    refreshDidNotFinish: "The update to the latest call didn't finish.",
     deadlinePassed: "The deadline has passed.",
     partnerNote: "We prepare our share and hand it to {lead}, who submits.",
     partnerLeadUnknown: "the lead",
@@ -2173,7 +2199,7 @@ export const strings = {
     banConfirmAfter:
       "The items that held them open again. What people wrote stays.",
     callChangedAfterSubmit:
-      "We sent the application for version {ours} of the call, and the call is now at version {theirs}. What was sent stays as it was: a submitted application isn't matched to its call again. Open the call to read what changed.",
+      "We sent the application for version {ours} of the call, and the call is now at version {theirs}. What was sent stays as it was: a submitted application keeps its original version. Open the call to read what changed.",
     deleteApplication: "Delete this application",
     deleteTitle: "Delete this application?",
     deleteBody:
@@ -2288,7 +2314,7 @@ export const strings = {
       PAGES: "pages",
     },
     rowsCount: "{confirmed} confirmed, {remaining} to go",
-    rowsNone: "No items yet. They appear once the call's items are matched.",
+    rowsNone: "No items yet. They appear after updating to the latest call.",
     rowsNonePartner: "No items yet. Add what the lead asks of us.",
     rowMandatory: "Must be sent",
     rowOptional: "Optional",
@@ -2296,7 +2322,7 @@ export const strings = {
     rowChanged:
       "The call changed this. Check our item against the funder's words, then confirm it.",
     rowChangedUnmatched:
-      "The call changed this after the version our items follow. Match the call again to update it.",
+      "The call changed this after the version our items follow. Update to the latest call.",
     rowLimit: "at most {limit} {unit}",
     rowCopies: "{copies} copies",
     rowMaxAge: "not older than {days} days",
@@ -2318,6 +2344,15 @@ export const strings = {
     rowReopen: "Reopen",
     rowOwner: "Who looks after it",
     rowOwnerNobody: "Nobody yet",
+    unsaved: "Unsaved changes",
+    newerRow:
+      "This item changed. Review the latest saved version below before replacing it.",
+    orphanStatement:
+      "A statement in your draft was removed or its author changed. To preserve authorship, remove that statement from your draft or cancel and use the saved version.",
+    replaceRow: "Replace saved version",
+    useSaved: "Use saved version",
+    savedEmpty: "No saved answer.",
+    evidenceExpired: "expired {day}",
     rowEditUnconfirms: "A changed item must be confirmed again.",
     writeInOne:
       "This call takes applications in {language} only. Write the answer in {language}.",

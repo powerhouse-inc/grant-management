@@ -18,6 +18,7 @@ import {
   UserCheck,
   UserX,
 } from "lucide-react";
+import { languageName } from "../../lib/application/language.js";
 import { callHistory } from "../../lib/call/changes.js";
 import { detailConflicts } from "../../lib/call/conflicts.js";
 import type { ConflictField, ConflictLine } from "../../lib/call/conflicts.js";
@@ -25,6 +26,7 @@ import { DETAILS_ANCHOR } from "../../lib/call/focus.js";
 import type { PageRef } from "../../lib/call/judgements.js";
 import {
   leftOutFiles,
+  suggestGuide,
   leftOutStatus,
   unreadConfirmNote,
 } from "../../lib/call/left-out.js";
@@ -79,6 +81,7 @@ export function ReadingPanel({
   onCorrectDetails,
   onMarkRead,
   onUnmarkRead,
+  onAddGuide,
   onAddByHand,
   onOpenFile,
   onOpenPage,
@@ -113,6 +116,7 @@ export function ReadingPanel({
   onMarkRead: (fileId: string) => void;
   /** The person takes back a mark, such as one set by mistake. Anyone signed in may, so one person can work alone. */
   onUnmarkRead: (fileId: string) => void;
+  onAddGuide: () => void;
   /** Opens the item dialog with this file as the source. */
   onAddByHand: (fileId: string) => void;
   /** Opens our copy of the file, when we hold one. */
@@ -146,7 +150,7 @@ export function ReadingPanel({
           <p className="gm-note">
             {fill(text.versionLine, { version: call.version })}
             {call.languages.length > 0
-              ? ` · ${fill(text.languagesLine, { languages: call.languages.join(", ") })}`
+              ? ` · ${fill(text.languagesLine, { languages: call.languages.map(languageName).join(", ") })}`
               : ""}
           </p>
         </div>
@@ -181,6 +185,22 @@ export function ReadingPanel({
         >
           <p>{text.readingAttemptFailed}</p>
           <p>{readingFailedText(call.readingProblem)}</p>
+        </Callout>
+      )}
+      {suggestGuide(call) && (
+        <Callout
+          tone="amber"
+          action={
+            <Button
+              onClick={onAddGuide}
+              disabled={writeOff !== undefined}
+              title={writeOff}
+            >
+              {text.addGuide}
+            </Button>
+          }
+        >
+          {text.shortReading}
         </Callout>
       )}
       {unread.length > 0 && (

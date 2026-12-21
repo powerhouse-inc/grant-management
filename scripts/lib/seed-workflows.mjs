@@ -1292,10 +1292,18 @@ async function findExisting(gql, workflowsDrive) {
     let document;
     try {
       document = await readDocument(gql, node.id);
-    } catch {
-      continue;
+      if (
+        document.documentType !== node.documentType ||
+        !document.state?.global
+      )
+        throw new Error("Missing document state");
+    } catch (cause) {
+      throw new Error(
+        `Cannot read ${node.documentType} ${node.id} in the Workflows drive. Check access and retry before seeding.`,
+        { cause },
+      );
     }
-    const global = document.state?.global ?? {};
+    const global = document.state.global;
     const nodeName = String(node.name ?? "");
     if (document.documentType === "powerhouse/connection") {
       found.connectionIds.add(document.id);

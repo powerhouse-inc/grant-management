@@ -8,6 +8,7 @@ const fit = {
   because: "A young company that builds a research tool.",
   callVersion: 3,
   english: null,
+  refined: null,
 };
 
 describe("Grant Call v1 ranking", () => {

@@ -72,6 +72,7 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
     { name: "ItemNotFound" },
     /^No (extra item|condition, required item or criterion) has id /,
   ],
+  [{ name: "RowChanged" }, /^The item changed during editing/],
   [{ name: "RowNotFound" }, /^No row has id /],
   [{ name: "NoQuestion" }, /^The row holds no question/],
   [{ name: "EmptyRow" }, /^A row needs a statement or evidence before/],

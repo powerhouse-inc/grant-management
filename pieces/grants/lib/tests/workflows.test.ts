@@ -61,6 +61,7 @@ describe("the workflows of the jobs", () => {
       "refresh-on-request",
       "match-on-call",
       "match-on-request",
+      "match-on-reading",
       "draft",
       "review",
       "write-back",
@@ -134,6 +135,13 @@ describe("the workflows of the jobs", () => {
         "REQUEST_MATCH",
         "match",
         { applicationId: "{{trigger.payload.documentId}}" },
+      ],
+      [
+        "match-on-reading",
+        TYPES.call,
+        "RECORD_READING",
+        "waiting-for-reading",
+        { callId: "{{trigger.payload.documentId}}" },
       ],
       [
         "draft",
@@ -340,6 +348,7 @@ describe("the workflows of the jobs", () => {
       ["QUEUE", undefined],
       ["QUEUE", undefined],
       ["QUEUE", undefined],
+      ["QUEUE", undefined],
     ]);
   });
 
@@ -351,9 +360,13 @@ describe("the workflows of the jobs", () => {
       )) {
         const action = actions[step.name];
         expect(action, step.name).toBeDefined();
-        expect(Object.keys(step.config)).toEqual(
-          Object.keys(action.props as object),
-        );
+        for (const [key, prop] of Object.entries(
+          action.props as Record<string, { required: boolean }>,
+        )) {
+          if (prop.required) expect(step.config).toHaveProperty(key);
+        }
+        for (const key of Object.keys(step.config))
+          expect(action.props).toHaveProperty(key);
       }
     }
   });

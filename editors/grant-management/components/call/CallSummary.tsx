@@ -171,19 +171,19 @@ export function CallSummary({
                   ? text.notKnownYet
                   : share.own === 0
                     ? text.ownShareNothing
-                    : amount(share.own)}
+                    : amount(Math.round(share.own))}
               </dd>
             </div>
             <div className="gm-between">
               <dt>{text.grantShareLabel}</dt>
               <dd className="gm-money">
-                {share ? amount(share.grant) : text.notKnownYet}
+                {share ? amount(Math.round(share.grant)) : text.notKnownYet}
               </dd>
             </div>
             <div className="gm-between">
               <dt>{text.totalCostLabel}</dt>
               <dd className="gm-money">
-                {share ? amount(share.cost) : text.notKnownYet}
+                {share ? amount(Math.round(share.cost)) : text.notKnownYet}
               </dd>
             </div>
           </dl>
@@ -205,16 +205,18 @@ export function CallSummary({
             {sizeMissing ? "" : note}
             {share?.capped ? ` ${text.ownShareCapped}` : ""}
             {call.amountMin != null || call.amountMax != null
-              ? ` ${fill(text.grantRange, {
-                  min:
-                    call.amountMin != null
-                      ? amount(call.amountMin)
-                      : text.noLowerLimit,
-                  max:
-                    call.amountMax != null
-                      ? amount(call.amountMax)
-                      : text.noUpperLimit,
-                })}`
+              ? call.amountMin == null && call.amountMax != null
+                ? ` ${fill(text.grantUpTo, { max: amount(call.amountMax) })}`
+                : ` ${fill(text.grantRange, {
+                    min:
+                      call.amountMin != null
+                        ? amount(call.amountMin)
+                        : text.noLowerLimit,
+                    max:
+                      call.amountMax != null
+                        ? amount(call.amountMax)
+                        : text.noUpperLimit,
+                  })}`
               : ""}
             {noCurrency && share !== null ? ` ${text.noCurrencyNamed}` : ""}
           </p>

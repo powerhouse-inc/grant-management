@@ -124,6 +124,7 @@ type FakeOptions = {
   grantsActions?: string[];
   /** What `authEnforcement` answers; null makes the field fail. */
   authEnforcement?: boolean | null;
+  unreadable?: string;
   /** A Switchboard that can't list a document's operations. */
   operationsFail?: boolean;
   /** How many times `workflowRuntime` is missing before the runtime appears, as on a Switchboard still starting. */
@@ -374,7 +375,8 @@ function fakeSwitchboard(docs: Doc[] = [], options: FakeOptions = {}) {
         onDriveRead?.(driveReads, addNode);
         driveReads += 1;
       }
-      const doc = byId.get(v.id ?? "");
+      const doc =
+        v.id === options.unreadable ? undefined : byId.get(v.id ?? "");
       return doc
         ? { data: { document: { document: structuredClone(doc) } } }
         : { errors: [{ message: `Document not found: ${v.id}` }] };
@@ -1541,13 +1543,29 @@ describe("seedWorkflows", () => {
     );
   });
 
-  it("creates three connections and publishes all 13 workflows, switched on, in order", async () => {
+  it.each([true, false])(
+    "aborts before writing if a drive entry is unreadable (force %s)",
+    async (force) => {
+      for (const unreadable of ["wf-draft", "conn-grants"]) {
+        const { executed, secrets } = fakeSwitchboard(existingDocs(), {
+          unreadable,
+        });
+        await expect(
+          seedWorkflows({ ...base(), env: OPEN, force }),
+        ).rejects.toThrow(new RegExp("Cannot read .*" + unreadable));
+        expect(executed).toEqual([]);
+        expect(secrets).toEqual([]);
+      }
+    },
+  );
+
+  it("creates three connections and publishes all 14 workflows, switched on, in order", async () => {
     const { executed, secrets, doc } = fakeSwitchboard();
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("created");
     expect(result.createdWorkflows).toEqual(WORKFLOWS.map((plan) => plan.key));
-    expect(Object.keys(result.workflows ?? {})).toHaveLength(13);
+    expect(Object.keys(result.workflows ?? {})).toHaveLength(14);
 
     expect(secrets).toEqual([
       {
@@ -2399,7 +2417,7 @@ describe("seedWorkflows", () => {
     );
     const result = await seedWorkflows({ ...base(), env: OPEN });
     expect(result.outcome).toBe("created");
-    expect(result.createdWorkflows).toHaveLength(13);
+    expect(result.createdWorkflows).toHaveLength(14);
     expect(result.grantsConnectionId).toBe("conn-grants");
     expect(secrets).toEqual([]);
     expect(executed.some((e) => e.id.startsWith("conn-"))).toBe(false);
@@ -2444,6 +2462,7 @@ describe("seedWorkflows", () => {
     expect(upgraded.createdWorkflows).toEqual([
       "match-on-call",
       "match-on-request",
+      "match-on-reading",
     ]);
     expect(logText(log)).toContain(
       "[grants-workflows] created Grants: match, when asked, new in 0.0.9",
@@ -2454,7 +2473,9 @@ describe("seedWorkflows", () => {
         options,
       );
       const next = await seedWorkflows({ ...base(), env: OPEN, log });
-      expect(next.createdWorkflows ?? []).toEqual([]);
+      expect(next.createdWorkflows ?? []).toEqual(
+        pin === "0.0.9" ? ["match-on-reading"] : [],
+      );
       expect(next.missing).toContain('"Grants: match, when asked"');
     }
     fakeSwitchboard(
@@ -2537,7 +2558,7 @@ describe("seedWorkflows", () => {
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("created");
-    expect(result.createdWorkflows).toHaveLength(12);
+    expect(result.createdWorkflows).toHaveLength(13);
     expect(result.workflows?.remind).toBeUndefined();
     expect(JSON.stringify(executed)).not.toContain("Grants: remind");
     expect(logText(log)).toContain(PIECES.smtp);

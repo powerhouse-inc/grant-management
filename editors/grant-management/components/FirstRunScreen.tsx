@@ -1,6 +1,10 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { usePHToast, useRenownAuth } from "@powerhousedao/reactor-browser";
+import {
+  usePHToast,
+  useRenownAuth,
+  RenownAuthButton,
+} from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
 import type { DocumentOf } from "document-model";
 import { GrantSettings } from "document-models/grant-settings";
@@ -193,6 +197,7 @@ export function FirstRunScreen({
               </span>
             </label>
 
+            {!signedIn && <RenownAuthButton />}
             <label>
               {strings.firstRun.emailLabel}
               <input

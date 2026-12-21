@@ -84,6 +84,7 @@ describe("Grant Application v1", () => {
       closedOn: null,
       keepFilesUntil: null,
       lessons: [],
+      matchClaim: null,
       match: null,
       matchProblem: null,
       matchRequestedAt: null,
@@ -468,6 +469,7 @@ const deciderOnly: [string, AnyAction][] = [
 const forJobs = [
   "setCall",
   "finishRefresh",
+  "claimMatch",
   "setMatch",
   "matchFailed",
   "proposeJudgements",
@@ -506,7 +508,7 @@ describe("Only a person can make a person's decision", () => {
       (name) => !platform.includes(name),
     );
     expect([...sorted].sort()).toStrictEqual(declared.sort());
-    expect(declared).toHaveLength(57);
+    expect(declared).toHaveLength(58);
   });
 
   describe.each([...personOnly, ...deciderOnly])("%s", (_name, action) => {

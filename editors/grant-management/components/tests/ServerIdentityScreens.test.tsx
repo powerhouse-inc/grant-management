@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { GrantsNowData } from "../../lib/grants-types.js";
 import { NOTHING_BLOCKS } from "../../lib/call/requests.js";
 import type { GrantsQueryState } from "../../lib/use-grants.js";
-import { NowScreen } from "../now/NowScreen.js";
+import { localDeadline, NowScreen } from "../now/NowScreen.js";
 import { SettingsScreen } from "../SettingsScreen.js";
 
 const ALICE = "0x1111111111111111111111111111111111111111";
@@ -98,6 +98,7 @@ const nowQuery = {
 function renderNow(switchboardAddress?: string | null) {
   return renderToStaticMarkup(
     <NowScreen
+      onAddCall={() => {}}
       query={nowQuery}
       applications={[]}
       calls={[]}
@@ -148,4 +149,15 @@ describe("the Switchboard identity warning on Now", () => {
       expect(html).not.toContain("A job could then act as");
     }
   });
+});
+
+it("offers both ways to get calls on empty Now", () => {
+  const html = renderNow();
+  expect(html).toContain("Add call");
+  expect(html).toContain("Choose sources");
+});
+it("formats the time in the zone it labels", () => {
+  expect(localDeadline("2027-01-03T11:00:00Z", "Europe/Lisbon")).toBe(
+    "3 Jan 2027, 11:00 (Europe/Lisbon)",
+  );
 });

@@ -139,3 +139,32 @@ it.each([
     expect(later.state.global.matchProblem).toBeNull();
   },
 );
+
+it("accepts app-only writes with the user omitted and serializes claims", () => {
+  const claim = actions.claimMatch({
+    companyId,
+    role: "ALONE",
+    id: "first",
+    at: at(1),
+  });
+  refused(started(), claim, NotAllowed);
+  refused(started(), bob(claim), NotAllowed);
+  const taken = run(
+    started(),
+    job(claim),
+    job(actions.claimMatch({ ...claim.input, id: "second" })),
+  );
+  expect(taken.state.global.matchClaim?.id).toBe("first");
+  const unsigned = job(set);
+  Reflect.deleteProperty(unsigned.context!.signer!, "user");
+  Reflect.deleteProperty(unsigned.context!.signer!, "app");
+  refused(taken, unsigned, NotAllowed);
+  const noUser = job(set);
+  Reflect.deleteProperty(noUser.context!.signer!, "user");
+  expect(run(taken, noUser).state.global.match?.verdict).toBe("MATCH");
+  const problem = job(failed);
+  Reflect.deleteProperty(problem.context!.signer!, "user");
+  expect(run(taken, request, problem).state.global.matchProblem?.code).toBe(
+    "NO_VAULT",
+  );
+});

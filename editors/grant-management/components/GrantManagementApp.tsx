@@ -55,6 +55,7 @@ import { useSwitchboardAddress } from "../lib/use-switchboard-address.js";
 import { Button, Callout, Panel } from "../ui/components.js";
 import { strings } from "../ui/strings.js";
 import { readServerDrive } from "./access/accessApi.js";
+import { RowDrafts } from "./application/RowDrafts.js";
 import { ApplicationScreen } from "./application/ApplicationScreen.js";
 import { ApplicationsScreen } from "./applications/ApplicationsScreen.js";
 import { AppShell } from "./AppShell.js";
@@ -444,6 +445,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
       case "now":
         return (
           <NowScreen
+            onAddCall={() => setAddCallOpen(true)}
             query={now}
             applications={applications}
             companies={companies}
@@ -571,7 +573,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
     }
   };
 
-  return (
+  const content = (
     <ChatHolder driveId={driveId}>
       <AppShell
         nav={navOf(route)}
@@ -637,6 +639,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
         {atAgent ? null : renderScreen()}
         {!atAgent && addCallOpen && (
           <AddCallDialog
+            calls={calls}
             companies={companies}
             companyId={activeCompanyId}
             people={settings.people.flatMap((person) =>
@@ -660,5 +663,10 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
         )}
       </AppShell>
     </ChatHolder>
+  );
+  return (
+    <RowDrafts key={JSON.stringify([driveId, auth.address?.toLowerCase()])}>
+      {content}
+    </RowDrafts>
   );
 }

@@ -208,6 +208,7 @@ function fit(value: Json): CallState["fits"][number] | null {
     fits: value.fits === true,
     because: text(value.because) ?? "",
     callVersion: number(value.callVersion) ?? 0,
+    refined: typeof value.refined === "boolean" ? value.refined : null,
     english: value.english === true,
   };
 }

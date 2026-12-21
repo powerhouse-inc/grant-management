@@ -7,6 +7,9 @@ import { quotesKeptText } from "../../../../editors/grant-management/kit/sensiti
 import { askModel, keyOf, type Material } from "../ask-model.js";
 import {
   TYPES,
+  all,
+  grantsDriveOf,
+  isOpen,
   read,
   settingsFor,
   type ApplicationState,
@@ -232,7 +235,28 @@ function runFor(state: ApplicationState): Run | null {
   return { companyId, role, requestedAt: matchRequestedAt ?? null };
 }
 
-export async function match(ports: Ports, applicationId: string) {
+export async function waitingForReading(ports: Ports, callId: string) {
+  const drive = await grantsDriveOf(ports, callId);
+  if (
+    !drive ||
+    (await read(ports, TYPES.call, callId))?.state.reading !== "READ"
+  )
+    return [];
+  return (await all(ports, TYPES.application, drive))
+    .filter(
+      ({ state }) =>
+        state.callId === callId &&
+        isOpen(state) &&
+        runFor(state)?.requestedAt === null,
+    )
+    .map(({ id }) => id);
+}
+
+export async function match(
+  ports: Ports,
+  applicationId: string,
+  afterReading = false,
+) {
   const on = { id: applicationId, type: TYPES.application };
   const load = () => read(ports, TYPES.application, applicationId);
   let run: Run | null = null;
@@ -253,6 +277,13 @@ export async function match(ports: Ports, applicationId: string) {
   try {
     const application = await load();
     if (!application?.state.companyId) return { skipped: "NO_APPLICATION" };
+    if (afterReading && application.state.matchRequestedAt != null)
+      return { skipped: "REQUESTED" };
+    if (
+      !isOpen(application.state) &&
+      application.state.matchRequestedAt == null
+    )
+      return { skipped: "CLOSED" };
     run = runFor(application.state);
     if (!run)
       return {
@@ -278,7 +309,7 @@ export async function match(ports: Ports, applicationId: string) {
   } catch {
     // Keep the original request identity even if the final write failed.
     // Only retry the read if it failed before we could identify the request.
-    if (!run) {
+    if (!run && !afterReading) {
       const application = await load();
       if (application) run = runFor(application.state);
     }
@@ -320,6 +351,26 @@ async function check(
   const material: Material[] = [
     { kind: "OURS", key: "call", label: "The call", text },
   ];
+  // SET_CALL and RECORD_READING run in different workers. Reserve the
+  // same application in its reducer and verify ownership before paying.
+  const id = ports.ids.next();
+  await write(ports, {
+    do: "RUN",
+    on: { type: TYPES.application, id: applicationId },
+    actions: [
+      GrantApplication.actions.claimMatch({
+        ...run,
+        id,
+        at: ports.clock.now(),
+      }),
+    ],
+  });
+  const claimed = await read(ports, TYPES.application, applicationId);
+  if (
+    claimed?.state.matchClaim?.id !== id ||
+    (!run.requestedAt && !isOpen(claimed.state))
+  )
+    return null;
   const plan = await askModel(ports, {
     ...ask,
     material,

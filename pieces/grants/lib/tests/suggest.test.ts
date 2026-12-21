@@ -132,7 +132,7 @@ describe("Suggest, step 1: ranking", () => {
       "fish",
       FISH,
     ).alwaysReply({
-      calls: [],
+      calls: [{ call: "file:c1", fits: true, score: 60 }],
     });
     await suggest(w.ports);
     const before = w.written.length;
@@ -209,6 +209,7 @@ describe("Suggest, step 1: ranking", () => {
         "A model judged that the call doesn't match what the company does.",
       callVersion: 0,
       english: false,
+      refined: true,
     });
     expect(fitOf(w, "fish")).toMatchObject({
       fits: true,
@@ -348,7 +349,9 @@ describe("Suggest, step 1: ranking", () => {
     let late = false;
     w.reply(() => {
       late = true;
-      return JSON.stringify({ calls: [] });
+      return JSON.stringify({
+        calls: [{ call: "file:c1", fits: true, score: 80 }],
+      });
     });
     const ports = {
       ...w.ports,
@@ -360,8 +363,8 @@ describe("Suggest, step 1: ranking", () => {
       },
     };
     const result = await suggest(ports);
-    expect(result).toMatchObject({ ranked: 0, unranked: 2 });
-    expect(w.call("storage").fits).toEqual([]);
+    expect(result).toMatchObject({ ranked: 1, refined: 1, unranked: 1 });
+    expect(fitOf(w, "storage")?.refined).toBe(true);
   });
 
   it("asks the model in batches, and stops asking once time is up", async () => {
@@ -385,7 +388,7 @@ describe("Suggest, step 1: ranking", () => {
     };
     const result = await suggest(ports);
     expect(w.sent).toHaveLength(1);
-    expect(result).toMatchObject({ ranked: 0, unranked: 25 });
+    expect(result).toMatchObject({ ranked: 1, unranked: 24 });
   });
 });
 
@@ -733,6 +736,19 @@ describe("Suggest in each grants drive on its own", () => {
     const [created] = w.created;
     expect(w.entries.get(created)?.driveId).toBe(COMPANY_DRIVE);
     expect(w.application(created).companyId).toBe("company");
+  });
+
+  it("does not stop ranking other drives at one spending limit", async () => {
+    const w = listed(withSouth(team()), "north-call", STORAGE);
+    listed(w, "south-call", STORAGE)
+      .moveTo("drive-south", "south-call")
+      .alwaysReply({ calls: [{ call: "file:c1", fits: true, score: 75 }] });
+    await w.ports.writer.execute("settings", [
+      SETTINGS.recordSpending({ month: "2027-03", eur: 100 }),
+    ]);
+    await suggest(w.ports);
+    expect(fitOf(w, "north-call")?.refined).toBe(false);
+    expect(fitOf(w, "south-call", "south-company")?.refined).toBe(true);
   });
 
   it("stops the readings only of a drive that reached its spending limit", async () => {
@@ -1120,4 +1136,17 @@ describe("Suggest when the server fails or a call changes meanwhile", () => {
     expect(w.application(created).cutOff).toBeNull();
     expect(w.application(created).decideBy).toBeNull();
   });
+});
+
+it("keeps ranking after malformed replies and retries only unrefined calls", async () => {
+  const good = { calls: [{ call: "file:c1", fits: true, score: 70 }] };
+  const w = listed(listed(team(), "storage", STORAGE), "fish", FISH).reply(
+    { malformed: true },
+    good,
+    good,
+  );
+  expect(await suggest(w.ports)).toMatchObject({ ranked: 2, refined: 1 });
+  expect(fitOf(w, "storage")?.refined).toBe(false);
+  expect(await suggest(w.ports)).toMatchObject({ ranked: 1, refined: 1 });
+  expect(w.sent).toHaveLength(3);
 });

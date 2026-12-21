@@ -601,6 +601,14 @@ export const GrantApplicationStateRoot = ph.object("GrantApplicationState", {
       description: "From the grant contract, after a win.",
     }),
     lessons: ph.list(ph.ref(Lesson, { required: true }), { required: true }),
+    matchClaim: ph.ref(
+      ph.object("MatchClaim", {
+        fields: {
+          id: ph.OID({ required: true }),
+          at: ph.DateTime({ required: true }),
+        },
+      }),
+    ),
     match: ph.ref(Match),
     matchRequestedAt: ph.DateTime(),
     matchProblem: ph.ref(MatchProblem),
@@ -678,6 +686,7 @@ export const grantApplicationModel = defineDocumentModel({
         closedOn: null,
         keepFilesUntil: null,
         lessons: [],
+        matchClaim: null,
         match: null,
         matchRequestedAt: null,
         matchProblem: null,

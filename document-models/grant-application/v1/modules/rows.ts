@@ -23,6 +23,7 @@ import {
   NotAskedFor,
   NotPartner,
   RowIsMandatory,
+  RowChanged,
   RowNotFound,
   WrongStage,
 } from "../errors.js";
@@ -37,6 +38,7 @@ import {
   requireAi,
   requireChangeable,
   requireNeeded,
+  rowSnapshot,
   requireStage,
   toSources,
   touch,
@@ -415,14 +417,24 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
         "A person answers the row's question. The answer is stored beside the question and the row returns to open, so the next draft can cite it.",
       input: ph.input({
         fields: {
+          expectedRow: ph.String(),
           rowId: ph.OID({ required: true }),
           answer: ph.String({ required: true }),
         },
       }),
-      errors: [NotAllowed, RowNotFound, WrongStage, NotAskedFor, NoQuestion],
+      errors: [
+        NotAllowed,
+        RowChanged,
+        RowNotFound,
+        WrongStage,
+        NotAskedFor,
+        NoQuestion,
+      ],
       reduce(state, input, { action, errors }) {
         requirePerson(state.people, action);
         const row = findRow(state, input.rowId);
+        if (input.expectedRow != null && rowSnapshot(row) !== input.expectedRow)
+          throw new RowChanged("The item changed during editing.");
         requireChangeable(state, row);
         requireNeeded(row);
         if (row.question == null) {
@@ -439,6 +451,7 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
         "A person writes the row. A new statement is stored as the person's. A statement a model wrote, matched by id, stays the model's and is marked edited. The row then needs a new confirmation. It ends the mark a call change left on the row.",
       input: ph.input({
         fields: {
+          expectedRow: ph.String(),
           rowId: ph.OID({ required: true }),
           statements: ph.list(ph.ref(StatementInput, { required: true }), {
             required: true,
@@ -448,10 +461,12 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
           }),
         },
       }),
-      errors: [NotAllowed, RowNotFound, WrongStage, NotAskedFor],
+      errors: [NotAllowed, RowChanged, RowNotFound, WrongStage, NotAskedFor],
       reduce(state, input, { action }) {
         requirePerson(state.people, action);
         const row = findRow(state, input.rowId);
+        if (input.expectedRow != null && rowSnapshot(row) !== input.expectedRow)
+          throw new RowChanged("The item changed during editing.");
         requireChangeable(state, row);
         requireNeeded(row);
         const byModel = new Set(

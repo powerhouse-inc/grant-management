@@ -14,6 +14,10 @@
  * link around one inline code, the row an h6, a list of links and a line
  * (styled in design-system/components.css, Chat).
  */
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { gfm } from "micromark-extension-gfm";
+
 import type { ChatMessage, ChatPart } from "@powerhousedao/reactor-browser/ai";
 
 /** A document an answer can cite, as the vault's tools name it. */
@@ -282,19 +286,26 @@ export function citeAnswer(
   const cited = new Map<string, Cited>();
   const parts: ChatPart[] = message.parts.map((part) => {
     if (part.type !== "text" || !part.text.includes("[[")) return part;
-    const text = part.text.replace(MARKER, (marker: string, label: string) => {
-      const doc = resolve(label, known, titles, source);
-      const href = doc && source.hrefFor(doc);
-      if (!doc || !href)
-        return DOCUMENT_ID.test(keyOf(label))
-          ? ""
-          : `${marker.startsWith(" ") ? " " : ""}${escaped(wordsOf(label))}`;
-      let entry = cited.get(doc.documentId);
-      if (!entry)
-        cited.set(doc.documentId, (entry = { n: cited.size + 1, doc, href }));
-      return ` [\`${entry.n}\`](${safeHref(entry.href)})`;
-    });
-    return { ...part, text: text.replace(REPEATED_CHIP, "$1") };
+    const text = outsideCode(part.text, (prose) =>
+      prose
+        .replace(MARKER, (marker: string, label: string) => {
+          const doc = resolve(label, known, titles, source);
+          const href = doc && source.hrefFor(doc);
+          if (!doc || !href)
+            return DOCUMENT_ID.test(keyOf(label))
+              ? ""
+              : `${marker.startsWith(" ") ? " " : ""}${escaped(wordsOf(label))}`;
+          let entry = cited.get(doc.documentId);
+          if (!entry)
+            cited.set(
+              doc.documentId,
+              (entry = { n: cited.size + 1, doc, href }),
+            );
+          return ` [\`${entry.n}\`](${safeHref(entry.href)})`;
+        })
+        .replace(REPEATED_CHIP, "$1"),
+    );
+    return { ...part, text };
   });
   // Only an answer with a marker changes; a row needs a citation, so a marker too.
   if (parts.every((part, i) => part === message.parts[i])) return message;
@@ -309,6 +320,42 @@ export function citeAnswer(
   return { ...message, parts };
 }
 
+// Match ChatPanel’s GFM grammar so examples survive citation and image handling.
+function outsideCode(text: string, plain: (prose: string) => string) {
+  const tree = fromMarkdown(text, {
+    extensions: [gfm()],
+    mdastExtensions: [gfmFromMarkdown()],
+  });
+  let out = "",
+    start = 0;
+  function visit(node: typeof tree | (typeof tree.children)[number]) {
+    if ((node.type === "code" || node.type === "inlineCode") && node.position) {
+      out +=
+        plain(text.slice(start, node.position.start.offset)) +
+        text.slice(node.position.start.offset, node.position.end.offset);
+      start = node.position.end.offset!;
+    } else if ("children" in node) node.children.forEach(visit);
+  }
+  visit(tree);
+  return out + plain(text.slice(start));
+}
+
+// Raw HTML is inert in ChatPanel. Turn every Markdown image opener into
+// a link opener, including incomplete references and nested images. Check
+// again if removing punctuation has changed the boundaries of inline code.
+function safeMarkdown(text: string) {
+  while (text.includes("![")) {
+    const next = outsideCode(text, (s) =>
+      s.replace(/!+/g, (bangs, at: number) =>
+        s[at + bangs.length] === "[" ? "" : bangs,
+      ),
+    );
+    if (text === next) break;
+    text = next;
+  }
+  return text;
+}
+
 /** The conversation as it is shown; the answer still coming gets its row once it ends. */
 export function citeConversation(
   messages: readonly ChatMessage[],
@@ -317,7 +364,18 @@ export function citeConversation(
 ): ChatMessage[] {
   const known = knownDocuments(messages, source.readsVault);
   const last = messages.length - 1;
-  return messages.map((m, i) =>
-    citeAnswer(m, known, source, !(streaming && i === last)),
-  );
+  return messages.map((m, i) => {
+    const shown = citeAnswer(m, known, source, !(streaming && i === last));
+    if (
+      shown.role !== "assistant" ||
+      !shown.parts.some((p) => p.type === "text" && p.text.includes("!["))
+    )
+      return shown;
+    return {
+      ...shown,
+      parts: shown.parts.map((p) =>
+        p.type === "text" ? { ...p, text: safeMarkdown(p.text) } : p,
+      ),
+    };
+  });
 }

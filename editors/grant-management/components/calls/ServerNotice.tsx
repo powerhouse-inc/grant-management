@@ -1,3 +1,4 @@
+import { RenownAuthButton } from "@powerhousedao/reactor-browser";
 import { CloudOff, LogIn, TriangleAlert } from "lucide-react";
 import type { ServerProblem } from "../../lib/server.js";
 import { Button, Callout } from "../../ui/components.js";
@@ -34,6 +35,7 @@ export function ServerNotice({ problem, onRetry }: ServerNoticeProps) {
       action={<Button onClick={onRetry}>{strings.now.retry}</Button>}
     >
       {problem.message}
+      {signIn && <RenownAuthButton />}
     </Callout>
   );
 }

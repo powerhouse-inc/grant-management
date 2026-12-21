@@ -54,7 +54,7 @@ Use this to try the app quickly with no account or wallet.
    `grant-management` drive automatically.
 
 4. The `grants-workflows` Switchboard plugin creates the three workflow
-   connections and the 13 workflows from `pieces/grants/lib/workflows.ts` in
+   connections and the 14 workflows from `pieces/grants/lib/workflows.ts` in
    the Workflows drive, switched on, with local defaults for what `.env`
    leaves out (the app at `http://localhost:2179`, a mail relay on
    `127.0.0.1:1025`). Remind is skipped when the
@@ -212,12 +212,15 @@ publish and status. The Switchboard signs the creation of each document
 The seed decides from the Workflows drive itself, not from a file on one
 machine's disk:
 
+- If a workflow or connection cannot be read, the seed stops before writing,
+  even with `--force`. Check access to the named document and try again.
 - While the drive holds none of the Grant workflows, it creates the three
   connections and the workflows, reusing connections that are already there.
 - On an existing install, the seed checks the pins before moving them. It
   adds a missing workflow with a `since` version only when every Grant
   workflow pins an older Grants piece. Both **Grants: match, when asked**
-  and **Grants: match, when its call is set** start at 0.0.9. Name a vault
+  and **Grants: match, when its call is set** start at 0.0.9.
+  **Grants: match, after reading** starts at 0.0.10. Name a vault
   in Settings and give the workflow publisher read access to it.
 - Run without `--force`, a workflow offered before and then deleted stays
   deleted; `node scripts/seed-workflows.mjs --force` restores missing
@@ -520,7 +523,7 @@ The knowledge vault is optional. It is provided by
   signed in, the jobs as the workflow's publisher. Only what someone keeps
   from models in Settings stays out (ADR 0050).
 - The jobs read the vault on the same Switchboard directly, as the
-  workflow's publisher, through the vault's `knowledgeGraph` subgraph. No
+  workflow's publisher, through the vault's `knowledge-graph` subgraph. No
   address or key is needed. A Switchboard without the vault installed reads
   as no notes, not as a failure. Only a vault on another Switchboard needs
   `GRANTS_VAULT_URL` (or the connection's **Vault on another server:
@@ -587,7 +590,7 @@ Health and smoke checks:
   (`grant-management` for the drive a local Vetra makes).
 - **Settings → Access** shows a grant after an admin adds an address.
 - The Workflows drive contains the `Grants: …` workflows and the three
-  connections: 13 workflows, or 12 when the log says Remind was skipped
+  connections: 14 workflows, or 13 when the log says Remind was skipped
   because the SMTP piece didn't load.
 - `Settings → Sources` shows a failed source with its last worked time
   instead of an empty list.

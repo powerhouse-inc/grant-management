@@ -16,7 +16,13 @@ import type { Allowed } from "../../lib/call/stage-actions.js";
 import { fill, ourMoment, storedDay } from "../../lib/call/text.js";
 import type { ApplicationState, CutOff } from "../../lib/call/types.js";
 import { dayPart, isDayString, toMidnightUtc } from "../../lib/dates.js";
-import { Button, Callout, Panel, StageBadge } from "../../ui/components.js";
+import {
+  Button,
+  Callout,
+  Dialog,
+  Panel,
+  StageBadge,
+} from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { ChangeList } from "./ChangeList.js";
 import { Locked, Refused } from "./shared.js";
@@ -324,6 +330,7 @@ export function DecisionPanel({
   onRefresh: () => void;
   onOpenApplication: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState("");
   const { stage, decision, readingCheck } = application;
   const behind = application.callVersion !== callVersion;
@@ -408,12 +415,6 @@ export function DecisionPanel({
           })}
         </Callout>
       )}
-      {behind && stage === "NO_GO" && (
-        <Callout tone="amber" role="status" title={text.behindTitle}>
-          {text.behindNoGo}
-        </Callout>
-      )}
-
       {changed && (
         <Callout
           tone="red"
@@ -486,10 +487,31 @@ export function DecisionPanel({
             />
           </label>
           <Refused message={refusal} />
+          {noReason && <p className="gm-note">{text.needReason}</p>}
+          {confirming && stage === "PREPARING" && (
+            <Dialog title={text.confirmNoGo} close={() => setConfirming(false)}>
+              <p>{text.closePreparation}</p>
+              <div className="gm-actions">
+                <Button onClick={() => setConfirming(false)}>
+                  {strings.common.cancel}
+                </Button>
+                <Button
+                  kind="danger"
+                  disabled={run.busy || noReason || !may.noGo.ok}
+                  onClick={() => {
+                    setConfirming(false);
+                    onNoGo(reason.trim());
+                  }}
+                >
+                  {text.decideNoGo}
+                </Button>
+              </div>
+            </Dialog>
+          )}
           {!may.go.ok && canDecide ? (
             <Locked allowed={may.go} />
           ) : (
-            !may.noGo.ok && <Locked allowed={may.noGo} />
+            stage !== "NO_GO" && !may.noGo.ok && <Locked allowed={may.noGo} />
           )}
           <div className="gm-between">
             <span className="gm-note">{strings.common.noUndoNotice}</span>
@@ -498,7 +520,12 @@ export function DecisionPanel({
                 <Button
                   kind="danger"
                   disabled={run.busy || noReason || !may.noGo.ok}
-                  onClick={() => onNoGo(reason.trim())}
+                  aria-haspopup={stage === "PREPARING" ? "dialog" : undefined}
+                  onClick={() =>
+                    stage === "PREPARING"
+                      ? setConfirming(true)
+                      : onNoGo(reason.trim())
+                  }
                 >
                   <CircleX size={15} aria-hidden />
                   {text.decideNoGo}

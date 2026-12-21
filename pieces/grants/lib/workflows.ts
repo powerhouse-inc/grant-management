@@ -4,8 +4,8 @@
  * `workflowActions` turns it into the operations that build, publish and
  * turn it on. `README.md` says how to send them.
  *
- * A workflow has one trigger. Read call, Refresh application and Match each
- * start on two operations, so each has two workflows. The jobs that run on a
+ * A workflow has one trigger. Read call and Refresh application each
+ * start on two operations. Match starts on three. The jobs that run on a
  * schedule run one after another in one morning workflow (ADR 0026); Remind
  * stays on its own, at the hour the mail should arrive.
  */
@@ -323,6 +323,55 @@ export const WORKFLOWS: PlannedWorkflow[] = [
     action: "match",
     prop: "applicationId",
   }),
+  {
+    key: "match-on-reading",
+    since: "0.0.10",
+    name: "Grants: match, after reading",
+    description: "Check each open application waiting for its first reading.",
+    trigger: {
+      piece: "reactor",
+      name: "document-event",
+      config: { documentType: TYPES.call, actionType: "RECORD_READING" },
+    },
+    steps: [
+      {
+        key: "waiting",
+        title: "List applications waiting for a match",
+        piece: "grants",
+        name: "waiting-for-reading",
+        config: { callId: "{{trigger.payload.documentId}}" },
+      },
+      {
+        key: "eachApplication",
+        title: "For each application",
+        piece: "core",
+        name: "loop",
+        config: { items: "{{steps.waiting.output.applications}}" },
+      },
+      {
+        key: "check",
+        title: "Check match",
+        piece: "grants",
+        name: "match",
+        config: {
+          applicationId: "{{steps.eachApplication.output.item}}",
+          afterReading: true,
+        },
+      },
+      noteFailure(
+        "checkFailed",
+        "Note a failed check",
+        "{{steps.eachApplication.output.item}}: {{steps.check.error}}",
+      ),
+    ],
+    edges: [
+      { from: "trigger", to: "waiting", port: "next" },
+      { from: "waiting", to: "eachApplication", port: "next" },
+      { from: "eachApplication", to: "check", port: "each" },
+      { from: "check", to: "checkFailed", port: "error" },
+    ],
+    policy: QUEUED,
+  },
   onOperation({
     key: "draft",
     name: "Grants: draft",

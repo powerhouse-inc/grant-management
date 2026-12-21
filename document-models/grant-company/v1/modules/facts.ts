@@ -4,6 +4,7 @@
  * one: a person removes it first, or names it in `replaces`. A value a model
  * found stays marked as the model's after a person changes it.
  */
+import { signatureOf } from "../../../signature.js";
 import { ph } from "document-model";
 import {
   FactKey,
@@ -187,7 +188,7 @@ export const grantCompanyFacts = grantCompanyModel.module("facts", {
         if (fact === undefined) {
           throw new errors.FactNotFound(`No fact has id ${input.id}.`);
         }
-        const signer = action.context?.signer?.user.address;
+        const signer = signatureOf(action)?.user?.address;
         if (!signer) {
           throw new errors.NoSigner("Sign in to confirm a fact.");
         }

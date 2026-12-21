@@ -5,6 +5,7 @@
  * missing one gone, and leaves a person's items as they are. Any change to
  * an item raises the call's version, and the item remembers that version.
  */
+import { signatureOf } from "../../../signature.js";
 import { ph, type InputOf, type SourceOf } from "document-model";
 import {
   AppliesTo,
@@ -722,7 +723,7 @@ export const grantCallReading = grantCallModel.module("reading", {
             `No file of the call has id ${input.fileId}.`,
           );
         }
-        const signer = action.context?.signer?.user.address;
+        const signer = signatureOf(action)?.user?.address;
         if (!signer) {
           throw new errors.NoSigner(
             "Sign in to say you read a file of the call.",
@@ -747,7 +748,7 @@ export const grantCallReading = grantCallModel.module("reading", {
       }),
       errors: [NoSigner],
       reduce(state, input, { action, errors }) {
-        if (!action.context?.signer?.user.address) {
+        if (!signatureOf(action)?.user?.address) {
           throw new errors.NoSigner(
             "Sign in to take back a mark on a file of the call.",
           );

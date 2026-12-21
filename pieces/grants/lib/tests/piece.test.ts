@@ -102,6 +102,7 @@ describe("the grants piece", () => {
       "suggest",
       "refresh-application",
       "match",
+      "waiting-for-reading",
       "draft",
       "review",
       "results",
@@ -144,6 +145,7 @@ describe("the grants piece", () => {
       suggest: ["write", 3600, 1],
       review: ["write", 1800, 1],
       match: ["write", 1800, 1],
+      "waiting-for-reading": ["write", 600, 3],
       "refresh-application": ["write", 1800, 1],
       "find-facts": ["write", 900, 1],
       "read-evidence": ["write", 900, 1],
@@ -308,7 +310,7 @@ describe("the actions run their jobs on the step's ports", () => {
     const w = scene();
     wired(w);
     const context = createMockActionContext<typeof grantsMatchAction.props>({
-      propsValue: { applicationId: "application" },
+      propsValue: { applicationId: "application", afterReading: false },
     });
     expect(await grantsMatchAction.run(step(context))).toEqual({
       failed: true,

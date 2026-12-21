@@ -1304,3 +1304,31 @@ function LessonDialog({
     </Dialog>
   );
 }
+
+export function SubmissionActions({ ctx }: { ctx: ScreenContext }) {
+  const [open, setOpen] = useState<"RESULT" | "REQUEST" | null>(null);
+  const close = () => setOpen(null);
+  return (
+    <div className="gm-actions">
+      <Button
+        kind="primary"
+        disabled={ctx.busy || ctx.allowed.recordResult !== null}
+        onClick={() => setOpen("RESULT")}
+      >
+        {t.recordResult}
+      </Button>
+      <Button
+        disabled={ctx.busy || ctx.allowed.recordRequest !== null}
+        onClick={() => setOpen("REQUEST")}
+      >
+        {t.recordFunderRequest}
+      </Button>
+      {open === "REQUEST" && (
+        <RequestDialog ctx={ctx} request={null} close={close} />
+      )}
+      {open === "RESULT" && (
+        <ResultDialog ctx={ctx} fromProposal={false} close={close} />
+      )}
+    </div>
+  );
+}

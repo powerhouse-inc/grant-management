@@ -27,6 +27,7 @@ export type LeftOutLine = {
  * read none of them either.
  */
 export function leftOutFiles(call: CallState): LeftOutLine[] {
+  if (call.readAskedAt || call.fetchAskedAt) return [];
   const markOf = (fileId: string) => {
     const mark = (call.filesReadByHand ?? []).find(
       (each) => each.fileId === fileId,
@@ -34,10 +35,10 @@ export function leftOutFiles(call: CallState): LeftOutLine[] {
     return mark === undefined ? null : { by: mark.by, at: mark.at };
   };
   const withoutText = (file: CallState["files"][number]) =>
-    file.copy != null && (file.pages ?? 0) === 0;
+    file.copy != null && file.pages === 0;
   const listed = (call.leftOut ?? []).flatMap(({ fileId, pagesRead }) => {
     const file = call.files.find((each) => each.id === fileId);
-    if (file === undefined) return [];
+    if (file?.pages == null) return [];
     return [
       {
         fileId,
@@ -98,4 +99,16 @@ export function unreadConfirmNote(count: number): string | null {
   return count === 1
     ? text.confirmUnreadOne
     : fill(text.confirmUnreadMany, { count });
+}
+
+// A page with fewer than three active items may only be a summary.
+export function suggestGuide(call: CallState) {
+  return (
+    !call.readAskedAt &&
+    !call.fetchAskedAt &&
+    (call.reading === "READ" || call.readingProblem === "NO_ITEMS") &&
+    [...call.conditions, ...call.requirements, ...call.criteria].filter(
+      (item) => !item.gone,
+    ).length < 3
+  );
 }

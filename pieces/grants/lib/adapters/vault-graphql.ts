@@ -106,11 +106,23 @@ export type VaultAccess = {
   ) => Promise<VaultAnswer>;
 };
 
-/** The vault's subgraph, as the Switchboard registers it. */
-export const VAULT_SUBGRAPH = "knowledgeGraph";
+/** The vault's subgraph, as the Switchboard registers it: the name today, then the one before Knowledge Note 1.0.55. */
+export const VAULT_SUBGRAPHS = ["knowledge-graph", "knowledgeGraph"] as const;
 
 /** A Switchboard without the vault installed: read as no vault, not as a failure. */
 const NO_VAULT_HERE = /unknown subgraph|is not registered|has no handler/i;
+
+/** Asks the vault on this Switchboard under each name it has had, until one answers. */
+export function askVaultHere(
+  ask: (subgraph: string) => Promise<VaultAnswer>,
+): Promise<VaultAnswer> {
+  const [today, before] = VAULT_SUBGRAPHS;
+  return ask(today).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!NO_VAULT_HERE.test(message)) throw error;
+    return ask(before);
+  });
+}
 
 /** Words that say nothing about which note matches. */
 const STOPWORDS = new Set([

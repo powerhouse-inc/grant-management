@@ -19,3 +19,7 @@ An audit of the spec and the owner's feedback left four questions open. The owne
 - Ranking a company's calls takes up to 40 requests a run instead of two.
 - A provider other than OpenRouter without prices leaves the limit open.
 - Building the test runner, and then locking the switch on its result, is left for later.
+
+## Ranking in 0.0.10
+
+Suggest stores each fit before asking about another call. It starts no new ranking after 45 minutes of the 60-minute step, leaving ten minutes for one request with retries and five for the remaining work. A malformed answer leaves a coded fit eligible for refinement on another run. Older fits with unknown refinement status keep their previous refresh rules. A spending stop applies to that drive only.

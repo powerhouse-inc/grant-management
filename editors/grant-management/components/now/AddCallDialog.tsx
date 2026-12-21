@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import type { FormEvent } from "react";
 import { usePHToast } from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
@@ -10,6 +10,8 @@ import {
   CALL_TYPE,
   addCall,
   isCallLink,
+  existingCall,
+  type LinkedCall,
   NO_PROGRESS,
   type AddCallPerson,
   type AddCallResult,
@@ -23,6 +25,7 @@ import { useDriveCreate, useDriveWrite } from "../data/driveData.js";
 import { dispatchTo } from "./dispatch.js";
 
 type AddCallDialogProps = {
+  calls: readonly LinkedCall[];
   companies: readonly DriveCompanyEntry[];
   /** The company in view, chosen to begin with. */
   companyId: string | null;
@@ -41,6 +44,7 @@ type AddCallDialogProps = {
  * the file stay as they were once the call exists.
  */
 export function AddCallDialog({
+  calls,
   companies,
   companyId,
   people,
@@ -62,15 +66,24 @@ export function AddCallDialog({
   const [error, setError] = useState<string>();
   const [failed, setFailed] = useState<Extract<AddCallResult, { ok: false }>>();
 
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const working = step !== null;
   // Once a call exists, a retry goes on with it, so what it was made from stays.
   const callMade = failed !== undefined && failed.callId !== null;
+  const duplicate = callMade ? undefined : existingCall(calls, link);
   const company = companies.find(
     (entry) => entry.company.header.id === chosenCompany,
   );
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (working) return;
     setError(undefined);
     const from = failed?.progress ?? NO_PROGRESS;
     setFailed(undefined);
@@ -126,6 +139,7 @@ export function AddCallDialog({
       },
       from,
     );
+    if (!mounted.current) return;
     setStep(null);
     if (result.ok) {
       toast?.(text.done, { type: "success" });
@@ -137,7 +151,7 @@ export function AddCallDialog({
   }
 
   return (
-    <Dialog title={strings.now.addCallTitle} close={close}>
+    <Dialog title={strings.now.addCallTitle} close={close} busy={working}>
       <form className="gm-stack" onSubmit={(e) => void submit(e)}>
         <p className="gm-note">{text.intro}</p>
 
@@ -217,6 +231,25 @@ export function AddCallDialog({
           />
         </label>
 
+        {duplicate && (
+          <Callout
+            tone="amber"
+            role="status"
+            action={
+              <Button
+                disabled={working}
+                onClick={() => {
+                  close();
+                  onOpenCall(duplicate.id, null);
+                }}
+              >
+                {text.openExisting}
+              </Button>
+            }
+          >
+            {text.duplicate}
+          </Callout>
+        )}
         <div
           className="gm-field"
           role="group"
@@ -236,12 +269,14 @@ export function AddCallDialog({
 
         {working && (
           <p className="gm-note" role="status">
-            {text.steps[step]}
+            {text.steps[step]} {text.keepOpen}
           </p>
         )}
 
         <div className="gm-actions">
-          <Button onClick={close}>{strings.common.cancel}</Button>
+          <Button disabled={working} onClick={close}>
+            {strings.common.cancel}
+          </Button>
           <Button
             type="submit"
             kind="primary"
@@ -251,7 +286,9 @@ export function AddCallDialog({
               ? text.working
               : callMade
                 ? text.retry
-                : strings.now.addCallSubmit}
+                : duplicate
+                  ? text.anyway
+                  : strings.now.addCallSubmit}
           </Button>
         </div>
       </form>

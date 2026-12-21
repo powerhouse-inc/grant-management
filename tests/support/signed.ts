@@ -8,7 +8,7 @@ export const ALICE = "0x00000000000000000000000000000000000000a1";
 export const BOB = "0x00000000000000000000000000000000000000b2";
 export const CAROL = "0x00000000000000000000000000000000000000c3";
 /** The server's own identity. Jobs sign with it, so it is never on a list. */
-export const SERVER = "0x00000000000000000000000000000000000000f0";
+export const SERVER = "";
 
 export function signed<T extends Action>(action: T, address: string): T {
   return {

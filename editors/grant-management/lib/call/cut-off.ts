@@ -3,6 +3,7 @@
  * no-go is due by default. The rules themselves live in `kit/rules`; this
  * only feeds them the call's dates.
  */
+import { isOver } from "../../kit/index/list-calls.js";
 import { pickCutOff } from "../../kit/index/call-row.js";
 import { deadline } from "../../kit/rules/deadline.js";
 import { decideByDefault } from "../../kit/rules/decide-by-default.js";
@@ -105,4 +106,11 @@ export function decideByForm(
       dayPart(application.decideBy) === picked.day &&
       sameCutOff,
   };
+}
+
+export function displayedStatus(call: CallState, now: string) {
+  if (call.status !== "OPEN" && call.status !== "UPCOMING") return call.status;
+  return isOver(call, hasPassed(aimedCutOff(call, null, now), now))
+    ? "CLOSED"
+    : call.status;
 }

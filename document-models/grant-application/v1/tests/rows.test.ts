@@ -1,3 +1,4 @@
+import { rowSnapshot } from "../rules.js";
 import { describe, expect, it } from "vitest";
 import {
   AiNotAllowed,
@@ -11,6 +12,7 @@ import {
   NotAskedFor,
   NotPartner,
   RowIsMandatory,
+  RowChanged,
   RowNotFound,
   WrongStage,
   ReadingNotChecked,
@@ -1080,4 +1082,34 @@ describe("Grant Application v1 rows: a person's work", () => {
     );
     refused(answered, write("row-r1", "s-3"), WrongStage);
   });
+});
+
+it("rejects a stale write or answer even if the change arrives in flight", () => {
+  const before = run(drafting(), ask("row-r1"));
+  const expectedRow = rowSnapshot(rowOf(before, "row-r1"));
+  const newer = run(
+    before,
+    bob(
+      actions.answerQuestion({ rowId: "row-r1", expectedRow, answer: "Newer" }),
+    ),
+  );
+  refused(
+    newer,
+    bob(
+      actions.answerQuestion({ rowId: "row-r1", expectedRow, answer: "Mine" }),
+    ),
+    RowChanged,
+  );
+  refused(
+    newer,
+    bob(
+      actions.writeRow({
+        rowId: "row-r1",
+        expectedRow,
+        statements: [],
+        evidenceIds: [],
+      }),
+    ),
+    RowChanged,
+  );
 });

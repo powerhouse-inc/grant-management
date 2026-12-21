@@ -181,6 +181,7 @@ export function toWriteInput(
           ? undefined
           : row.statements.find((each) => each.id === draft.id);
       if (existing === undefined) {
+        if (draft.id !== null) throw new Error("Missing statement");
         return {
           id: context.newId(),
           text: draft.text.trim(),

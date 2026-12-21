@@ -40,12 +40,7 @@ export function minutesWaited(askedAt: string, now: string): number {
 }
 
 export type RequestKind =
-  | "READING"
-  | "FETCH"
-  | "MATCH"
-  | "REFRESH"
-  | "DRAFT"
-  | "REVIEW";
+  "READING" | "FETCH" | "MATCH" | "REFRESH" | "DRAFT" | "REVIEW";
 
 export type OpenRequest = {
   kind: RequestKind;
@@ -104,16 +99,17 @@ export function anyRunning(requests: readonly OpenRequest[]): boolean {
  * Now shows them all; the Call screen only its own.
  */
 export type JobRequestKind =
-  | RequestKind
-  | "FACTS"
-  | "FILE_READING"
-  | "WRITE_BACK";
+  RequestKind | "FACTS" | "FILE_READING" | "WRITE_BACK";
 
 /** The planned workflows that answer each kind of request. A fetch is the files processor's. */
 const WORKFLOWS_OF: Record<JobRequestKind, readonly string[]> = {
   READING: ["Grants: read call"],
   FETCH: [],
-  MATCH: ["Grants: match, when its call is set", "Grants: match, when asked"],
+  MATCH: [
+    "Grants: match, after reading",
+    "Grants: match, when its call is set",
+    "Grants: match, when asked",
+  ],
   REFRESH: ["Grants: refresh application"],
   DRAFT: ["Grants: draft"],
   REVIEW: ["Grants: review"],

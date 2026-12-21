@@ -286,6 +286,7 @@ describe("The routes this file covers are all there are", () => {
     const codeOnly = [
       "SET_CALL",
       "SET_AI_RULE",
+      "CLAIM_MATCH",
       "MATCH_FAILED",
       "FINISH_REFRESH",
       "MARK_MISSED",

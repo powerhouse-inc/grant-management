@@ -6,7 +6,7 @@ import { createPiece } from "@powerhousedao/pieces-framework";
 import { grantsCleanUpAction } from "./lib/actions/clean-up.js";
 import { grantsDraftAction } from "./lib/actions/draft.js";
 import { grantsFindFactsAction } from "./lib/actions/find-facts.js";
-import { grantsMatchAction } from "./lib/actions/match.js";
+import { grantsMatchAction, grantsWaitingAction } from "./lib/actions/match.js";
 import { grantsReadCallAction } from "./lib/actions/read-call.js";
 import { grantsReadEvidenceAction } from "./lib/actions/read-evidence.js";
 import { grantsRefreshApplicationAction } from "./lib/actions/refresh-application.js";
@@ -41,6 +41,7 @@ export const grants = createPiece({
     grantsSuggestAction,
     grantsRefreshApplicationAction,
     grantsMatchAction,
+    grantsWaitingAction,
     grantsDraftAction,
     grantsReviewAction,
     grantsResultsAction,

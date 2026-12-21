@@ -260,3 +260,16 @@ export function applyBan(state: ApplicationState): void {
   const changed = rows.map(removeModelText).includes(true);
   if (changed) touch(state);
 }
+
+// A deterministic snapshot for conditional writes, independent of JSON key order.
+export function rowSnapshot(row: Row): string {
+  return JSON.stringify(row, (_key, value: unknown) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        )
+      : value,
+  );
+}

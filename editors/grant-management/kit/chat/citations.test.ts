@@ -1,3 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import type { ChatMessage, ChatPart } from "@powerhousedao/reactor-browser/ai";
 import { describe, expect, it } from "vitest";
 import {
@@ -361,4 +365,43 @@ describe("citations: odd shapes the tools and the model give", () => {
     expect(known.get(DESK.documentId)).toEqual(DESK);
     expect(known.get(BUDGET.documentId)).toEqual(BUDGET);
   });
+});
+
+it.each([true, false])(
+  "turns image syntax into text or links on display (streaming %s)",
+  (streaming) => {
+    const code = "~~~md\n![example](https://img.test/x)\n~~~";
+    const input =
+      "![alt](https://img.test/p) [![linked][pic]](/open) ![pic] !![second][]\n\n[pic]: https://img.test/x\n[second]: /x\n\n" +
+      code;
+    const [shown] = citeConversation(
+      [answer(text(input))],
+      source(),
+      streaming,
+    );
+    expect(shown.parts).toEqual([
+      text(input.slice(0, input.indexOf("~~~")).replaceAll("!", "") + code),
+    ]);
+  },
+);
+
+it("renders no external embeds in partial or complete answers and preserves examples", () => {
+  const example = "\n\n```md\n![example](https://img.test/x) [[in code]]\n```";
+  const input =
+    '[![alt][i]](/go) ![i] !![second](//img.test/x) <img src="//img.test/i"> <iframe src="//img.test/f"></iframe>\n\n[i]: https://img.test/i' +
+    example;
+  for (const end of [17, 44, input.indexOf(example), input.length]) {
+    const [shown] = citeConversation(
+      [answer(text(input.slice(0, end)))],
+      source(),
+      end !== input.length,
+    );
+    const displayed = textsOf(shown)[0];
+    const html = renderToStaticMarkup(
+      createElement(Markdown, { remarkPlugins: [remarkGfm] }, displayed),
+    );
+    expect(html).not.toMatch(/<(img|iframe|link|video|audio|source)\b/i);
+    expect(html).toContain("alt");
+    if (end === input.length) expect(displayed.endsWith(example)).toBe(true);
+  }
 });

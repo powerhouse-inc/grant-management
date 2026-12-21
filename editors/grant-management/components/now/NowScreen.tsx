@@ -1,3 +1,4 @@
+import { ourMoment } from "../../lib/call/text.js";
 import {
   OverviewTotals,
   OverviewFocus,
@@ -35,6 +36,7 @@ import type { DriveCompanyEntry } from "../../lib/companies.js";
 import {
   formatDay,
   formatDayTime,
+  viewerZone,
   formatDayHere,
   todayAsDay,
 } from "../../lib/dates.js";
@@ -119,10 +121,14 @@ const ZONED: readonly GrantsNowKind[] = [
 const fill = (text: string, values: Record<string, string>): string =>
   text.replace(/\{(\w+)\}/g, (whole, key: string) => values[key] ?? whole);
 
+export function localDeadline(at: string, zone = viewerZone()) {
+  return `${ourMoment(at, zone)} (${zone})`;
+}
 const sameAddress = (a: string | null | undefined, b: string | undefined) =>
   a != null && b !== undefined && a.toLowerCase() === b.toLowerCase();
 
 type NowScreenProps = {
+  onAddCall: () => void;
   query: GrantsQueryState<GrantsNowData>;
   applications: readonly ApplicationDocument[];
   /** The drive's calls, for the requests waiting on them and what a suggestion shows. */
@@ -155,6 +161,7 @@ type Asking =
  * `grantsNow`, which the daily reminder reads too.
  */
 export function NowScreen({
+  onAddCall,
   query,
   applications,
   calls,
@@ -548,7 +555,7 @@ export function NowScreen({
         item.kind === "EVIDENCE_EXPIRING" ||
         item.what === "DECIDE_BY"
           ? formatDay(item.dueAt)
-          : formatDayTime(item.dueAt) + " " + strings.now.localZone;
+          : localDeadline(item.dueAt!);
       return [
         {
           id: item.key,
@@ -584,6 +591,25 @@ export function NowScreen({
         </div>
       </div>
 
+      {layout && !query.problem && calls.length === 0 && (
+        <div className="gm-actions">
+          <Button
+            kind="primary"
+            onClick={onAddCall}
+            disabled={companies.length === 0}
+            title={
+              companies.length === 0 ? strings.now.addCall.noCompany : undefined
+            }
+          >
+            {strings.shell.addCall}
+          </Button>
+          <Button
+            onClick={() => go({ screen: "settings", section: "sources" })}
+          >
+            {strings.now.chooseSources}
+          </Button>
+        </div>
+      )}
       {setup && <SetupProgress current="company" hasCompany={false} />}
       {query.problem && (
         <ServerNotice problem={query.problem} onRetry={query.reload} />
@@ -634,13 +660,15 @@ export function NowScreen({
                     icon={<Clock3 size={18} aria-hidden />}
                     title={strings.now.kinds.WATCH_NOT_RUN}
                     action={
-                      <Button
-                        onClick={() =>
-                          go({ screen: "settings", section: "sources" })
-                        }
-                      >
-                        {strings.now.openSettingsAction}
-                      </Button>
+                      calls.length > 0 && (
+                        <Button
+                          onClick={() =>
+                            go({ screen: "settings", section: "sources" })
+                          }
+                        >
+                          {strings.now.openSettingsAction}
+                        </Button>
+                      )
                     }
                   >
                     {watchText(layout.watchNotRun)}

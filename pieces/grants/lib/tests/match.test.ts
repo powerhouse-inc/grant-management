@@ -1,7 +1,16 @@
 import { expect, it, vi } from "vitest";
-import { match } from "../jobs/match.js";
-import { scene } from "./scene.js";
-import { SETTINGS, APPLICATION, CALL, COMPANY, asAlice, NOW } from "./world.js";
+import { match, waitingForReading } from "../jobs/match.js";
+import { PEOPLE, scene } from "./scene.js";
+import { TYPES } from "../documents.js";
+import {
+  COMPANY_DRIVE,
+  SETTINGS,
+  APPLICATION,
+  CALL,
+  COMPANY,
+  asAlice,
+  NOW,
+} from "./world.js";
 
 const plan = { queries: ["battery storage", "battery storage", "solar"] };
 const note = {
@@ -457,3 +466,70 @@ it.each(["planning", "judging"])(
     });
   },
 );
+
+it("checks once across racing SET_CALL and reading workers and skips repeat readings", async () => {
+  const w = setup().reply(plan, answer);
+  expect(await waitingForReading(w.ports, "call")).toEqual(["application"]);
+  await Promise.all([
+    match(w.ports, "application"),
+    match(w.ports, "application", true),
+  ]);
+  expect(w.sent).toHaveLength(2);
+  expect(w.application("application").match?.verdict).toBe("MATCH");
+  expect(await waitingForReading(w.ports, "call")).toEqual([]);
+});
+it("leaves pending requests, failures and closed applications alone", async () => {
+  const w = setup().act(
+    "application",
+    asAlice(APPLICATION.requestMatch({ requestedAt: NOW })),
+  );
+  expect(await waitingForReading(w.ports, "call")).toEqual([]);
+  expect(await match(w.ports, "application", true)).toEqual({
+    skipped: "REQUESTED",
+  });
+  w.act(
+    "application",
+    asAlice(APPLICATION.decide({ go: false, reason: "Later", at: NOW })),
+  );
+  expect(await waitingForReading(w.ports, "call")).toEqual([]);
+  const failed = scene();
+  await match(failed.ports, "application");
+  expect(await waitingForReading(failed.ports, "call")).toEqual([]);
+});
+
+it("picks up every unchecked open application when an unread call finishes", async () => {
+  const w = setup().act("call", CALL.failReading({ tryAgain: true }));
+  for (const id of ["second", "closed", "requested"]) {
+    w.put(
+      TYPES.application,
+      id,
+      COMPANY_DRIVE,
+      APPLICATION.setCall({
+        callId: "call",
+        companyId: "company",
+        role: "ALONE",
+        people: PEOPLE,
+      }),
+    );
+  }
+  w.act(
+    "closed",
+    asAlice(APPLICATION.decide({ go: false, reason: "Later", at: NOW })),
+  ).act("requested", asAlice(APPLICATION.requestMatch({ requestedAt: NOW })));
+  expect(await match(w.ports, "application")).toEqual({ skipped: "NOT_READ" });
+  expect(await waitingForReading(w.ports, "call")).toEqual([]);
+  w.act(
+    "call",
+    CALL.recordReading({
+      conditions: [],
+      requirements: [],
+      criteria: [],
+      readWith: "reader",
+    }),
+  ).reply(plan, answer, plan, answer);
+  const pending = await waitingForReading(w.ports, "call");
+  expect(pending.toSorted()).toEqual(["application", "second"]);
+  for (const id of pending) await match(w.ports, id, true);
+  expect(w.sent).toHaveLength(4);
+  expect(await waitingForReading(w.ports, "call")).toEqual([]);
+});

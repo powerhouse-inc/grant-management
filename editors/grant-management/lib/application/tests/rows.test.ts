@@ -312,14 +312,10 @@ describe("toWriteInput", () => {
     expect(input.evidenceIds).toEqual(["e1", "e2"]);
   });
 
-  it("treats a statement whose id is unknown as new", () => {
-    const input = toWriteInput(
-      stored,
-      [{ id: "gone", text: "Text" }],
-      [],
-      context,
-    );
-    expect(input.statements[0].id).toBe("new-1");
+  it("never relabels a removed statement as written by a person", () => {
+    expect(() =>
+      toWriteInput(stored, [{ id: "gone", text: "Text" }], [], context),
+    ).toThrow("Missing statement");
   });
 });
 

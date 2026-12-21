@@ -8,7 +8,7 @@ import type {
   GrantsNow,
   GrantsNowItem,
 } from "../lib/grants-types.js";
-import { serviceText } from "../lib/now/wording.js";
+import { aiAdminText, serviceText, workflowNames } from "../lib/now/wording.js";
 import { workflowStatus } from "../lib/now/workflow-status.js";
 import type { WorkflowStatus } from "../lib/now/workflow-status.js";
 import { strings } from "../ui/strings.js";
@@ -72,14 +72,44 @@ export function WorkflowStatusPill({ now }: { now: GrantsNow | undefined }) {
         onToggle={place}
       >
         <h2 className="gm-flow-panel__title">{t.title}</h2>
-        <StatusBody status={status} />
-        <StudioLinks
-          status={status}
-          close={() => panel.current?.hidePopover()}
-        />
+        {status.state === "READY" || status.state === "CHECKING" ? (
+          <StatusBody status={status} />
+        ) : (
+          <p>{summary(status)}</p>
+        )}
+        {status.state === "READY" && (
+          <StudioLinks
+            status={status}
+            close={() => panel.current?.hidePopover()}
+          />
+        )}
+        {status.state !== "CHECKING" && status.state !== "READY" && (
+          <details>
+            <summary>{t.forAdmin}</summary>
+            {"problems" in status && <StatusBody status={status} />}
+            <StudioLinks
+              status={status}
+              close={() => panel.current?.hidePopover()}
+            />
+          </details>
+        )}
       </div>
     </>
   );
+}
+
+function summary(status: WorkflowStatus) {
+  if (!("problems" in status)) return t.unknown;
+  if (status.runtime === "OFF") return t.runtimeOff;
+  const issue = status.problems.at(0);
+  if (issue?.kind === "AI_LIMIT_REACHED") return strings.now.words.aiLimit;
+  if (issue) return serviceText(issue);
+  if (status.state === "LIMITED") return t.limited;
+  return fill(strings.now.words.jobsPaused, {
+    names: workflowNames(
+      status.jobProblems.flatMap((problem) => problem.workflows),
+    ),
+  });
 }
 
 /** The Now title of a problem the pill shows. */
@@ -127,7 +157,9 @@ function StatusBody({ status }: { status: WorkflowStatus }) {
               <span>
                 {item.kind === "AI_LIMIT_REACHED"
                   ? strings.now.words.aiLimit
-                  : serviceText(item)}
+                  : item.kind === "AI_NOT_WORKING"
+                    ? aiAdminText(item)
+                    : serviceText(item)}
               </span>
             </li>
           ))}
@@ -135,7 +167,7 @@ function StatusBody({ status }: { status: WorkflowStatus }) {
       )}
       <JobProblemList problems={status.jobProblems} />
       {status.needs.length > 0 && <NeedList needs={status.needs} />}
-      <p className="gm-note">{t.adminFixes}</p>
+      <p className="gm-note">{t.adminSteps}</p>
     </>
   );
 }
@@ -147,25 +179,17 @@ function JobProblemList({ problems }: { problems: GrantsJobsProblem[] }) {
     <ul className="gm-flow-panel__problems">
       {problems.map((problem) => {
         const words = t.jobProblems[problem.kind];
-        const workflows = problem.workflows
-          .map((name) => `“${name}”`)
-          .join(", ");
-        // DUPLICATE names its shared jobs in the text; the others quote the server.
-        const said =
-          problem.detail !== null &&
-          problem.kind !== "DUPLICATE" &&
-          problem.kind !== "CONNECTION_MISSING"
-            ? ` ${fill(t.serverSaid, { detail: problem.detail })}`
-            : "";
+        const workflows =
+          problem.workflows
+            .filter((name) => /^Grants: [a-z ,’-]+$/i.test(name))
+            .join(", ") || t.automatic;
         return (
           <li key={`${problem.kind}:${problem.workflows.join("|")}`}>
             <strong>{words.title}</strong>
             <span>
               {fill(words.text, {
                 workflows,
-                detail: problem.detail ?? "",
               })}
-              {said}
             </span>
           </li>
         );
@@ -181,7 +205,7 @@ function NeedList({ needs }: { needs: GrantsJobsNeed[] }) {
       {needs.map((need) => (
         <li key={need.name}>
           <strong>{fill(t.needName, { name: need.name })}</strong>
-          <span>{need.problem ?? t.needUnchecked}</span>
+          <span>{t.needUnchecked}</span>
         </li>
       ))}
     </ul>

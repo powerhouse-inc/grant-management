@@ -5,7 +5,12 @@ import { mailOutbox } from "../adapters/mail-outbox.js";
 import { modelPort } from "../adapters/model-http.js";
 import { pagesPort } from "../adapters/pages.js";
 import { undosPort } from "../adapters/undos.js";
-import { searchVariants, vaultPort } from "../adapters/vault-graphql.js";
+import {
+  askVaultHere,
+  searchVariants,
+  VAULT_SUBGRAPHS,
+  vaultPort,
+} from "../adapters/vault-graphql.js";
 import {
   FOLDER_NAME,
   FOLDER_PATH,
@@ -886,6 +891,39 @@ describe("the vault on this Switchboard", () => {
       fetch,
     );
     await expect(refused.search("vault", "x", 1)).rejects.toThrow("Forbidden");
+  });
+});
+
+describe("the vault on this Switchboard", () => {
+  const answer = { data: {} };
+
+  it("asks under the name the installed Knowledge Note registers", async () => {
+    const { KnowledgeGraphSubgraph } =
+      await import("@powerhousedao/knowledge-note/subgraphs");
+    expect(VAULT_SUBGRAPHS[0]).toBe(
+      KnowledgeGraphSubgraph.KnowledgeGraphSubgraph.subgraphName,
+    );
+  });
+
+  it("falls back to the older name only when the first is unknown", async () => {
+    const asked: string[] = [];
+    const old = await askVaultHere((name) => {
+      asked.push(name);
+      return name === "knowledgeGraph"
+        ? Promise.resolve(answer)
+        : Promise.reject(new Error(`Unknown subgraph: ${name}`));
+    });
+    expect(old).toBe(answer);
+    expect(asked).toEqual(["knowledge-graph", "knowledgeGraph"]);
+
+    asked.length = 0;
+    await expect(
+      askVaultHere((name) => {
+        asked.push(name);
+        return Promise.reject(new Error("Forbidden"));
+      }),
+    ).rejects.toThrow("Forbidden");
+    expect(asked).toEqual(["knowledge-graph"]);
   });
 });
 

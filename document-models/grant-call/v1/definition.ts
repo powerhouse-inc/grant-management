@@ -385,6 +385,7 @@ export const Fit = ph.object("Fit", {
     }),
     because: ph.String({ required: true }),
     callVersion: ph.Int({ required: true }),
+    refined: ph.Boolean(),
     english: ph.Boolean({
       description:
         "True when the call's English text was ranked too. A call whose English came later is ranked again.",

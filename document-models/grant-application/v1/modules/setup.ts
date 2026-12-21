@@ -121,6 +121,7 @@ export const grantApplicationSetup = grantApplicationModel.module("setup", {
         }
         if (input.companyId !== state.companyId || input.role !== state.role) {
           state.matchProblem = null;
+          state.matchClaim = null;
           state.matchRequestedAt = null;
         }
         const kindChanged =
@@ -202,6 +203,7 @@ export const grantApplicationSetup = grantApplicationModel.module("setup", {
         }
         state.aiRule = "BANNED";
         state.match = null;
+        state.matchClaim = null;
         state.matchRequestedAt = null;
         state.matchProblem = null;
         applyBan(state);

@@ -765,6 +765,7 @@ describe("readCallState", () => {
         because: "Same field.",
         callVersion: 2,
         english: false,
+        refined: null,
       },
     ]);
     expect(JSON.stringify(call)).not.toContain("score");

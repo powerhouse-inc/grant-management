@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRenownAuth } from "@powerhousedao/reactor-browser";
+import {
+  useRenownAuth,
+  RenownAuthButton,
+} from "@powerhousedao/reactor-browser";
 import { GrantApplication } from "document-models/grant-application";
 import { GrantCompany } from "document-models/grant-company";
 import { GrantEvidence } from "document-models/grant-evidence";
@@ -90,7 +93,7 @@ import {
   useDriveWrite,
   useEditorRecord,
 } from "../data/driveData.js";
-import { AfterPanel } from "./AfterPanel.js";
+import { AfterPanel, SubmissionActions } from "./AfterPanel.js";
 import { WriteBackPanel } from "./WriteBackPanel.js";
 import { ApplicationSections } from "./ApplicationSections.js";
 import { AiUses } from "./AiUses.js";
@@ -470,6 +473,7 @@ function ApplicationView({
       {!signedIn && (
         <Callout tone="amber" icon={<TriangleAlert size={18} aria-hidden />}>
           {strings.common.signInNotice}
+          <RenownAuthButton />
         </Callout>
       )}
       {actor === "NOT_LISTED" && (
@@ -556,6 +560,7 @@ function ApplicationView({
       <div className="gm-app-layout">
         <aside className="gm-stack-sm gm-app-guide">
           <NextStep
+            ctx={ctx}
             next={next}
             item={nextItem && itemLine(nextItem)}
             showRow={ctx.showRow}
@@ -973,11 +978,13 @@ function placeOf(
 
 /** The one thing that waits for a person, with a way to get to it. */
 function NextStep({
+  ctx,
   next,
   item,
   openCall,
   showRow,
 }: {
+  ctx: ScreenContext;
   next: NextThing;
   item: string | undefined;
   openCall: (() => void) | null;
@@ -987,7 +994,9 @@ function NextStep({
   if (next.kind === "NOTHING") return null;
   const place = placeOf(next);
   const action =
-    next.kind === "DECIDE" && openCall !== null ? (
+    next.kind === "WAIT_FOR_RESULT" ? (
+      <SubmissionActions ctx={ctx} />
+    ) : next.kind === "DECIDE" && openCall !== null ? (
       <Button kind="primary" onClick={openCall}>
         {t.nextAction.decide}
         <ArrowRight size={15} aria-hidden />

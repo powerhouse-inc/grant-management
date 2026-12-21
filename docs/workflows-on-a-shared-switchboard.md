@@ -99,7 +99,7 @@ The seed:
   workflow new to this installation: one whose `since` version is newer
   than every Grant workflow's pinned Grants piece (ADR 0051), such as
   **Grants: match, when asked** and **Grants: match, when its call is set**
-  on the upgrade to 0.0.9. They need a vault in Settings that the workflow
+  on the upgrade to 0.0.9, and **Grants: match, after reading** in 0.0.10. They need a vault in Settings that the workflow
   publisher may read. A workflow offered before and then deleted comes
   back only with `--force`. Use `--force` too if the seed stops after moving
   pins but before adding new workflows. At startup only the grants subgraph

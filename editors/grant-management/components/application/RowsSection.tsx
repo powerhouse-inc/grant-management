@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { DraftContext, draftKey } from "./RowDrafts.js";
+import { useContext, useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import { generateId } from "document-model";
 import { GrantApplication } from "document-models/grant-application";
@@ -89,6 +90,7 @@ export function RowsSection({
   table: RefObject<ExpandableTableHandle | null>;
 }) {
   const { state, items, allowed, run } = ctx;
+  const { drafts } = useContext(DraftContext);
   const [dialog, setDialog] = useState<ItemDialog | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -234,6 +236,11 @@ export function RowsSection({
                   state: (
                     <span className="gm-xt-facts">
                       <RowStateBadge value={row.state} iconOnly />
+                      {drafts.has(draftKey(ctx.applicationId, row.id)) && (
+                        <span className="gm-badge" data-tone="amber">
+                          {t.unsaved}
+                        </span>
+                      )}
                       {change !== null && (
                         <ChangedBadge version={change.version} iconOnly />
                       )}

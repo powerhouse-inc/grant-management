@@ -258,6 +258,7 @@ function outside(
 }
 
 export function Dialog({
+  busy = false,
   title,
   close,
   children,
@@ -271,6 +272,7 @@ export function Dialog({
   wide?: boolean;
   /** Closes on a click outside it. Only for dialogs that hold nothing to lose. */
   closeOnOutsideClick?: boolean;
+  busy?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressedOutside = useRef(false);
@@ -294,7 +296,7 @@ export function Dialog({
       aria-labelledby={id}
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        if (!busy) close();
       }}
       className={wide ? "gm-dialog gm-dialog--wide" : "gm-dialog"}
       onMouseDown={(event) => {
@@ -304,6 +306,7 @@ export function Dialog({
       onClick={(event) => {
         // A press that began inside, such as dragging an image, never closes it.
         if (
+          !busy &&
           pressedOutside.current &&
           event.target === event.currentTarget &&
           outside(event.currentTarget, event)
@@ -317,6 +320,7 @@ export function Dialog({
         <Button
           iconOnly
           kind="quiet"
+          disabled={busy}
           aria-label={strings.shell.closeDialog}
           onClick={close}
         >

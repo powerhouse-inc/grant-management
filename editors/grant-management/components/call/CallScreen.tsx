@@ -37,6 +37,7 @@ import type {
 } from "../../lib/call/corrections.js";
 import { settledDetailOf } from "../../lib/call/corrections.js";
 import {
+  displayedStatus,
   aimedCutOff,
   cutOffsOf,
   defaultDecideBy,
@@ -930,7 +931,7 @@ function CallView({
             <ArrowLeft size={16} aria-hidden />
             {strings.common.back}
           </Button>
-          <CallStatusBadge value={call.status} />
+          <CallStatusBadge value={displayedStatus(call, now)} />
         </div>
         <h1 className="ds-title" tabIndex={-1}>
           {call.title?.trim() || text.untitledCall}
@@ -1054,6 +1055,7 @@ function CallView({
               }}
               onMarkRead={markRead}
               onUnmarkRead={unmarkRead}
+              onAddGuide={() => setDialog({ kind: "ADD_FILE" })}
               onAddByHand={(fileId) => {
                 correctRun.setError(undefined);
                 setDialog({

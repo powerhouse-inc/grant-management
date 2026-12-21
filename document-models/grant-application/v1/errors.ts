@@ -67,6 +67,9 @@ export const ItemNotFound = ph.error("ItemNotFound", {
   description: "No extra item has the given id.",
 });
 
+export const RowChanged = ph.error("RowChanged", {
+  description: "The row changed during editing.",
+});
 export const RowNotFound = ph.error("RowNotFound", {
   description: "No row has the given id.",
 });

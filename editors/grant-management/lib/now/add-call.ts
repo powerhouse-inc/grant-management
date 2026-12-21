@@ -131,6 +131,35 @@ export function isCallLink(value: string): boolean {
   }
 }
 
+// Keep meaningful query parameters (some portals identify the call by query).
+export function callLinkKey(value: string) {
+  if (!isCallLink(value)) return null;
+  const url = new URL(value);
+  url.hash = "";
+  url.pathname = url.pathname.replace(/\/+$/, "");
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^(utm_|fbclid$|gclid$)/i.test(key)) url.searchParams.delete(key);
+  }
+  url.searchParams.sort();
+  return url.href;
+}
+
+export type LinkedCall = {
+  id: string;
+  url?: string | null;
+  files?: readonly { url?: string | null }[];
+};
+
+export function existingCall(calls: readonly LinkedCall[], link: string) {
+  const key = callLinkKey(link);
+  if (!key) return;
+  return calls.find(
+    (call) =>
+      (call.url && callLinkKey(call.url) === key) ||
+      call.files?.some((file) => file.url && callLinkKey(file.url) === key),
+  );
+}
+
 export async function addCall(
   input: AddCallInput,
   ports: AddCallPorts,

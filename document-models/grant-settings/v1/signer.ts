@@ -3,6 +3,7 @@
  * from the input: the server signs what a job writes, so a job's address is
  * never on the people list.
  */
+import { signatureOf } from "../../signature.js";
 import type { Action } from "document-model";
 import { NotAllowed } from "./errors.js";
 
@@ -11,9 +12,9 @@ type Listed = {
   mayDecide: boolean;
 };
 
-/** The signer's address in lower case, or null for an unsigned action. */
+/** The signer's address in lower case, or null without a person’s address. */
 export function signerOf(action: Action): string | null {
-  const address = action.context?.signer?.user.address;
+  const address = signatureOf(action)?.user?.address;
   return address ? address.toLowerCase() : null;
 }
 

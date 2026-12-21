@@ -372,29 +372,17 @@ describe("why a request can't run", () => {
     expect(blockText({ kind: "RUNTIME_OFF" })).toBe(flows.runtimeOff);
   });
 
-  it("names the troubled workflow, what the server said, and who fixes it", () => {
+  it("names the paused work and hides raw errors and connection IDs", () => {
     const failing: GrantsJobsProblem = {
       kind: "RUNS_FAILING",
       workflows: ["Grants: draft"],
-      detail: "Step 2 timed out",
+      detail: '{"error":"private"}',
     };
-    expect(blockText({ kind: "JOB", problem: failing })).toBe(
-      "The latest runs of “Grants: draft” all failed. The server said: Step 2 timed out. " +
-        flows.adminFixes,
-    );
-    // A deleted connection's id means nothing to a person, so it isn't quoted.
-    expect(blockText({ kind: "JOB", problem: deleted })).toBe(
-      `Uses a connection that was deleted: “Grants: read call, when asked”. Pick a connection for the steps in Workflow Studio and publish, or run the seed again. ${flows.adminFixes}`,
-    );
-    expect(
-      blockText({ kind: "JOB", problem: { ...failing, detail: null } }),
-    ).toBe(
-      `The latest runs of “Grants: draft” all failed. ${flows.adminFixes}`,
-    );
-    // The server's own stop is kept.
-    expect(
-      blockText({ kind: "JOB", problem: { ...failing, detail: "Refused! " } }),
-    ).toContain("The server said: Refused! An admin");
+    for (const problem of [failing, deleted]) {
+      expect(blockText({ kind: "JOB", problem })).toBe(
+        `Paused work includes ${problem === failing ? "drafting answers" : "reading calls"}. Ask an admin to restart it.`,
+      );
+    }
   });
 
   it("uses the Now item's words, and the limit's own for the limit", () => {
@@ -410,6 +398,6 @@ describe("why a request can't run", () => {
           text: "Grants: review",
         }),
       }),
-    ).toContain("Grants: review");
+    ).toContain("reviewing applications");
   });
 });

@@ -1,7 +1,11 @@
 import { vaultNoteLabel } from "../../lib/vault-notes.js";
 import { VaultCitationName } from "../vault/VaultLink.js";
 import { useVaultNotes } from "../data/useVaultNotes.js";
-import { useState } from "react";
+import { DraftContext, draftKey, type Edit } from "./RowDrafts.js";
+import { rowSnapshot } from "../../../../document-models/grant-application/v1/rules.js";
+import { classifyEvidenceExpiry } from "../../lib/evidence.js";
+import { todayHere } from "../../lib/dates.js";
+import { useContext, useState } from "react";
 import { generateId } from "document-model";
 import { GrantApplication } from "document-models/grant-application";
 import {
@@ -194,8 +198,18 @@ export function RowCard({
 }) {
   const { state, run } = ctx;
   const row = item.row;
-  const [editing, setEditing] = useState(false);
-  const [answer, setAnswer] = useState("");
+  const { drafts, update } = useContext(DraftContext);
+  const key = draftKey(ctx.applicationId, row.id);
+  const held = drafts.get(key);
+  const [opened, setEditing] = useState(false);
+  const editing = opened || !!held?.edit;
+  const answer = held?.answer?.text ?? "";
+  const stale =
+    held?.answer && rowSnapshot(held.answer.base) !== rowSnapshot(row);
+  const setAnswer = (text: string) =>
+    update(key, {
+      answer: text ? { text, base: held?.answer?.base ?? row } : undefined,
+    });
   const [problem, setProblem] = useState<string | null>(null);
   // The draft this row's answer asked for, said here while it is the one open.
   const [draftAskedAt, setDraftAskedAt] = useState<string | null>(null);
@@ -252,6 +266,7 @@ export function RowCard({
     const answered = await run(
       GrantApplication.actions.answerQuestion({
         rowId: row.id,
+        expectedRow: rowSnapshot(row),
         answer: answer.trim(),
       }),
     );
@@ -341,8 +356,8 @@ export function RowCard({
         </details>
       )}
 
-      {row.state === "ASKED" && row.question != null ? (
-        isTheQuestion ? (
+      {(row.state === "ASKED" && row.question != null) || held?.answer ? (
+        isTheQuestion || held?.answer ? (
           <div className="gm-question-box">
             <div className="gm-between">
               <strong>{t.questionHeading}</strong>
@@ -354,18 +369,30 @@ export function RowCard({
               {t.answerLabel}
               <textarea
                 rows={3}
+                disabled={ctx.busy}
                 value={answer}
                 placeholder={t.answerPlaceholder}
                 onChange={(event) => setAnswer(event.target.value)}
               />
             </label>
+            {stale && <Latest item={item} />}
             <div className="gm-actions">
+              {held?.answer && (
+                <Button disabled={ctx.busy} onClick={() => setAnswer("")}>
+                  {stale ? t.useSaved : strings.common.cancel}
+                </Button>
+              )}
               <Button
                 kind="primary"
-                disabled={answer.trim() === "" || ctx.busy || off !== null}
+                disabled={
+                  !row.question ||
+                  answer.trim() === "" ||
+                  ctx.busy ||
+                  off !== null
+                }
                 onClick={() => void saveAnswer()}
               >
-                {t.saveAnswer}
+                {stale ? t.replaceRow : t.saveAnswer}
               </Button>
             </div>
           </div>
@@ -401,7 +428,14 @@ export function RowCard({
       )}
 
       {editing ? (
-        <RowEditor ctx={ctx} item={item} close={() => setEditing(false)} />
+        <RowEditor
+          ctx={ctx}
+          item={item}
+          close={() => {
+            update(key, { edit: undefined });
+            setEditing(false);
+          }}
+        />
       ) : (
         <>
           {row.statements.length > 0 && (
@@ -581,6 +615,19 @@ export function RowCard({
   );
 }
 
+function Latest({ item }: { item: AskedItem }) {
+  const { row } = item;
+  return (
+    <div role="alert" className="gm-stack-sm gm-unconfirmed">
+      <strong>{t.newerRow}</strong>
+      {row.answer && <p>{row.answer}</p>}
+      {row.statements.map((s) => (
+        <p key={s.id}>{s.text}</p>
+      ))}
+      {!row.answer && !row.statements.length && <p>{t.savedEmpty}</p>}
+    </div>
+  );
+}
 type Draft = StatementDraft & { key: string };
 
 /** Writing a row: its statements one by one, and the files that prove it. */
@@ -595,18 +642,30 @@ function RowEditor({
 }) {
   const writeIn = writeInHint(ctx.call?.languages ?? []);
   const row = item.row;
-  const [drafts, setDrafts] = useState<Draft[]>(() =>
-    row.statements.length > 0
-      ? row.statements.map((each) => ({
-          key: each.id,
-          id: each.id,
-          text: each.text,
-        }))
+  const store = useContext(DraftContext);
+  const key = draftKey(ctx.applicationId, row.id);
+  const [initial] = useState<Edit>(() => ({
+    base: row,
+    drafts: row.statements.length
+      ? row.statements.map(({ id, text }) => ({ key: id, id, text }))
       : [{ key: generateId(), id: null, text: "" }],
+    evidenceIds: [...row.evidenceIds],
+  }));
+  const edit = store.drafts.get(key)?.edit ?? initial;
+  const { base, drafts, evidenceIds } = edit;
+  const setDrafts = (change: (before: Draft[]) => Draft[]) =>
+    store.update(key, { edit: { ...edit, drafts: change(drafts) } });
+  const setEvidenceIds = (change: (before: string[]) => string[]) =>
+    store.update(key, { edit: { ...edit, evidenceIds: change(evidenceIds) } });
+  const stale = rowSnapshot(row) !== rowSnapshot(base);
+  const orphan = drafts.some(
+    (d) =>
+      d.id !== null &&
+      d.text.trim() !== "" &&
+      row.statements.find((s) => s.id === d.id)?.madeBy !==
+        base.statements.find((s) => s.id === d.id)?.madeBy,
   );
-  const [evidenceIds, setEvidenceIds] = useState<string[]>(() => [
-    ...row.evidenceIds,
-  ]);
+  const today = todayHere(new Date(ctx.now));
   const [problem, setProblem] = useState<string | null>(null);
 
   const offered = [
@@ -618,7 +677,15 @@ function RowEditor({
         (id) =>
           ctx.evidence.find((each) => each.id === id) ?? { id, state: null },
       ),
-  ];
+  ]
+    .map((entry) => ({
+      ...entry,
+      expired:
+        classifyEvidenceExpiry(entry.state?.validUntil, today) === "expired",
+    }))
+    .sort(
+      (a, b) => Number(a.expired || !a.state) - Number(b.expired || !b.state),
+    );
   const preview = answerLength(drafts, item.limitUnit);
   const over =
     item.limit !== null && preview.used !== null && preview.used > item.limit;
@@ -631,17 +698,19 @@ function RowEditor({
 
   async function save() {
     setProblem(null);
+    if (orphan) return;
     if (sameAnswer(row, drafts, evidenceIds)) {
       close();
       return;
     }
     const result = await ctx.run(
-      GrantApplication.actions.writeRow(
-        toWriteInput(row, drafts, evidenceIds, {
+      GrantApplication.actions.writeRow({
+        expectedRow: rowSnapshot(row),
+        ...toWriteInput(row, drafts, evidenceIds, {
           now: new Date().toISOString(),
           newId: generateId,
         }),
-      ),
+      }),
     );
     if (result.ok) close();
     else setProblem(result.message);
@@ -655,7 +724,7 @@ function RowEditor({
         <p className="gm-note">{t.rowEditUnconfirms}</p>
       )}
       {drafts.map((draft, index) => {
-        const stored = row.statements.find((each) => each.id === draft.id);
+        const stored = base.statements.find((each) => each.id === draft.id);
         return (
           <div key={draft.key} className="gm-stack-sm">
             <label>
@@ -665,6 +734,7 @@ function RowEditor({
               </span>
               <textarea
                 rows={4}
+                disabled={ctx.busy}
                 value={draft.text}
                 onChange={(event) =>
                   setDrafts((before) =>
@@ -684,6 +754,7 @@ function RowEditor({
               <div className="gm-actions">
                 <Button
                   kind="quiet"
+                  disabled={ctx.busy}
                   onClick={() =>
                     setDrafts((before) =>
                       before.filter((each) => each.key !== draft.key),
@@ -700,6 +771,7 @@ function RowEditor({
       })}
       <div className="gm-actions">
         <Button
+          disabled={ctx.busy}
           onClick={() =>
             setDrafts((before) => [
               ...before,
@@ -724,7 +796,7 @@ function RowEditor({
           : ""}
       </p>
 
-      <fieldset className="gm-fieldset">
+      <fieldset disabled={ctx.busy} className="gm-fieldset">
         <legend>{t.evidenceAttach}</legend>
         {offered.length === 0 && <p className="gm-note">{t.evidenceNone}</p>}
         {offered.map((entry) => (
@@ -741,7 +813,7 @@ function RowEditor({
               {entry.state?.validUntil != null && (
                 <span className="gm-note">
                   {" "}
-                  {fill(t.evidenceExpires, {
+                  {fill(entry.expired ? t.evidenceExpired : t.evidenceExpires, {
                     day: formatDay(entry.state.validUntil),
                   })}
                 </span>
@@ -755,11 +827,23 @@ function RowEditor({
         <p className="gm-note">{t.evidenceUploadNote}</p>
       </fieldset>
 
-      <Problem message={problem} />
+      {stale && <Latest item={item} />}
+      <Problem message={orphan ? t.orphanStatement : problem} />
       <div className="gm-actions">
-        <Button onClick={close}>{strings.common.cancel}</Button>
-        <Button kind="primary" disabled={ctx.busy} onClick={() => void save()}>
-          {ctx.busy ? strings.common.saving : t.saveEdit}
+        <Button disabled={ctx.busy} onClick={close}>
+          {stale ? t.useSaved : strings.common.cancel}
+        </Button>
+        <Button
+          kind="primary"
+          disabled={
+            ctx.busy ||
+            orphan ||
+            ctx.allowed.person !== null ||
+            rowCanChange(ctx.state, row) !== null
+          }
+          onClick={() => void save()}
+        >
+          {ctx.busy ? strings.common.saving : stale ? t.replaceRow : t.saveEdit}
         </Button>
       </div>
     </div>

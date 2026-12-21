@@ -29,6 +29,7 @@ import { PEOPLE_ONLY_ACTIONS } from "./people-only.js";
 const JOBS_ONLY = [
   // Grant Application
   "FINISH_REFRESH",
+  "CLAIM_MATCH",
   "SET_MATCH",
   "MATCH_FAILED",
   "PROPOSE_JUDGEMENTS",

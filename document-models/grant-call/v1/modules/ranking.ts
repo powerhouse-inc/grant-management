@@ -25,6 +25,7 @@ export const grantCallRanking = grantCallModel.module("ranking", {
             required: true,
             description: "The call version that was ranked.",
           }),
+          refined: ph.Boolean(),
           english: ph.Boolean({
             description: "True when the call's English text was ranked too.",
           }),
@@ -37,6 +38,7 @@ export const grantCallRanking = grantCallModel.module("ranking", {
           score: input.score,
           because: input.because,
           callVersion: input.callVersion,
+          refined: input.refined ?? null,
           english: input.english ?? null,
         };
         const index = state.fits.findIndex(

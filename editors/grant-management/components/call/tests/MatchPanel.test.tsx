@@ -86,18 +86,19 @@ it.each(["MATCH", "NO_MATCH"] as const)(
   },
 );
 
-it.each(["Grants: match, when asked", "Grants: match, when its call is set"])(
-  "explains a missing workflow %s",
-  (name) => {
-    const blocking = {
-      ...NOTHING_BLOCKS,
-      items: [item("JOBS_NOT_SET_UP", { text: name, count: 1 })],
-    };
-    const html = show({ matchRequestedAt: at }, { blocking });
-    expect(html).toContain(name);
-    expect(html).not.toContain("Checking the match…");
-  },
-);
+it.each([
+  "Grants: match, when asked",
+  "Grants: match, after reading",
+  "Grants: match, when its call is set",
+])("explains a missing workflow %s", (name) => {
+  const blocking = {
+    ...NOTHING_BLOCKS,
+    items: [item("JOBS_NOT_SET_UP", { text: name, count: 1 })],
+  };
+  const html = show({ matchRequestedAt: at }, { blocking });
+  expect(html).toContain("checking matches");
+  expect(html).not.toContain("Checking the match…");
+});
 
 it("flags a different role and failed readings even at the same version", () => {
   expect(show({ match, role: "PARTNER" })).toContain(

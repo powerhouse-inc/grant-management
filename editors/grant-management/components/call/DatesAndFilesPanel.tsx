@@ -205,8 +205,10 @@ export function DatesAndFilesPanel({
                         ? fill(text.fileCopied, { day: ourDay(file.copiedAt) })
                         : text.fileNotCopied}
                       {file.pages != null
-                        ? ` · ${fill(text.filePages, { pages: file.pages })}`
-                        : ""}
+                        ? ` · ${fill(file.pages === 1 ? text.filePage : text.filePages, { pages: file.pages })}`
+                        : file.copy
+                          ? text.notReadYet
+                          : ""}
                     </div>
                     {file.problem && (
                       <div className="gm-row gm-call-problem">

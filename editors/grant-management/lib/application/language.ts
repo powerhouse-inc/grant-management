@@ -10,7 +10,7 @@ import { fill } from "../call/text.js";
 const names = new Intl.DisplayNames(["en"], { type: "language" });
 
 /** "Slovenian" for "sl"; the code itself when the runtime has no name for it. */
-function languageName(code: string): string {
+export function languageName(code: string): string {
   try {
     const name = names.of(code);
     return name === undefined || name === code ? code : name;
