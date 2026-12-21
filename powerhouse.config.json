@@ -13,7 +13,7 @@
   "packages": [
     {
       "packageName": "@powerhousedao/knowledge-note",
-      "version": "1.0.54-dev.61",
+      "version": "1.0.55",
       "provider": "local"
     },
     {

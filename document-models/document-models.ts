@@ -2,18 +2,18 @@
  * WARNING: DO NOT EDIT
  * This file is auto-generated and updated by codegen
  */
-import * as codeFirstSource0 from "./grant-application/index.js";
-import * as codeFirstSource1 from "./grant-call/index.js";
-import * as codeFirstSource2 from "./grant-company/index.js";
-import * as codeFirstSource3 from "./grant-evidence/index.js";
-import * as codeFirstSource4 from "./grant-settings/index.js";
-import * as codeFirstSource5 from "./grant-source/index.js";
+import * as modelSource0 from "./grant-application/index.js";
+import * as modelSource1 from "./grant-call/index.js";
+import * as modelSource2 from "./grant-company/index.js";
+import * as modelSource3 from "./grant-evidence/index.js";
+import * as modelSource4 from "./grant-settings/index.js";
+import * as modelSource5 from "./grant-source/index.js";
 
 export const documentModels = [
-  codeFirstSource0.GrantApplication,
-  codeFirstSource1.GrantCall,
-  codeFirstSource2.GrantCompany,
-  codeFirstSource3.GrantEvidence,
-  codeFirstSource4.GrantSettings,
-  codeFirstSource5.GrantSource,
+  modelSource0.GrantApplication,
+  modelSource1.GrantCall,
+  modelSource2.GrantCompany,
+  modelSource3.GrantEvidence,
+  modelSource4.GrantSettings,
+  modelSource5.GrantSource,
 ] as const;
