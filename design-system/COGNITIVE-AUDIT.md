@@ -95,7 +95,7 @@ Test with people whether a state shown as an icon alone (words on hover and for 
 | Call        | AI rule banner, own share and deadline above numbered conditions  | Company, role and AI rule pickers; past awards table | Quotes exact call words and pages; requires a reason for Go/No-go; guards non-deciders    |
 | Application | Stage strip with dates across top, then AI rule and project brief | Required items list, check findings, package box     | One question at a time; keeps AI mark on edit; blocks packaging on open blocking findings |
 | Company     | Company name, size and Upload file button above facts and files   | Company switcher, issue and expiry dates, signers    | Defaults uploads to Confidential and asks again before accepting Not confidential         |
-| Settings    | Single-column list of people, vault topics, AI blocks and sources | Checkboxes, euro spending meter (no percentages)     | Protects the last decider; shows how many vault notes each approved topic opens           |
+| Settings    | Single-column list of people, the vault, AI blocks and sources    | Checkboxes, euro spending meter (no percentages)     | Protects the last decider; the vault is one choice, read with each reader's own access    |
 
 ## Test with people
 

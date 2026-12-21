@@ -1136,7 +1136,6 @@ describe("Read call: what never reaches the model", () => {
       .act(
         "settings",
         asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-        asAlice(SETTINGS.approveTopic({ topic: "product" })),
       )
       .reply(facts(), items());
     w.notes = [

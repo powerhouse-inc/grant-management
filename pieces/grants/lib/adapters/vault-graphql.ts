@@ -5,9 +5,9 @@
  *
  * A vault indexes more than its notes: maps of content, research claims,
  * tensions, observations, scopes and work breakdowns live in the same graph.
- * Every record this port returns has passed `isVaultNote`, the one rule the
- * Settings screen also counts by, so a job can never offer a draft, an
- * archived note, a claim or another record to a model as a vault note.
+ * Every record this port returns has passed `isVaultNote`, so a job can never
+ * offer a draft, an archived note, a claim or another record to a model as a
+ * vault note.
  *
  * Search asks by meaning first, then by words. A vault without embeddings
  * falls back inside its own server to a literal whole-phrase substring

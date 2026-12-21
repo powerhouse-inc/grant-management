@@ -2899,7 +2899,7 @@ export const strings = {
     factsOutcomeNothingFound:
       "The search on {when} found none of the missing facts in what it may read.",
     factsOutcomeNothingToRead:
-      "The search on {when} had nothing it may read. Every file starts confidential, and a file is read only once it has text. Mark a file not confidential, or approve vault topics in Settings, to let it be read.",
+      "The search on {when} had nothing it may read. Every file starts confidential, and a file is read only once it has text. Mark a file not confidential, or choose a vault in Settings, to let it be read.",
     factsOutcomeNothingMissing:
       "The search on {when} found every usual fact already recorded.",
     factsOutcomeStopped: "The search on {when} stopped: {why}",
@@ -3112,7 +3112,7 @@ export const strings = {
     powerBdDialogTitle: "Leads in Power BD",
     peopleHeading: "People and who may decide",
     peopleNote:
-      "Only a decider can change the people list, choose the vault, approve topics, allow kept items again, confirm an erasure, turn suggestions on or change the monthly AI limit.",
+      "Only a decider can change the people list, choose the vault, allow kept items again, confirm an erasure, turn suggestions on or change the monthly AI limit.",
     serverIdentityTitle: "The Switchboard uses {name}'s address",
     serverIdentityNote:
       "A job could then act as {name}. Give the Switchboard its own identity, or take that address off the people list.",
@@ -3132,7 +3132,7 @@ export const strings = {
     noAddress: "No address",
     vaultDriveHeading: "Knowledge vault",
     vaultDriveNote:
-      "The vault holding the team's shared notes. AI reads a note only when every one of its topics is approved.",
+      "The vault holding the team's shared notes. The chat reads it with each person's own access, and the jobs read it to find facts and draft. Only what someone keeps from models stays out.",
     vaultFieldLabel: "Vault",
     vaultDrivePlaceholder: "Choose a vault",
     vaultDriveSearching: "Looking for vaults on this switchboard…",
@@ -3149,61 +3149,19 @@ export const strings = {
     vaultReassure:
       "Choosing a vault changes nothing in it. Everything else works without one, and a decider can change it here at any time.",
     clearVaultDrive: "Clear",
-    vaultHeading: "Approved knowledge-vault topics",
-    vaultNote:
-      "AI may read a vault note only when every one of its topics is listed here. Any listed person can withdraw a topic; only a decider can approve one.",
-    vaultCounting: "Counting the vault's notes…",
-    vaultNoDriveId:
-      "No knowledge vault is chosen. Choose a vault above to see what each topic would open.",
-    vaultNotSignedIn:
-      "Sign in to see what each topic would open. The vault's notes can't be counted for someone the server doesn't know.",
-    vaultMayNotRead:
-      "You may not read this knowledge vault, so its notes can't be counted. Ask whoever runs the vault for read access.",
-    vaultNoVaultHere:
-      "This server has no knowledge vault: it doesn't answer the vault's queries. Topics can still be approved by name.",
-    vaultDriveNotFound:
-      "The server has no vault drive with this id. Clear it and choose another vault above.",
-    vaultNoAnswerPrefix: "The vault's notes could not be counted: ",
-    vaultEmpty: "This vault has no notes yet.",
-    vaultOpenNow: "{open} of {notes} notes are open to AI now.",
-    vaultWithoutTopics: "{n} notes have no topic. No approval opens them.",
-    vaultKept: "{n} notes are kept from models, whatever their topics.",
-    topicNotes: "{open} of {notes} notes with this topic are open",
-    topicNoNotes: "No note has this topic. Check its spelling.",
-    unapprovedHeading: "Topics not approved",
-    unapprovedNote:
-      "A note opens only when every one of its topics is approved. So one topic opens the notes that have no other closed topic, and the rest stay closed.",
-    unapprovedEmpty: "No topic keeps a note closed.",
-    topicFilterLabel: "Find a topic",
-    topicFilterPlaceholder: "Type part of a topic's name",
-    topicWouldOpen: "Approving opens {n} more notes",
-    topicWouldOpenOne: "Approving opens 1 more note",
-    topicWouldOpenNone: "Approving alone opens no note",
-    topicStillClosed: "{n} more stay closed, behind: {topics}",
-    topicBlocker: "{topic} ({n})",
-    topicExamples: "Notes it would open",
-    topicByNameHeading: "Approve a topic by name",
-    approvedTopicsEmpty:
-      "No approved topics yet. AI cannot read any vault notes.",
-    topicLabel: "Topic to approve",
-    topicPlaceholder: "e.g. Hardware specifications",
-    approveTopic: "Approve topic",
-    withdrawTopic: "Withdraw",
-    topicApprovedBadge: "Approved for AI",
-    notesOpened: "notes opened",
     keptFromAiHeading: "Kept from AI models",
     keptFromAiNote:
-      "A document or a text that AI must not read, even inside approved topics. Any listed person can add one; only a decider can allow it again.",
+      "A document or a text that AI must not read, even in the vault. Any listed person can add one; only a decider can allow it again.",
     keptEmpty: "Nothing is kept from models yet.",
     keptAddButton: "Keep from models",
     keptDialogTitle: "Keep from AI models",
     keptTextLabel: "Text to keep from models (optional)",
-    keptTextPlaceholder: "Exact text or topic note to keep from AI models",
+    keptTextPlaceholder: "Exact text to keep from AI models",
     keptNeedOne: "Give a document id, a text, or both.",
     keptAllowAgain: "Allow again",
     keptAllowConfirmTitle: "Allow item to AI models again",
     keptAllowConfirmBody:
-      "Only a decider can allow a kept item again. AI models will be able to read it when its topic or file rules allow.",
+      "Only a decider can allow a kept item again. AI models can then read it, unless it is a file whose labels keep it private.",
     keptAddedBy: "Added by",
     keptDocumentPrefix: "Document",
     suggestionsHeading: "Suggestions",
@@ -3348,12 +3306,6 @@ export const strings = {
       "Confirm only after an admin has verified that this document is erased for good. It then leaves this list, and that can't be undone.",
     erasureWhyNoConnection: "No erasure connection is configured.",
     erasureWhyNotConfirmed: "The server did not confirm the erasure request.",
-    vaultChangeTitle: "Change the vault?",
-    vaultClearTitle: "Clear the vault?",
-    vaultChangeBody:
-      "These topics were approved for the vault chosen now. Keep them for the next vault, or withdraw them so AI reads no note there until a decider approves topics again.",
-    vaultKeepTopics: "Keep the topics",
-    vaultWithdrawTopics: "Withdraw them",
     keptDocumentLabel: "Document (optional)",
     keptDocumentNone: "No document",
     keptDocumentGone: "A document no longer in this drive",

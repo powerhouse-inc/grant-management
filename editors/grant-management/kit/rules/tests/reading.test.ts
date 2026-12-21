@@ -4,58 +4,23 @@ import { quoteIsOnPage } from "../quote-is-on-page.js";
 
 describe("mayRead", () => {
   const settings = {
-    approvedTopics: ["reactor", "Document Models", "sync"],
     keptFromModels: [
       { documentId: "note-kept", text: null },
       { documentId: null, text: "the price list" },
     ],
   };
 
-  it("refuses a note with one unapproved topic among three", () => {
-    expect(
-      mayRead(
-        { kind: "NOTE", id: "n-1", topics: ["reactor", "sync", "pricing"] },
-        settings,
-      ),
-    ).toStrictEqual({
-      allowed: false,
-      why: "TOPIC_NOT_APPROVED",
-      topics: ["pricing"],
-    });
-    expect(
-      mayRead(
-        { kind: "NOTE", id: "n-2", topics: ["reactor", " document models "] },
-        settings,
-      ),
-    ).toStrictEqual({
+  it("reads any vault note, whatever its topics or none (ADR 0050)", () => {
+    expect(mayRead({ kind: "NOTE", id: "n-1" }, settings)).toStrictEqual({
       allowed: true,
     });
+    expect(
+      mayRead({ kind: "NOTE", id: "n-2" }, { keptFromModels: [] }),
+    ).toStrictEqual({ allowed: true });
   });
 
-  it("refuses a note with no topics, so sources and maps are never read", () => {
-    expect(
-      mayRead({ kind: "NOTE", id: "n-3", topics: [] }, settings),
-    ).toStrictEqual({
-      allowed: false,
-      why: "NO_TOPICS",
-    });
-  });
-
-  it("refuses everything while no topic is approved", () => {
-    expect(
-      mayRead(
-        { kind: "NOTE", id: "n-1", topics: ["reactor"] },
-        { approvedTopics: [], keptFromModels: [] },
-      ),
-    ).toMatchObject({
-      allowed: false,
-    });
-  });
-
-  it("refuses a kept note even when all its topics are approved", () => {
-    expect(
-      mayRead({ kind: "NOTE", id: "note-kept", topics: ["reactor"] }, settings),
-    ).toStrictEqual({
+  it("refuses a note a person kept from models", () => {
+    expect(mayRead({ kind: "NOTE", id: "note-kept" }, settings)).toStrictEqual({
       allowed: false,
       why: "KEPT_FROM_MODELS",
     });

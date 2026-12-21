@@ -43,14 +43,14 @@ A team's grant documents all live in its one Grant Management drive (ADR 0004), 
 
 ## Document models
 
-| Type id                        | Holds                                                                                      | Who is checked in the reducer                    |
-| ------------------------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------------ |
-| `grant-management/settings`    | People, the vault and its approved topics, what is kept from models, the AI spending limit | Person and decider                               |
-| `grant-management/company`     | Facts with sources, awards, signers                                                        | Only that a confirmation is signed               |
-| `grant-management/evidence`    | One file, its kind, privacy labels and dates                                               | Nobody; privacy rules hold for everyone          |
-| `grant-management/source`      | A watched place and its last check                                                         | Nobody                                           |
-| `grant-management/call`        | Dates, files, conditions, requirements, criteria, the AI rule                              | Nobody; people and jobs have separate operations |
-| `grant-management/application` | Everything about one application, from considering to the result                           | Person and decider                               |
+| Type id                        | Holds                                                              | Who is checked in the reducer                    |
+| ------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------ |
+| `grant-management/settings`    | People, the vault, what is kept from models, the AI spending limit | Person and decider                               |
+| `grant-management/company`     | Facts with sources, awards, signers                                | Only that a confirmation is signed               |
+| `grant-management/evidence`    | One file, its kind, privacy labels and dates                       | Nobody; privacy rules hold for everyone          |
+| `grant-management/source`      | A watched place and its last check                                 | Nobody                                           |
+| `grant-management/call`        | Dates, files, conditions, requirements, criteria, the AI rule      | Nobody; people and jobs have separate operations |
+| `grant-management/application` | Everything about one application, from considering to the result   | Person and decider                               |
 
 Where the reducer checks nobody, the piece's fixed list of job operations and the drive's write access do (ADR 0005).
 
@@ -64,7 +64,7 @@ Known limit: the platform's undo takes back an operation without calling the red
 
 Known limit: the app can't detect a person pasting AI text by hand. The screen reminds them of the rule.
 
-**3. Private material never reaches a model.** A file's kind and confidentiality are set in the same operation that adds it, so no job can read it first. CVs and employment forms are always private. A vault note is readable only when every one of its topics is approved (ADR 0006). `askModel` checks all of this again before anything leaves.
+**3. Private material never reaches a model.** A file's kind and confidentiality are set in the same operation that adds it, so no job can read it first. CVs and employment forms are always private. The vault is read with the reader's own access, and a vault document a person kept from models is never read (ADR 0050). `askModel` checks all of this again before anything leaves.
 
 Known limit: the app trusts the label. The upload screen asks before it accepts "not confidential".
 

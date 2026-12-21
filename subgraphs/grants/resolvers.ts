@@ -429,8 +429,7 @@ export async function grantsPage(
       // grants drive, it has no pages to serve.
       const all = await host.settingsFor(documentId);
       if (all === null) return null;
-      const settings =
-        all.length > 0 ? all : [{ approvedTopics: [], keptFromModels: [] }];
+      const settings = all.length > 0 ? all : [{ keptFromModels: [] }];
       for (const each of settings) {
         const allowed = mayRead(file, each);
         if (!allowed.allowed) throw notForModels(allowed.why);

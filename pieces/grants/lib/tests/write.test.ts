@@ -410,11 +410,11 @@ describe("a job's signature can't make a person's decision", () => {
     // Even past the list, the server's signature is on no people list.
     const w = world().put(TYPES.application, "application", COMPANY_DRIVE);
     const rejected = await w.ports.writer.execute("settings", [
-      SETTINGS.approveTopic({ topic: "pricing" }),
+      SETTINGS.setVaultDrive({ vaultDriveId: "another-vault" }),
       SETTINGS.setMonthlyLimit({ eur: 9999 }),
     ]);
     expect(rejected.map((each) => each.type)).toEqual([
-      "APPROVE_TOPIC",
+      "SET_VAULT_DRIVE",
       "SET_MONTHLY_LIMIT",
     ]);
     const refused = await w.ports.writer.execute("application", [
@@ -423,7 +423,7 @@ describe("a job's signature can't make a person's decision", () => {
       APPLICATION.confirmReading({ callVersion: 0, at: DAY }),
     ]);
     expect(refused).toHaveLength(3);
-    expect(w.settings("settings").approvedTopics).toEqual([]);
+    expect(w.settings("settings").vaultDriveId).not.toBe("another-vault");
     expect(w.application("application").aiRule).toBe("NOT_STATED");
   });
 

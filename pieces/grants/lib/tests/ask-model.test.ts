@@ -341,27 +341,11 @@ describe("askModel, step 2: what a model may read", () => {
       base().act(
         "settings",
         asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-        asAlice(SETTINGS.approveTopic({ topic: "product" })),
-        asAlice(SETTINGS.approveTopic({ topic: "technology" })),
       );
 
-    it("sends a note whose topics are all approved", async () => {
+    it("sends any vault note, whatever its topics or none, with no topic approved (ADR 0050)", async () => {
       const w = vault().reply({ items: [] });
-      w.notes = [note("n1", ["Product", "technology"])];
-      const asked = await askModel(
-        w.ports,
-        ask({ material: [{ kind: "NOTE", noteId: "n1" }] }),
-      );
-      expect(asked.ok).toBe(true);
-      expect(w.sentText()).toContain("VAULT-TEXT-n1");
-    });
-
-    it("stops for one unapproved topic among three", async () => {
-      const w = vault();
-      w.notes = [
-        note("n1", ["product"]),
-        note("n2", ["product", "technology", "pricing"]),
-      ];
+      w.notes = [note("n1", ["product", "pricing"]), note("n2", [])];
       const asked = await askModel(
         w.ports,
         ask({
@@ -371,24 +355,20 @@ describe("askModel, step 2: what a model may read", () => {
           ],
         }),
       );
-      expect(asked).toEqual({
-        ok: false,
-        stopped: "NOT_READABLE",
-        why: "note:n2: TOPIC_NOT_APPROVED",
-      });
-      expect(w.sent).toEqual([]);
+      expect(asked.ok).toBe(true);
+      expect(w.sentText()).toContain("VAULT-TEXT-n1");
+      expect(w.sentText()).toContain("VAULT-TEXT-n2");
     });
 
-    it("stops for a note with no topics, a kept note, and a missing note", async () => {
+    it("stops for a kept note and a missing note", async () => {
       const w = vault().act(
         "settings",
         asAlice(
           SETTINGS.keepFromModels({ id: "kept-1", documentId: "n3", at: NOW }),
         ),
       );
-      w.notes = [note("n2", []), note("n3", ["product"])];
+      w.notes = [note("n3", ["product"])];
       for (const [noteId, why] of [
-        ["n2", "note:n2: NO_TOPICS"],
         ["n3", "note:n3: KEPT_FROM_MODELS"],
         ["n9", "note:n9 isn't in the vault."],
       ]) {

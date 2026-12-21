@@ -507,8 +507,9 @@ The knowledge vault is optional. It is provided by
   `knowledge-vault`, then choose it in **Settings → Knowledge vault**.
 - On a remote host, install `@powerhousedao/knowledge-note` there if the
   vault features are wanted.
-- AI may read a vault note only when every one of its topics is approved in
-  Settings.
+- AI reads the vault with the reader's own access: the chat as the person
+  signed in, the jobs as the workflow's publisher. Only what someone keeps
+  from models in Settings stays out (ADR 0050).
 - The jobs read the vault on the same Switchboard directly, as the
   workflow's publisher, through the vault's `knowledgeGraph` subgraph. No
   address or key is needed. A Switchboard without the vault installed reads

@@ -157,7 +157,6 @@ describe("Draft", () => {
     w.act(
       "settings",
       asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-      asAlice(SETTINGS.approveTopic({ topic: "product" })),
     );
     w.notes = [
       {
@@ -209,7 +208,6 @@ describe("Draft", () => {
     w.act(
       "settings",
       asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-      asAlice(SETTINGS.approveTopic({ topic: "grants" })),
     );
     const source =
       "Grant application: Harbour Batteries 2026 by Northwind Storage d.o.o., not funded, decided 2026-06-30";
@@ -256,7 +254,6 @@ describe("Draft", () => {
     w.act(
       "settings",
       asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-      asAlice(SETTINGS.approveTopic({ topic: "grants" })),
     );
     const outcome =
       "Grant application: Harbour Batteries 2026 by Northwind Storage d.o.o., not funded, decided 2026-06-30";
@@ -624,7 +621,7 @@ describe("Draft writes no model text where AI isn't allowed", () => {
 });
 
 describe("Draft sends a model only what it may read", () => {
-  it("sends no private file, no kept file, no unapproved note and no fact read from one", async () => {
+  it("sends no private file, no kept file or note, and no fact read from one", async () => {
     const w = asked();
     for (const [name, labels] of PRIVATE) {
       w.file(name, labels, [`SECRET of ${name}`]);
@@ -632,9 +629,11 @@ describe("Draft sends a model only what it may read", () => {
     w.file("kept", OPEN, ["SECRET of a kept file"]).act(
       "settings",
       asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-      asAlice(SETTINGS.approveTopic({ topic: "product" })),
       asAlice(
         SETTINGS.keepFromModels({ id: "k1", documentId: "kept", at: NOW }),
+      ),
+      asAlice(
+        SETTINGS.keepFromModels({ id: "k2", documentId: "n-private", at: NOW }),
       ),
     );
     w.act(

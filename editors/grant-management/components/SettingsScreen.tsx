@@ -67,7 +67,6 @@ import { AccessPanel } from "./settings/AccessPanel.js";
 import { PowerBdPanel } from "./settings/PowerBdPanel.js";
 import type { SettingsSection } from "../lib/routes.js";
 import { SettingsSections } from "./settings/SettingsSections.js";
-import { VaultTopicsPanel } from "./settings/VaultTopicsPanel.js";
 import { ServerIdentityWarning } from "./ServerIdentityWarning.js";
 
 type SettingsDocument = DocumentOf<typeof GrantSettings>;
@@ -229,10 +228,6 @@ export function SettingsScreen({
       })
     | null
   >(null);
-  // A vault change waiting for the choice of what happens to the approved topics.
-  const [vaultChange, setVaultChange] = useState<{
-    next: string | null;
-  } | null>(null);
   const [erasing, setErasing] = useState<string | null>(null);
 
   const [keepDialogOpen, setKeepDialogOpen] = useState(false);
@@ -473,30 +468,9 @@ export function SettingsScreen({
     );
   }
 
-  /** Changes the vault; with approved topics, asks first what happens to them. */
+  /** Changes the vault, or clears it with null. */
   function chooseVault(next: string | null) {
-    if (state.approvedTopics.length > 0 && state.vaultDriveId) {
-      setVaultChange({ next });
-      return;
-    }
     runAction(GrantSettings.actions.setVaultDrive({ vaultDriveId: next }));
-  }
-
-  function handleVaultChange(withdraw: boolean) {
-    if (!vaultChange) return;
-    const actions: SettingsAction[] = [
-      GrantSettings.actions.setVaultDrive({ vaultDriveId: vaultChange.next }),
-      ...(withdraw
-        ? state.approvedTopics.map((topic) =>
-            GrantSettings.actions.withdrawTopic({ topic }),
-          )
-        : []),
-    ];
-    runAction(
-      actions,
-      () => setVaultChange(null),
-      () => setVaultChange(null),
-    );
   }
 
   function handleConfirmRemovePerson() {
@@ -1050,21 +1024,6 @@ export function SettingsScreen({
           <span>{strings.settings.vaultReassure}</span>
         </p>
       </Panel>
-
-      {/* Approved knowledge-vault topics, and what each other topic would open */}
-      <VaultTopicsPanel
-        vaultDriveId={state.vaultDriveId}
-        approvedTopics={state.approvedTopics}
-        keptFromModels={state.keptFromModels}
-        onApprove={(topic, done) =>
-          runAction(GrantSettings.actions.approveTopic({ topic }), done)
-        }
-        onWithdraw={(topic) =>
-          runAction(GrantSettings.actions.withdrawTopic({ topic }))
-        }
-        approveBlocked={decideBlocked}
-        withdrawBlocked={personBlocked}
-      />
     </>
   );
 
@@ -1365,38 +1324,6 @@ export function SettingsScreen({
                 {peopleBusy
                   ? strings.common.saving
                   : strings.settings.demoteConfirm}
-              </Button>
-            </div>
-          </div>
-        </Dialog>
-      )}
-
-      {/* Dialog: Change or clear the vault, and what happens to its approved topics */}
-      {vaultChange && (
-        <Dialog
-          title={
-            vaultChange.next === null
-              ? strings.settings.vaultClearTitle
-              : strings.settings.vaultChangeTitle
-          }
-          close={() => setVaultChange(null)}
-        >
-          <div className="gm-stack">
-            <p>{strings.settings.vaultChangeBody}</p>
-            <ul className="gm-plain-list">
-              {state.approvedTopics.map((topic) => (
-                <li key={topic}>{topic}</li>
-              ))}
-            </ul>
-            <div className="gm-actions">
-              <Button onClick={() => setVaultChange(null)}>
-                {strings.common.cancel}
-              </Button>
-              <Button onClick={() => handleVaultChange(true)}>
-                {strings.settings.vaultWithdrawTopics}
-              </Button>
-              <Button kind="primary" onClick={() => handleVaultChange(false)}>
-                {strings.settings.vaultKeepTopics}
               </Button>
             </div>
           </div>

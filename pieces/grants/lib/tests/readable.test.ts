@@ -83,13 +83,13 @@ describe("the evidence a model may be sent", () => {
 });
 
 describe("the notes a model may be sent", () => {
-  it("searches only with a vault and with words, and keeps approved topics only", async () => {
+  it("searches only with a vault and with words, and leaves out only notes kept from models", async () => {
     const w = world();
     w.notes = [
       { id: "n1", title: "Open", topics: ["product"], text: "Open." },
-      { id: "n2", title: "Private", topics: ["salaries"], text: "SECRET" },
-      { id: "n3", title: "Open too", topics: ["product"], text: "Open too." },
-      { id: "n4", title: "No topic", topics: [], text: "SECRET" },
+      { id: "n2", title: "Kept", topics: ["salaries"], text: "SECRET" },
+      { id: "n3", title: "Pricing", topics: ["pricing"], text: "Prices." },
+      { id: "n4", title: "No topic", topics: [], text: "Loose." },
     ];
     expect(
       await readableNotes(w.ports, w.settings("settings"), "pilot", 5),
@@ -97,13 +97,16 @@ describe("the notes a model may be sent", () => {
     w.act(
       "settings",
       asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-      asAlice(SETTINGS.approveTopic({ topic: "product" })),
+      asAlice(
+        SETTINGS.keepFromModels({ id: "kept-1", documentId: "n2", at: NOW }),
+      ),
     );
     const settings = w.settings("settings");
     expect(await readableNotes(w.ports, settings, "  ", 5)).toEqual([]);
     expect(await readableNotes(w.ports, settings, "pilot", 5)).toEqual([
       "n1",
       "n3",
+      "n4",
     ]);
     expect(await readableNotes(w.ports, settings, "pilot", 1)).toEqual(["n1"]);
   });

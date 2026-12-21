@@ -457,8 +457,8 @@ function grantTool(tool: ChatTool, rules: Rules): ChatTool {
 }
 
 /**
- * A vault tool, reading the vault in Settings only, with every document a
- * model may not read taken out of its answer.
+ * A vault tool, reading the vault in Settings only, with the person's own
+ * access, and every document a person kept from models taken out of its answer.
  */
 function vaultTool(tool: ChatTool, rules: Rules): ChatTool {
   return {

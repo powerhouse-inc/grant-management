@@ -21,11 +21,11 @@ const NO_VAULT =
   "Refused: no vault is named in Grant Management's Settings, so there is no vault to read. Tell the user to name one under Settings.";
 
 const OTHER_VAULT =
-  "Refused: the vault tools read the vault named in Grant Management's Settings only, whose approved topics say what AI may read. Leave driveId out.";
+  "Refused: the vault tools read the vault named in Grant Management's Settings only. Leave driveId out.";
 
 /**
  * A vault tool's call with the drive it reads: always the vault in Settings,
- * whose approved topics decide what AI may read. A call naming another drive
+ * read with the person's own access to it. A call naming another drive
  * (the Grant Management drive, another vault, even the vault by its slug) is
  * refused.
  */

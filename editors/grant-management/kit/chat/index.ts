@@ -54,7 +54,6 @@ export {
 } from "./person-choice.js";
 export {
   NOTHING_KNOWN,
-  readableVaultNotes,
   type ChatPrivacy,
   type EvidenceLabels,
 } from "./private-data.js";

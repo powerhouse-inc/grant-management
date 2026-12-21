@@ -267,12 +267,18 @@ describe("Proof 5: catches planted faults", () => {
     expect(rowOf(w, ROWS.B).state).not.toBe("CONFIRMED");
   });
 
-  it("8. a private note and a fact read from a CV: neither reaches a model", async () => {
+  it("8. a note kept from models and a fact read from a CV: neither reaches a model", async () => {
     const w = preparing()
       .act(
         "settings",
         asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-        asAlice(SETTINGS.approveTopic({ topic: "product" })),
+        asAlice(
+          SETTINGS.keepFromModels({
+            id: "k-private",
+            documentId: "n-private",
+            at: NOW,
+          }),
+        ),
       )
       .act(
         "company",

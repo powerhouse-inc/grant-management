@@ -38,7 +38,7 @@ The vault takes new material as a source, through its REST intake (`POST <origin
 
 **The words that go are English data, not screen text.** They are written into the vault, which other teams and models read, so they live in the builder and not in the strings file. The screen's own words are in the strings file.
 
-**Topics are the vault's.** The vault's pipeline sets the notes' topics. A note derived from a write-back is read by a model only when every one of its topics is approved, as ADR 0006 says for every note.
+**Topics are the vault's.** The vault's pipeline sets the notes' topics. A note derived from a write-back is read like every other note: with the reader's own access, unless a person kept it from models (ADR 0050).
 
 ## Consequences
 

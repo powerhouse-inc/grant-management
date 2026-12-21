@@ -50,21 +50,18 @@ invented data and a test model key.
    An answer that cites no such file still goes, even when its item has a
    confidential file attached, such as one a person typed from that file.
    Should those answers start left out?
-3. **Notes made from a write-back.** Under which topics do they become
-   readable by a model? The topic rule (ADR 0006) decides what a model may
-   read.
-4. **The company profile from the vault** (feedback 02): should scopes of
-   work and roadmaps without topics feed it, and under what rule; which
+3. **The company profile from the vault** (feedback 02): should scopes of
+   work and roadmaps feed it, and under what rule; which
    legal entities will apply, each with its own profile; and who confirms
    a profile, a decider or anyone on the people list.
-5. **A turned-down call that changes or reopens.** It is never suggested
+4. **A turned-down call that changes or reopens.** It is never suggested
    again today. Should it be? Should a new call of the same programme be
    held back?
-6. **The chat's own-key and local-model options.** Are they acceptable
+5. **The chat's own-key and local-model options.** Are they acceptable
    under the provider terms above? Should only the chat's instructions keep
    it from rewriting text a person pastes in for an application whose
    funder bans AI?
-7. **Smaller questions:**
+6. **Smaller questions:**
    - Does "ask why once" for a missed application (FR-19) mean one mail, or
      a daily line until answered?
    - Are past awards and winner lists needed for funders other than the
@@ -77,7 +74,7 @@ invented data and a test model key.
      package listing (FR-32)?
    - What should the drive show for a deleted personal file, and who tells
      the lawyer what deletion doesn't reach?
-8. **The spec.** It still says the app never changes the vault, and it
+7. **The spec.** It still says the app never changes the vault, and it
    predates the decided deviations recorded in the ADRs (one drive, the
    morning workflow, its own repository, the write-back). Updating it keeps
    later reviews comparing against the current design.

@@ -261,13 +261,6 @@ export type WatchedSource = {
   problemDetail?: string;
 };
 
-export type VaultTopic = {
-  id: string;
-  name: string;
-  notesCount: number;
-  approved: boolean;
-};
-
 export type GrantState = {
   activeActorId: string;
   activeCompanyId: string;
@@ -279,7 +272,6 @@ export type GrantState = {
   missedGrants: MissedGrantRecord[];
   proposedResults: ProposedResultRecord[];
   sources: WatchedSource[];
-  vaultTopics: VaultTopic[];
   keptFromAi: {
     id: string;
     label: string;
@@ -1420,38 +1412,6 @@ export function createInitialState(): GrantState {
         problem: "EMPTY",
         problemDetail:
           "Returned 0 calls. Marked failed so missed calls are never hidden.",
-      },
-    ],
-    vaultTopics: [
-      {
-        id: "vt-1",
-        name: "Grid hardware specifications",
-        notesCount: 14,
-        approved: true,
-      },
-      {
-        id: "vt-2",
-        name: "Past field trial reports",
-        notesCount: 9,
-        approved: true,
-      },
-      {
-        id: "vt-3",
-        name: "Customer letters of support",
-        notesCount: 6,
-        approved: true,
-      },
-      {
-        id: "vt-4",
-        name: "Board meeting minutes",
-        notesCount: 22,
-        approved: false,
-      },
-      {
-        id: "vt-5",
-        name: "Staff HR and salary notes",
-        notesCount: 18,
-        approved: false,
       },
     ],
     keptFromAi: [
@@ -3214,44 +3174,6 @@ export function Screens({
               </div>
             );
           })}
-        </Panel>
-
-        {/* Approved Knowledge Vault topics */}
-        <Panel className="gm-stack">
-          <div>
-            <h2>{strings.settings.vaultHeading}</h2>
-            <p className="gm-note">{strings.settings.vaultNote}</p>
-          </div>
-          {state.vaultTopics.map((topic) => (
-            <div key={topic.id} className="gm-between gm-list-item">
-              <label className="gm-check">
-                <input
-                  type="checkbox"
-                  checked={topic.approved}
-                  onChange={(e) => {
-                    const approved = e.target.checked;
-                    setState((prev) => ({
-                      ...prev,
-                      vaultTopics: prev.vaultTopics.map((t) =>
-                        t.id === topic.id ? { ...t, approved } : t,
-                      ),
-                    }));
-                  }}
-                />
-                <span>
-                  <strong>{topic.name}</strong>
-                </span>
-              </label>
-              <span
-                className="gm-badge"
-                data-tone={topic.approved ? "green" : "slate"}
-              >
-                {topic.approved
-                  ? `${topic.notesCount} ${strings.settings.notesOpened}`
-                  : `${topic.notesCount} notes closed`}
-              </span>
-            </div>
-          ))}
         </Panel>
 
         {/* What is kept from AI models */}

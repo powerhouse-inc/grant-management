@@ -1,6 +1,6 @@
 # 0027. Vault notes in review are read, as well as approved ones
 
-Status: accepted
+Status: accepted; amended by [0050](0050-ai-reads-the-vault-with-the-readers-own-access.md)
 Date: 2026-12-18
 
 ## Context
@@ -11,7 +11,7 @@ The app read a vault note only once it was approved (`CANONICAL`). In a working 
 
 A knowledge note is part of the vault for this app once it is approved or submitted for review. Drafts and archived notes stay out. One rule decides it, `isVaultNote` in `kit/rules/vault-note.ts`, which Settings' counts, the jobs and the chat all ask.
 
-The topic rule (ADR 0006) is unchanged and applies on top: a note in review is read only when every one of its topics is approved and nobody kept it from models.
+The topic rule (ADR 0006) applied on top until ADR 0050 removed it: a note in review is now read unless a person kept it from models.
 
 ## Consequences
 

@@ -86,11 +86,7 @@ export async function readableNotes(
     most * 4,
   );
   return notes
-    .filter(
-      (note) =>
-        mayRead({ kind: "NOTE", id: note.id, topics: note.topics }, settings)
-          .allowed,
-    )
+    .filter((note) => mayRead({ kind: "NOTE", id: note.id }, settings).allowed)
     .slice(0, most)
     .map((note) => note.id);
 }
@@ -136,8 +132,7 @@ export async function sendable(
       const note = notes.find((each) => each.id === source.documentId);
       return (
         note !== undefined &&
-        mayRead({ kind: "NOTE", id: note.id, topics: note.topics }, settings)
-          .allowed
+        mayRead({ kind: "NOTE", id: note.id }, settings).allowed
       );
     }
     return true;

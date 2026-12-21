@@ -5,9 +5,10 @@
  * breakdowns, research claims, tensions and observations. A knowledge note is
  * part of the vault once it is approved (`CANONICAL`) or submitted for review
  * (`IN_REVIEW`), since a note can wait in review for a long time (ADR 0027).
- * Drafts and archived notes are not. Settings, the jobs and the chat all ask
- * this one rule, so a count and a job can never disagree about what a note is.
- * The topic rule (ADR 0006) still applies on top.
+ * Drafts and archived notes are not. The jobs ask this rule, since they cite
+ * notes; the chat reads whatever the vault shows the person asking. There is
+ * no topic rule on top (ADR 0050): only what a person kept from models is left
+ * out.
  */
 
 /** The document type of a knowledge vault note. */

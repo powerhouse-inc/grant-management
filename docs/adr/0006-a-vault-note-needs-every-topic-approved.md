@@ -1,6 +1,6 @@
 # 0006. A vault note needs every one of its topics approved
 
-Status: accepted
+Status: superseded by [0050](0050-ai-reads-the-vault-with-the-readers-own-access.md)
 Date: 2026-12-17
 
 ## Context

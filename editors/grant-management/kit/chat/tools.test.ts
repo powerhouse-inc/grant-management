@@ -46,10 +46,10 @@ const envelope = (value: unknown) => ({
 
 const PRIVACY: ChatPrivacy = {
   settings: {
-    approvedTopics: ["energy"],
     keptFromModels: [
       { id: "k-1", text: KEPT },
       { id: "k-2", documentId: "call-kept" },
+      { id: "k-3", documentId: "note-closed" },
     ],
   },
   evidence: new Map([
@@ -57,7 +57,6 @@ const PRIVACY: ChatPrivacy = {
     ["ev-secret", { kind: "ACCOUNTS", confidential: true, personal: false }],
     ["ev-cv", { kind: "CV", confidential: false, personal: true }],
   ]),
-  vaultNotes: new Set(["note-open"]),
 };
 
 const RECORDS: Record<string, string> = {
@@ -607,7 +606,7 @@ describe("grantChatTools: the vault's tools", () => {
     ]);
   });
 
-  it("give only notes AI may read, and drop links to the others", async () => {
+  it("give everything but documents kept from models, and drop links to those", async () => {
     const result = envelope({
       hits: [
         {
@@ -651,7 +650,7 @@ describe("grantChatTools: the vault's tools", () => {
     expect(out).toMatchObject({ structuredContent: { withheldFromAi: 3 } });
   });
 
-  it("refuse to read a note AI may not read, and send nothing", async () => {
+  it("refuse to read a note kept from models, and send nothing", async () => {
     const readNote = hostTool("read_note", {
       vault: true,
       result: envelope({ documentId: "note-closed", content: SECRET }),
@@ -659,7 +658,7 @@ describe("grantChatTools: the vault's tools", () => {
     const [tool] = grantChatTools([readNote.tool], DRIVES, own());
     expect(
       errorText(await tool.callback({ documentId: "note-closed" })),
-    ).toContain("AI may not read");
+    ).toContain("kept that vault document from AI models");
     expect(readNote.calls).toEqual([]);
     expect(errorText(await tool.callback({ documentId: "note-open" }))).toBe(
       "",

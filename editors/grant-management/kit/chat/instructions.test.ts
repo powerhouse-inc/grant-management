@@ -81,7 +81,14 @@ describe("chatInstructions: where things are", () => {
     );
     expect(text).toContain("call the vault's recent_changes first");
     expect(text).toContain("never pass a driveId");
-    expect(text).toContain("every one of its topics is approved in Settings");
+    expect(text).toContain("with the user's own access to it");
+    expect(text).toContain(
+      "Read the vault fully before saying it lacks something",
+    );
+    expect(text).toContain("kept from models in Settings is withheld");
+    expect(text).not.toMatch(
+      /approved topic|topics is approved|approve its topics/i,
+    );
   });
 
   it.each([null, undefined, ""])(

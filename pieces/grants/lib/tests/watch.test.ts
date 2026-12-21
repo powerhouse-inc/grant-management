@@ -381,7 +381,6 @@ describe("Watch: a web page", () => {
       .act(
         "settings",
         asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-        asAlice(SETTINGS.approveTopic({ topic: "product" })),
       )
       .reply(listed);
     w.notes = [

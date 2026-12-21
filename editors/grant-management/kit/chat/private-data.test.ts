@@ -12,7 +12,6 @@ import {
   NOTHING_KNOWN,
   PRIVATE_NOTE,
   quotesKept,
-  readableVaultNotes,
   type ChatPrivacy,
 } from "./private-data.js";
 
@@ -22,10 +21,10 @@ const KEPT =
 
 const PRIVACY: ChatPrivacy = {
   settings: {
-    approvedTopics: ["Energy"],
     keptFromModels: [
       { id: "k-1", text: KEPT },
       { id: "k-2", documentId: "ev-kept" },
+      { id: "k-3", documentId: "note-closed" },
     ],
   },
   evidence: new Map([
@@ -33,7 +32,6 @@ const PRIVACY: ChatPrivacy = {
     ["ev-secret", { kind: "ACCOUNTS", confidential: true, personal: false }],
     ["ev-kept", { kind: "ACCOUNTS", confidential: false, personal: false }],
   ]),
-  vaultNotes: new Set(["note-open"]),
 };
 
 describe("fileReadable: the jobs' rule for evidence", () => {
@@ -48,7 +46,6 @@ describe("fileReadable: the jobs' rule for evidence", () => {
 
   it.each(labels)("agrees with the jobs' isReadable for %o", (label) => {
     const settings = {
-      approvedTopics: [],
       keptFromModels: [],
     } as unknown as SettingsState;
     const doc = {
@@ -67,68 +64,6 @@ describe("fileReadable: the jobs' rule for evidence", () => {
       fileReadable("ev-kept", PRIVACY.evidence.get("ev-kept"), PRIVACY),
     ).toBe(false);
     expect(fileReadable("ev-x", undefined, PRIVACY)).toBe(false);
-  });
-});
-
-describe("readableVaultNotes", () => {
-  it("opens canonical notes whose every topic is approved, and nothing else", () => {
-    const notes = readableVaultNotes(
-      [
-        {
-          documentId: "n-1",
-          documentType: "bai/knowledge-note",
-          status: "CANONICAL",
-          topics: ["energy"],
-        },
-        {
-          documentId: "n-2",
-          documentType: "bai/knowledge-note",
-          status: "CANONICAL",
-          topics: ["energy", "hiring"],
-        },
-        {
-          documentId: "n-3",
-          documentType: "bai/knowledge-note",
-          status: "DRAFT",
-          topics: ["energy"],
-        },
-        {
-          documentId: "n-4",
-          documentType: "bai/knowledge-note",
-          status: "CANONICAL",
-          topics: [],
-        },
-        {
-          documentId: "n-5",
-          documentType: "bai/source",
-          status: "CANONICAL",
-          topics: ["energy"],
-        },
-        {
-          documentId: "n-6",
-          documentType: "bai/knowledge-note",
-          status: "CANONICAL",
-          topics: null,
-        },
-      ],
-      { approvedTopics: ["Energy"], keptFromModels: [] },
-    );
-    expect([...notes]).toEqual(["n-1"]);
-  });
-
-  it("closes a note kept from models", () => {
-    const notes = readableVaultNotes(
-      [
-        {
-          documentId: "n-1",
-          documentType: "bai/knowledge-note",
-          status: "CANONICAL",
-          topics: ["energy"],
-        },
-      ],
-      { approvedTopics: ["energy"], keptFromModels: [{ documentId: "n-1" }] },
-    );
-    expect(notes.size).toBe(0);
   });
 });
 
@@ -420,7 +355,7 @@ describe("hidePrivateHistory", () => {
 });
 
 describe("hidePrivateVault", () => {
-  it("drops a note AI may not read from a list, and stands a note in for one elsewhere", () => {
+  it("drops a document kept from models from a list, and stands a note in for one elsewhere", () => {
     const { value, withheld } = hidePrivateVault(
       {
         note: { documentId: "note-closed", content: "x" },
@@ -438,18 +373,33 @@ describe("hidePrivateVault", () => {
     expect(withheld).toBe(2);
   });
 
-  it("drops words that name no document, and keeps counts and topics", () => {
-    const { value } = hidePrivateVault(
+  it("passes every other document, map, topic and word the vault showed the person (ADR 0050)", () => {
+    const shown = {
+      topics: [{ topic: "pricing", count: 3 }],
+      maps: [{ documentId: "moc-1", noteType: "MOC (TOPIC)" }],
+      extra: [{ snippet: "loose words" }],
+      links: [{ from: "note-open", to: "moc-1", linkType: "CORE_IDEA" }],
+    };
+    expect(hidePrivateVault(shown, PRIVACY)).toEqual({
+      value: shown,
+      withheld: 0,
+    });
+  });
+
+  it("drops a link to or from a document kept from models", () => {
+    const { value, withheld } = hidePrivateVault(
       {
-        topics: [{ topic: "energy", count: 3 }],
-        extra: [{ snippet: "loose words" }],
+        links: [
+          { from: "note-closed", to: "note-open", linkType: "RELATES_TO" },
+          { from: "note-open", to: "moc-1", linkType: "CORE_IDEA" },
+        ],
       },
       PRIVACY,
     );
     expect(value).toEqual({
-      topics: [{ topic: "energy", count: 3 }],
-      extra: [],
+      links: [{ from: "note-open", to: "moc-1", linkType: "CORE_IDEA" }],
     });
+    expect(withheld).toBe(1);
   });
 });
 

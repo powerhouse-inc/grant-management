@@ -188,7 +188,6 @@ describe("Find facts", () => {
     const w = asked().act(
       "settings",
       asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-      asAlice(SETTINGS.approveTopic({ topic: "product" })),
     );
     w.notes = [
       {
@@ -440,11 +439,10 @@ describe("Find facts", () => {
       expect(w.pagesRead).toEqual(["extract|"]);
     });
 
-    it("a vault note with an unapproved topic, without topics, or kept", async () => {
+    it("a vault note kept from models, while every other note is sent whatever its topics (ADR 0050)", async () => {
       const w = asked().act(
         "settings",
         asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-        asAlice(SETTINGS.approveTopic({ topic: "product" })),
         asAlice(
           SETTINGS.keepFromModels({ id: "k", documentId: "n-kept", at: NOW }),
         ),
@@ -454,7 +452,7 @@ describe("Find facts", () => {
           id: "n-pricing",
           title: "Pricing",
           topics: ["product", "pricing"],
-          text: "UNAPPROVED-NOTE-TEXT",
+          text: "PRICING-NOTE-TEXT",
         },
         {
           id: "n-none",
@@ -478,32 +476,14 @@ describe("Find facts", () => {
       w.reply({ facts: [] });
       await findFacts(w.ports, "company");
       const sent = w.sentText();
-      expect(sent).toContain("OPEN-NOTE-TEXT");
       for (const text of [
-        "UNAPPROVED-NOTE-TEXT",
+        "OPEN-NOTE-TEXT",
+        "PRICING-NOTE-TEXT",
         "TOPICLESS-NOTE-TEXT",
-        "KEPT-NOTE-TEXT",
       ]) {
-        expect(sent).not.toContain(text);
+        expect(sent).toContain(text);
       }
-    });
-
-    it("any vault note while no topic is approved", async () => {
-      const w = asked().act(
-        "settings",
-        asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-      );
-      w.notes = [
-        {
-          id: "n1",
-          title: "Note",
-          topics: ["product"],
-          text: "VAULT-NOTE-TEXT",
-        },
-      ];
-      w.reply({ facts: [] });
-      await findFacts(w.ports, "company");
-      expect(w.sentText()).not.toContain("VAULT-NOTE-TEXT");
+      expect(sent).not.toContain("KEPT-NOTE-TEXT");
     });
 
     it("a readable file that quotes a kept text: nothing is sent at all", async () => {

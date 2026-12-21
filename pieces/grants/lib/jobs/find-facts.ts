@@ -145,11 +145,7 @@ export async function findFacts(
       );
       const open = notes
         .filter(
-          (note) =>
-            mayRead(
-              { kind: "NOTE", id: note.id, topics: note.topics },
-              settings,
-            ).allowed,
+          (note) => mayRead({ kind: "NOTE", id: note.id }, settings).allowed,
         )
         .slice(0, MOST_NOTES);
       for (const note of open) material.push({ kind: "NOTE", noteId: note.id });

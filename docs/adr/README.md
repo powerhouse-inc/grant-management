@@ -7,7 +7,7 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0003. A company's facts are one list](0003-facts-as-one-list.md)
 - [0004. All grant documents live in one drive](0004-calls-in-their-own-drive.md)
 - [0005. Reducers check who signed](0005-reducers-check-who-signed.md)
-- [0006. A vault note needs every one of its topics approved](0006-a-vault-note-needs-every-topic-approved.md)
+- [0006. A vault note needs every one of its topics approved](0006-a-vault-note-needs-every-topic-approved.md) (superseded by 0050)
 - [0007. Funding leads move over once from Power BD](0007-funding-leads-move-over-once.md)
 - [0008. Files are read with packages, not server tools](0008-packages-for-reading-files.md)
 - [0009. The app has a repository of its own](0009-a-repository-of-its-own.md)
@@ -51,3 +51,4 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0047. Remind runs without mail](0047-remind-runs-without-mail.md)
 - [0048. The Switchboard may seed with the publisher's key](0048-the-switchboard-may-seed-with-the-publishers-key.md)
 - [0049. The seed publishes again what someone else published](0049-the-seed-publishes-again-what-someone-else-published.md)
+- [0050. AI reads the vault with the reader's own access](0050-ai-reads-the-vault-with-the-readers-own-access.md)

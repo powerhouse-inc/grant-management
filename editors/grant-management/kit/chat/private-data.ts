@@ -1,5 +1,5 @@
 /**
- * Private material never reaches the chat's model (ADR 0006, ADR 0020). What
+ * Private material never reaches the chat's model (ADR 0020, ADR 0050). What
  * a tool returns is cleaned with the rule the jobs use before they ask a
  * model (`mayRead`, `pieces/grants/lib/readable.ts`), so the chat can't be
  * asked round it:
@@ -8,8 +8,8 @@
  *   personal, a CV or an employment form) keeps its labels and dates, but
  *   not its title, issuer, signer or file name;
  * - a fact, an award, a statement or a judgement that rests on a source a
- *   model may not read (such a file, a vault note whose topics are not all
- *   approved, anything kept from models) is withheld whole, since its words
+ *   model may not read (such a file, anything kept from models) is withheld
+ *   whole, since its words
  *   may carry the private ones; a source alone loses its quote;
  * - Settings keep their kept-from-models items, people's emails and the
  *   names of erased files out;
@@ -18,14 +18,13 @@
  *   rests on a private source, since it copies the row's words without
  *   their sources; in a history, every answer it gave back is;
  * - a record kept from models is withheld whole, and its history's details;
- * - a vault document is read only when it is a note approved or in review (ADR 0027) whose topics
- *   are all approved and that nobody kept from models;
+ * - a vault document is read with the person's own access to the vault, and
+ *   withheld only when a person kept it from models (ADR 0050);
  * - and whatever is left is refused whole when it quotes a kept text.
  *
  * Pure: the drive's facts come in, the cleaned value goes out.
  */
-import { mayRead, type ReadSettings } from "../rules/may-read.js";
-import { isVaultNote, type VaultGraphNode } from "../rules/vault-note.js";
+import { mayRead } from "../rules/may-read.js";
 import { quotesKeptText } from "../sensitivity/check-sensitivity.js";
 
 /** What stands where something private was. */
@@ -36,9 +35,9 @@ export const PRIVATE_NOTE =
 export const KEPT_TEXT_REFUSED =
   "Refused: this result quotes something a person kept from AI models, so it stays out of the chat. Tell the user to read it in Grant Management.";
 
-/** The refusal for a vault document AI may not read. */
+/** The refusal for a vault document a person kept from models. */
 export const NOTE_REFUSED =
-  "Refused: AI may not read that vault document. A note is read only when every one of its topics is approved in Settings and nobody kept it from models; sources, maps and other documents are never read. Say so, and answer from what you can read.";
+  "Refused: a person kept that vault document from AI models in Grant Management's Settings. Say so, and answer from what you can read.";
 
 /** A filtered read of a record that holds private parts. */
 export const FILTER_ON_PRIVATE_REFUSED =
@@ -53,9 +52,8 @@ export interface EvidenceLabels {
 
 /** What the chat knows of the drive to tell what a model may read. */
 export interface ChatPrivacy {
-  /** Settings: approved topics and what is kept from models. */
+  /** Settings: what is kept from models. */
   settings: {
-    approvedTopics: string[];
     keptFromModels: {
       id?: string;
       documentId?: string | null;
@@ -64,15 +62,12 @@ export interface ChatPrivacy {
   };
   /** Each evidence record of the drive by id: its labels. */
   evidence: ReadonlyMap<string, EvidenceLabels>;
-  /** The vault notes a model may read, by id. */
-  vaultNotes: ReadonlySet<string>;
 }
 
 /** Nothing known: nothing private is offered. */
 export const NOTHING_KNOWN: ChatPrivacy = {
-  settings: { approvedTopics: [], keptFromModels: [] },
+  settings: { keptFromModels: [] },
   evidence: new Map(),
-  vaultNotes: new Set(),
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -118,32 +113,6 @@ export function fileReadable(
   ).allowed;
 }
 
-/** The vault notes a model may read, from the vault's index of its graph. */
-export function readableVaultNotes(
-  nodes: readonly (VaultGraphNode & {
-    documentId: string;
-    topics?: readonly string[] | null;
-  })[],
-  settings: ReadSettings,
-): Set<string> {
-  return new Set(
-    nodes
-      .filter(
-        (node) =>
-          isVaultNote(node) &&
-          mayRead(
-            {
-              kind: "NOTE",
-              id: node.documentId,
-              topics: [...(node.topics ?? [])],
-            },
-            settings,
-          ).allowed,
-      )
-      .map((node) => node.documentId),
-  );
-}
-
 /** Whether a model may read what a source points at. */
 function sourceReadable(
   source: Record<string, unknown>,
@@ -154,7 +123,6 @@ function sourceReadable(
   if (id && kept.has(id)) return false;
   if (source.kind === "EVIDENCE")
     return id !== null && fileReadable(id, privacy.evidence.get(id), privacy);
-  if (source.kind === "VAULT") return id !== null && privacy.vaultNotes.has(id);
   return true;
 }
 
@@ -432,31 +400,28 @@ const DOCUMENT_KEYS = [
   "sourceDocumentId",
   "noteId",
 ];
-/** Keys whose words come from a document; an object holding one must name it. */
-const WORD_KEYS = ["content", "snippet", "body", "text", "claim", "excerpt"];
-
 /**
- * A vault tool's result with every document a model may not read withheld:
- * an object naming one (or a link to or from one) is left out of a list and
- * replaced elsewhere, and words that name no document are left out too.
+ * A vault tool's result with every document a person kept from models
+ * withheld: an object naming one (or a link to or from one) is left out of a
+ * list and replaced elsewhere. Everything else the vault showed the person
+ * passes, since the vault already answered with their own access (ADR 0050).
  */
 export function hidePrivateVault(
   value: unknown,
   privacy: ChatPrivacy,
 ): { value: unknown; withheld: number } {
   let withheld = 0;
-  const readable = (id: unknown) =>
-    typeof id === "string" && privacy.vaultNotes.has(id);
+  const kept = keptIds(privacy);
   const closed = (v: Record<string, unknown>): boolean => {
-    const named = DOCUMENT_KEYS.filter((key) => key in v);
-    if (named.some((key) => !readable(v[key]))) return true;
     if (
-      typeof v.linkType === "string" &&
-      (!readable(v.from) || !readable(v.to))
+      DOCUMENT_KEYS.some(
+        (key) => typeof v[key] === "string" && kept.has(v[key]),
+      )
     )
       return true;
     return (
-      named.length === 0 && WORD_KEYS.some((key) => typeof v[key] === "string")
+      typeof v.linkType === "string" &&
+      [v.from, v.to].some((end) => typeof end === "string" && kept.has(end))
     );
   };
   const walk = (v: unknown): unknown => {
@@ -480,9 +445,9 @@ export function hidePrivateVault(
   return { value: walk(value), withheld };
 }
 
-/** Whether a vault document may be read by a model. */
+/** Whether a model may read a vault document: unless a person kept it from models. */
 export const vaultNoteReadable = (id: unknown, privacy: ChatPrivacy) =>
-  typeof id === "string" && privacy.vaultNotes.has(id);
+  typeof id === "string" && !keptIds(privacy).has(id);
 
 /** Every text a value holds, one per line. */
 function textsIn(value: unknown): string {

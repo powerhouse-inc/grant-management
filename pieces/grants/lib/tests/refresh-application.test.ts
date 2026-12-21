@@ -570,7 +570,7 @@ describe("Refresh application, where a model may judge", () => {
     });
   });
 
-  it("sends no private file, no unapproved note and no fact read from a private file", async () => {
+  it("sends no private file, no note kept from models and no fact read from a private file", async () => {
     const w = scene({ callRule: "ALLOWED" })
       .file("letter", { ...OPEN, kind: "LETTER" }, ["An open letter."])
       .reply({ judgements: [] });
@@ -580,9 +580,11 @@ describe("Refresh application, where a model may judge", () => {
     w.act(
       "settings",
       asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-      asAlice(SETTINGS.approveTopic({ topic: "product" })),
       asAlice(
         SETTINGS.keepFromModels({ id: "k1", documentId: "kept", at: NOW }),
+      ),
+      asAlice(
+        SETTINGS.keepFromModels({ id: "k2", documentId: "n-private", at: NOW }),
       ),
     )
       .file("kept", OPEN, ["SECRET of a kept file"])
@@ -966,7 +968,6 @@ describe("Refresh application when something is missing", () => {
     w.act(
       "settings",
       asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-      asAlice(SETTINGS.approveTopic({ topic: "product" })),
     );
     w.notes = [
       {

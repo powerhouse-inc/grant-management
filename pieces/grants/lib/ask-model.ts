@@ -230,10 +230,7 @@ async function load(
     } else if (each.kind === "NOTE") {
       const note = notes.find((found) => found.id === each.noteId);
       if (note === undefined) return { refused: `${key} isn't in the vault.` };
-      const allowed = mayRead(
-        { kind: "NOTE", id: note.id, topics: note.topics },
-        settings,
-      );
+      const allowed = mayRead({ kind: "NOTE", id: note.id }, settings);
       if (!allowed.allowed) return { refused: `${key}: ${allowed.why}` };
       // A note's source says where it came from: a write-back's title says
       // which application it was and how the funder decided (ADR 0043).
