@@ -2,9 +2,11 @@
 /**
  * Creates the Grant Management workflows and their connections at Switchboard
  * start: the Grants connection, a reactor connection, the SMTP mail connection
- * and the workflows of pieces/grants/lib/workflows.ts, while the Workflows
- * drive holds none of them yet. The work is in scripts/lib/seed-workflows.mjs;
- * this only runs it.
+ * and the workflows of pieces/grants/lib/workflows.ts. This plugin runs
+ * scripts/lib/seed-workflows.mjs without force. On an existing installation
+ * only workflows new to its pinned versions are added (ADR 0051). If it
+ * stops after moving pins but before creating those workflows, rerun the
+ * seed with --force.
  *
  * Listed in hosts/switchboard/host.js, so every host built on it runs it when
  * its drives are ready: local vetra, the cli/desktop compounds and a deployed
@@ -14,7 +16,7 @@
  * Switchboard's own key), switched off unless GRANTS_SEED_TURN_ON=1, and only
  * with GRANTS_APP_URL set. Without them it leaves the start alone with a log
  * line. Off with GRANTS_SEED_WORKFLOWS=0. With GRANTS_PUBLISHER_KEY set it
- * does nothing: the package's grants subgraph seeds instead (ADR 0048).
+ * does nothing: the grants subgraph seeds with force instead (ADR 0048).
  *
  * The seed is loaded inside the hook, so an error in it or in the workflows
  * it compiles is logged and never fails the Switchboard's start.

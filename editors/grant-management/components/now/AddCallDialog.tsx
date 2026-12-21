@@ -16,7 +16,8 @@ import {
   type AddCallStep,
 } from "../../lib/now/add-call.js";
 import { uploadToServer, writeOnServer } from "../../lib/server.js";
-import { Button, Callout, Dialog, FileDrop } from "../../ui/components.js";
+import { Button, Callout, Dialog } from "../../ui/components.js";
+import { FileDrop } from "../../ui/FileDrop.js";
 import { strings } from "../../ui/strings.js";
 import { useDriveCreate, useDriveWrite } from "../data/driveData.js";
 import { dispatchTo } from "./dispatch.js";

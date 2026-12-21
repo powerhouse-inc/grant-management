@@ -21,7 +21,8 @@ import {
   uploadTrouble,
 } from "../lib/evidence.js";
 import type { KeptFile } from "../lib/evidence.js";
-import { Button, Callout, Dialog, FileDrop } from "../ui/components.js";
+import { Button, Callout, Dialog } from "../ui/components.js";
+import { FileDrop } from "../ui/FileDrop.js";
 import { useDriveCreate, useDriveWrite } from "./data/driveData.js";
 import { strings } from "../ui/strings.js";
 import { evidenceKinds } from "../ui/vocabulary.js";

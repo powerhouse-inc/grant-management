@@ -106,7 +106,8 @@ export function leadsTo(
       return onCall(item);
     case "REQUEST_NOT_FINISHED":
       // Checking the conditions again is asked for on the call.
-      if (item.what === "REFRESH") return onCall(item) ?? onApplication(item);
+      if (item.what === "REFRESH" || item.what === "MATCH")
+        return onCall(item) ?? onApplication(item);
       if (
         item.what === "DRAFT" ||
         item.what === "REVIEW" ||

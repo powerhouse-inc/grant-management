@@ -4,7 +4,7 @@
  * `workflowActions` turns it into the operations that build, publish and
  * turn it on. `README.md` says how to send them.
  *
- * A workflow has one trigger. Read call and Refresh application each
+ * A workflow has one trigger. Read call, Refresh application and Match each
  * start on two operations, so each has two workflows. The jobs that run on a
  * schedule run one after another in one morning workflow (ADR 0026); Remind
  * stays on its own, at the hour the mail should arrive.
@@ -49,6 +49,7 @@ export type PlannedStep = Block & {
 
 export type PlannedWorkflow = {
   key: string;
+  since?: string;
   name: string;
   description: string;
   trigger: Block;
@@ -81,6 +82,7 @@ const QUEUED = {
 
 /** A workflow of one step that a document's operation starts. */
 function onOperation(plan: {
+  since?: string;
   key: string;
   name: string;
   description: string;
@@ -92,6 +94,7 @@ function onOperation(plan: {
 }): PlannedWorkflow {
   return {
     key: plan.key,
+    ...(plan.since ? { since: plan.since } : {}),
     name: plan.name,
     description: plan.description,
     trigger: {
@@ -296,6 +299,28 @@ export const WORKFLOWS: PlannedWorkflow[] = [
     documentType: TYPES.application,
     operation: "REQUEST_REFRESH",
     action: "refresh-application",
+    prop: "applicationId",
+  }),
+  onOperation({
+    key: "match-on-call",
+    since: "0.0.9",
+    name: "Grants: match, when its call is set",
+    description:
+      "Checks the company against the call using its facts and the vault.",
+    documentType: TYPES.application,
+    operation: "SET_CALL",
+    action: "match",
+    prop: "applicationId",
+  }),
+  onOperation({
+    key: "match-on-request",
+    since: "0.0.9",
+    name: "Grants: match, when asked",
+    description:
+      "Checks the company against the call using its facts and the vault.",
+    documentType: TYPES.application,
+    operation: "REQUEST_MATCH",
+    action: "match",
     prop: "applicationId",
   }),
   onOperation({

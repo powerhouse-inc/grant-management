@@ -12,6 +12,8 @@
  * Jobs that ask a model and write to an application. Routes:
  * - Draft (jobs/draft.ts): DRAFT_ROW stores a model's statements and its
  *   question. The job checks the application's rule, and `askModel` the call's.
+ * - Match (jobs/match.ts): SET_MATCH stores a model proposal. Both asks
+ *   use JUDGE and the job checks for a ban again after the second answer.
  * - Review (jobs/review.ts): RECORD_REVIEW stores the reviewer's findings.
  * - Refresh application (jobs/refresh-application.ts): PROPOSE_JUDGEMENTS
  *   stores a model's judgement and its why. It copies a ban the funder's
@@ -78,6 +80,7 @@ import {
 } from "../../../../editors/grant-management/kit/chat/tools.js";
 import { TYPES } from "../documents.js";
 import { draft } from "../jobs/draft.js";
+import { match } from "../jobs/match.js";
 import { refreshApplication } from "../jobs/refresh-application.js";
 import { review } from "../jobs/review.js";
 import { suggest } from "../jobs/suggest.js";
@@ -261,6 +264,7 @@ describe("The routes this file covers are all there are", () => {
     ).toEqual([
       "jobs/draft.ts",
       "jobs/find-facts.ts",
+      "jobs/match.ts",
       "jobs/read-call.ts",
       "jobs/read-evidence.ts",
       "jobs/refresh-application.ts",
@@ -272,11 +276,17 @@ describe("The routes this file covers are all there are", () => {
   });
 
   it("knows which of a job's operations on an application carry a model's words", () => {
-    const modelWords = ["DRAFT_ROW", "PROPOSE_JUDGEMENTS", "RECORD_REVIEW"];
+    const modelWords = [
+      "DRAFT_ROW",
+      "PROPOSE_JUDGEMENTS",
+      "RECORD_REVIEW",
+      "SET_MATCH",
+    ];
     // Ids, times, the ban, and words code writes itself.
     const codeOnly = [
       "SET_CALL",
       "SET_AI_RULE",
+      "MATCH_FAILED",
       "FINISH_REFRESH",
       "MARK_MISSED",
       "SYNC_CALL",
@@ -296,6 +306,19 @@ describe("The routes this file covers are all there are", () => {
 });
 
 describe.each(BANS)("A ban %s", (_how, ban) => {
+  it("stops both match asks before the vault search", async () => {
+    const w = eager(
+      asked()
+        .act("call", ban)
+        .act(
+          "settings",
+          asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
+        ),
+    );
+    await match(w.ports, APP);
+    expect(w.sent).toEqual([]);
+    expect(w.application(APP).matchProblem?.code).toBe("AI_RULE");
+  });
   it.each(ROUTES)(
     "stops $name before it asks a model, and leaves no model text",
     async ({ run }) => {
@@ -460,6 +483,8 @@ describe("The chat under the ban", () => {
 
   it.each([
     ["DRAFT_ROW", { rowId: ROWS.A, statements, evidenceIds: [] }],
+    ["SET_MATCH", { summary: MODEL_TEXT }],
+    ["MATCH_FAILED", { code: MODEL_TEXT }],
     ["WRITE_ROW", { rowId: ROWS.A, statements, evidenceIds: [] }],
     ["ANSWER_QUESTION", { rowId: ROWS.A, answer: MODEL_TEXT }],
     ["SET_BRIEF", { ...BRIEF, work: MODEL_TEXT }],

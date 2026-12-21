@@ -46,6 +46,7 @@ import {
   SourceProblemBadge,
   StageBadge,
   StageTracker,
+  Stamp,
 } from "./components.js";
 import type {
   AppRequirementRow,
@@ -2532,6 +2533,7 @@ export function Screens({
               decision={app.decisionOutcome}
             />
             <RoleBadge value={app.role} />
+            <Stamp verdict={app.id === "APP-2027-03" ? "NO_MATCH" : "MATCH"} />
           </div>
         </div>
 

@@ -147,10 +147,60 @@ describe("chatInstructions: how to answer", () => {
     expect(text).toContain("never guess or try to get round it");
   });
 
+  it("explains the saved match first and offers a job for missing or stale checks", () => {
+    const text = chatInstructions(FACTS);
+    expect(text).toContain("first read the application's match");
+    expect(text).toContain("match.callVersion");
+    expect(text).toContain("reasons with sources, toMatch and madeAt");
+    expect(text).toContain("If absent or stale");
+    expect(text).toContain("REQUEST_MATCH");
+    expect(text.indexOf("match.callVersion")).toBeLessThan(
+      text.indexOf("Learn the company"),
+    );
+  });
+
+  it("asks for a worked fit analysis, never a score, and a fresh read after a correction", () => {
+    const text = chatInstructions(FACTS);
+    expect(text).not.toContain(
+      "Describe fit only through the reasons recorded on the call",
+    );
+    expect(text).toContain(
+      "Under the JUDGE rule you may analyse a readable call against readable company facts and vault notes",
+    );
+    expect(text).toContain(
+      "Asked whether a company matches a call, or whether it can apply",
+    );
+    expect(text).toContain(
+      "what the product does, its market, its technology and how it is delivered",
+    );
+    expect(text).toContain(
+      "take their word and search the vault under that name",
+    );
+    expect(text).toContain("each condition as met, not met or unclear");
+    expect(text).toContain(
+      "a plain verdict (it can apply now, it can apply if, or it can't because)",
+    );
+    expect(text).toContain(
+      "record them as facts with madeBy MODEL and the vault note as their source",
+    );
+    expect(text).toContain(
+      "search and read again with it; never repeat an earlier answer",
+    );
+    expect(text).toContain(
+      "One search is never enough to say the vault has nothing",
+    );
+    expect(text).toContain("short sections for an analysis");
+  });
+
   it("explains the AI rule even for text from an earlier message", () => {
     const text = chatInstructions(FACTS);
     expect(text).toContain("ALLOWED or DISCLOSE whose call does not ban AI");
-    expect(text).toContain("Never draft, judge, review or rewrite");
+    expect(text).toContain("Never draft, review or rewrite");
+    expect(text).toContain(
+      "Never read, write or reconstruct withheld application text",
+    );
+    expect(text).toContain("If either the funder or application bans AI");
+    expect(text).toContain("match.role");
     expect(text).toContain("explain the reason");
     expect(text).toContain("checks done by code still run");
   });
@@ -184,7 +234,8 @@ describe("chatInstructions: how to answer", () => {
 
   it("says when the records cannot answer, and names who might know", () => {
     const text = chatInstructions(FACTS);
-    expect(text).toContain("say so rather than guess");
+    expect(text).toContain("rather than guess");
+    expect(text).toContain("say what you looked for and what is missing");
     expect(text).toContain("who might know");
   });
 

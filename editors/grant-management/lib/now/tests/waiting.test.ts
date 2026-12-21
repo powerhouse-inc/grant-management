@@ -40,6 +40,7 @@ function application(
     stage: "PREPARING",
     refreshAskedAt: null,
     draftAskedAt: null,
+    matchRequestedAt: null,
     reviewAskedAt: null,
     ...more,
   };
@@ -61,7 +62,12 @@ describe("the requests Now shows itself", () => {
           // After the hour, with nothing known to stop it, the server lists it.
           call("call-3", { readAskedAt: minutesAgo(61) }),
         ],
-        applications: [application("app-1", { draftAskedAt: minutesAgo(8) })],
+        applications: [
+          application("app-1", {
+            draftAskedAt: minutesAgo(8),
+            matchRequestedAt: minutesAgo(4),
+          }),
+        ],
       },
       NOTHING_BLOCKS,
       NOW,
@@ -71,6 +77,7 @@ describe("the requests Now shows itself", () => {
     ).toStrictEqual([
       ["call-2:FETCH", "SLOW", "Harbour Fund call-2"],
       ["app-1:DRAFT", "SLOW", "Harbour Fund call-1"],
+      ["app-1:MATCH", "RUNNING", "Harbour Fund call-1"],
       ["call-1:READING", "RUNNING", "Harbour Fund call-1"],
     ]);
     expect(waiting.every((each) => each.block === null)).toBe(true);

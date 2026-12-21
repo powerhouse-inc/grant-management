@@ -1,0 +1,141 @@
+import { expect, it } from "vitest";
+import { AiNotAllowed, NotAllowed } from "../errors.js";
+import { actions, at, bob, job, refused, run, started } from "./fixtures.js";
+
+const companyId = "company-1";
+const request = bob(actions.requestMatch({ requestedAt: at(2) }));
+const failed = actions.matchFailed({
+  companyId,
+  role: "ALONE",
+  code: "NO_VAULT",
+  at: at(3),
+  requestedAt: at(2),
+});
+const result = {
+  role: "ALONE" as const,
+  companyId,
+  verdict: "MATCH" as const,
+  summary: "The pilot fits.",
+  reasons: [],
+  toMatch: [],
+  model: "reader",
+  madeAt: at(3),
+  callVersion: 1,
+};
+const set = actions.setMatch(result);
+
+it("accepts only signed job results and refuses model judgements under a ban", () => {
+  const app = started();
+  for (const action of [failed, set]) {
+    refused(app, action, NotAllowed);
+    refused(app, bob(action), NotAllowed);
+  }
+  const checked = run(app, job(set));
+  expect(checked.state.global.match?.verdict).toBe("MATCH");
+  // A slow SET_CALL check cannot replace a result that already arrived.
+  expect(
+    run(
+      checked,
+      job(
+        actions.matchFailed({
+          companyId,
+          role: "ALONE",
+          code: "CHECK_FAILED",
+          at: at(4),
+        }),
+      ),
+    ).state.global.matchProblem,
+  ).toBeNull();
+  const banned = run(
+    checked,
+    request,
+    job(actions.setAiRule({ rule: "BANNED" })),
+  );
+  expect(banned.state.global.match).toBeNull();
+  expect(banned.state.global.matchRequestedAt).toBeNull();
+  refused(banned, request, AiNotAllowed);
+  const late = run(
+    banned,
+    job(set),
+    job(actions.setMatch({ ...result, requestedAt: at(2) })),
+    job(failed),
+  );
+  expect(late.state.global.match).toBeNull();
+  expect(late.state.global.matchProblem).toBeNull();
+  expect(
+    run(
+      checked,
+      bob(actions.setApplicant({ companyId: "other", role: "ALONE" })),
+    ).state.global.match,
+  ).toBeNull();
+});
+it("retains the old role for comparison and cancels the request only on change", () => {
+  const checked = run(started(), job(set));
+  const unchanged = run(
+    checked,
+    request,
+    bob(actions.setApplicant({ companyId, role: "ALONE" })),
+  );
+  expect(unchanged.state.global.matchRequestedAt).toBe(at(2));
+  const changed = run(
+    unchanged,
+    bob(actions.setApplicant({ companyId, role: "PARTNER" })),
+  );
+  expect(changed.state.global.match?.role).toBe("ALONE");
+  expect(changed.state.global.matchRequestedAt).toBeNull();
+});
+it("keeps a later request open and clears failure on retry", () => {
+  const app = run(started(), request, job(set));
+  expect(app.state.global.matchRequestedAt).toBe(at(2));
+  const problem = run(app, job(failed));
+  expect(problem.state.global.matchProblem?.code).toBe("NO_VAULT");
+  const retry = run(
+    problem,
+    bob(actions.requestMatch({ requestedAt: at(4) })),
+    job(failed),
+  );
+  expect(retry.state.global.matchProblem).toBeNull();
+  const done = run(
+    retry,
+    job(actions.setMatch({ ...result, requestedAt: at(4) })),
+  );
+  expect(done.state.global.matchRequestedAt).toBeNull();
+});
+
+it.each([
+  { companyId: "other", role: "ALONE" },
+  { companyId, role: "PARTNER" },
+] as const)(
+  "ignores late reports after changing applicant to %o",
+  (applicant) => {
+    const changed = run(
+      started(),
+      request,
+      bob(actions.setApplicant(applicant)),
+    );
+    expect(changed.state.global.matchRequestedAt).toBeNull();
+    const automatic = run(
+      changed,
+      job(set),
+      job(
+        actions.matchFailed({
+          companyId,
+          role: "ALONE",
+          code: "CHECK_FAILED",
+          at: at(3),
+        }),
+      ),
+    );
+    expect(automatic.state.global.match).toBeNull();
+    expect(automatic.state.global.matchProblem).toBeNull();
+    const later = run(
+      changed,
+      request,
+      job(actions.setMatch({ ...result, requestedAt: at(2) })),
+      job(failed),
+    );
+    expect(later.state.global.matchRequestedAt).toBe(at(2));
+    expect(later.state.global.match).toBeNull();
+    expect(later.state.global.matchProblem).toBeNull();
+  },
+);

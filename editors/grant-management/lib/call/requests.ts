@@ -39,7 +39,13 @@ export function minutesWaited(askedAt: string, now: string): number {
   );
 }
 
-export type RequestKind = "READING" | "FETCH" | "REFRESH" | "DRAFT" | "REVIEW";
+export type RequestKind =
+  | "READING"
+  | "FETCH"
+  | "MATCH"
+  | "REFRESH"
+  | "DRAFT"
+  | "REVIEW";
 
 export type OpenRequest = {
   kind: RequestKind;
@@ -57,7 +63,7 @@ export function openRequests(
   > | null,
   application: Pick<
     ApplicationState,
-    "refreshAskedAt" | "draftAskedAt" | "reviewAskedAt"
+    "matchRequestedAt" | "refreshAskedAt" | "draftAskedAt" | "reviewAskedAt"
   > | null,
   now: string,
 ): OpenRequest[] {
@@ -70,6 +76,7 @@ export function openRequests(
         (id) => call?.files.find((file) => file.id === id)?.name ?? id,
       ),
     ],
+    ["MATCH", application?.matchRequestedAt, []],
     ["REFRESH", application?.refreshAskedAt, []],
     ["DRAFT", application?.draftAskedAt, []],
     ["REVIEW", application?.reviewAskedAt, []],
@@ -97,12 +104,16 @@ export function anyRunning(requests: readonly OpenRequest[]): boolean {
  * Now shows them all; the Call screen only its own.
  */
 export type JobRequestKind =
-  RequestKind | "FACTS" | "FILE_READING" | "WRITE_BACK";
+  | RequestKind
+  | "FACTS"
+  | "FILE_READING"
+  | "WRITE_BACK";
 
 /** The planned workflows that answer each kind of request. A fetch is the files processor's. */
 const WORKFLOWS_OF: Record<JobRequestKind, readonly string[]> = {
   READING: ["Grants: read call"],
   FETCH: [],
+  MATCH: ["Grants: match, when its call is set", "Grants: match, when asked"],
   REFRESH: ["Grants: refresh application"],
   DRAFT: ["Grants: draft"],
   REVIEW: ["Grants: review"],
@@ -119,6 +130,7 @@ const WORKFLOWS_OF: Record<JobRequestKind, readonly string[]> = {
 export const ANSWERED_BY: Record<JobRequestKind, string | null> = {
   READING: "Grants: read call, when asked",
   FETCH: null,
+  MATCH: "Grants: match, when asked",
   REFRESH: "Grants: refresh application, when asked",
   DRAFT: "Grants: draft",
   REVIEW: "Grants: review",
@@ -130,6 +142,7 @@ export const ANSWERED_BY: Record<JobRequestKind, string | null> = {
 /** Requests that need a model. Checking again runs its coded checks without one. */
 const NEEDS_MODEL: readonly JobRequestKind[] = [
   "READING",
+  "MATCH",
   "DRAFT",
   "REVIEW",
   "FACTS",

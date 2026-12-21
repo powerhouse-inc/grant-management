@@ -139,6 +139,7 @@ describe("leadsTo", () => {
     const base = { applicationId: "app-1", callId: "call-1" };
     const late = (what: string, more: object = {}) =>
       item("REQUEST_NOT_FINISHED", { what, ...more });
+    expect(leadsTo(late("MATCH", base), context)).toEqual(onCall());
     expect(leadsTo(late("REFRESH", base), context)).toEqual(onCall());
     expect(leadsTo(late("DRAFT", base), context)).toEqual(onApplication());
     expect(leadsTo(late("REVIEW", base), context)).toEqual(onApplication());

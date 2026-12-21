@@ -233,6 +233,24 @@
   --gm-icon: 14px;
   line-height: 1.4;
 }
+.gm-badge.gm-stamp {
+  border: 2px solid currentColor;
+  border-radius: var(--gm-1);
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  padding: var(--gm-1) var(--gm-2);
+}
+.grant-management .gm-btn.gm-stamp-button {
+  padding-inline-start: 0;
+}
+.gm-match-panel,
+.gm-match-details {
+  container: work / inline-size;
+}
+.gm-match-details blockquote {
+  border-inline-start: 2px solid var(--gm-line);
+  padding-inline-start: var(--gm-3);
+}
 /* A badge as its icon alone, where a table column repeats it on every line.
    Its words stay for screen readers and on hover; the opened card shows them. */
 .gm-badge.gm-badge-icon {

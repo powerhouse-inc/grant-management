@@ -1541,13 +1541,13 @@ describe("seedWorkflows", () => {
     );
   });
 
-  it("creates three connections and publishes all 11 workflows, switched on, in order", async () => {
+  it("creates three connections and publishes all 13 workflows, switched on, in order", async () => {
     const { executed, secrets, doc } = fakeSwitchboard();
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("created");
     expect(result.createdWorkflows).toEqual(WORKFLOWS.map((plan) => plan.key));
-    expect(Object.keys(result.workflows ?? {})).toHaveLength(11);
+    expect(Object.keys(result.workflows ?? {})).toHaveLength(13);
 
     expect(secrets).toEqual([
       {
@@ -2399,7 +2399,7 @@ describe("seedWorkflows", () => {
     );
     const result = await seedWorkflows({ ...base(), env: OPEN });
     expect(result.outcome).toBe("created");
-    expect(result.createdWorkflows).toHaveLength(11);
+    expect(result.createdWorkflows).toHaveLength(13);
     expect(result.grantsConnectionId).toBe("conn-grants");
     expect(secrets).toEqual([]);
     expect(executed.some((e) => e.id.startsWith("conn-"))).toBe(false);
@@ -2425,6 +2425,49 @@ describe("seedWorkflows", () => {
     expect(result.outcome).toBe("exists");
     expect(executed).toEqual([]);
     expect(result.workflows?.[plan.key]).toBe(`wf-${plan.key}`);
+  });
+
+  it("offers new workflows once using the pins before the upgrade", async () => {
+    const oldKeys = WORKFLOWS.filter((plan) => !plan.since).map(
+      (plan) => plan.key,
+    );
+    const connections = existingDocs({ workflowKeys: [] });
+    const options = {
+      pieceVersions: { ...versions, [PIECES.grants]: "0.0.10" },
+    };
+    fakeSwitchboard(
+      [...connections, ...workflowDocs(oldKeys, {}, "0.0.8")],
+      options,
+    );
+    const log = vi.fn();
+    const upgraded = await seedWorkflows({ ...base(), env: OPEN, log });
+    expect(upgraded.createdWorkflows).toEqual([
+      "match-on-call",
+      "match-on-request",
+    ]);
+    expect(logText(log)).toContain(
+      "[grants-workflows] created Grants: match, when asked, new in 0.0.9",
+    );
+    for (const pin of ["0.0.9", "0.0.10"]) {
+      fakeSwitchboard(
+        [...connections, ...workflowDocs(oldKeys, {}, pin)],
+        options,
+      );
+      const next = await seedWorkflows({ ...base(), env: OPEN, log });
+      expect(next.createdWorkflows ?? []).toEqual([]);
+      expect(next.missing).toContain('"Grants: match, when asked"');
+    }
+    fakeSwitchboard(
+      [
+        ...connections,
+        ...workflowDocs(oldKeys, {}, "0.0.8"),
+        ...workflowDocs(["match-on-call"], {}, "0.0.9"),
+      ],
+      options,
+    );
+    expect(
+      (await seedWorkflows({ ...base(), env: OPEN, log })).missing,
+    ).toContain('"Grants: match, when asked"');
   });
 
   it("does not bring back a deleted workflow while others exist, unless forced", async () => {
@@ -2494,7 +2537,7 @@ describe("seedWorkflows", () => {
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("created");
-    expect(result.createdWorkflows).toHaveLength(10);
+    expect(result.createdWorkflows).toHaveLength(12);
     expect(result.workflows?.remind).toBeUndefined();
     expect(JSON.stringify(executed)).not.toContain("Grants: remind");
     expect(logText(log)).toContain(PIECES.smtp);

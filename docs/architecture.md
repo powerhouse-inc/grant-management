@@ -33,7 +33,7 @@ Everything runs inside Powerhouse: no second database, backend or login. There a
 | Six document models                          | `document-models/grant-*`             | Covered by reducer tests                                                                                      |
 | Rules in code                                | `editors/grant-management/kit/rules/` | Built, with tests. File readers handle PDF, DOCX, XLSX, HTML and zip. Narrow PDF table gaps may merge figures |
 | Drive app                                    | `editors/grant-management/`           | Built. Setup, Now, Calls, Call, Applications, Application, Company, Settings and the in-app chat agent        |
-| `grants` piece and its jobs                  | `pieces/grants/`                      | Built. All 12 jobs implemented. External services unverified                                                  |
+| `grants` piece and its jobs                  | `pieces/grants/`                      | Built. All 13 jobs implemented. External services unverified                                                  |
 | `grants-files` and `grants-index` processors | `processors/`                         | Read file pages and index calls and sources                                                                   |
 | `grants` subgraph                            | `subgraphs/grants/`                   | Built                                                                                                         |
 
@@ -80,7 +80,11 @@ Two read-only tools of its own answer what changed in the drive and who changed 
 
 ## Jobs
 
-One piece, `grants`, holds the actions that workflows call: find facts, read evidence, watch sources, read a call, suggest, refresh an application, draft, review, results, remind and clean up. `askModel` is the only function that talks to a model. It stops when the application's or the call's AI rule forbids the purpose, when something isn't readable, or when the month's spending has reached the limit. It passes call text as marked data, gives the model no tools, accepts only an answer in the expected shape, checks each quote against its page, and records the cost and the use.
+One piece, `grants`, holds the actions that workflows call: find facts, read evidence, watch sources, read a call, suggest, refresh an application, check its match, draft, review, results, remind, clean up and give back to the vault. `askModel` is the only function that talks to a model. It stops when the application's or the call's AI rule forbids the purpose, when something isn't readable, or when the month's spending has reached the limit. It passes call text as marked data, gives the model no tools, accepts only an answer in the expected shape, checks each quote against its page, and records the cost and the use.
+
+### Match
+
+The application card and chat share the verdict, reasons and call version on Grant Application. On `SET_CALL` or a person's `REQUEST_MATCH`, the Match job plans vault searches from the call, then checks the company's facts and readable notes against the reading for the applicant’s role. An unread call skips the automatic check and gives a requested check a problem code. Both asks use the JUDGE rule. Code checks quotes and decides the verdict from the conditions and purpose. The job writes `SET_MATCH` or explains the stop with `MATCH_FAILED`. The two workflows are new in 0.0.9. The seed checks existing pins before updating them ([ADR 0051](adr/0051-match-against-the-vault.md)).
 
 ## Index and subgraph
 

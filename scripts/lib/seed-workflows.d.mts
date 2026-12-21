@@ -24,6 +24,7 @@ export const REPLICA_JITTER_MS: number;
 export const SMTP_VERSION_WAIT_MS: number;
 export const WORKFLOWS: Array<{
   key: string;
+  since?: string;
   name: string;
   description: string;
   trigger: { piece: string; name: string; config: Record<string, unknown> };

@@ -26,6 +26,7 @@ const RUNNING: Record<RequestKind, string> = {
   FETCH: text.requestFetchRunning,
   REFRESH: text.requestRefreshRunning,
   DRAFT: text.requestDraftRunning,
+  MATCH: strings.match.checking,
   REVIEW: text.requestReviewRunning,
 };
 
@@ -34,6 +35,7 @@ const NOT_FINISHED: Record<RequestKind, string> = {
   FETCH: text.requestFetchLate,
   REFRESH: text.requestRefreshLate,
   DRAFT: text.requestDraftLate,
+  MATCH: strings.match.late,
   REVIEW: text.requestReviewLate,
 };
 
@@ -168,7 +170,9 @@ export function RequestsBar({
             {request.waitsFor.length > 0
               ? ` ${fill(text.requestWaitsFor, { files: request.waitsFor.join(", ") })}`
               : ""}
-            {ask === null ? ` ${text.requestAgainElsewhere}` : ""}
+            {ask === null && request.kind !== "MATCH"
+              ? ` ${text.requestAgainElsewhere}`
+              : ""}
           </Callout>
         );
       })}

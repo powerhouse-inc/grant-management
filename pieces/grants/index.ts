@@ -6,6 +6,7 @@ import { createPiece } from "@powerhousedao/pieces-framework";
 import { grantsCleanUpAction } from "./lib/actions/clean-up.js";
 import { grantsDraftAction } from "./lib/actions/draft.js";
 import { grantsFindFactsAction } from "./lib/actions/find-facts.js";
+import { grantsMatchAction } from "./lib/actions/match.js";
 import { grantsReadCallAction } from "./lib/actions/read-call.js";
 import { grantsReadEvidenceAction } from "./lib/actions/read-evidence.js";
 import { grantsRefreshApplicationAction } from "./lib/actions/refresh-application.js";
@@ -24,7 +25,7 @@ import { GRANTS_LOGO } from "./lib/logo.js";
 export const grants = createPiece({
   displayName: "Grants",
   description:
-    "Run the Grant Management jobs: watch sources, read, translate and suggest calls, keep applications current, draft and review them, find results, give what was learned back to the vault, remind people and delete personal files that are due.",
+    "Run the Grant Management jobs: watch sources, read, translate and suggest calls, check matches, keep applications current, draft and review them, find results, give what was learned back to the vault, remind people and delete personal files that are due.",
   auth: grantsAuth,
   minimumSupportedRelease: "0.30.0",
   logoUrl: GRANTS_LOGO,
@@ -39,6 +40,7 @@ export const grants = createPiece({
     grantsTranslateAction,
     grantsSuggestAction,
     grantsRefreshApplicationAction,
+    grantsMatchAction,
     grantsDraftAction,
     grantsReviewAction,
     grantsResultsAction,

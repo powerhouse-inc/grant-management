@@ -123,6 +123,10 @@ What the funder says about AI in an application: banned, must be disclosed, allo
 Whether a call suits a company, with a reason. Its score only orders suggestions and is never shown.
 _Avoid_: Match score, chance, probability
 
+**Match**:
+Whether the company, as the vault and its facts describe it, meets the call's conditions and suits its purpose. A model proposes match or no match with reasons. The verdict carries no score, percentage or chance of winning.
+_Avoid_: Fit score, probability, go or no-go
+
 **Ruled out**:
 A call we can't apply to, with the reason: a condition we fail, another call in the same group, or a past award.
 

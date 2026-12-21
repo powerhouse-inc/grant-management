@@ -31,9 +31,9 @@
  * every step that asks a model fails at its first call.
  *
  * What exists is read from the drive itself, not from a file on one host's
- * disk. The seed creates the workflows only while the drive holds none of
- * them. Once any is there, one that is missing was deleted, or an earlier
- * start stopped part-way, and it comes back only with `--force`. Documents the
+ * disk. After the first run the seed offers a new workflow only if every
+ * existing grants pin predates its introduction. Use `--force` to restore
+ * a missing workflow that was already offered. Documents the
  * seed created and named but could not fill are filled on the next run rather
  * than created again.
  */
@@ -1402,6 +1402,20 @@ function piecesOf(plan) {
   ]);
 }
 
+/** Compare exact release pins numerically. Unknown pins cannot prove an upgrade.
+ * @param {unknown} pin
+ * @param {string} since
+ */
+function olderPin(pin, since) {
+  if (typeof pin !== "string" || !/^\d+\.\d+\.\d+$/.test(pin)) return false;
+  const have = pin.split(".").map(Number);
+  const added = since.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (have[i] !== added[i]) return have[i] < added[i];
+  }
+  return false;
+}
+
 const FORCE_HINT =
   "Run `node scripts/seed-workflows.mjs --force` to create it.";
 
@@ -1572,6 +1586,20 @@ export async function seedWorkflows(options) {
     firstRun = present() === 0;
   }
   const mayCreate = firstRun || force;
+  // Snapshot before rebuilding or repinning. Include renamed and custom workflows.
+  const pins = found.everyWorkflow
+    .map((workflow) =>
+      workflow.steps
+        .filter((step) => step?.pieceName === PIECES.grants)
+        .map((step) => step.pieceVersion),
+    )
+    .filter((steps) => steps.length > 0);
+  const previousCount = present();
+  /** @param {string} since */
+  const neverOffered = (since) =>
+    !firstRun &&
+    pins.length === previousCount &&
+    pins.every((steps) => steps.every((pin) => olderPin(pin, since)));
   /** @type {string[]} */
   const missing = [];
 
@@ -1845,7 +1873,8 @@ export async function seedWorkflows(options) {
     const plan = runnable(planned);
     if (found.workflows[plan.key]) continue;
     const empty = found.emptyWorkflows[plan.key];
-    if (empty === undefined && !mayCreate) {
+    const introduced = planned.since && neverOffered(planned.since);
+    if (empty === undefined && !mayCreate && !introduced) {
       logMissing(`"${plan.name}"`);
       continue;
     }
@@ -1930,6 +1959,8 @@ export async function seedWorkflows(options) {
       state: written.state?.global,
     };
     createdWorkflows.push(plan.key);
+    if (introduced)
+      log(`[grants-workflows] created ${plan.name}, new in ${planned.since}`);
   }
 
   // The schedule workflows the morning one replaced are switched off as soon

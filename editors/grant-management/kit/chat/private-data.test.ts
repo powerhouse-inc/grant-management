@@ -410,3 +410,32 @@ describe("quotesKept", () => {
     expect(quotesKept({ a: KEPT }, NOTHING_KNOWN)).toBe(false);
   });
 });
+
+it("withholds the whole match when a cited note is later kept from models", () => {
+  const value = {
+    verdict: "MATCH",
+    summary: "Private conclusion",
+    reasons: [{ sources: [{ kind: "VAULT", documentId: "note-closed" }] }],
+  };
+  expect(hidePrivate(value, PRIVACY)).toEqual({ withheld: PRIVATE_NOTE });
+});
+
+it("rechecks the evidence behind a match's quoted company fact", () => {
+  const value = {
+    verdict: "MATCH",
+    summary: "Private conclusion",
+    reasons: [
+      {
+        sources: [
+          {
+            kind: "FACT",
+            documentId: "company",
+            factSourceKind: "EVIDENCE",
+            factSourceId: "ev-secret",
+          },
+        ],
+      },
+    ],
+  };
+  expect(hidePrivate(value, PRIVACY)).toEqual({ withheld: PRIVATE_NOTE });
+});

@@ -95,8 +95,15 @@ The seed:
   step 5. Leave out the mail settings and there is no mail connection:
   Remind still marks missed applications but sends no reminder mail. Add
   them later and run the seed with `--force` to add the mail (ADR 0047).
-- **Is safe to run again.** Once Grant workflows exist it creates nothing
-  more, unless you pass `--force`.
+- **Is safe to run again.** Once Grant workflows exist, it creates only a
+  workflow new to this installation: one whose `since` version is newer
+  than every Grant workflow's pinned Grants piece (ADR 0051), such as
+  **Grants: match, when asked** and **Grants: match, when its call is set**
+  on the upgrade to 0.0.9. They need a vault in Settings that the workflow
+  publisher may read. A workflow offered before and then deleted comes
+  back only with `--force`. Use `--force` too if the seed stops after moving
+  pins but before adding new workflows. At startup only the grants subgraph
+  with `GRANTS_PUBLISHER_KEY` forces. The host plugin runs without force.
 
 ## 5. Paste the key and switch on
 

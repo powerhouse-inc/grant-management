@@ -7,6 +7,7 @@ import { grants } from "../../index.js";
 import { grantsCleanUpAction } from "../actions/clean-up.js";
 import { grantsDraftAction } from "../actions/draft.js";
 import { grantsFindFactsAction } from "../actions/find-facts.js";
+import { grantsMatchAction } from "../actions/match.js";
 import { grantsReadCallAction } from "../actions/read-call.js";
 import { grantsReadEvidenceAction } from "../actions/read-evidence.js";
 import { grantsRefreshApplicationAction } from "../actions/refresh-application.js";
@@ -100,6 +101,7 @@ describe("the grants piece", () => {
       "translate",
       "suggest",
       "refresh-application",
+      "match",
       "draft",
       "review",
       "results",
@@ -141,6 +143,7 @@ describe("the grants piece", () => {
       draft: ["write", 3600, 1],
       suggest: ["write", 3600, 1],
       review: ["write", 1800, 1],
+      match: ["write", 1800, 1],
       "refresh-application": ["write", 1800, 1],
       "find-facts": ["write", 900, 1],
       "read-evidence": ["write", 900, 1],
@@ -299,6 +302,18 @@ describe("the actions run their jobs on the step's ports", () => {
       skipped: "NOT_ASKED",
     });
     expect(w.intake).toEqual([]);
+  });
+
+  it("runs match for the triggering application", async () => {
+    const w = scene();
+    wired(w);
+    const context = createMockActionContext<typeof grantsMatchAction.props>({
+      propsValue: { applicationId: "application" },
+    });
+    expect(await grantsMatchAction.run(step(context))).toEqual({
+      failed: true,
+    });
+    expect(w.application("application").matchProblem?.code).toBe("NO_VAULT");
   });
 
   it("refresh-application, draft and review", async () => {

@@ -229,6 +229,7 @@ describe("requests", () => {
       block?.kind === "ITEM" ? block.item : block;
     expect(blockedBy("READING", NOTHING_BLOCKS)).toBeNull();
     expect(item(blockedBy("READING", only(refused)))).toBe(refused);
+    expect(item(blockedBy("MATCH", only(refused)))).toBe(refused);
     expect(item(blockedBy("DRAFT", only(refused)))).toBe(refused);
     expect(item(blockedBy("REVIEW", only(refused)))).toBe(refused);
     // The checks run by code without a model, and a fetch is the processor's.
@@ -341,6 +342,7 @@ describe("requests", () => {
     const requests = openRequests(
       call,
       {
+        matchRequestedAt: "2027-03-01T08:50:00.000Z",
         refreshAskedAt: "2027-03-01T08:55:00.000Z",
         draftAskedAt: null,
         reviewAskedAt: "2027-02-28T08:55:00.000Z",
@@ -350,6 +352,7 @@ describe("requests", () => {
     expect(requests.map((each) => [each.kind, each.state])).toEqual([
       ["READING", "SLOW"],
       ["FETCH", "NOT_FINISHED"],
+      ["MATCH", "SLOW"],
       ["REFRESH", "RUNNING"],
       ["REVIEW", "NOT_FINISHED"],
     ]);

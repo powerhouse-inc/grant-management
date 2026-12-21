@@ -608,6 +608,7 @@ export const strings = {
     rejectedFallback: "The change was rejected.",
     signInRequired: "Sign in to do this.",
     deciderOnly: "Only a person who may decide can do this.",
+    matchJobOnly: "Only a job can report a match.",
     listedPersonOnly: "Only a person on the people list can do this.",
     nobodyMayDecide:
       "At least one person must have an address and be allowed to decide.",
@@ -819,6 +820,7 @@ export const strings = {
     retryTask: {
       FACTS: "Find company facts",
       READING: "Read call",
+      MATCH: "Check match",
       REVIEW: "Review package",
       REFRESH: "Refresh application",
       DRAFT: "Draft answers",
@@ -967,6 +969,7 @@ export const strings = {
       notFinished: {
         REFRESH: "Checking the conditions didn't finish. Try again.",
         DRAFT: "Drafting didn't finish. Try again.",
+        MATCH: "The match check didn't finish. Try again.",
         REVIEW: "The review didn't finish. Try again.",
         FILE_READING: "Reading this file didn't finish. Try again.",
         FACTS: "Looking for company facts didn't finish. Try again.",
@@ -1137,6 +1140,66 @@ export const strings = {
     DONE: "Done:",
     CURRENT: "Current step:",
     LATER: "Later:",
+  },
+  match: {
+    verdict: { MATCH: "MATCH", NO_MATCH: "NO MATCH" },
+    check: "Check match",
+    checking: "Checking the match…",
+    late: "The match check didn’t finish.",
+    caption:
+      "The verdict covers conditions and purpose. It doesn’t predict your chances of winning.",
+    excluded:
+      "The application is marked Excluded. Check the exclusion before deciding.",
+    disagreement:
+      "A person judged a condition differently. Check the condition before deciding.",
+    roleChanged: "This check was for a different applicant role.",
+    readingChanged:
+      "The latest reading is incomplete. This check uses an earlier reading.",
+    banned:
+      "AI is banned for this application, so match checks are unavailable.",
+    listedOnly:
+      "Only people on the application’s people list can request a match check.",
+    purpose: "Call purpose",
+    unsupported: "The evidence doesn’t establish this about the company.",
+    summary: {
+      MATCH: "The company meets the conditions and the call suits its work.",
+      NO_MATCH:
+        "The evidence doesn’t establish every condition and a suitable purpose.",
+    },
+    showHow: "Show how the company meets this condition — {item}",
+    showPurpose: "Show how the company’s work suits the call’s purpose.",
+    problems: {
+      NO_VAULT: "No vault is named in Settings.",
+      NO_CALL: "The application has no call.",
+      NOT_READ: "The call hasn’t been read yet.",
+      WRONG_DRIVE: "The call or company couldn’t be read in this drive.",
+      AI_RULE: "The AI rule prevents this check.",
+      NOT_READABLE: "Some material is missing or unavailable to the model.",
+      KEPT_TEXT: "The check needs material kept from models.",
+      SPENDING_LIMIT: "The monthly AI spending limit has been reached.",
+      BAD_ANSWER: "The model didn’t return a usable match check.",
+      MODEL_REFUSED:
+        "The model service refused the request. Check the connection in Settings.",
+      MODEL_FAILED:
+        "The model service didn’t answer. Try again in a few minutes.",
+      CHECK_FAILED:
+        "The match check couldn’t finish. Check the vault and model connections and try again.",
+    },
+    again: "Check again",
+    reasons: "Reasons",
+    stale: "The call has changed since this check.",
+    proposed: "Proposed by a model ({model}) on {date}",
+    toMatch: "What would make it a match",
+    groups: {
+      CONDITION: "Conditions",
+      PURPOSE: "Purpose",
+      REQUIREMENT: "Requirements",
+      CRITERION: "Criteria",
+    },
+    item: "Call item",
+    outcome: "Outcome",
+    outcomes: { MET: "Met", NOT_MET: "Not met", UNCLEAR: "Unclear" },
+    fact: "Company fact",
   },
   call: {
     title: "Call",
@@ -1513,6 +1576,8 @@ export const strings = {
     requestReviewLate: "The review didn't finish.",
     requestAsked: "Asked for on {when}.",
     requestUsually: {
+      MATCH:
+        "A match check usually takes a few minutes. You can follow it on Now.",
       READING:
         "A reading takes a few minutes, longer for a call with many files. You can leave this page: Now says when it's done, or why it stopped.",
       FETCH: "Fetching usually takes under a minute.",
@@ -1523,6 +1588,7 @@ export const strings = {
         "A review usually takes a few minutes. You can leave this page: Now says when the findings are in.",
     },
     requestSlow: {
+      MATCH: "Checking the match is taking longer than usual",
       READING: "Reading the call is taking longer than usual",
       FETCH: "Fetching the files is taking longer than usual",
       REFRESH: "The checks are taking longer than usual",
@@ -1533,6 +1599,7 @@ export const strings = {
       "Asked for {minutes} minutes ago. Long calls can take longer, but if nothing changes soon, ask again.",
     requestLateBody: "Asked for on {when}. It stopped without an answer.",
     requestBlocked: {
+      MATCH: "The match check can't run right now",
       READING: "The call can't be read right now",
       FETCH: "The files can't be fetched right now",
       REFRESH: "The checks can't run right now",
@@ -3343,7 +3410,8 @@ export const strings = {
     readsVaultAnd: "and the vault {vault}",
     readsVaultNone: "No vault named in Settings",
     readsVaultLocked: "No access to the vault {vault}",
-    aiWithheld: "AI rules kept some text private.",
+    aiWithheld:
+      "Some records stayed closed to AI: an application opens to AI once a decider allows it, and a call whose funder bans AI stays closed.",
     connecting: "Connecting to the agent…",
     unreachableTitle: "The agent cannot be reached",
     unreachableRetry: "Trying again by itself…",

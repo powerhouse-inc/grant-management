@@ -37,6 +37,8 @@ export const JOB_OPERATIONS: Readonly<Record<DocumentType, readonly string[]>> =
       "SET_CALL",
       "SET_AI_RULE",
       "FINISH_REFRESH",
+      "SET_MATCH",
+      "MATCH_FAILED",
       "PROPOSE_JUDGEMENTS",
       "MARK_MISSED",
       "SYNC_CALL",

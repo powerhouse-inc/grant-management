@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { grants } from "../../index.js";
 import { TYPES } from "../documents.js";
 import { REFRESH_WRITES } from "../jobs/refresh-application.js";
@@ -32,6 +33,23 @@ const byKey = (key: string) => {
 };
 
 describe("the workflows of the jobs", () => {
+  it("only introduces workflows in a released or current piece version", () => {
+    const { version } = JSON.parse(
+      readFileSync(
+        new URL("../../../../package.json", import.meta.url),
+        "utf8",
+      ),
+    ) as { version: string };
+    for (const { key, since } of WORKFLOWS) {
+      if (!since) continue;
+      expect(since, key).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(
+        since.localeCompare(version, "en", { numeric: true }),
+        key,
+      ).toBeLessThanOrEqual(0);
+    }
+  });
+
   it("has one for each start of a job", () => {
     expect(WORKFLOWS.map((each) => each.key)).toEqual([
       "find-facts",
@@ -41,6 +59,8 @@ describe("the workflows of the jobs", () => {
       "read-call-on-file",
       "refresh-on-call",
       "refresh-on-request",
+      "match-on-call",
+      "match-on-request",
       "draft",
       "review",
       "write-back",
@@ -99,6 +119,20 @@ describe("the workflows of the jobs", () => {
         TYPES.application,
         "REQUEST_REFRESH",
         "refresh-application",
+        { applicationId: "{{trigger.payload.documentId}}" },
+      ],
+      [
+        "match-on-call",
+        TYPES.application,
+        "SET_CALL",
+        "match",
+        { applicationId: "{{trigger.payload.documentId}}" },
+      ],
+      [
+        "match-on-request",
+        TYPES.application,
+        "REQUEST_MATCH",
+        "match",
         { applicationId: "{{trigger.payload.documentId}}" },
       ],
       [
@@ -298,6 +332,8 @@ describe("the workflows of the jobs", () => {
       ["QUEUE", undefined],
       ["PARALLEL", 4],
       ["PARALLEL", 4],
+      ["QUEUE", undefined],
+      ["QUEUE", undefined],
       ["QUEUE", undefined],
       ["QUEUE", undefined],
       ["QUEUE", undefined],

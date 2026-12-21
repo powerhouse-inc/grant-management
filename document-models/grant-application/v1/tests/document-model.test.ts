@@ -84,6 +84,9 @@ describe("Grant Application v1", () => {
       closedOn: null,
       keepFilesUntil: null,
       lessons: [],
+      match: null,
+      matchProblem: null,
+      matchRequestedAt: null,
       refreshAskedAt: null,
       draftAskedAt: null,
       reviewAskedAt: null,
@@ -349,6 +352,7 @@ const personOnly: [string, AnyAction][] = [
     actions.setApplicant({ companyId: "company-2", role: "LEAD" }),
   ],
   ["setDecideBy", actions.setDecideBy({ decideBy: at(5) })],
+  ["requestMatch", actions.requestMatch({ requestedAt: at(5) })],
   ["requestRefresh", actions.requestRefresh({ at: at(5) })],
   [
     "judgeCondition",
@@ -460,10 +464,12 @@ const deciderOnly: [string, AnyAction][] = [
   ["undoResult", actions.undoResult()],
 ];
 
-/** Operations a job does. The reducer does not check who signed them. */
+/** Operations a job does. Match results also require a signature outside the people list. */
 const forJobs = [
   "setCall",
   "finishRefresh",
+  "setMatch",
+  "matchFailed",
   "proposeJudgements",
   "markMissed",
   "syncCall",
@@ -500,7 +506,7 @@ describe("Only a person can make a person's decision", () => {
       (name) => !platform.includes(name),
     );
     expect([...sorted].sort()).toStrictEqual(declared.sort());
-    expect(declared).toHaveLength(54);
+    expect(declared).toHaveLength(57);
   });
 
   describe.each([...personOnly, ...deciderOnly])("%s", (_name, action) => {

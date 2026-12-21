@@ -117,6 +117,7 @@ import { AiRulePanel } from "./AiRulePanel.js";
 import type { CallRuleInput } from "./AiRulePanel.js";
 import { ApplicantPanel } from "./ApplicantPanel.js";
 import type { Applicant } from "./ApplicantPanel.js";
+import { MatchPanel } from "./MatchPanel.js";
 import { CallSummary } from "./CallSummary.js";
 import { ChangeList } from "./ChangeList.js";
 import { ConditionsPanel } from "./ConditionsPanel.js";
@@ -332,6 +333,7 @@ function CallView({
   const readingRun = useRun();
   const filesRun = useRun();
   const applicantRun = useRun();
+  const matchRun = useRun();
   const callRuleRun = useRun();
   const ourRuleRun = useRun();
   const correctRun = useRun();
@@ -949,7 +951,7 @@ function CallView({
       )}
 
       <RequestsBar
-        requests={requests}
+        requests={requests.filter(({ kind }) => kind !== "MATCH")}
         busy={filesRun.busy || decisionRun.busy}
         now={now}
         blocking={blocking}
@@ -966,6 +968,33 @@ function CallView({
           call={call}
           application={application}
           company={companyName(companyId)}
+          match={
+            application && (
+              <MatchPanel
+                key={shownApplicationId}
+                application={application}
+                call={call}
+                now={now}
+                blocking={blocking}
+                excluded={exclusions.length > 0}
+                busy={matchRun.busy}
+                error={matchRun.error}
+                onRequest={
+                  who.listed
+                    ? () => {
+                        void matchRun.run(() =>
+                          toApplication(() =>
+                            GrantApplication.actions.requestMatch({
+                              requestedAt: nowIso(),
+                            }),
+                          ),
+                        );
+                      }
+                    : undefined
+                }
+              />
+            )
+          }
           confirmed={checkIsCurrent}
           deadline={deadline}
           share={share}

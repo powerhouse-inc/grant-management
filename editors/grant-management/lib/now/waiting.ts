@@ -25,7 +25,12 @@ export type WaitingCall = Pick<
 
 export type WaitingApplication = Pick<
   ApplicationState,
-  "callId" | "stage" | "refreshAskedAt" | "draftAskedAt" | "reviewAskedAt"
+  | "callId"
+  | "stage"
+  | "matchRequestedAt"
+  | "refreshAskedAt"
+  | "draftAskedAt"
+  | "reviewAskedAt"
 > & {
   id: string;
   /** Set while an approved write-back waits to be sent to the vault. */

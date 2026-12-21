@@ -115,6 +115,7 @@ export type NowApplication = {
   reviewStopped?: { why: string; at: string } | null;
   refreshAskedAt?: string | null;
   draftAskedAt?: string | null;
+  matchRequestedAt?: string | null;
   reviewAskedAt?: string | null;
   /** What a person approved to give back to the vault, and how its send went. */
   writeBack?: {
@@ -457,6 +458,7 @@ export function needsPerson(input: NowInput): NowItem[] {
       ? [
           ["REFRESH", application.refreshAskedAt],
           ["DRAFT", application.draftAskedAt],
+          ["MATCH", application.matchRequestedAt],
           ["REVIEW", application.reviewAskedAt],
         ]
       : [];

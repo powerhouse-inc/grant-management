@@ -449,6 +449,83 @@ export const ChangedByCall = ph.object("ChangedByCall", {
   },
 });
 
+export const MatchSource = ph.object("MatchSource", {
+  fields: {
+    kind: ph.ref(
+      ph.enum("MatchSourceKind", { values: ["VAULT", "CALL", "FACT"] }),
+      { required: true },
+    ),
+    documentId: ph.PHID({ required: true }),
+    title: ph.String({ required: true }),
+    words: ph.String({ required: true }),
+    // A cited fact can later become private through its underlying note or file.
+    factSourceKind: ph.ref(SourceKind),
+    factSourceId: ph.PHID(),
+  },
+});
+export const MatchReason = ph.object("MatchReason", {
+  fields: {
+    id: ph.OID({ required: true }),
+    itemId: ph.OID({ required: true }),
+    about: ph.ref(
+      ph.enum("MatchAbout", {
+        values: ["CONDITION", "REQUIREMENT", "CRITERION", "PURPOSE"],
+      }),
+      { required: true },
+    ),
+    text: ph.String({ required: true }),
+    outcome: ph.ref(
+      ph.enum("MatchOutcome", { values: ["MET", "NOT_MET", "UNCLEAR"] }),
+      { required: true },
+    ),
+    why: ph.String({ required: true }),
+    sources: ph.list(ph.ref(MatchSource, { required: true }), {
+      required: true,
+    }),
+  },
+});
+export const Match = ph.object("Match", {
+  fields: {
+    role: ph.ref(Role, { required: true }),
+    verdict: ph.ref(
+      ph.enum("MatchVerdict", { values: ["MATCH", "NO_MATCH"] }),
+      { required: true },
+    ),
+    summary: ph.String({ required: true }),
+    reasons: ph.list(ph.ref(MatchReason, { required: true }), {
+      required: true,
+    }),
+    toMatch: ph.list(ph.String({ required: true }), { required: true }),
+    model: ph.String({ required: true }),
+    madeAt: ph.DateTime({ required: true }),
+    callVersion: ph.Int({ required: true }),
+  },
+});
+export const MatchProblem = ph.object("MatchProblem", {
+  fields: {
+    code: ph.ref(
+      ph.enum("MatchProblemCode", {
+        values: [
+          "NO_VAULT",
+          "NO_CALL",
+          "NOT_READ",
+          "WRONG_DRIVE",
+          "AI_RULE",
+          "NOT_READABLE",
+          "KEPT_TEXT",
+          "SPENDING_LIMIT",
+          "BAD_ANSWER",
+          "MODEL_REFUSED",
+          "MODEL_FAILED",
+          "CHECK_FAILED",
+        ],
+      }),
+      { required: true },
+    ),
+    at: ph.DateTime({ required: true }),
+  },
+});
+
 export const GrantApplicationStateRoot = ph.object("GrantApplicationState", {
   fields: {
     callId: ph.PHID(),
@@ -524,6 +601,9 @@ export const GrantApplicationStateRoot = ph.object("GrantApplicationState", {
       description: "From the grant contract, after a win.",
     }),
     lessons: ph.list(ph.ref(Lesson, { required: true }), { required: true }),
+    match: ph.ref(Match),
+    matchRequestedAt: ph.DateTime(),
+    matchProblem: ph.ref(MatchProblem),
     refreshAskedAt: ph.DateTime({
       description: "Shows that a refresh is running. Emptied when done.",
     }),
@@ -598,6 +678,9 @@ export const grantApplicationModel = defineDocumentModel({
         closedOn: null,
         keepFilesUntil: null,
         lessons: [],
+        match: null,
+        matchRequestedAt: null,
+        matchProblem: null,
         refreshAskedAt: null,
         draftAskedAt: null,
         reviewAskedAt: null,

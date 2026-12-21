@@ -73,7 +73,14 @@ export const NOTHING_KNOWN: ChatPrivacy = {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-const SOURCE_KINDS = new Set(["EVIDENCE", "VAULT", "CALL", "WEB", "PERSON"]);
+const SOURCE_KINDS = new Set([
+  "FACT",
+  "EVIDENCE",
+  "VAULT",
+  "CALL",
+  "WEB",
+  "PERSON",
+]);
 
 /** A source as a fact, a row or a judgement holds it. */
 function isSourceRef(value: Record<string, unknown>): boolean {
@@ -121,6 +128,12 @@ function sourceReadable(
 ): boolean {
   const id = typeof source.documentId === "string" ? source.documentId : null;
   if (id && kept.has(id)) return false;
+  if (source.kind === "FACT" && source.factSourceKind)
+    return sourceReadable(
+      { kind: source.factSourceKind, documentId: source.factSourceId },
+      privacy,
+      kept,
+    );
   if (source.kind === "EVIDENCE")
     return id !== null && fileReadable(id, privacy.evidence.get(id), privacy);
   return true;
@@ -159,6 +172,15 @@ export function hidePrivate(value: unknown, privacy: ChatPrivacy): unknown {
       return sourceReadable(v, privacy, kept)
         ? v
         : { kind: v.kind, withheld: PRIVATE_NOTE };
+    // A match summary and next steps can repeat any reason, including in history.
+    if (
+      "verdict" in v &&
+      Array.isArray(v.reasons) &&
+      v.reasons.some(
+        (reason) => isObject(reason) && restsOnPrivate(reason, privacy, kept),
+      )
+    )
+      return withheldOf(v);
     if (restsOnPrivate(v, privacy, kept)) return withheldOf(v);
     if (isRecordView(v)) return recordView(v, privacy, kept, walk);
     return Object.fromEntries(

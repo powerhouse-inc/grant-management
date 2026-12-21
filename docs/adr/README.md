@@ -52,3 +52,4 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0048. The Switchboard may seed with the publisher's key](0048-the-switchboard-may-seed-with-the-publishers-key.md)
 - [0049. The seed publishes again what someone else published](0049-the-seed-publishes-again-what-someone-else-published.md)
 - [0050. AI reads the vault with the reader's own access](0050-ai-reads-the-vault-with-the-readers-own-access.md)
+- [0051. Check the match against the vault](0051-match-against-the-vault.md)

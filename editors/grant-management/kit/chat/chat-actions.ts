@@ -29,6 +29,8 @@ import { PEOPLE_ONLY_ACTIONS } from "./people-only.js";
 const JOBS_ONLY = [
   // Grant Application
   "FINISH_REFRESH",
+  "SET_MATCH",
+  "MATCH_FAILED",
   "PROPOSE_JUDGEMENTS",
   "MARK_MISSED",
   "SYNC_CALL",
@@ -131,6 +133,7 @@ const ALSO_ALWAYS_ASKED = [
 const ORDINARY = [
   // Grant Application
   "SET_CALL",
+  "REQUEST_MATCH",
   "REQUEST_REFRESH",
   "SET_EXTRA_ITEM",
   "REMOVE_EXTRA_ITEM",
@@ -187,7 +190,7 @@ export const CREATABLE_TYPES: readonly string[] = [
 /** The refusals, as the model reads them. */
 export const ACTION_REFUSALS = {
   jobs: (type: string) =>
-    `Refused: ${type} is written by a Grant Management job, never from the chat. Ask for the job instead (REQUEST_REFRESH, REQUEST_DRAFT, REQUEST_REVIEW, REQUEST_READING, REQUEST_FETCH, REQUEST_FACTS or REQUEST_FILE_READING), or tell the user what to do on the screen.`,
+    `Refused: ${type} is written by a Grant Management job, never from the chat. Ask for the job instead (REQUEST_MATCH, REQUEST_REFRESH, REQUEST_DRAFT, REQUEST_REVIEW, REQUEST_READING, REQUEST_FETCH, REQUEST_FACTS or REQUEST_FILE_READING), or tell the user what to do on the screen.`,
   words: (type: string) =>
     `Refused: ${type} stores a person's own words, and what you write is the model's. Never write rows, answers, the brief, budget lines, judgements, an evidence file's details or lessons for the user; to have rows drafted, send REQUEST_DRAFT, which the drafting job answers under the AI rules. Offer your text in the conversation for the user to write in themselves.`,
   screen: (type: string) =>

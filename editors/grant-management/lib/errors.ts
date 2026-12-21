@@ -39,6 +39,7 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
     { name: "NotAllowed", listedOnly: true },
     /^Only a person on the people list can do this/,
   ],
+  [{ name: "NotAllowed" }, /^Only a job can report a match/],
   [{ name: "NotAllowed" }, /^Only a person who may decide can do this/],
   [
     { name: "NobodyMayDecide" },
@@ -52,7 +53,7 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
   ],
   [
     { name: "AiNotAllowed" },
-    /^(AI can be used on this application only after|This funder bans AI)/,
+    /^(AI can be used on this application only after|AI is banned on this application|This funder bans AI)/,
   ],
   [{ name: "HeldByPerson" }, /A job can't change (that|it)\.$/],
   [{ name: "NoSource" }, /needs a source\.$/],
@@ -227,6 +228,8 @@ function sentenceOf(
   if (name === "NoSigner") return strings.errors.signInRequired;
   if (name === "NotAllowed") {
     if (context.signedIn === false) return strings.errors.signInRequired;
+    if (message.startsWith("Only a job can report a match"))
+      return strings.errors.matchJobOnly;
     const listedOnly = recognised.listedOnly ?? /people list/i.test(message);
     return listedOnly
       ? strings.errors.listedPersonOnly

@@ -12,7 +12,8 @@ import type { AddFileResult, AddFileStep } from "../../lib/call/add-file.js";
 import { fill } from "../../lib/call/text.js";
 import { isCallLink } from "../../lib/now/add-call.js";
 import { uploadToServer, writeOnServer } from "../../lib/server.js";
-import { Button, Dialog, FileDrop } from "../../ui/components.js";
+import { Button, Dialog } from "../../ui/components.js";
+import { FileDrop } from "../../ui/FileDrop.js";
 import { strings } from "../../ui/strings.js";
 import { Refused } from "./shared.js";
 

@@ -50,7 +50,7 @@ export type Purpose =
  */
 export type Material =
   | { kind: "EVIDENCE"; documentId: string }
-  | { kind: "NOTE"; noteId: string }
+  | { kind: "NOTE"; noteId: string; maxChars?: number }
   | {
       kind: "CALL_FILE";
       callId: string;
@@ -236,7 +236,12 @@ async function load(
       // which application it was and how the funder decided (ADR 0043).
       const label =
         note.from == null ? note.title : `${note.title} (from ${note.from})`;
-      blocks.push({ key, label, pages: [note.text], firstPage: 1 });
+      blocks.push({
+        key,
+        label,
+        pages: [note.text.slice(0, each.maxChars)],
+        firstPage: 1,
+      });
     } else if (each.kind === "CALL_FILE") {
       if (settings.keptFromModels.some((k) => k.documentId === each.callId)) {
         return { refused: `${key}: KEPT_FROM_MODELS` };

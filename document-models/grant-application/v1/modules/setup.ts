@@ -115,7 +115,14 @@ export const grantApplicationSetup = grantApplicationModel.module("setup", {
           ["CONSIDERING", "PREPARING"],
           "The applicant can change only while the application is being considered or prepared.",
         );
-        if (input.companyId !== state.companyId) state.judgements = [];
+        if (input.companyId !== state.companyId) {
+          state.judgements = [];
+          state.match = null;
+        }
+        if (input.companyId !== state.companyId || input.role !== state.role) {
+          state.matchProblem = null;
+          state.matchRequestedAt = null;
+        }
         const kindChanged =
           (state.role === "PARTNER") !== (input.role === "PARTNER");
         state.companyId = input.companyId;
@@ -194,6 +201,9 @@ export const grantApplicationSetup = grantApplicationModel.module("setup", {
           return;
         }
         state.aiRule = "BANNED";
+        state.match = null;
+        state.matchRequestedAt = null;
+        state.matchProblem = null;
         applyBan(state);
       },
     }),

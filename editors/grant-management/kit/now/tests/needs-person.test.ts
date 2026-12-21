@@ -662,6 +662,7 @@ describe("needsPerson", () => {
       applications: [
         application("a", {
           refreshAskedAt: old,
+          matchRequestedAt: old,
           draftAskedAt: fresh,
           reviewAskedAt: "2027-03-10T06:00:00.000Z",
         }),
@@ -687,6 +688,7 @@ describe("needsPerson", () => {
 
     expect(items.map((item) => [item.key, item.what])).toEqual([
       ["REQUEST_NOT_FINISHED:a:REVIEW", "REVIEW"],
+      ["REQUEST_NOT_FINISHED:a:MATCH", "MATCH"],
       ["REQUEST_NOT_FINISHED:a:REFRESH", "REFRESH"],
       ["REQUEST_NOT_FINISHED:b:DRAFT", "DRAFT"],
       ["REQUEST_NOT_FINISHED:call-1:FETCH", "FETCH"],
@@ -698,8 +700,8 @@ describe("needsPerson", () => {
       at: "2027-03-10T06:00:00.000Z",
       title: "Open Tools Round 3",
     });
-    expect(items[3]).toMatchObject({ callId: "call-1", documentId: "call-1" });
-    expect(items[5]).toMatchObject({ companyId: "company-1" });
+    expect(items[4]).toMatchObject({ callId: "call-1", documentId: "call-1" });
+    expect(items[6]).toMatchObject({ companyId: "company-1" });
   });
 
   it("reports every undo of the last thirty days, the newest first, with who signed it", () => {

@@ -4,7 +4,7 @@ import {
   CircleCheck,
   TriangleAlert,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { askedItems, readCall } from "../../lib/application/call.js";
 import { nextThing } from "../../lib/application/rows.js";
 import type { NextThing } from "../../lib/application/rows.js";
@@ -57,6 +57,7 @@ export function CallSummary({
   reading = false,
   onOpen,
   onSetSize,
+  match,
 }: {
   call: CallState;
   application: ApplicationState | null;
@@ -71,6 +72,7 @@ export function CallSummary({
   /** A reading runs, so a missing deadline may still come. */
   reading?: boolean;
   onOpen: () => void;
+  match?: ReactNode;
   /** Opens the company, where its size is set. Absent when no company is chosen. */
   onSetSize?: () => void;
 }) {
@@ -109,6 +111,7 @@ export function CallSummary({
               <span className="gm-note">{text.noApplication}</span>
             )}
           </div>
+          {match}
           {excluded && (
             <Callout tone="red" icon={<TriangleAlert aria-hidden />}>
               {text.excludedTitle}

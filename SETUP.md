@@ -54,7 +54,7 @@ Use this to try the app quickly with no account or wallet.
    `grant-management` drive automatically.
 
 4. The `grants-workflows` Switchboard plugin creates the three workflow
-   connections and the 11 workflows from `pieces/grants/lib/workflows.ts` in
+   connections and the 13 workflows from `pieces/grants/lib/workflows.ts` in
    the Workflows drive, switched on, with local defaults for what `.env`
    leaves out (the app at `http://localhost:2179`, a mail relay on
    `127.0.0.1:1025`). Remind is skipped when the
@@ -214,9 +214,18 @@ machine's disk:
 
 - While the drive holds none of the Grant workflows, it creates the three
   connections and the workflows, reusing connections that are already there.
-- Once any Grant workflow is in the drive, it creates nothing more. A missing
-  workflow or connection was deleted, or an earlier start stopped part-way;
-  the log names it, and `node scripts/seed-workflows.mjs --force` creates it.
+- On an existing install, the seed checks the pins before moving them. It
+  adds a missing workflow with a `since` version only when every Grant
+  workflow pins an older Grants piece. Both **Grants: match, when asked**
+  and **Grants: match, when its call is set** start at 0.0.9. Name a vault
+  in Settings and give the workflow publisher read access to it.
+- Run without `--force`, a workflow offered before and then deleted stays
+  deleted; `node scripts/seed-workflows.mjs --force` restores missing
+  workflows and connections. The seed a Switchboard runs at start-up with
+  `GRANTS_PUBLISHER_KEY` always forces, so it restores them (ADR 0048).
+  Without that key the host plugin, including local `ph vetra`, runs without
+  force. If it stops after moving pins but before creating the new workflows,
+  run the seed again with `--force`.
   A workflow renamed by hand is recognised by its trigger and steps.
 - A document the seed created and named but could not fill is filled on the
   next run rather than created again.
@@ -578,7 +587,7 @@ Health and smoke checks:
   (`grant-management` for the drive a local Vetra makes).
 - **Settings → Access** shows a grant after an admin adds an address.
 - The Workflows drive contains the `Grants: …` workflows and the three
-  connections: 11 workflows, or 10 when the log says Remind was skipped
+  connections: 13 workflows, or 12 when the log says Remind was skipped
   because the SMTP piece didn't load.
 - `Settings → Sources` shows a failed source with its last worked time
   instead of an empty list.

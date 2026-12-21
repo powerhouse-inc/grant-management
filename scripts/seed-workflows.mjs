@@ -14,7 +14,10 @@
 // mode; the token defaults to GRANTS_PUBLISHER_TOKEN and the keypair to
 // GRANTS_PUBLISHER_KEYPAIR. Against a Switchboard elsewhere (Docker, a server)
 // pass --url and sign. --force creates what is missing although other Grant
-// workflows exist (the start-up plugin never does). --turn-on switches signed
+// workflows exist. Only subgraphs/grants/auto-seed.ts forces at startup,
+// with GRANTS_PUBLISHER_KEY. The host plugin runs without force (ADR 0051).
+// If a non-forced run stops after moving pins but before creating new
+// workflows, run again with --force. --turn-on switches signed
 // workflows on (GRANTS_SEED_TURN_ON=1).
 import { join, resolve } from "node:path";
 import config from "../powerhouse.config.json" with { type: "json" };

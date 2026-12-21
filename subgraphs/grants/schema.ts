@@ -46,7 +46,7 @@ export const GrantsNowItem = ph.object("GrantsNowItem", {
     kind: ph.ref(GrantsNowKind, { required: true }),
     what: ph.String({
       description:
-        "A finer code. DEADLINE: CUT_OFF or DECIDE_BY. EVIDENCE_EXPIRING: EXPIRED or EXPIRING. SOURCE_FAILED: the source's problem. REQUEST_NOT_FINISHED: REFRESH, DRAFT, REVIEW, FILE_READING, FACTS, READING or FETCH. UNDO: RETRACT, UNDO or REDO.",
+        "A finer code. DEADLINE: CUT_OFF or DECIDE_BY. EVIDENCE_EXPIRING: EXPIRED or EXPIRING. SOURCE_FAILED: the source's problem. REQUEST_NOT_FINISHED: MATCH, REFRESH, DRAFT, REVIEW, FILE_READING, FACTS, READING or FETCH. UNDO: RETRACT, UNDO or REDO.",
     }),
     documentId: ph.String({ description: "The document to open." }),
     documentType: ph.String({ description: "Its type id." }),
