@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { servedBy } from "../answer-plan.js";
 import { ModelFailed } from "../ports.js";
 import type { Fetch } from "../adapters/http.js";
 import { vaultPort } from "../adapters/vault-graphql.js";
@@ -83,7 +84,10 @@ describe("Draft", () => {
     const state = w.application("application");
     expect(state.draftAskedAt).toBeNull();
     expect(w.wrote("application").at(-1)).toBe("FINISH_DRAFT");
+    expect(state.draftStopped).toBeNull();
+    // The plan of the answers, then each row.
     expect(state.aiUses).toMatchObject([
+      { purpose: "DRAFT", rowId: null },
       { purpose: "DRAFT", rowId: ROWS.A, model: "main-model-1" },
       { purpose: "DRAFT", rowId: ROWS.B },
     ]);
@@ -409,7 +413,7 @@ describe("Draft", () => {
         }),
       ),
     );
-    await refreshApplication(w.ports, "application", { byCode: true });
+    await refreshApplication(w.ports, "application");
     w.act("application", asAlice(APPLICATION.requestDraft({ at: NOW })));
     expect(rowOf(w, ROWS.A)).toMatchObject({
       state: "OPEN",
@@ -491,6 +495,8 @@ describe("Draft never takes away what a row holds", () => {
     expect(w.written.slice(before).map((each) => each.action.type)).toEqual([
       "RECORD_SPENDING",
       "LOG_AI_USE",
+      "RECORD_SPENDING",
+      "LOG_AI_USE",
       "FINISH_DRAFT",
     ]);
   });
@@ -552,6 +558,55 @@ describe("Draft never takes away what a row holds", () => {
       question: "Which site?",
       answer: "Kranj.",
     });
+  });
+
+  it("shows a new draft the one before, so an earlier answer isn't lost", async () => {
+    const w = asked().reply({ ...answerA, question: "Which site?" }, answerB);
+    await draft(w.ports, "application");
+    expect(w.sent[0].system).not.toContain('"before"');
+    const answer = (text: string) =>
+      w.act(
+        "application",
+        asAlice(APPLICATION.answerQuestion({ rowId: ROWS.A, answer: text })),
+        asAlice(APPLICATION.requestDraft({ at: NOW })),
+      );
+    answer("Kranj.");
+    w.reply({
+      statements: [
+        {
+          text: "It stands in Kranj.",
+          from: "answer",
+          page: 1,
+          words: "Kranj",
+        },
+      ],
+      files: [],
+      question: "How big?",
+    });
+    await draft(w.ports, "application");
+
+    answer("2 MWh.");
+    w.reply({
+      statements: [
+        {
+          text: "In Kranj.",
+          from: "before",
+          page: 1,
+          words: "stands in Kranj",
+        },
+        { text: "It holds 2 MWh.", from: "answer", page: 1, words: "2 MWh" },
+      ],
+      files: [],
+      question: null,
+    });
+    await draft(w.ports, "application");
+    expect(w.asides.at(-1)?.user).toContain(
+      'A colleague told us, asked "How big?": 2 MWh.',
+    );
+    expect(w.sent.at(-1)?.system).toContain('Improve "before"');
+    expect(
+      rowOf(w, ROWS.A).statements.map((each) => each.sources[0].quote),
+    ).toEqual(["Kranj", "2 MWh"]);
   });
 
   it("leaves a request made while it drafts open, for the next run", async () => {
@@ -680,7 +735,7 @@ describe("Draft sends a model only what it may read", () => {
     expect(w.pagesRead).not.toContain("kept|");
   });
 
-  it("leaves a row when the brief quotes something kept from models, and goes on", async () => {
+  it("asks no model when the brief quotes something kept from models, and says so", async () => {
     const kept =
       "our margin on the storage units is forty two percent this year";
     const w = scene({
@@ -700,9 +755,12 @@ describe("Draft sends a model only what it may read", () => {
       asAlice(SETTINGS.keepFromModels({ id: "k1", text: kept, at: NOW })),
     );
     const result = await draft(w.ports, "application");
-    expect(result).toEqual({ drafted: 0, asked: 0, left: 4, dropped: 0 });
-    expect(w.sent).toEqual([]);
-    expect(w.application("application").draftAskedAt).toBeNull();
+    expect(result).toMatchObject({ stopped: "KEPT_TEXT", drafted: 0, left: 4 });
+    expect(w.sentText()).toBe("");
+    expect(w.application("application")).toMatchObject({
+      draftAskedAt: null,
+      draftStopped: { why: "The material contains text kept from AI." },
+    });
   });
 });
 
@@ -729,8 +787,23 @@ describe("Draft stops cleanly", () => {
   it("goes on to the next row after an answer without shape", async () => {
     const w = asked().reply("not json", answerB);
     const result = await draft(w.ports, "application");
-    expect(result).toEqual({ drafted: 1, asked: 0, left: 3, dropped: 0 });
+    expect(result).toMatchObject({
+      stopped: "BAD_ANSWER",
+      drafted: 1,
+      left: 3,
+    });
     expect(rowOf(w, ROWS.A).state).toBe("OPEN");
+    expect(w.application("application").draftStopped).toMatchObject({
+      at: NOW,
+      why: "The model gave no usable answer for 1 item. Ask for the draft again.",
+    });
+    // Asking again clears it, and a draft that reaches every item leaves it empty.
+    w.act("application", asAlice(APPLICATION.requestDraft({ at: NOW }))).reply(
+      answerA,
+    );
+    expect(w.application("application").draftStopped).toBeNull();
+    await draft(w.ports, "application");
+    expect(w.application("application").draftStopped).toBeNull();
   });
 
   it("stops before the step is cut off, and leaves the rest for the next request", async () => {
@@ -746,7 +819,12 @@ describe("Draft stops cleanly", () => {
       left: 3,
     });
     expect(w.sent).toHaveLength(1);
-    expect(w.application("application").draftAskedAt).toBeNull();
+    expect(w.application("application")).toMatchObject({
+      draftAskedAt: null,
+      draftStopped: {
+        why: "The draft ran out of time with 1 item left. Ask again for the rest.",
+      },
+    });
   });
 
   it("finishes without a model when the call, the brief or the settings are gone", async () => {
@@ -855,5 +933,234 @@ describe("Draft when the server fails", () => {
     await expect(
       draft(brokenOn(w, "DRAFT_ROW"), "application"),
     ).rejects.toThrow("The server is gone.");
+  });
+});
+
+describe("Draft plans the answers before it writes them", () => {
+  it("gives each answer its message, its criteria and notes found by its own searches", async () => {
+    const w = asked();
+    w.act(
+      "settings",
+      asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
+    );
+    w.notes = [
+      {
+        id: "n1",
+        title: "Meters",
+        topics: ["product"],
+        text: "Our meters log each hour.",
+      },
+    ];
+    const searched: string[] = [];
+    const { vault } = w.ports;
+    const search = vault.search.bind(vault);
+    vault.search = (drive, words, most) => {
+      searched.push(words);
+      return search(drive, words, most);
+    };
+    w.side.plan = {
+      items: [
+        {
+          item: "i1",
+          message: "We already measure storage by the hour.",
+          serves: ["c1", "c9"],
+          searches: ["hourly meters", null, "harbour", "grid", "a fourth"],
+        },
+        { item: "i2", message: "The extract proves who we are." },
+        null,
+      ],
+      plans: ["plan-7"],
+    };
+    w.reply(answerA, answerB);
+    await draft(w.ports, "application");
+
+    const [plan] = w.asides;
+    expect(plan.user).toContain(
+      "i1: [A] Describe the pilot in at most 300 characters.",
+    );
+    expect(plan.user).toContain("c1: [I] Excellence (50 points)");
+    // A row no model may draft isn't planned.
+    expect(plan.user).not.toContain("declaration of honour");
+    expect(w.sent[0].user).toContain("We already measure storage by the hour.");
+    expect(w.sent[0].user).toContain(
+      "The funder looks for: [I] Excellence (50 points)",
+    );
+    expect(w.sent[1].user).toContain("The extract proves who we are.");
+    expect(w.sent[1].user).not.toContain("The funder looks for");
+    expect(searched).toContain("hourly meters");
+    expect(searched).not.toContain("a fourth");
+    expect(w.sent[0].user).toContain("Our meters log each hour.");
+  });
+
+  it("gives a criterion no answer serves to an answer in words", async () => {
+    const w = asked().reply(answerA, answerB);
+    w.side.plan = {
+      items: [{ item: "i1" }, { item: "i2" }],
+      plans: [],
+    };
+    await draft(w.ports, "application");
+    expect(w.sent[0].user).toContain("The funder looks for: [I] Excellence");
+    expect(w.sent[1].user).not.toContain("The funder looks for");
+  });
+
+  it("plans for the technology the funder names, beside its criteria", () => {
+    const criterion = { id: "c", number: "I", name: "Use", gone: false };
+    const point = (kind: string) => ({ kind, text: `Its ${kind}` });
+    const call = {
+      criteria: [criterion],
+      points: ["AIM", "TECHNOLOGY"].map(point),
+    } as unknown as Parameters<typeof servedBy>[0];
+    expect(servedBy(call).map(({ key, text }) => [key, text])).toEqual([
+      ["c1", "[I] Use"],
+      ["t1", "Its TECHNOLOGY"],
+    ]);
+  });
+
+  it("shows a later answer the earlier ones, and rests one built on them on their source", async () => {
+    const w = asked().reply(answerA, {
+      statements: [
+        {
+          text: "The battery comes first.",
+          from: "answers",
+          page: 1,
+          words: "We install a 2 MWh battery",
+        },
+        {
+          text: "It asks for a pilot.",
+          from: "answers",
+          page: 1,
+          words: "Describe the pilot",
+        },
+      ],
+      files: ["evidence:extract"],
+    });
+    const result = await draft(w.ports, "application");
+    expect(w.sent[0].user).not.toContain("key=answers");
+    expect(w.sent[1].user).toContain(fromBrief.text);
+    // The funder's own words in that block prove nothing about us.
+    expect(result.dropped).toBe(1);
+    const [first, second] = w.application("application").rows;
+    expect(second.statements.map((each) => each.text)).toEqual([
+      "The battery comes first.",
+    ]);
+    expect(second.statements[0].sources[0].quote).toBe(
+      first.statements[0].sources[0].quote,
+    );
+  });
+
+  it("still drafts when the plan is no plan, and stops when the service is gone", async () => {
+    const w = asked();
+    w.side.plan = null;
+    w.reply("no json", "no json", answerA, answerB);
+    expect(await draft(w.ports, "application")).toMatchObject({ drafted: 2 });
+
+    const down = asked();
+    down.side.plan = null;
+    down.reply(new ModelFailed(null, true));
+    expect(await draft(down.ports, "application")).toMatchObject({
+      stopped: "MODEL_FAILED",
+      left: 4,
+    });
+    expect(down.application("application").draftStopped?.why).toContain(
+      "didn't answer",
+    );
+  });
+});
+
+describe("Draft counts the length itself", () => {
+  const long = {
+    ...fromBrief,
+    text: "We install a battery and measure it. ".repeat(10).trim(),
+  };
+
+  it("asks once more for an answer over the limit, and keeps the shorter one", async () => {
+    const w = asked().reply(
+      { statements: [long], files: [] },
+      answerA,
+      answerB,
+    );
+    expect(await draft(w.ports, "application")).toMatchObject({ drafted: 2 });
+    expect(w.sent).toHaveLength(3);
+    expect(w.sent[1].system).toContain(
+      `"draft" is ${long.text.length} characters long.`,
+    );
+    expect(w.sent[1].user).toContain(long.text);
+    expect(rowOf(w, ROWS.A).statements.map((each) => each.text)).toEqual([
+      fromBrief.text,
+    ]);
+  });
+
+  it("keeps the first one when the second is no shorter or no answer", async () => {
+    for (const second of ["no json", { statements: [], files: [] }]) {
+      const w = asked().reply(
+        { statements: [long], files: [] },
+        second,
+        answerB,
+      );
+      await draft(w.ports, "application");
+      expect(rowOf(w, ROWS.A).statements.map((each) => each.text)).toEqual([
+        long.text,
+      ]);
+    }
+  });
+});
+
+describe("Draft rests on the company's profile", () => {
+  it("cites the note behind a confirmed line", async () => {
+    const w = asked();
+    w.act(
+      "settings",
+      asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
+    );
+    w.notes = [
+      {
+        id: "n1",
+        title: "Bench planner",
+        topics: ["product"],
+        text: "A bench planner for small workshops.",
+      },
+    ];
+    w.act(
+      "company",
+      asAlice(
+        COMPANY.confirmProfile({
+          lines: [
+            {
+              id: "line-1",
+              kind: "BUILDS",
+              text: "It builds a bench planner.",
+              sources: [
+                {
+                  kind: "VAULT",
+                  documentId: "n1",
+                  quote: "A bench planner for small workshops",
+                  seenAt: NOW,
+                },
+              ],
+            },
+          ],
+          at: NOW,
+        }),
+      ),
+    ).reply(
+      {
+        statements: [
+          {
+            text: "We build a planner.",
+            from: "profile:line-1",
+            page: 1,
+            words: "builds a bench planner",
+          },
+        ],
+        files: [],
+      },
+      answerB,
+    );
+    await draft(w.ports, "application");
+    expect(rowOf(w, ROWS.A).statements[0].sources[0]).toMatchObject({
+      kind: "VAULT",
+      documentId: "n1",
+      quote: "A bench planner for small workshops",
+    });
   });
 });

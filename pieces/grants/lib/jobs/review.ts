@@ -8,13 +8,24 @@
  * may not read is left out and listed, so people see what the review didn't
  * cover.
  *
- * Only the findings are stored. The reviewer's overall yes or no is not,
- * because the app never shows a chance of winning.
+ * A first ask judges each award criterion on its own, and code checks that
+ * every one got an answer and that a strong one quotes us (ADR 0055). A
+ * second ask lists the other faults.
+ *
+ * Only the findings and how each criterion stands are stored. The
+ * reviewer's overall yes or no is not, because the app never shows a chance
+ * of winning.
  */
 import { z } from "zod";
 import { GrantApplication } from "../../../../document-models/grant-application/index.js";
 import { rowText } from "../../../../editors/grant-management/kit/rules/check-application.js";
-import { askModel, type Material, type StopReason } from "../ask-model.js";
+import { wishLines, wishesOf, type Wish } from "../answer-plan.js";
+import {
+  askModel,
+  type Material,
+  type OnPage,
+  type StopReason,
+} from "../ask-model.js";
 import {
   TYPES,
   read,
@@ -25,10 +36,16 @@ import {
 import { fingerprint, normalised } from "../fingerprint.js";
 import type { Doc, Ports } from "../ports.js";
 import { isReadable } from "../readable.js";
+import { callPages } from "../research.js";
 import { askedOf, itemLine } from "../rows.js";
 import { WriteRejected, write } from "../write.js";
 
 export const MOST_FINDINGS = 30;
+/** Criteria one ask judges, so each gets its due. */
+const CRITERIA_AT_ONCE = 8;
+/** The most characters of the call's pages, and of one file of ours. */
+const CALL_MOST = 100_000;
+const FILE_CHARS = 40_000;
 
 type ReviewPorts = Omit<
   Ports,
@@ -44,21 +61,46 @@ export type ReviewResult = {
   notReviewed: string[];
 };
 
+const words = z.string().trim().min(1);
+const maybe = words.nullish().catch(null);
+/** One fault. A malformed one is dropped. */
+const fault = {
+  /** The key of the block of ours it is about. */
+  row: maybe,
+  words: maybe,
+  text: words,
+  fix: maybe,
+  serious: z.boolean().nullish().catch(null),
+};
+const Fault = z.object(fault).nullable().catch(null);
+
 /**
- * The list must be there: an answer without it, such as an error the
+ * The lists must be there: an answer without them, such as an error the
  * service passed on, is no review (BAD_ANSWER), and the earlier one stays.
- * One malformed finding is dropped.
  */
+const Judged = z.object({
+  criteria: z.array(
+    z
+      .object({
+        id: z.string(),
+        standing: z.enum(["STRONG", "WEAK", "MISSING"]),
+        because: words,
+        row: maybe,
+        words: maybe,
+        faults: z.array(Fault).catch([]),
+      })
+      .nullable()
+      .catch(null),
+  ),
+});
+type JudgedCriterion = NonNullable<z.infer<typeof Judged>["criteria"][number]>;
 const Reviewed = z.object({
   findings: z.array(
     z
       .object({
-        /** What the finding is about, in a few words, such as a criterion's name. */
-        about: z.string().min(1),
-        /** The key of the block of ours it is about. */
-        row: z.string().nullish(),
-        words: z.string().nullish(),
-        text: z.string().min(1),
+        /** What the finding is about, in a few words. */
+        about: words,
+        ...fault,
       })
       .nullable()
       .catch(null),
@@ -67,13 +109,25 @@ const Reviewed = z.object({
   fund: z.boolean().nullish().catch(null),
 });
 
-const INSTRUCTIONS = [
-  `You review a grant application for the funder. The material holds the funder's call, and then our package: one block for each item we answer, with a key that starts with "row:", a block "budget", and the files we attach.`,
-  `Judge the package against the call only. You were shown nothing else, so don't assume anything else.`,
-  `List the faults a funder's reviewer would find, the most serious first, at most ${MOST_FINDINGS}: an item not answered, a claim without proof, a criterion scored low, a limit broken, numbers that disagree, something the call asks for that is missing.`,
-  `Answer {"findings": [{"about", "row", "words", "text"}], "fund": true or false}.`,
-  `"about" names the criterion or the item in a few words. "row" is the key of our block the fault is in, or null when it is in no single block. "words" are the exact words of ours the fault is about, copied as they are, or null. "text" says in one or two English sentences what is wrong and what would fix it.`,
-  `"fund" says whether you would fund this application as it stands.`,
+const ROLE = `You review a grant application for the funder. Judge our package, the blocks "row:…", "budget" and "evidence:…", against the call only. Assume nothing you weren't shown.`;
+const FAULT = [
+  `row, words: the key of our block and its exact words the fault is in, or null.`,
+  `text: what is wrong, in one plain English sentence. fix: what to write or attach instead. serious: true only when it could sink the application.`,
+];
+const BY_CRITERION = [
+  ROLE,
+  `Judge each line of "criteria" on its own. Answer {"criteria": [{"id", "standing", "because", "row", "words", "faults": [{"row", "words", "text", "fix", "serious"}]}]}, every line once.`,
+  `standing: STRONG when our words prove it, WEAK when we only claim it or leave a gap, MISSING when we say nothing about it.`,
+  `because: one plain English sentence. row, words: the key of our block and its exact words that show it, or null when MISSING.`,
+  `faults: what costs points here, worst first, at most 3.`,
+  ...FAULT,
+].join("\n");
+const THE_REST = [
+  ROLE,
+  `List what a reviewer would fault, worst first: a claim without proof, numbers or facts that disagree, something the call asks for that is missing, words a stranger can't follow. Leave out every fault "found" already names, in whatever words. An empty list is a good answer.`,
+  `Answer {"findings": [{"about", "row", "words", "text", "fix", "serious"}], "fund": true or false}.`,
+  `about: the item or subject in a few words. fund: whether you would fund it as it stands.`,
+  ...FAULT,
 ].join("\n");
 
 const rowKey = (rowId: string) => `row:${rowId}`;
@@ -115,30 +169,8 @@ export async function packageFor(
   const { state } = application;
   const material: Material[] = [];
 
-  for (const file of call.state.files) {
-    if (file.copy == null || (file.pages ?? 0) === 0) continue;
-    material.push({
-      kind: "CALL_FILE",
-      callId: call.id,
-      fileId: file.id,
-      name: file.name,
-      pages: await ports.pages.read(call.id, file.id, file.pages ?? 0),
-    });
-  }
-  const criteria = call.state.criteria.filter((each) => !each.gone);
-  if (criteria.length > 0) {
-    material.push({
-      kind: "OURS",
-      key: "criteria",
-      label: "The call's award criteria",
-      text: criteria
-        .map(
-          (each) =>
-            `[${each.number}] ${each.name}${each.maxPoints == null ? "" : ` (${each.maxPoints} points)`}`,
-        )
-        .join("\n"),
-    });
-  }
+  const { material: pages } = await callPages(ports, call, CALL_MOST);
+  material.push(...pages);
 
   const shown = new Set<string>();
   const notReviewed = new Set<string>();
@@ -166,7 +198,11 @@ export async function packageFor(
         continue;
       }
       shown.add(id);
-      files.push(`The file in the block evidence:${id}.`);
+      const text = await ports.pages.read(id, null, evidence.state.pages ?? 0);
+      const long = text.join("").length > FILE_CHARS;
+      files.push(
+        `The file in the block evidence:${id}${long ? ", a long one: you see its first pages" : ""}.`,
+      );
     }
     const answer = rowText(row);
     material.push({
@@ -197,24 +233,118 @@ export async function packageFor(
       ].join("\n"),
     });
   }
-  for (const id of shown) material.push({ kind: "EVIDENCE", documentId: id });
+  for (const id of shown) {
+    material.push({ kind: "EVIDENCE", documentId: id, maxChars: FILE_CHARS });
+  }
   return { material, notReviewed: [...notReviewed].toSorted() };
 }
+
+type ReviewFinding = {
+  check: string;
+  rowId?: string;
+  quote?: string;
+  text: string;
+  fix?: string;
+  serious?: boolean;
+  criterionId?: string;
+};
+type CriterionStands = {
+  criterionId?: string;
+  name: string;
+  standing: JudgedCriterion["standing"];
+  because: string;
+  rowId?: string;
+  quote?: string;
+};
 
 export type ReviewerAnswer =
   | {
       ok: true;
-      findings: {
-        check: string;
-        rowId?: string;
-        quote?: string;
-        text: string;
-      }[];
+      findings: ReviewFinding[];
+      /** Null when the call says nothing to judge by. */
+      criteria: CriterionStands[] | null;
       notReviewed: string[];
       /** The reviewer's overall yes or no. For the proof of the reviewer only: no job stores it. */
       fund: boolean | null;
     }
   | { ok: false; stopped: StopReason | "NO_CALL" };
+
+/** Our words stay only when they are in the block named. A fault stands without them. */
+const checked = <T extends { row?: string | null; words?: string | null }>(
+  each: T,
+  onPage: OnPage,
+): T =>
+  each.words == null ||
+  (each.row != null && onPage({ key: each.row, words: each.words }))
+    ? each
+    : { ...each, words: null };
+
+/**
+ * How the package stands on each criterion. One the model left out, or
+ * called strong without words of ours, is asked once more, and is left out
+ * if it still has no answer.
+ */
+async function judgeCriteria(
+  ports: ReviewPorts,
+  about: string,
+  material: Material[],
+  wishes: Wish[],
+): Promise<
+  | { ok: true; judged: Map<Wish, JudgedCriterion> }
+  | { ok: false; stopped: StopReason }
+> {
+  const judged = new Map<Wish, JudgedCriterion>();
+  const ask = (some: Wish[]) =>
+    askModel(ports, {
+      purpose: "REVIEW",
+      about,
+      instructions: BY_CRITERION,
+      material: [
+        ...material,
+        {
+          kind: "OURS",
+          key: "criteria",
+          label: "What the funder decides by",
+          text: wishLines(some),
+        },
+      ],
+      shape: Judged,
+      checkQuotes: (answer, onPage) => ({
+        criteria: answer.criteria.map((each) =>
+          each === null
+            ? null
+            : {
+                ...checked(each, onPage),
+                faults: each.faults.map((one) =>
+                  one === null ? null : checked(one, onPage),
+                ),
+              },
+        ),
+      }),
+    });
+  const take = (some: Wish[], answers: (JudgedCriterion | null)[]) => {
+    for (const wish of some) {
+      const answer = answers.find((each) => each?.id === wish.key);
+      if (answer == null) continue;
+      if (answer.standing === "STRONG" && answer.words == null) continue;
+      judged.set(wish, answer);
+    }
+  };
+  for (let start = 0; start < wishes.length; start += CRITERIA_AT_ONCE) {
+    const some = wishes.slice(start, start + CRITERIA_AT_ONCE);
+    const reply = await ask(some);
+    if (!reply.ok) return { ok: false, stopped: reply.stopped };
+    take(some, reply.answer.criteria);
+  }
+  const open = wishes
+    .filter((each) => !judged.has(each))
+    .slice(0, CRITERIA_AT_ONCE);
+  if (open.length > 0) {
+    const reply = await ask(open);
+    if (reply.ok) take(open, reply.answer.criteria);
+  }
+  return { ok: true, judged };
+}
 
 /** Asks the reviewer. It writes nothing but the cost and the log of the use. */
 export async function askReviewer(
@@ -227,43 +357,89 @@ export async function askReviewer(
   const pack = await packageFor(ports, application, call);
   if (pack === null) return { ok: false, stopped: "NOT_READABLE" };
   const rowIds = new Set(application.state.rows.map((row) => row.id));
+  /** Where it is in our package, for a person: a row we know, with our words. */
+  const place = (each: { row?: string | null; words?: string | null }) => {
+    const rowId = each.row?.startsWith("row:") ? each.row.slice(4) : undefined;
+    return rowId === undefined || !rowIds.has(rowId)
+      ? {}
+      : { rowId, ...(each.words == null ? {} : { quote: each.words }) };
+  };
+  const found = (
+    check: string,
+    each: NonNullable<z.infer<typeof Fault>>,
+    criterionId: string | null = null,
+  ): ReviewFinding => ({
+    check: check.slice(0, 120),
+    ...place(each),
+    text: each.text,
+    ...(each.fix == null ? {} : { fix: each.fix }),
+    ...(each.serious == null ? {} : { serious: each.serious }),
+    ...(criterionId === null ? {} : { criterionId }),
+  });
 
+  const wishes = wishesOf(call.state);
+  const byCriterion =
+    wishes.length === 0
+      ? null
+      : await judgeCriteria(ports, application.id, pack.material, wishes);
+  if (byCriterion !== null && !byCriterion.ok) return byCriterion;
+
+  const judged = [...(byCriterion?.judged ?? [])];
+  const known = judged.flatMap(([, answer]) =>
+    answer.faults.flatMap((each) => (each === null ? [] : [each.text])),
+  );
   const reply = await askModel(ports, {
     purpose: "REVIEW",
     about: application.id,
-    instructions: INSTRUCTIONS,
-    material: pack.material,
+    instructions: THE_REST,
+    material: [
+      ...pack.material,
+      ...(known.length === 0
+        ? []
+        : [
+            {
+              kind: "OURS",
+              key: "found",
+              label: "Faults already found",
+              text: known.join("\n"),
+            } as const,
+          ]),
+    ],
     shape: Reviewed,
-    // A finding stays without its quote when the words aren't ours.
     checkQuotes: (answer, onPage) => ({
       ...answer,
       findings: answer.findings.map((each) =>
-        each === null ||
-        each.words == null ||
-        (each.row != null && onPage({ key: each.row, words: each.words }))
-          ? each
-          : { ...each, words: null },
+        each === null ? null : checked(each, onPage),
       ),
     }),
   });
   if (!reply.ok) return { ok: false, stopped: reply.stopped };
 
-  const findings = reply.answer.findings.flatMap((each) => {
-    if (each === null) return [];
-    const rowId = each.row?.startsWith("row:") ? each.row.slice(4) : undefined;
-    const known = rowId !== undefined && rowIds.has(rowId);
-    return [
-      {
-        check: each.about.slice(0, 120),
-        ...(known ? { rowId } : {}),
-        ...(known && each.words != null ? { quote: each.words } : {}),
-        text: each.text,
-      },
-    ];
-  });
+  const findings = [
+    ...judged.flatMap(([wish, answer]) =>
+      answer.faults.flatMap((each) =>
+        each === null ? [] : [found(wish.name, each, wish.criterionId)],
+      ),
+    ),
+    ...reply.answer.findings.flatMap((each) =>
+      each === null ? [] : [found(each.about, each)],
+    ),
+  ].toSorted((a, b) => Number(b.serious === true) - Number(a.serious === true));
   return {
     ok: true,
     findings: findings.slice(0, MOST_FINDINGS),
+    criteria:
+      byCriterion === null
+        ? null
+        : judged.map(([wish, answer]) => ({
+            ...(wish.criterionId === null
+              ? {}
+              : { criterionId: wish.criterionId }),
+            name: wish.name,
+            standing: answer.standing,
+            because: answer.because,
+            ...place(answer),
+          })),
     notReviewed: pack.notReviewed,
     fund: reply.answer.fund ?? null,
   };
@@ -330,6 +506,7 @@ export async function review(
             ...each,
           })),
           notReviewed: answer.notReviewed,
+          ...(answer.criteria === null ? {} : { criteria: answer.criteria }),
           // A request made while the reviewer read stays open for its own run.
           askedAt,
         }),

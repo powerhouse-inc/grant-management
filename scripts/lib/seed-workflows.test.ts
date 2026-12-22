@@ -1559,13 +1559,13 @@ describe("seedWorkflows", () => {
     },
   );
 
-  it("creates three connections and publishes all 14 workflows, switched on, in order", async () => {
+  it("creates three connections and publishes all 15 workflows, switched on, in order", async () => {
     const { executed, secrets, doc } = fakeSwitchboard();
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("created");
     expect(result.createdWorkflows).toEqual(WORKFLOWS.map((plan) => plan.key));
-    expect(Object.keys(result.workflows ?? {})).toHaveLength(14);
+    expect(Object.keys(result.workflows ?? {})).toHaveLength(15);
 
     expect(secrets).toEqual([
       {
@@ -2417,7 +2417,7 @@ describe("seedWorkflows", () => {
     );
     const result = await seedWorkflows({ ...base(), env: OPEN });
     expect(result.outcome).toBe("created");
-    expect(result.createdWorkflows).toHaveLength(14);
+    expect(result.createdWorkflows).toHaveLength(15);
     expect(result.grantsConnectionId).toBe("conn-grants");
     expect(secrets).toEqual([]);
     expect(executed.some((e) => e.id.startsWith("conn-"))).toBe(false);
@@ -2460,6 +2460,7 @@ describe("seedWorkflows", () => {
     const log = vi.fn();
     const upgraded = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(upgraded.createdWorkflows).toEqual([
+      "company-profile",
       "match-on-call",
       "match-on-request",
       "match-on-reading",
@@ -2474,7 +2475,9 @@ describe("seedWorkflows", () => {
       );
       const next = await seedWorkflows({ ...base(), env: OPEN, log });
       expect(next.createdWorkflows ?? []).toEqual(
-        pin === "0.0.9" ? ["match-on-reading"] : [],
+        pin === "0.0.9"
+          ? ["company-profile", "match-on-reading"]
+          : ["company-profile"],
       );
       expect(next.missing).toContain('"Grants: match, when asked"');
     }
@@ -2558,7 +2561,7 @@ describe("seedWorkflows", () => {
     const log = vi.fn();
     const result = await seedWorkflows({ ...base(), env: OPEN, log });
     expect(result.outcome).toBe("created");
-    expect(result.createdWorkflows).toHaveLength(13);
+    expect(result.createdWorkflows).toHaveLength(14);
     expect(result.workflows?.remind).toBeUndefined();
     expect(JSON.stringify(executed)).not.toContain("Grants: remind");
     expect(logText(log)).toContain(PIECES.smtp);

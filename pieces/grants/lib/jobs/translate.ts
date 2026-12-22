@@ -89,17 +89,13 @@ const CompanyAnswer = z.object({
 });
 
 const CALL_INSTRUCTIONS = [
-  `Every block holds the title and the summary of one funder's call for applications, as the funder wrote them.`,
-  `For each block, say which language it is written in, as a two-letter code such as "sl", "de" or "fr", and translate its title and its summary into plain English. Keep the names of programmes, funds, places and organisations as they are. Translate only: add nothing and leave nothing out.`,
-  `When a block is in English already, its language is "en", and its title and summary are null.`,
-  `Answer {"calls": [{"call", "language", "title", "summary"}]}, one for each block. "call" is the key of the block.`,
+  `Each block is the title and summary of a funder's call. Name its language as a two-letter code and translate both into plain English. Keep names, numbers and dates, and add nothing.`,
+  `Answer {"calls": [{"call", "language", "title", "summary"}]}, one for each block, "call" being its key. For a block in English, "language" is "en" and the rest is null.`,
 ].join("\n");
 
 const COMPANY_INSTRUCTIONS = [
-  `The block with the key "company" says what a company does and names projects it has done.`,
-  `Say which language it is written in, as a two-letter code such as "sl", "de" or "fr", and translate it into plain English, one line for each line. Keep names as they are. Translate only: add nothing and leave nothing out.`,
-  `When it is in English already, its language is "en" and "text" is null.`,
-  `Answer {"language", "text"}.`,
+  `Translate what the company does into plain English, line by line. Keep names, numbers and dates, and add nothing.`,
+  `Answer {"language", "text"}, the language as a two-letter code. When it is in English already, "language" is "en" and "text" is null.`,
 ].join("\n");
 
 const cut = (text: string | null | undefined, most: number) =>

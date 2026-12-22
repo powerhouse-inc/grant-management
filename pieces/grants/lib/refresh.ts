@@ -12,7 +12,7 @@ import {
   isOpen,
   type ApplicationState,
 } from "./documents.js";
-import type { Doc, Ports, RefreshOptions } from "./ports.js";
+import type { Doc, Ports } from "./ports.js";
 
 type RefreshPorts = Pick<Ports, "documents" | "refresh">;
 
@@ -26,7 +26,6 @@ export async function refreshWhere(
   ports: RefreshPorts,
   affected: (application: Doc<ApplicationState>) => boolean,
   driveId?: string,
-  options?: RefreshOptions,
 ): Promise<Refreshed> {
   const applications =
     driveId === undefined
@@ -36,7 +35,7 @@ export async function refreshWhere(
   for (const application of applications) {
     if (!isOpen(application.state) || !affected(application)) continue;
     try {
-      await ports.refresh.application(application.id, options);
+      await ports.refresh.application(application.id);
       result.refreshed.push(application.id);
     } catch {
       result.failed.push(application.id);

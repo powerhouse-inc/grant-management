@@ -21,6 +21,7 @@ import {
   endsOpenRequest,
   forgetChange,
   isBlank,
+  requireSource,
   requireStage,
   toSources,
 } from "../rules.js";
@@ -42,18 +43,6 @@ export const ProposedJudgementInput = ph.input("ProposedJudgementInput", {
     }),
   },
 });
-
-/** Refuse a judgement of met or not met that names no source. */
-function requireSource(judgement: {
-  outcome: string;
-  sources: readonly unknown[];
-}): void {
-  const decided =
-    judgement.outcome === "MET" || judgement.outcome === "NOT_MET";
-  if (decided && judgement.sources.length === 0) {
-    throw new NoSource("A judgement of met or not met needs a source.");
-  }
-}
 
 export const grantApplicationJudging = grantApplicationModel.module("judging", {
   description: "Judging the conditions and deciding go or no-go",

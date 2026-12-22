@@ -59,6 +59,9 @@ function asked(): World {
     .pages("call", "form", [FORM]);
 }
 
+/** An answer with nothing to say about what the funder wants. */
+const NO_POINTS = { points: [] };
+
 const facts = (over: object = {}) => ({
   aiRule: {
     rule: "DISCLOSE",
@@ -349,7 +352,7 @@ describe("Read call: a good reading", () => {
       "RECORD_READING",
     ]);
     // The rule was stored before the model was asked for the items.
-    expect(ruleAtEachAsk).toEqual([null, "DISCLOSE"]);
+    expect(ruleAtEachAsk).toEqual([null, "DISCLOSE", "DISCLOSE"]);
   });
 
   it("stores what the call says, each with where it says so", async () => {
@@ -514,12 +517,18 @@ describe("Read call: a good reading", () => {
     expect(
       results.filter((each) => each.skipped === "ALREADY_READING"),
     ).toHaveLength(1);
-    expect(w.sent).toHaveLength(2);
+    expect(w.sent).toHaveLength(3);
     expect(w.call("call")).toMatchObject({ reading: "READ", readingBy: null });
   });
 
   it("matches a second reading to the first by number, so items keep their id", async () => {
-    const w = asked().reply(facts(), items(), facts(), items({ criteria: [] }));
+    const w = asked().reply(
+      facts(),
+      items(),
+      NO_POINTS,
+      facts(),
+      items({ criteria: [] }),
+    );
     await readCall(w.ports, "call");
     const before = w.call("call").conditions.map((each) => each.id);
     w.act("call", CALL.requestReading({ at: NOW }));
@@ -1147,7 +1156,7 @@ describe("Read call: what never reaches the model", () => {
       },
     ];
     await readCall(w.ports, "call");
-    expect(w.sent).toHaveLength(2);
+    expect(w.sent).toHaveLength(3);
     const sent = w.sentText();
     for (const text of [
       "PRIVATE-FILE-TEXT",
@@ -1351,7 +1360,7 @@ describe("Read call: a call too long for one ask", () => {
       partsRead: 3,
       leftOut: [],
     });
-    expect(w.sent).toHaveLength(6);
+    expect(w.sent).toHaveLength(7);
     for (const each of w.sent) expect(each.user.length).toBeLessThan(250_000);
     // Facts from every part first, then the items from every part, on the same material.
     const unmarked = (text: string) => text.replace(/id\d+/g, "");
@@ -1429,6 +1438,7 @@ describe("Read call: a call too long for one ask", () => {
       null,
       null,
       null,
+      "BANNED",
       "BANNED",
       "BANNED",
       "BANNED",
@@ -1704,7 +1714,7 @@ describe("Read call: a call too long for one ask", () => {
     );
     const result = await readCall(w.ports, "call");
     expect(result).toMatchObject({ reading: "READ", parts: 6, partsRead: 6 });
-    expect(w.sent).toHaveLength(12);
+    expect(w.sent).toHaveLength(13);
     const leftOut = w.call("call").leftOut ?? [];
     expect(leftOut.map((each) => each.fileId)).toEqual(["strategy"]);
     expect(leftOut[0].pagesRead).toBeGreaterThan(150);
@@ -2705,5 +2715,62 @@ describe("Read call: a sloppy answer about the details (ADR 0032)", () => {
       conditions: before.conditions,
       requirements: before.requirements,
     });
+  });
+});
+
+describe("Read call: what the funder wants", () => {
+  const point = (over: object = {}) => ({
+    kind: "FUNDED",
+    text: "The fund pays 70% of eligible costs.",
+    from: "file:guide",
+    page: 1,
+    words: "pays 70% of eligible costs",
+    ...over,
+  });
+
+  it("keeps each point with words that are on its page, once, and no more than eight of a kind", async () => {
+    const w = asked().reply(facts(), items(), {
+      points: [
+        point(),
+        point({ text: "the fund pays 70% of eligible costs" }),
+        point({ kind: "AIM", words: "words on no page" }),
+        point({ kind: "SLOGAN" }),
+        ...Array.from({ length: 9 }, (_, i) =>
+          point({
+            kind: "HOW_DECIDED",
+            text: `Step ${i}.`,
+            page: 2,
+            words: "Impact is scored with up to 40 points",
+          }),
+        ),
+      ],
+    });
+    expect(await readCall(w.ports, "call")).toMatchObject({
+      reading: "READ",
+      points: 9,
+    });
+    const points = w.call("call").points ?? [];
+    expect(points[0]).toEqual({
+      kind: "FUNDED",
+      text: "The fund pays 70% of eligible costs.",
+      source: { fileId: "guide", page: 1, words: "pays 70% of eligible costs" },
+    });
+    expect(points.filter((each) => each.kind === "HOW_DECIDED")).toHaveLength(
+      8,
+    );
+    expect(points.map((each) => each.kind)).not.toContain("AIM");
+  });
+
+  it("stands without them, and keeps the ones the call holds", async () => {
+    const w = asked().reply(facts(), items(), { points: [point()] });
+    await readCall(w.ports, "call");
+    for (const failure of ["no json", new ModelFailed(503, true)]) {
+      w.act("call", CALL.requestReading({ at: NOW }));
+      w.reply(facts(), items(), failure);
+      const result = await readCall(w.ports, "call");
+      expect(result).toMatchObject({ reading: "READ" });
+      expect(result).not.toHaveProperty("points");
+      expect(w.call("call").points).toHaveLength(1);
+    }
   });
 });

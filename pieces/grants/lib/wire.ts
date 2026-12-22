@@ -112,8 +112,8 @@ export function portsFor(
     // a refresh runs here, in the step of the job that asks for it. The
     // Refresh job gets the ports without this one, so it can't ask again.
     refresh: {
-      application: async (applicationId, options) => {
-        await refreshApplication(ports, applicationId, options);
+      application: async (applicationId) => {
+        await refreshApplication(ports, applicationId);
       },
     },
   };

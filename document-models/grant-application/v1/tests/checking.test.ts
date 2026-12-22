@@ -71,6 +71,9 @@ describe("Grant Application v1 checking: recordChecks", () => {
         text: "Fault f-1.",
         state: "OPEN",
         because: null,
+        fix: null,
+        serious: null,
+        criterionId: null,
       },
       {
         id: "f-2",
@@ -82,6 +85,9 @@ describe("Grant Application v1 checking: recordChecks", () => {
         text: "Fault f-2.",
         state: "OPEN",
         because: null,
+        fix: null,
+        serious: null,
+        criterionId: null,
       },
     ]);
   });
@@ -202,6 +208,24 @@ describe("Grant Application v1 checking: review", () => {
               rowId: "row-r1",
               quote: "we will try",
               text: "The aim is vague.",
+              fix: "Name the aim in one sentence.",
+              serious: true,
+              criterionId: "k1",
+            },
+          ],
+          criteria: [
+            {
+              criterionId: "k1",
+              name: "Excellence",
+              standing: "WEAK",
+              because: "The aim is not measured.",
+              rowId: "row-r1",
+              quote: "we will try",
+            },
+            {
+              name: "Works in the open",
+              standing: "MISSING",
+              because: "Nothing says so.",
             },
           ],
           notReviewed: ["evidence-2", "evidence-3"],
@@ -219,8 +243,38 @@ describe("Grant Application v1 checking: review", () => {
         text: "The aim is vague.",
         state: "OPEN",
         because: null,
+        fix: "Name the aim in one sentence.",
+        serious: true,
+        criterionId: "k1",
       },
     ]);
+    expect(document.state.global.criteriaReviewed).toStrictEqual([
+      {
+        criterionId: "k1",
+        name: "Excellence",
+        standing: "WEAK",
+        because: "The aim is not measured.",
+        rowId: "row-r1",
+        quote: "we will try",
+      },
+      {
+        criterionId: null,
+        name: "Works in the open",
+        standing: "MISSING",
+        because: "Nothing says so.",
+        rowId: null,
+        quote: null,
+      },
+    ]);
+    // A ban takes a model's words out, these too.
+    expect(
+      run(document, job(actions.setAiRule({ rule: "BANNED" }))).state.global
+        .criteriaReviewed,
+    ).toBeNull();
+    // A review that wasn't asked about criteria keeps none of an earlier one.
+    expect(
+      run(document, review("f-a")).state.global.criteriaReviewed,
+    ).toBeNull();
     expect(document.state.global.notReviewed).toStrictEqual([
       "evidence-2",
       "evidence-3",

@@ -9,7 +9,7 @@ export const grantsRefreshApplicationAction = createAction({
   name: "refresh-application",
   displayName: "Refresh application",
   description:
-    "Brings one application up to date with its call and its company: the funder's ban on AI, the rows, the deadline, the judgements code can make and the coded checks. Where AI may judge, a model judges the conditions nobody has judged. Run it when SET_CALL or REQUEST_REFRESH is sent to an application.",
+    "Brings one application up to date with its call and its company: the funder's ban on AI, the rows, the deadline, the judgements code can make and the coded checks. It asks no model: Check match judges the rest. Run it when SET_CALL or REQUEST_REFRESH is sent to an application.",
   ...modelJob(1800),
   props: {
     applicationId: Property.ShortText({
@@ -24,8 +24,6 @@ export const grantsRefreshApplicationAction = createAction({
       { key: "banned", label: "The funder bans AI" },
       { key: "synced", label: "Rows or deadline matched to the call" },
       { key: "judgedByCode", label: "Conditions judged by code" },
-      { key: "judgedByModel", label: "Conditions judged by a model" },
-      { key: "stopped", label: "Why no model judged" },
       { key: "findings", label: "Faults the coded checks found" },
     ],
   },

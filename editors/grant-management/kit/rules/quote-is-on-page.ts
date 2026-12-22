@@ -8,6 +8,10 @@
  * - hyphens and dashes, so a word hyphenated at a line break is one word;
  * - quotation marks, typographic or not, or left out;
  * - footnote marks such as "[6]" or "¹", which a model leaves out;
+ * - the marks Markdown puts around words, such as "**" and a link's address,
+ *   because the vault's notes are written in it;
+ * - whole sentences left out between whole sentences, when every sentence is
+ *   on the page, in order;
  * - letter case and the way an accented letter is encoded;
  * - words left out with an ellipsis, when every part is on the page, in
  *   order, and long enough to prove something;
@@ -26,6 +30,10 @@ const FOOTNOTES = /\[\d{1,3}\]|[¹²³⁰-⁹]+/g;
 /** List bullets, including those Word draws from a symbol font. */
 const BULLETS = /[•●▪◦‣∙■□\uf0a7\uf0b7\uf0d8\uf076]/g;
 const ELLIPSIS = /…|\.{3,}/;
+/** A Markdown link, of which a reader sees only the words. */
+const LINKS = /\[([^\][]+)\]\([^()\s]+\)/g;
+/** Where a sentence or a line ends. */
+const SENTENCE_END = /(?<=[.!?])\s+|\n+/;
 /** The punctuation a quote starts or ends with, which a model changes as it cuts a list or a sentence. */
 const EDGES = /^[.,;:]+|[.,;:]+$/g;
 /** The least a part of a quote around an ellipsis must hold, so "je … in" proves nothing. */
@@ -36,8 +44,10 @@ function comparable(text: string): string {
   return text
     .normalize("NFC")
     .replace(/\u00ad/g, "")
+    .replace(LINKS, "$1")
     .replace(FOOTNOTES, "")
     .replace(QUOTES, "")
+    .replace(/\*/g, "")
     .replace(BULLETS, "")
     .replace(DASHES, "")
     .replace(/\s+/g, "")
@@ -72,13 +82,15 @@ function startsOn(parts: string[], page: string, next: string | undefined) {
 function partsOf(words: string): string[][] | null {
   const whole = comparable(words.replace(/…/g, "...")).replace(EDGES, "");
   if (whole.replace(/\./g, "") === "") return null;
-  const parts = words
-    .split(ELLIPSIS)
-    .map((part) => comparable(part).replace(EDGES, ""))
-    .filter((part) => part !== "");
   const ways = [[whole]];
-  if (parts.length > 1 && parts.every((part) => part.length >= PART_LEAST)) {
-    ways.push(parts);
+  for (const cut of [ELLIPSIS, SENTENCE_END]) {
+    const parts = words
+      .split(cut)
+      .map((part) => comparable(part).replace(EDGES, ""))
+      .filter((part) => part !== "");
+    if (parts.length > 1 && parts.every((part) => part.length >= PART_LEAST)) {
+      ways.push(parts);
+    }
   }
   return ways;
 }

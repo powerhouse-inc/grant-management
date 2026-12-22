@@ -5,13 +5,20 @@ import {
   blockers,
   groupFindings,
   openCount,
+  standingsOf,
 } from "../../lib/application/findings.js";
 import { deciderNames } from "../../lib/application/stages.js";
 import { fill } from "../../lib/application/text.js";
 import { formatDayTime, requestState } from "../../lib/dates.js";
-import { Button, Callout, MakerBadge, Panel } from "../../ui/components.js";
+import {
+  Badge,
+  Button,
+  Callout,
+  MakerBadge,
+  Panel,
+} from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
-import { aiRules } from "../../ui/vocabulary.js";
+import { aiRules, standings } from "../../ui/vocabulary.js";
 import type { ScreenContext } from "./context.js";
 import { FindingLine } from "./FindingLine.js";
 import { evidenceTitle } from "./labels.js";
@@ -44,7 +51,9 @@ export function ChecksPanel({
   const reviewable = [...state.packages]
     .reverse()
     .find((each) => !each.outdated);
-  const reviewed = state.findings.some((each) => each.from === "MODEL");
+  const criteria = standingsOf(state.criteriaReviewed, ctx.call);
+  const reviewed =
+    criteria.length > 0 || state.findings.some((each) => each.from === "MODEL");
 
   async function askForReview() {
     if (reviewable === undefined) return;
@@ -187,6 +196,25 @@ export function ChecksPanel({
           </>
         )}
         <Problem message={problem} />
+        {criteria.length > 0 && (
+          <div className="gm-stack-sm">
+            <h4>{t.reviewByCriterion}</h4>
+            <ul className="gm-app-standings">
+              {criteria.map((each) => (
+                <li key={each.key}>
+                  <Badge entry={standings[each.standing]} />
+                  <div>
+                    <strong>{each.name}</strong>
+                    <p>{each.because ?? t.reviewNotJudged}</p>
+                    {each.quote !== null && (
+                      <p className="gm-note">“{each.quote}”</p>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {state.notReviewed.length > 0 && (
           <Callout
             tone="slate"

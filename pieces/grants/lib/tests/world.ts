@@ -126,6 +126,8 @@ export class World {
   readonly pageTexts = new Map<string, string[]>();
   /** Every read of pages, so a test can see that a private file was never opened. */
   readonly pagesRead: string[] = [];
+  /** The vault's scopes of work. */
+  plans: VaultNote[] = [];
   notes: VaultNote[] = [];
   /** Every source a job gave the vault's intake. */
   readonly intake: NewVaultSource[] = [];
@@ -144,6 +146,17 @@ export class World {
   readonly webFiles = new Map<string, Uint8Array | Error | number>();
   /** Everything any model was sent. */
   readonly sent: ModelRequest[] = [];
+  /** The plan of a draft and the review by criterion, which `side` answers. */
+  readonly asides: ModelRequest[] = [];
+  /**
+   * What a model answers to the plan of a draft and to the review by
+   * criterion, so a test of the rows or the findings needn't. Null puts
+   * that ask in line with the others.
+   */
+  readonly side: { plan: object | null; criteria: object | null } = {
+    plan: { items: [], plans: [] },
+    criteria: { criteria: [] },
+  };
   readonly replies: (string | Error | ((request: ModelRequest) => string))[] =
     [];
   costEur = 0.25;
@@ -155,7 +168,6 @@ export class World {
   readonly removed: string[] = [];
   readonly refreshed: string[] = [];
   /** The refreshes that were asked to run by code only. */
-  readonly refreshedByCode: string[] = [];
   readonly mails: Mail[] = [];
   readonly erased: string[] = [];
   /** When set, asking the server to erase a document fails with this. */
@@ -299,7 +311,9 @@ export class World {
 
   /** Everything that reached a model, as one text. */
   sentText(): string {
-    return this.sent.map((each) => `${each.system}\n${each.user}`).join("\n");
+    return [...this.asides, ...this.sent]
+      .map((each) => `${each.system}\n${each.user}`)
+      .join("\n");
   }
 
   private toDoc(entry: Entry): Doc {
@@ -366,8 +380,13 @@ export class World {
     vault: {
       search: (_driveId, _words, limit) =>
         Promise.resolve(this.notes.slice(0, limit)),
+      plans: () => Promise.resolve(this.plans),
       notes: (_driveId, ids) =>
-        Promise.resolve(this.notes.filter((note) => ids.includes(note.id))),
+        Promise.resolve(
+          [...this.notes, ...this.plans].filter((note) =>
+            ids.includes(note.id),
+          ),
+        ),
     },
     vaultIntake: {
       add: (source) => {
@@ -415,6 +434,19 @@ export class World {
     model: {
       name: (which) => this.modelNames[which],
       complete: (request) => {
+        const aside = request.system.includes("Plan our application")
+          ? this.side.plan
+          : request.system.includes('each line of "criteria"')
+            ? this.side.criteria
+            : null;
+        if (aside !== null) {
+          this.asides.push(request);
+          return Promise.resolve({
+            text: JSON.stringify(aside),
+            model: this.modelNames[request.which],
+            costEur: this.costEur,
+          });
+        }
         this.sent.push(request);
         const reply = this.replies.shift() ?? this.standingReply;
         if (reply === undefined) {
@@ -454,9 +486,8 @@ export class World {
         ),
     },
     refresh: {
-      application: (id, options) => {
+      application: (id) => {
         this.refreshed.push(id);
-        if (options?.byCode === true) this.refreshedByCode.push(id);
         return Promise.resolve();
       },
     },

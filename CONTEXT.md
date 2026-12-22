@@ -42,6 +42,10 @@ _Avoid_: Approved, verified, validated
 Where a value came from: an evidence file, a vault note, a call, a web page or a person, with the page and the exact words when there are any.
 _Avoid_: Reference, citation (as a noun for the record)
 
+**Profile**:
+Short lines on what a company builds, has done and plans, each with the vault note it rests on. A job proposes it and a decider confirms it. Calls are ranked with it.
+_Avoid_: Description, about, summary
+
 **Evidence**:
 One file kept as proof, such as a register extract or a certificate, with its issue and expiry dates.
 _Avoid_: Attachment, document (alone), upload
@@ -102,6 +106,10 @@ _Avoid_: Deliverable, item (alone), condition
 Something the funder scores, with its points.
 _Avoid_: Condition, requirement
 
+**Point**:
+What a call says about what the funder wants, outside its numbered items: an aim, what it pays for, what it doesn't, how it decides, who it funded before or a technology it names.
+_Avoid_: Insight, highlight, condition
+
 **Quote**:
 The exact words of a call that an item rests on, with their page. An item whose words aren't on that page is rejected.
 
@@ -124,7 +132,7 @@ Whether a call suits a company, with a reason. Its score only orders suggestions
 _Avoid_: Match score, chance, probability
 
 **Match**:
-Whether the company and a grant suit each other, as the vault and the company's facts show: its technology can deliver what the grant wants, the funder and the company both gain, and no condition stands in the way. A model proposes match or no match with reasons. A condition that is only a step or a promise, such as creating an account, is something to do and never decides the match. The verdict carries no score, percentage or chance of winning.
+Whether the company and a grant suit each other, as the vault and the company's facts show: its technology can deliver what the grant wants, the funder, the people it serves and the company all gain, and no condition stands in the way. The money is a gain for the company when it pays for work on a product or plan of ours; a grant that pays nothing is no match. The verdict is match, no match, or **not sure yet** when nothing speaks against it and something is unproven. Code derives it from answers a model gives with quotes. It is the only evaluation of an application. A condition that is only a step or a promise, such as creating an account, is something to do and never decides the match. The verdict carries no score, percentage or chance of winning.
 _Avoid_: Fit score, probability, go or no-go
 
 **Ruled out**:
@@ -148,6 +156,10 @@ The group member who submits. When we are a partner, our rows come from what the
 **Suggestion**:
 An application a job created for a call that fits. At most five wait at once.
 _Avoid_: Recommendation, match
+
+**Standing**:
+How the package stands on one criterion at a review: strong, weak or missing. Never a score.
+_Avoid_: Rating, grade, points
 
 **Judgement**:
 Whether a company meets one condition: met, not met, not known, or to be declared by the signer. Code, AI or a person makes it.

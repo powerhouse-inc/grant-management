@@ -63,6 +63,11 @@ const SHAPES: Partial<
     test: (value) => NUMBER.test(value),
     hint: "an amount, zero or more",
   },
+  CODE_PAGE: {
+    test: (value) =>
+      /^https:\/\/(www\.)?github\.com\/[\w.-]+(\/[\w.-]+)?\/?$/.test(value),
+    hint: "a GitHub address, such as https://github.com/acme",
+  },
 };
 
 type Subject = { key: string; label?: string | null; year?: number | null };

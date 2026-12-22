@@ -1,18 +1,35 @@
 /**
  * Draft: fills the open rows of an application when a person asks, with
- * `REQUEST_DRAFT`. Each row is one question to the model. The model gets the
- * confirmed brief, the company's facts, and the evidence and vault notes
- * that `mayRead` allows, and nothing else of ours.
+ * `REQUEST_DRAFT`. A first ask plans what each answer says and which
+ * criterion it serves (ADR 0055). Then each row is one question to the
+ * model, with the confirmed brief, the company's facts and profile, the
+ * answers already there, and the evidence and vault notes that `mayRead`
+ * allows, and nothing else of ours.
  *
  * A statement is kept only when the words it rests on are on the page it
- * names, and it is stored with that source, as a model's. Where the material
+ * names, and it is stored with that source, as a model's. One that rests on
+ * another answer of ours takes over that answer's source. Where the material
  * doesn't answer an item, the row gets one question for a person instead.
+ * Code counts the length, and an answer over the item's limit is asked for
+ * once more. A run that ends early says why on the application.
  *
  * Nothing is drafted unless a decider allowed AI on the application, and
  * nothing when the funder bans it: `askModel` reads the call's own rule.
  */
 import { z } from "zod";
 import { GrantApplication } from "../../../../document-models/grant-application/index.js";
+import {
+  rowText,
+  textSize,
+} from "../../../../editors/grant-management/kit/rules/check-application.js";
+import { quoteIsOnPage } from "../../../../editors/grant-management/kit/rules/quote-is-on-page.js";
+import { quotesKeptText } from "../../../../editors/grant-management/kit/sensitivity/index.js";
+import {
+  matchBlock,
+  planAnswers,
+  servedBy,
+  type RowPlan,
+} from "../answer-plan.js";
 import { askModel, type Material, type StopReason } from "../ask-model.js";
 import {
   TYPES,
@@ -28,21 +45,26 @@ import {
   factBlocks,
   factKey,
   readableEvidence,
-  readableNotes,
-  sendableFacts,
+  sendable,
   sourceOfFact,
+  type Sendable,
 } from "../readable.js";
+import { bestNotes, noteBlock, overview } from "../research.js";
 import {
   askedOf,
   changeableRows,
   itemLine,
+  limitWords,
   type AskedItem,
   type Row,
 } from "../rows.js";
 import { WriteRejected, write } from "../write.js";
 
 const MOST_FILES = 8;
-const MOST_NOTES = 6;
+const FILE_CHARS = 30_000;
+const MOST_NOTES = 8;
+/** Notes on what the company is and makes, which every answer gets. */
+const OVERVIEW_NOTES = 5;
 /** A step is cut off after ten minutes. Rows not reached by then wait for the next request. */
 export const DRAFT_TIME_MS = 8 * 60_000;
 
@@ -51,7 +73,6 @@ export const NOTHING_FOUND =
   "Nothing in the brief, the facts or the files answers this item. What should it say?";
 
 type DraftPorts = Omit<Ports, "refresh" | "mail" | "erasure" | "undos" | "web">;
-type Fact = CompanyState["facts"][number];
 
 export type DraftResult = {
   skipped?: "NO_APPLICATION" | "NOT_ASKED";
@@ -90,13 +111,21 @@ const Drafted = z.object({
 });
 type Drafted = z.infer<typeof Drafted>;
 
+/** A draft as the funder would read it, for its length. */
+const textOf = (answer: Drafted): string =>
+  answer.statements.map((each) => each?.text.trim() ?? "").join(" ");
+
 /** The blocks a statement may rest on. The item's own text is the question, not a source. */
 const isSource = (key: string) =>
   key === "brief" ||
   key === "answer" ||
   key.startsWith("fact:") ||
+  key.startsWith("profile:") ||
   key.startsWith("evidence:") ||
   key.startsWith("note:");
+
+/** Text of ours that rests on sources of its own. */
+const isOurs = (key: string) => key === "answers" || key === "before";
 
 /** A row a job may draft: open, needed, and with nothing a person wrote or edited. */
 function draftable(row: Row): boolean {
@@ -106,12 +135,13 @@ function draftable(row: Row): boolean {
   );
 }
 
+/** Without labels: a quote that runs over two lines would miss the label between them. */
 function briefText(brief: NonNullable<ApplicationState["brief"]>): string {
   return [
-    `Name: ${brief.name}`,
-    `The problem: ${brief.problem}`,
-    `The work: ${brief.work}`,
-    `The result: ${brief.result}`,
+    brief.name,
+    brief.problem,
+    brief.work,
+    brief.result,
     ...(brief.months == null ? [] : [`Months: ${brief.months}`]),
     ...(brief.cost == null ? [] : [`Cost: ${brief.cost}`]),
   ].join("\n");
@@ -122,23 +152,121 @@ const languageOf = (call: CallState): string | null =>
   call.languages.find((each) => /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(each)) ??
   null;
 
-function instructionsFor(asked: AskedItem, language: string | null): string {
-  const what =
-    asked.kind === "DOCUMENT"
-      ? `The item asks for a document. Say which of the files in the material is that document: give the keys of their blocks in "files". Write no statement unless the item also asks for words.`
-      : `The item asks for an answer in words. Write it as statements, each one or two sentences, in the order they should be read. "files" stays empty.`;
+function instructionsFor(
+  asked: AskedItem,
+  language: string | null,
+  tooLong: string | null,
+  again: boolean,
+): string {
+  const limit = asked.kind === "ANSWER" ? limitWords(asked) : null;
   return [
-    `The block with the key "item" holds one item a funder asks for. Prepare our answer to it from the rest of the material, and from nothing else.`,
-    what,
+    asked.kind === "DOCUMENT"
+      ? `The funder's "item" asks for a document. Put the keys of the files in the material that are it in "files". Write statements only when it also asks for words.`
+      : `Write our answer to the funder's "item", as statements of one or two sentences in reading order. "files" stays empty.`,
     `Answer {"statements": [{"text", "from", "page", "words"}], "files": [], "question": null}.`,
-    `Every statement must rest on the material: "from" is the key of the block that supports it, "page" its page, and "words" the exact words that support it, copied as they are. The block "item" supports nothing. Leave out what the material doesn't support.`,
-    `When the material doesn't hold what the item needs, put one short question for a colleague in "question", in English, that names exactly what is missing. Ask one thing only. Otherwise "question" is null.`,
+    ...(again
+      ? [
+          `Improve "before" instead of starting over, and say everything a colleague told us in "answer".`,
+        ]
+      : []),
+    `text: what we tell the funder, as "we": plain and specific, with names, numbers and results, and no praise of ourselves. Get "plan" across, say nothing twice, here or in "answers", contradict nothing, and tell a plan as a plan.`,
+    `from, page, words: the block, its page and the exact words that support the statement. Leave out what nothing supports; "item", "plan" and "draft" support nothing.`,
+    `Answer every part of the item with all in the material that helps our case: what we have and have done, what we will do with the money, and what the funder and its users get.`,
+    `question: the one missing thing that matters most, as a short English question for a colleague, or null. "text" never mentions a gap.`,
     language === null
       ? `Write "text" in the language of the item.`
       : `Write "text" in the language with the code ${language}.`,
-    `Keep to the limit the item names, if it names one.`,
+    ...(limit === null
+      ? []
+      : [
+          `Length: ${limit} in all. Use most of it while the material has more to say.`,
+        ]),
+    ...(tooLong === null
+      ? []
+      : [
+          `"draft" is ${tooLong}. Shorten it to fit: keep what "plan" needs most.`,
+        ]),
   ].join("\n");
 }
+
+/** What stops every row, so there is no point in going on. */
+const STOPS_ALL: StopReason[] = [
+  "AI_RULE",
+  "SPENDING_LIMIT",
+  "SAME_MODEL",
+  "MODEL_REFUSED",
+  "MODEL_FAILED",
+];
+
+const items = (count: number) => (count === 1 ? "1 item" : `${count} items`);
+
+/** Why a draft ended early, for the person who asked. */
+function whyStopped(
+  stopped: NonNullable<DraftResult["stopped"]>,
+  left: number,
+): string {
+  const reasons: Record<typeof stopped, string> = {
+    AI_RULE: "The AI rule does not allow drafting.",
+    NO_CALL: "The call could not be found.",
+    NO_BRIEF: "A person confirms the brief before anything is drafted.",
+    NOT_READABLE: "The material or the settings could not be read.",
+    KEPT_TEXT: "The material contains text kept from AI.",
+    SPENDING_LIMIT: "The monthly AI spending limit has been reached.",
+    SAME_MODEL: "Choose a different model for drafting.",
+    BAD_ANSWER: `The model gave no usable answer for ${items(left)}. Ask for the draft again.`,
+    OUT_OF_TIME: `The draft ran out of time with ${items(left)} left. Ask again for the rest.`,
+    MODEL_REFUSED:
+      "The model service refused the draft. An admin checks the Grants connection.",
+    MODEL_FAILED:
+      "The model service didn't answer. Ask for the draft again in a few minutes.",
+  };
+  return reasons[stopped];
+}
+
+/** The other answers of the application, so a new one fits beside them. */
+function answersBlock(
+  application: ApplicationState,
+  call: CallState,
+  written: Map<string, string>,
+  except: string,
+  kept: Parameters<typeof quotesKeptText>[1],
+): Material[] {
+  const lines = application.rows.flatMap((row) => {
+    if (row.id === except || row.state === "NOT_NEEDED") return [];
+    const text = written.get(row.id) ?? rowText(row);
+    const asked = askedOf(application, call, row);
+    return asked === null || text === "" || quotesKeptText(text, kept)
+      ? []
+      : [`${itemLine(asked)}\n${text}`];
+  });
+  return lines.length === 0
+    ? []
+    : [
+        {
+          kind: "OURS",
+          key: "answers",
+          label: "Our answers to other items",
+          text: lines.join("\n\n"),
+        },
+      ];
+}
+
+const planBlock = (plan: RowPlan | undefined): Material[] => {
+  const text = [
+    ...(plan?.message == null ? [] : [plan.message]),
+    ...(plan?.wishes ?? []).map((each) => `The funder looks for: ${each.text}`),
+  ].join("\n");
+  return text === ""
+    ? []
+    : [{ kind: "OURS", key: "plan", label: "What this answer must do", text }];
+};
+
+type Said = Pick<
+  Parameters<typeof GrantApplication.actions.draftRow>[0]["statements"][number],
+  "text" | "sources"
+>;
+
+const NOTHING: Sendable = { facts: [], awards: [], profile: [] };
 
 export async function draft(
   ports: DraftPorts,
@@ -153,13 +281,27 @@ export async function draft(
   // The request this run answers. A click made while it runs stays open.
   const askedAt = application.state.draftAskedAt;
   const on = { id: application.id, type: TYPES.application };
+  // The rows a draft was still due to when it ended.
+  let unanswered = 0;
   const finish = async (
     stopped?: DraftResult["stopped"],
   ): Promise<DraftResult> => {
     await write(ports, {
       do: "RUN",
       on,
-      actions: [GrantApplication.actions.finishDraft({ askedAt })],
+      actions: [
+        GrantApplication.actions.finishDraft({
+          askedAt,
+          ...(stopped === undefined
+            ? {}
+            : {
+                stopped: {
+                  at: ports.clock.now(),
+                  why: whyStopped(stopped, unanswered),
+                },
+              }),
+        }),
+      ],
     });
     return stopped === undefined ? result : { ...result, stopped };
   };
@@ -185,10 +327,10 @@ export async function draft(
     state.companyId == null
       ? null
       : await read(ports, TYPES.company, state.companyId);
-  const facts: Fact[] =
+  const { facts, profile }: Sendable =
     company === null
-      ? []
-      : await sendableFacts(ports, company, driveId, settings);
+      ? NOTHING
+      : await sendable(ports, company, driveId, settings);
   const shared: Material[] = [
     {
       kind: "OURS",
@@ -206,24 +348,65 @@ export async function draft(
             text: companyName(company),
           } as const,
         ]),
+    ...profile.map((each): Material => ({
+      kind: "OURS",
+      key: `profile:${each.id}`,
+      label: "What the company does",
+      text: `${each.kind}: ${each.text}`,
+    })),
     ...factBlocks(facts),
   ];
   const language = languageOf(call.state);
   const startedAt = Date.parse(ports.clock.now());
 
-  for (const row of rows) {
+  // A signer declares and a person sets the budget. No model does either.
+  const due = rows.flatMap((row) => {
+    const asked = askedOf(state, call.state, row);
+    return asked === null ||
+      asked.kind === "DECLARATION" ||
+      asked.kind === "BUDGET"
+      ? []
+      : [{ row, asked }];
+  });
+  if (due.length === 0) return finish();
+  unanswered = due.length;
+  const about =
+    company === null
+      ? []
+      : await bestNotes(
+          ports,
+          settings,
+          overview(companyName(company)),
+          OVERVIEW_NOTES,
+        );
+  const planned = await planAnswers(
+    ports,
+    application.id,
+    settings,
+    due,
+    servedBy(call.state),
+    // The match proves nothing, so only the plan sees it, never the writer.
+    [...shared, ...matchBlock(state.match, settings), ...about.map(noteBlock)],
+  );
+  if (!planned.ok) return finish(planned.stopped);
+  const { plan } = planned;
+  const written = new Map<string, string>();
+  const said: Said[] = state.rows.flatMap((row) => row.statements);
+  /** An answer of ours proves nothing, but the source under it does. */
+  const under = (words: string): Said["sources"] =>
+    said.find(
+      ({ text, sources }) =>
+        sources.length > 0 &&
+        (quoteIsOnPage(words, null, [text]) ||
+          quoteIsOnPage(text, null, [words])),
+    )?.sources ?? [];
+  let failed = 0;
+
+  for (const { row, asked } of due) {
     if (Date.parse(ports.clock.now()) - startedAt > DRAFT_TIME_MS) {
       return finish("OUT_OF_TIME");
     }
-    const asked = askedOf(state, call.state, row);
-    if (
-      asked === null ||
-      asked.kind === "DECLARATION" ||
-      asked.kind === "BUDGET"
-    ) {
-      // A signer declares and a person sets the budget. No model does either.
-      continue;
-    }
+    unanswered--;
     const evidence = await readableEvidence(
       ports,
       driveId,
@@ -231,15 +414,36 @@ export async function draft(
       MOST_FILES,
       row.evidenceIds,
     );
-    const notes = await readableNotes(
+    const rowPlan = plan.rows.get(row.id);
+    const notes = await bestNotes(
       ports,
       settings,
-      `${asked.text} ${brief.name}`,
+      [...(rowPlan?.searches ?? []), `${asked.text} ${brief.name}`],
       MOST_NOTES,
     );
+    const before = rowText(row);
     const material: Material[] = [
       { kind: "OURS", key: "item", label: "The item", text: itemLine(asked) },
+      ...planBlock(rowPlan),
       ...shared,
+      ...answersBlock(
+        state,
+        call.state,
+        written,
+        row.id,
+        settings.keptFromModels,
+      ),
+      // So a new draft keeps what a colleague answered in an earlier round.
+      ...(before === "" || quotesKeptText(before, settings.keptFromModels)
+        ? []
+        : [
+            {
+              kind: "OURS",
+              key: "before",
+              label: "Our answer so far",
+              text: before,
+            } as const,
+          ]),
       ...(row.question != null && row.answer != null
         ? [
             {
@@ -253,48 +457,94 @@ export async function draft(
       ...evidence.map((each): Material => ({
         kind: "EVIDENCE",
         documentId: each.id,
+        maxChars: FILE_CHARS,
       })),
-      ...notes.map((noteId): Material => ({ kind: "NOTE", noteId })),
+      // A note found twice is sent once.
+      ...[
+        ...new Map(
+          [...notes, ...plan.plans, ...about].map((each) => [each.id, each]),
+        ).values(),
+      ].map(noteBlock),
     ];
 
-    let dropped = 0;
-    const reply = await askModel(ports, {
-      purpose: "DRAFT",
-      about: application.id,
-      rowId: row.id,
-      instructions: instructionsFor(asked, language),
-      material,
-      shape: Drafted,
-      checkQuotes: (answer, onPage): Drafted => {
-        const kept = answer.statements.filter(
-          (each) =>
-            each !== null &&
-            isSource(each.from) &&
-            onPage({ key: each.from, page: each.page, words: each.words }),
-        );
-        dropped = answer.statements.length - kept.length;
-        return { ...answer, statements: kept };
-      },
-    });
+    const ask = (extra: Material[], tooLong: string | null) => {
+      let dropped = 0;
+      return askModel(ports, {
+        purpose: "DRAFT",
+        about: application.id,
+        rowId: row.id,
+        instructions: instructionsFor(
+          asked,
+          language,
+          tooLong,
+          before !== "" || row.answer != null,
+        ),
+        material: [...material, ...extra],
+        shape: Drafted,
+        checkQuotes: (answer, onPage): Drafted => {
+          const kept = answer.statements.filter(
+            (each) =>
+              each !== null &&
+              (isSource(each.from) ||
+                (isOurs(each.from) && under(each.words).length > 0)) &&
+              onPage({ key: each.from, page: each.page, words: each.words }),
+          );
+          dropped = answer.statements.length - kept.length;
+          return { ...answer, statements: kept };
+        },
+      }).then((reply) => ({ reply, dropped }));
+    };
+    let { reply, dropped } = await ask([], null);
     if (!reply.ok) {
-      // These hold for every row, so there is no point in going on.
-      if (
-        reply.stopped === "AI_RULE" ||
-        reply.stopped === "SPENDING_LIMIT" ||
-        reply.stopped === "SAME_MODEL" ||
-        reply.stopped === "MODEL_REFUSED" ||
-        reply.stopped === "MODEL_FAILED"
-      ) {
+      if (STOPS_ALL.includes(reply.stopped)) {
+        unanswered++;
         return finish(reply.stopped);
       }
+      failed++;
       continue;
     }
+    // Code counts, and an answer over the limit is asked for once more. The
+    // shorter one is kept; the checks still name one that is too long.
+    const lengthOf = (answer: Drafted) =>
+      textSize(textOf(answer), unit === "WORDS" ? unit : "CHARACTERS");
+    const unit = asked.kind === "ANSWER" ? asked.limitUnit : null;
+    if (
+      asked.limit !== null &&
+      (unit === "CHARACTERS" || unit === "WORDS") &&
+      lengthOf(reply.answer) > asked.limit
+    ) {
+      const length = lengthOf(reply.answer);
+      const shorter = await ask(
+        [
+          {
+            kind: "OURS",
+            key: "draft",
+            label: "Our draft, too long",
+            text: textOf(reply.answer),
+          },
+        ],
+        `${length} ${unit.toLowerCase()} long`,
+      );
+      if (
+        shorter.reply.ok &&
+        shorter.reply.answer.statements.length > 0 &&
+        lengthOf(shorter.reply.answer) < length
+      ) {
+        ({ reply, dropped } = shorter);
+      }
+    }
+    if (!reply.ok) continue;
     result.dropped += dropped;
 
     const now = ports.clock.now();
     const statements = reply.answer.statements.flatMap((each) => {
       if (each === null) return [];
+      if (isOurs(each.from)) {
+        const sources = under(each.words).map((source) => ({ ...source }));
+        return [{ id: ports.ids.next(), text: each.text, sources }];
+      }
       const fact = facts.find((found) => factKey(found.id) === each.from);
+      const line = profile.find(({ id }) => `profile:${id}` === each.from);
       const [kind, documentId] = each.from.startsWith("evidence:")
         ? (["EVIDENCE", each.from.slice("evidence:".length)] as const)
         : each.from.startsWith("note:")
@@ -303,13 +553,17 @@ export async function draft(
       const source =
         fact !== undefined
           ? sourceOfFact(fact)
-          : {
-              kind,
-              documentId,
-              page: kind === "EVIDENCE" ? (each.page ?? undefined) : undefined,
-              quote: each.words,
-              seenAt: now,
-            };
+          : line?.sources[0] !== undefined
+            ? // A person confirmed the line; its note is where to check it.
+              { ...line.sources[0] }
+            : {
+                kind,
+                documentId,
+                page:
+                  kind === "EVIDENCE" ? (each.page ?? undefined) : undefined,
+                quote: each.words,
+                seenAt: now,
+              };
       return [{ id: ports.ids.next(), text: each.text, sources: [source] }];
     });
     const sent = new Set(evidence.map((each) => `evidence:${each.id}`));
@@ -352,9 +606,15 @@ export async function draft(
       if (!(error instanceof WriteRejected)) throw error;
       continue;
     }
+    if (statements.length > 0) {
+      written.set(row.id, statements.map((each) => each.text).join(" "));
+      said.push(...statements);
+    }
     result.left--;
     if (question === undefined) result.drafted++;
     else result.asked++;
   }
-  return finish();
+  if (failed === 0) return finish();
+  unanswered = failed;
+  return finish("BAD_ANSWER");
 }

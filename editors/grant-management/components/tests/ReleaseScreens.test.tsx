@@ -23,9 +23,11 @@ import { FirstRunScreen } from "../FirstRunScreen.js";
 import { ServerNotice } from "../calls/ServerNotice.js";
 import { CallSummary } from "../call/CallSummary.js";
 import { DatesAndFilesPanel } from "../call/DatesAndFilesPanel.js";
+import { AddFileDialog } from "../call/AddFileDialog.js";
 import { ReadingPanel } from "../call/ReadingPanel.js";
 import { DecisionPanel } from "../call/DecisionPanel.js";
 import { RowCard } from "../application/RowCard.js";
+import { ChecksPanel } from "../application/ChecksPanel.js";
 import { RowsSection } from "../application/RowsSection.js";
 import {
   DraftContext,
@@ -38,6 +40,7 @@ import type { ScreenContext } from "../application/context.js";
 vi.mock("@powerhousedao/reactor-browser", () => ({
   useRenownAuth: () => ({}),
   usePHToast: () => undefined,
+  useEditorFileDrop: () => ({ dragProps: {}, isDragOver: false }),
   RenownAuthButton: () => <button>Sign in now</button>,
 }));
 vi.mock("../data/driveData.js", () => ({
@@ -134,6 +137,70 @@ it("restores both drafts on remount, marks closed rows, protects AI authorship a
   expect(
     changedDrafts(drafts, key, { edit: undefined, answer: undefined }).size,
   ).toBe(0);
+});
+it("says why a draft stopped, and shows how each criterion stands with what to fix", () => {
+  const base = context();
+  const ctx = {
+    ...base,
+    state: {
+      ...base.state,
+      draftStopped: { at: NOW, why: "2 items are left. Ask again." },
+      criteriaReviewed: [
+        {
+          criterionId: "k1",
+          name: "Excellence",
+          standing: "STRONG" as const,
+          because: "The answer measures it.",
+          rowId: null,
+          quote: "measured for a year",
+        },
+        {
+          criterionId: "k2",
+          name: "Reach",
+          standing: "MISSING" as const,
+          because: "Nobody else is named.",
+          rowId: null,
+          quote: null,
+        },
+      ],
+      findings: [
+        {
+          id: "f",
+          from: "MODEL" as const,
+          check: "Reach",
+          blocks: false,
+          rowId: null,
+          quote: null,
+          text: "No partner is named.",
+          state: "OPEN" as const,
+          because: null,
+          fix: "Name the site's owner.",
+          serious: true,
+          criterionId: "k2",
+        },
+      ],
+    },
+  };
+  expect(render(<RowsSection ctx={ctx} table={{ current: null }} />)).toContain(
+    "2 items are left. Ask again.",
+  );
+  const html = render(
+    <ChecksPanel
+      ctx={ctx}
+      packages={
+        {
+          working: null,
+          outcome: null,
+          runChecks: noop,
+        } as unknown as Parameters<typeof ChecksPanel>[0]["packages"]
+      }
+    />,
+  );
+  for (const words of ["Name the site", "Serious", "measured for a year"])
+    expect(html).toContain(words);
+  expect(html.indexOf("Nobody else is named.")).toBeLessThan(
+    html.indexOf("The answer measures it."),
+  );
 });
 it("closes only after the last deadline unless rolling", () => {
   const past = date("past", { at: "2027-01-01T00:00:00.000Z" });
@@ -310,7 +377,23 @@ it("shows language names, one page, upper limits and rounded estimates", () => {
   } as unknown as ComponentProps<typeof ReadingPanel>;
   const html = render(<ReadingPanel {...reading} />);
   expect(html).toContain("Slovenian");
-  expect(html).toContain("Add the guide");
+  expect(html).toContain("Add the rules");
+  const empty = aCall({ reading: "FAILED", readingProblem: "NO_ITEMS" });
+  const asked = render(<ReadingPanel {...reading} call={empty} />);
+  expect(asked).toContain("Add the rules");
+  expect(asked).not.toContain(strings.call.readingFailed);
+  for (const readAfter of [true, false]) {
+    const dialog = render(
+      <AddFileDialog
+        callId="call"
+        readAfter={readAfter}
+        signedIn
+        onAdded={noop}
+        onClose={noop}
+      />,
+    );
+    expect(/type="checkbox"[^>]*checked/.test(dialog)).toBe(readAfter);
+  }
   const files = {
     call: { ...call, files: [{ ...call.files[0], pages: 1 }] },
     run,

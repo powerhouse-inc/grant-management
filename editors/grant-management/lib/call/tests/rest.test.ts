@@ -380,7 +380,7 @@ describe("syncCallInput", () => {
     expect(
       syncCallInput(
         call,
-        { cutOff: null },
+        { cutOff: null, callVersion: 4, rows: [], judgements: [] },
         {
           now: NOW,
           newId: () => `row-${++ids}`,
@@ -408,10 +408,19 @@ describe("syncCallInput", () => {
     });
   });
 
+  it("marks nothing as changed when the application had no items yet", () => {
+    const input = syncCallInput(
+      aCall({ version: 5, requirements: [requirement("1", { changedIn: 5 })] }),
+      { cutOff: null, callVersion: 2, rows: [], judgements: [] },
+      { now: NOW, newId: () => "row" },
+    );
+    expect(input.requirements[0].changedIn).toBe(2);
+  });
+
   it("names no deadline and no day for a call without one", () => {
     const input = syncCallInput(
       aCall(),
-      { cutOff: null },
+      { cutOff: null, callVersion: 0, rows: [], judgements: [] },
       {
         now: NOW,
         newId: () => "row",
@@ -766,6 +775,7 @@ describe("readCallState", () => {
         callVersion: 2,
         english: false,
         refined: null,
+        profile: null,
       },
     ]);
     expect(JSON.stringify(call)).not.toContain("score");

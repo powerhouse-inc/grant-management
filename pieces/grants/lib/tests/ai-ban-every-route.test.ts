@@ -11,13 +11,14 @@
  *
  * Jobs that ask a model and write to an application. Routes:
  * - Draft (jobs/draft.ts): DRAFT_ROW stores a model's statements and its
- *   question. The job checks the application's rule, and `askModel` the call's.
- * - Match (jobs/match.ts): SET_MATCH stores a model proposal. Both asks
- *   use JUDGE and the job checks for a ban again after the second answer.
+ *   question. Its plan (answer-plan.ts) is never stored. The job checks the application's rule, and `askModel` the call's.
+ * - Match (jobs/match.ts): SET_MATCH stores a model's judgements and its
+ *   reasons. Every ask uses JUDGE, and the job checks for a ban again after
+ *   the last answer.
  * - Review (jobs/review.ts): RECORD_REVIEW stores the reviewer's findings.
- * - Refresh application (jobs/refresh-application.ts): PROPOSE_JUDGEMENTS
- *   stores a model's judgement and its why. It copies a ban the funder's
- *   words prove, or a person set, and asks no model while the call bans AI.
+ * - Refresh application (jobs/refresh-application.ts): not a route any more.
+ *   It asks no model and judges by code. It copies a ban the funder's words
+ *   prove, or a person set, which takes a model's words out.
  * - Suggest (jobs/suggest.ts) asks a model to rank calls and creates
  *   applications. Not a route: the answer holds only a yes or no and a score,
  *   and a suggestion's reason is code's own words. Ranking is about a company,
@@ -28,6 +29,7 @@
  * - Read call (jobs/read-call.ts) writes the call. A new reading can't lift
  *   a proven ban (ADR 0038), and the refresh it ends with copies one.
  * - Watch (jobs/watch.ts, through sources/web-page.ts) writes calls and sources.
+ * - Company profile (jobs/company-profile.ts) reads the vault for a company.
  * - Find facts (jobs/find-facts.ts) and Read evidence (jobs/read-evidence.ts)
  *   write a company's facts as a model's, and a file's details. Refresh may
  *   judge a condition by code from such a fact, and its why names the value:
@@ -129,8 +131,31 @@ const EAGER = {
     },
   ],
   fund: true,
-  // Refresh: the one condition code can't judge is sent as c1.
-  judgements: [{ condition: "c1", outcome: "NOT_KNOWN", why: MODEL_TEXT }],
+  // Match: the plan, the answer and the second check.
+  queries: ["what the company has"],
+  plans: [],
+  verdict: null,
+  summary: MODEL_TEXT,
+  parts: [],
+  toBuild: [MODEL_TEXT],
+  reasons: [
+    {
+      about: "CONDITION",
+      id: "c3",
+      outcome: "MET",
+      why: MODEL_TEXT,
+      proof: "DIRECT",
+      sources: [
+        {
+          key: "fact:company-activity",
+          page: 1,
+          words: "Battery storage systems",
+        },
+      ],
+    },
+  ],
+  answers: [],
+  checks: [],
   // Suggest: a ranking has no field for words.
   calls: ["file:c1", "file:c2"].map((call) => ({
     call,
@@ -228,8 +253,8 @@ const ROUTES: Route[] = [
     blockedBy: null,
   },
   {
-    name: "Refresh application",
-    run: (w) => refreshApplication(w.ports, APP),
+    name: "Match",
+    run: (w) => match(w.ports, APP),
     writes: "judgements",
     blockedBy: "ai.banned-judgement",
   },
@@ -262,12 +287,15 @@ describe("The routes this file covers are all there are", () => {
         .map((file) => file.name)
         .toSorted(),
     ).toEqual([
+      // Draft's own first ask. Its plan is never stored.
+      "answer-plan.ts",
+      "ask-model.ts",
+      "jobs/company-profile.ts",
       "jobs/draft.ts",
       "jobs/find-facts.ts",
       "jobs/match.ts",
       "jobs/read-call.ts",
       "jobs/read-evidence.ts",
-      "jobs/refresh-application.ts",
       "jobs/review.ts",
       "jobs/suggest.ts",
       "jobs/translate.ts",
@@ -355,7 +383,40 @@ describe("A ban that arrives while the model writes", () => {
     return w.reply(...Array.from({ length: 12 }, () => answering));
   }
 
-  it.each(ROUTES)(
+  // Match reads both rules again after its last answer, so nothing gets in.
+  const LETS_IN = ROUTES.filter((route) => route.name !== "Match");
+
+  it.each([PROVEN_BAN, CALL.setCallAiRule({ rule: "BANNED" })])(
+    "Match: stores nothing",
+    async (ban) => {
+      const w = banWhileWriting(asked(), ban);
+      await match(w.ports, APP);
+      expect(byModel(w)).toEqual(NOTHING);
+      expect(holdsModelText(w)).toBe(false);
+    },
+  );
+
+  it("Match: a ban after it takes the words out, or blocks the final package when no words prove it", async () => {
+    const proven = eager(asked());
+    await match(proven.ports, APP);
+    expect(holdsModelText(proven)).toBe(true);
+    proven.act("call", PROVEN_BAN);
+    await refreshApplication(proven.ports, APP);
+    expect(byModel(proven)).toEqual(NOTHING);
+    expect(holdsModelText(proven)).toBe(false);
+
+    const guessed = eager(asked());
+    await match(guessed.ports, APP);
+    guessed.act("call", CALL.setCallAiRule({ rule: "BANNED" }));
+    await refreshApplication(guessed.ports, APP);
+    expect(
+      guessed
+        .application(APP)
+        .findings.filter((each) => each.check === "ai.banned-judgement"),
+    ).toMatchObject([{ blocks: true }]);
+  });
+
+  it.each(LETS_IN)(
     "$name: the refresh that follows the funder's proven ban takes the words out",
     async ({ run }) => {
       const w = banWhileWriting(asked(), PROVEN_BAN);
@@ -370,7 +431,7 @@ describe("A ban that arrives while the model writes", () => {
     },
   );
 
-  it.each(ROUTES.filter((route) => route.blockedBy !== null))(
+  it.each(LETS_IN.filter((route) => route.blockedBy !== null))(
     "$name: under a guessed ban the words stay, and the final package is blocked",
     async ({ run, blockedBy }) => {
       const w = banWhileWriting(

@@ -210,6 +210,7 @@ function fit(value: Json): CallState["fits"][number] | null {
     callVersion: number(value.callVersion) ?? 0,
     refined: typeof value.refined === "boolean" ? value.refined : null,
     english: value.english === true,
+    profile: text(value.profile),
   };
 }
 
@@ -247,6 +248,26 @@ function conflict(value: Json): DetailConflict | null {
     : [];
   if (field === null || kept === null || others.length === 0) return null;
   return { field, kept, others };
+}
+
+type Point = NonNullable<CallState["points"]>[number];
+const POINT_KINDS = [
+  "AIM",
+  "FUNDED",
+  "NOT_FUNDED",
+  "HOW_DECIDED",
+  "PAST_WINNER",
+  "TECHNOLOGY",
+] as const;
+
+/** Something the funder wants, with its quote; null when any part is missing. */
+function point(value: Json): Point | null {
+  const kind = POINT_KINDS.find((each) => each === value.kind);
+  const said = text(value.text);
+  const source = quote(value.source);
+  return kind === undefined || said === null || source === null
+    ? null
+    : { kind, text: said, source };
 }
 
 const SIZES = ["MICRO", "SMALL", "MEDIUM", "LARGE"] as const;
@@ -297,6 +318,9 @@ export function readCallState(state: unknown): CallState | null {
     requirements: objects(state.requirements).map(requirement).filter(present),
     criteria: objects(state.criteria).map(criterion).filter(present),
     threshold: number(state.threshold),
+    points: Array.isArray(state.points)
+      ? objects(state.points).map(point).filter(present)
+      : null,
     reading: oneOf(state.reading, READINGS, "NOT_READ"),
     readAskedAt: text(state.readAskedAt),
     readWith: text(state.readWith),

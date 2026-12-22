@@ -96,7 +96,7 @@ describe("Suggest, step 4: nothing while suggesting is off", () => {
     expect(w.written).toEqual([]);
     expect(w.created).toEqual([]);
     expect(w.sent).toEqual([]);
-    expect(w.refreshedByCode).toEqual(["open"]);
+    expect(w.refreshed).toEqual(["open"]);
   });
 });
 
@@ -209,6 +209,7 @@ describe("Suggest, step 1: ranking", () => {
         "A model judged that the call doesn't match what the company does.",
       callVersion: 0,
       english: false,
+      profile: null,
       refined: true,
     });
     expect(fitOf(w, "fish")).toMatchObject({
@@ -512,7 +513,7 @@ describe("Suggest, step 3: suggestions", () => {
     expect(w.entries.get(created)?.name).toBe("Clean energy storage pilots");
     // The new one is refreshed with the others, by code.
     expect(result.refresh.refreshed).toEqual([created]);
-    expect(w.refreshedByCode).toEqual([created]);
+    expect(w.refreshed).toEqual([created]);
   });
 
   it("never suggests the same call twice, whatever became of the first", async () => {

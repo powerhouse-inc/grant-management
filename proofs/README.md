@@ -1,6 +1,6 @@
 # Proofs
 
-The runners for the spec's acceptance proofs 2 to 5 (ADR 0045). Each one drives the app's own jobs and checks — Refresh, Review, Draft, Read call, Watch, the coded checks and the job write guard — through the ports the jobs run on. None of them copies the app's logic.
+The runners for the spec's acceptance proofs 2 to 5 (ADR 0045). Beside them, the match cases measure whether a change to a prompt, a model or a rule helps. Each one drives the app's own jobs and checks — Refresh, Match, Review, Draft, Read call, Watch, the coded checks and the job write guard — through the ports the jobs run on. None of them copies the app's logic.
 
 | Proof                        | What the app must do                                                                                             | Runner                                                                                           |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -28,16 +28,20 @@ bun proofs/run.ts conditions proofs/owner/conditions.json
 # Proof 3: the declined application with its reasons, and the 30 decided proposals (shape: cases/reviewer.json)
 bun proofs/run.ts reviewer proofs/owner/reviewer.json
 
+# Match cases: calls the owner knows the answer to, each run three times (shape: cases/match.json)
+bun proofs/run.ts match proofs/owner/match.json --runs 3
+
 # Proof 4: sample 100 statements of the three applications, then give the file to someone who didn't write them
 GRANTS_PROOF_TOKEN=… bun proofs/run.ts sample --url https://<switchboard>/graphql --applications <id>,<id>,<id> [--vault-drive <id>] [--seed 1]
 bun proofs/run.ts score proofs/owner/statements.md
 GRANTS_PROOF_TOKEN=… bun proofs/run.ts items --url https://<switchboard>/graphql --applications <id>,<id>,<id>
 ```
 
-`--stand-in` runs proofs 2 and 3 on the stand-in answers written in the case file, without a model. A proof that fails exits with 1.
+`--stand-in` runs proofs 2 and 3 and the match cases on the stand-in answers written in the case file, without a model. A proof that fails exits with 1.
 
 ### Writing the cases
 
 - **Proof 2.** One case per condition: the company's facts, earlier awards and files as the app holds them, the condition as the call reading has it (with a `test` when code can judge it), and the owner's `answer`: the right outcome and whether the fact that decides it is on file. Put the words the condition stands on in `page`, if they say more than the condition. A case scores `NOT_KNOWN_ON_FILE`, which fails, when the app answers "not known" or "the signer declares it" though the owner marked the fact on file.
+- **Match cases.** One case per call: its text, the company, the vault notes that matter, and the label the owner expects (`MATCH`, `NO_MATCH` or `UNSURE`), with any of the three questions they are sure of. About ten calls are enough. Run them before and after a change to `match.ts` or the model, and keep the better one. A case whose label changes between runs is named, since a shaky answer is no answer.
 - **Proof 3.** One case per proposal: the call's items and criteria, the proposal's text by item number, the budget, and the funder's decision. The declined application also lists the funder's `reasons`, each with the `signals` — words a finding about that reason would use. The report prints the first three findings beside each reason: read them, since a signal word only suggests a match.
 - **Proof 4.** The sampler draws statements the app wrote (never a person's) at random from the named applications, with a seed so it can be drawn again. Each comes with the text of the page it cites and whether the app's own quote test finds the quoted words there. The checker writes `yes` or `no` after each `Verdict:` and their name after `Checked by:`.

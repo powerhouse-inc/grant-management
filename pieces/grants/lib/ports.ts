@@ -78,12 +78,20 @@ export type VaultNote = {
    * A write-back's title says how that application fared (ADR 0043).
    */
   from?: string | null;
+  /** True for a scope of work: what a team plans and has delivered, not a note. */
+  plan?: boolean;
+  /** The day the note was written, when read by id and known. */
+  writtenOn?: string | null;
+  /** When read by id: a newer note replaces this one, or another note contradicts it. */
+  doubt?: "REPLACED" | "DISPUTED" | null;
 };
 
 /** Reads the knowledge vault over GraphQL. It has no way to change it. */
 export interface VaultPort {
   /** Notes that match the words, best first. */
   search(driveId: string, words: string, limit: number): Promise<VaultNote[]>;
+  /** The vault's scopes of work. A vault that keeps none gives an empty list. */
+  plans(driveId: string): Promise<VaultNote[]>;
   /** The notes with these ids, as the vault holds them now. A missing one is left out. */
   notes(driveId: string, ids: string[]): Promise<VaultNote[]>;
 }
@@ -286,18 +294,13 @@ export interface UndosPort {
   on(driveId: string): Promise<Undo[]>;
 }
 
-export type RefreshOptions = {
-  /** Only code runs: no model judges a condition. Suggest ends this way. */
-  byCode?: boolean;
-};
-
 /**
  * Brings one application up to date with its call, its company and the
  * coded checks. Find facts, Read evidence, Watch, Read call and Suggest end
  * with it. The Refresh application job answers, in the same step.
  */
 export interface RefreshPort {
-  application(applicationId: string, options?: RefreshOptions): Promise<void>;
+  application(applicationId: string): Promise<void>;
 }
 
 export type Ports = {

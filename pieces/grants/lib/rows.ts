@@ -61,11 +61,14 @@ export function changeableRows(
   return application.rows.filter((row) => named.has(row.id));
 }
 
+/** The number and unit of an item's limit in words, or null when it has none. */
+export const limitWords = (asked: AskedItem): string | null =>
+  asked.limit === null || asked.limitUnit === null
+    ? null
+    : `at most ${asked.limit} ${asked.limitUnit.toLowerCase()}`;
+
 /** One line that says what an item asks for, for a model's data block. */
 export function itemLine(asked: AskedItem): string {
-  const limit =
-    asked.limit === null || asked.limitUnit === null
-      ? ""
-      : ` (at most ${asked.limit} ${asked.limitUnit.toLowerCase()})`;
-  return `${asked.number === null ? "" : `[${asked.number}] `}${asked.text}${limit}`;
+  const limit = limitWords(asked);
+  return `${asked.number === null ? "" : `[${asked.number}] `}${asked.text}${limit === null ? "" : ` (${limit})`}`;
 }

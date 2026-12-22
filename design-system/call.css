@@ -143,11 +143,11 @@
 .gm-call-overview .gm-deadline-times strong {
   display: block;
 }
-.gm-call-overview dl > div:first-child {
+.gm-call-overview dl:not(.gm-match-parts) > div:first-child {
   font-size: var(--gm-lead);
   font-weight: 600;
 }
-.gm-call-overview dl > div:first-child dd {
+.gm-call-overview dl:not(.gm-match-parts) > div:first-child dd {
   font-size: var(--gm-title);
 }
 /* The rates by company size (ADR 0031): a plain list, with the company's own size in bold. */

@@ -1,6 +1,6 @@
 # 0052. A match asks whether both sides gain
 
-Status: accepted  
+Status: accepted; its verdicts are extended by [ADR 0053](0053-one-evaluation-of-an-application.md), and its rule on money is replaced by [ADR 0057](0057-the-money-is-a-gain.md)  
 Date: 2026-12-21
 
 ## Context

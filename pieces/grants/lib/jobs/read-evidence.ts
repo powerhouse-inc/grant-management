@@ -150,11 +150,10 @@ export async function readEvidence(
     purpose: "READ_EVIDENCE",
     about: evidence.id,
     instructions: [
-      `Read the file in the block with the key "${key}". Say who issued it, the day it was issued, the day it stops being valid, and who signed it. Give each as {"value", "page", "words"}, where "words" are the exact words of the file that say so, copied as they are. Write a day as YYYY-MM-DD. Give null for what the file doesn't say.`,
-      `"title" is a short name for the file in English, such as "Register extract, May 2026".`,
-      `The block with the key "companies" lists our companies, one per line, as key: name. If the file is about exactly one of them, give its key as "company" and the facts the file states about it. Otherwise give null and no facts.`,
+      `Read the file "${key}". Answer {"title", "issuer", "issuedOn", "validUntil", "signedBy", "company", "facts"}, with null for what it doesn't say.`,
+      `"title" is a short English name, such as "Register extract, May 2026". "issuer", "issuedOn", "validUntil" and "signedBy" are each {"value", "page", "words"}, where "words" are the exact words that say so and a day is YYYY-MM-DD.`,
+      `"company" is the key of the one of our "companies" the file is about, and "facts" are what it states about it. Null and no facts when it is about none or several.`,
       `A fact is {"key", "year", "value", "from", "page", "words"}. "key" is one of ${FACT_KEYS.join(", ")}. "from" is "${key}". "year" is null unless the figure is for one year. ${FACT_FORMATS}`,
-      `Answer {"title", "issuer", "issuedOn", "validUntil", "signedBy", "company", "facts"}.`,
     ].join("\n"),
     material: [
       {

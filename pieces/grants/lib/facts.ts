@@ -38,8 +38,8 @@ export const FACT_FORMATS = [
   "COUNTRY is two capital letters, such as SI.",
   "REGISTERED_ON is a day written YYYY-MM-DD.",
   "PARTICIPANT_CODE is nine digits.",
-  "SIZE is MICRO, SMALL, MEDIUM or LARGE, and only when the material says so in those words.",
-  "EMPLOYEES, RESEARCH_STAFF, TURNOVER, BALANCE_SHEET_TOTAL and SHARE_CAPITAL are plain numbers without spaces, separators or a currency, and carry the year they are for.",
+  "SIZE is MICRO, SMALL, MEDIUM or LARGE, only when the material says that word.",
+  "EMPLOYEES, RESEARCH_STAFF, TURNOVER, BALANCE_SHEET_TOTAL and SHARE_CAPITAL are plain digits, with their year.",
 ].join(" ");
 
 export const FoundFact = z.object({

@@ -234,6 +234,49 @@
   font-size: var(--gm-small);
 }
 
+/* What the company does: a line's words beside whether it stays. */
+.grant-management .gm-co-lines {
+  display: grid;
+  gap: var(--gm-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.grant-management .gm-co-lines legend {
+  padding: 0 0 var(--gm-2);
+  font-weight: 650;
+}
+.grant-management .gm-co-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--gm-2) var(--gm-4);
+}
+.grant-management .gm-co-line textarea {
+  width: 100%;
+  min-height: 0;
+  field-sizing: content;
+}
+.grant-management .gm-co-line .gm-badge,
+.grant-management .gm-co-add {
+  justify-self: start;
+}
+.grant-management .gm-co-line[data-keep="false"] textarea {
+  color: var(--gm-muted);
+  text-decoration: line-through;
+}
+.grant-management .gm-co-notes {
+  display: grid;
+  gap: var(--gm-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.grant-management .gm-co-profile summary {
+  cursor: pointer;
+}
+
 /* Evidence files: title and actions on top, the badges and dates under them. */
 .grant-management .gm-co-files {
   display: grid;
@@ -336,6 +379,9 @@
 
 /* A narrow workspace: each fact and file stacks. */
 @container work (max-width: 700px) {
+  .grant-management .gm-co-line {
+    column-gap: var(--gm-2);
+  }
   .grant-management .gm-co-fact {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:

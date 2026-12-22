@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { CompanyState } from "../documents.js";
+import type { CompanyState, SettingsState } from "../documents.js";
 import type { Doc } from "../ports.js";
 import {
   factBlocks,
   isReadable,
   readableEvidence,
-  readableNotes,
   sendable,
   sourceOfFact,
 } from "../readable.js";
+import { bestNotes } from "../research.js";
 import { withCompany } from "./scene.js";
 import {
   COMPANY,
@@ -19,6 +19,7 @@ import {
   SETTINGS,
   asAlice,
   world,
+  type World,
 } from "./world.js";
 
 const open = (kind: (typeof OPEN)["kind"]) => ({
@@ -82,6 +83,13 @@ describe("the evidence a model may be sent", () => {
   });
 });
 
+const noteIds = async (
+  ports: World["ports"],
+  settings: SettingsState,
+  words: string,
+  most: number,
+) => (await bestNotes(ports, settings, [words], most)).map(({ id }) => id);
+
 describe("the notes a model may be sent", () => {
   it("searches only with a vault and with words, and leaves out only notes kept from models", async () => {
     const w = world();
@@ -91,9 +99,9 @@ describe("the notes a model may be sent", () => {
       { id: "n3", title: "Pricing", topics: ["pricing"], text: "Prices." },
       { id: "n4", title: "No topic", topics: [], text: "Loose." },
     ];
-    expect(
-      await readableNotes(w.ports, w.settings("settings"), "pilot", 5),
-    ).toEqual([]);
+    expect(await noteIds(w.ports, w.settings("settings"), "pilot", 5)).toEqual(
+      [],
+    );
     w.act(
       "settings",
       asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
@@ -102,13 +110,13 @@ describe("the notes a model may be sent", () => {
       ),
     );
     const settings = w.settings("settings");
-    expect(await readableNotes(w.ports, settings, "  ", 5)).toEqual([]);
-    expect(await readableNotes(w.ports, settings, "pilot", 5)).toEqual([
+    expect(await noteIds(w.ports, settings, "  ", 5)).toEqual([]);
+    expect(await noteIds(w.ports, settings, "pilot", 5)).toEqual([
       "n1",
       "n3",
       "n4",
     ]);
-    expect(await readableNotes(w.ports, settings, "pilot", 1)).toEqual(["n1"]);
+    expect(await noteIds(w.ports, settings, "pilot", 1)).toEqual(["n1"]);
   });
 });
 

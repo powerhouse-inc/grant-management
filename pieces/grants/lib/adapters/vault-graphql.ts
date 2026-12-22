@@ -18,7 +18,11 @@
  * of the asked words.
  */
 import { z } from "zod";
-import { isVaultNote } from "../../../../editors/grant-management/kit/rules/vault-note.js";
+import {
+  VAULT_PLAN_STATUS,
+  isVaultNote,
+  isVaultPlan,
+} from "../../../../editors/grant-management/kit/rules/vault-note.js";
 import type { VaultNote, VaultPort } from "../ports.js";
 import type { Fetch } from "./http.js";
 
@@ -34,6 +38,7 @@ const Node = z.object({
   topics: z.array(z.string()).nullish(),
   documentType: z.string().nullish(),
   status: z.string().nullish(),
+  createdAt: z.string().nullish(),
 });
 
 type GraphNode = z.infer<typeof Node>;
@@ -48,6 +53,7 @@ const toNote = (node: GraphNode): VaultNote => ({
   title: node.title ?? "",
   topics: node.topics ?? [],
   text: node.content ?? "",
+  ...(isVaultPlan(node) ? { plan: true } : {}),
 });
 
 const eligible = (node: GraphNode): boolean => isVaultNote(node);
@@ -74,6 +80,18 @@ function derivedFrom(links: unknown): {
   const title = link?.targetTitle?.trim() ?? "";
   const id = link?.targetDocumentId?.trim() ?? "";
   return { id: id === "" ? null : id, title: title === "" ? null : title };
+}
+
+/** What other notes say about this one, from the links into it and out of it. */
+function doubtOf(into: unknown, out: unknown): VaultNote["doubt"] {
+  const types = (links: unknown) => {
+    const parsed = z.array(Link).safeParse(links);
+    return parsed.success ? parsed.data.map((each) => each.linkType) : [];
+  };
+  const [back, forward] = [types(into), types(out)];
+  if (back.includes("SUPERSEDES")) return "REPLACED";
+  // Either side of a contradiction is disputed.
+  return [...back, ...forward].includes("CONTRADICTS") ? "DISPUTED" : null;
 }
 
 const SourceRows = z.array(
@@ -587,16 +605,32 @@ ${fields}
       }
       return found.slice(0, limit);
     },
+    async plans(driveId) {
+      if (!enabled) return [];
+      const answer = await rawAsk(
+        `query GrantsVaultPlans($driveId: ID!) {
+  knowledgeGraphNodesByStatus(driveId: $driveId, status: "${VAULT_PLAN_STATUS}") { ${FIELDS} }
+}`,
+        { driveId },
+      );
+      // A vault that indexes no scopes, or refuses the field, plans nothing here.
+      const nodes = z
+        .array(Node)
+        .nullish()
+        .catch(null)
+        .parse(answer.data?.knowledgeGraphNodesByStatus);
+      return (nodes ?? []).filter(isVaultPlan).map(toNote);
+    },
     async notes(driveId, ids) {
       if (!enabled) return [];
       const notes: VaultNote[] = [];
       const untitled: { note: VaultNote; sourceId: string }[] = [];
       for (let start = 0; start < ids.length; start += BATCH) {
         const batch = ids.slice(start, start + BATCH);
-        // Two aliases per note, the note and its links, so a batch is one request.
+        // Three aliases per note, the note and its links each way, so a batch is one request.
         const data = await ask(
           `query GrantsVaultNotes($driveId: ID!, ${batch.map((_, i) => `$n${i}: String!`).join(", ")}) {
-${batch.map((_, i) => `  n${i}: knowledgeGraphNodeByDocumentId(driveId: $driveId, documentId: $n${i}) { ${FIELDS} }\n  l${i}: knowledgeGraphForwardLinks(driveId: $driveId, documentId: $n${i}) { linkType targetDocumentId targetTitle }`).join("\n")}
+${batch.map((_, i) => `  n${i}: knowledgeGraphNodeByDocumentId(driveId: $driveId, documentId: $n${i}) { ${FIELDS} createdAt }\n  l${i}: knowledgeGraphForwardLinks(driveId: $driveId, documentId: $n${i}) { linkType targetDocumentId targetTitle }\n  b${i}: knowledgeGraphBacklinks(driveId: $driveId, documentId: $n${i}) { linkType }`).join("\n")}
 }`,
           {
             driveId,
@@ -607,9 +641,14 @@ ${batch.map((_, i) => `  n${i}: knowledgeGraphNodeByDocumentId(driveId: $driveId
           const node = data[`n${i}`];
           if (node == null) return;
           const parsed = Node.parse(node);
-          if (!eligible(parsed)) return;
+          if (!eligible(parsed) && !isVaultPlan(parsed)) return;
           const source = derivedFrom(data[`l${i}`]);
-          const note = { ...toNote(parsed), from: source.title };
+          const note: VaultNote = {
+            ...toNote(parsed),
+            from: source.title,
+            writtenOn: /^\d{4}-\d{2}-\d{2}/.exec(parsed.createdAt ?? "")?.[0],
+            doubt: doubtOf(data[`b${i}`], data[`l${i}`]),
+          };
           notes.push(note);
           if (source.title === null && source.id !== null) {
             untitled.push({ note, sourceId: source.id });

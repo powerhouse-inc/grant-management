@@ -1195,7 +1195,9 @@ describe("Grant Call v1 reading: where the parts of a reading disagreed", () => 
         conflicts: [
           {
             ...rate,
-            others: [{ value: 50, source: { ...rate.kept.source, words: " " } }],
+            others: [
+              { value: 50, source: { ...rate.kept.source, words: " " } },
+            ],
           },
         ],
       }),
@@ -1212,5 +1214,32 @@ describe("Grant Call v1 reading: where the parts of a reading disagreed", () => 
     );
     expect(MissingWords.is(last(failed))).toBe(true);
     expect(failed.state.global.reading).toBe("NOT_READ");
+  });
+});
+
+describe("Grant Call v1 reading: what the funder wants", () => {
+  const point = {
+    kind: "AIM" as const,
+    text: "The fund wants tools that small towns can run.",
+    source: quote("tools that small towns can run", 2),
+  };
+  const read = (points?: (typeof point)[]) =>
+    actions.recordReading({ ...nothingRead, points });
+
+  it("keeps the points without a new version, and only a reading that looked replaces them", () => {
+    expect(readCall().state.global.points).toBeNull();
+    const first = run(readCall(), read([point]));
+    expect(first.state.global.points).toStrictEqual([point]);
+    expect(run(first, read()).state.global.points).toStrictEqual([point]);
+    expect(run(first, read([])).state.global.points).toStrictEqual([]);
+  });
+
+  it("refuses a point without the funder's words", () => {
+    const refused = run(
+      readCall(),
+      read([{ ...point, source: { ...point.source, words: " " } }]),
+    );
+    expect(MissingWords.is(last(refused))).toBe(true);
+    expect(refused.state.global.points).toBeNull();
   });
 });

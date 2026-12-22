@@ -7,6 +7,7 @@ import { grantCompanyModel } from "./definition.js";
 import { grantCompanyAwards } from "./modules/awards.js";
 import { grantCompanyEnglish } from "./modules/english.js";
 import { grantCompanyFacts } from "./modules/facts.js";
+import { grantCompanyProfile } from "./modules/profile.js";
 import { grantCompanySigners } from "./modules/signers.js";
 
 export const grantCompanyV1 = grantCompanyModel.version({
@@ -15,5 +16,6 @@ export const grantCompanyV1 = grantCompanyModel.version({
     grantCompanyAwards,
     grantCompanySigners,
     grantCompanyEnglish,
+    grantCompanyProfile,
   ],
 });

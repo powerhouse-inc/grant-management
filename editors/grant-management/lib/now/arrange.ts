@@ -37,6 +37,7 @@ export const SECTION_ORDER: readonly GrantsNowKind[] = [
   "ERASURE_NEEDED",
   "CONTRACT_DATE_NEEDED",
   "REVIEW_STOPPED",
+  "DRAFT_STOPPED",
   "READING_FAILED",
   "WRITE_BACK_FAILED",
   "SUGGESTION",
@@ -93,6 +94,7 @@ export function workGroups(layout: NowLayout) {
       if (
         item.kind === "REQUEST_NOT_FINISHED" ||
         item.kind === "REVIEW_STOPPED" ||
+        item.kind === "DRAFT_STOPPED" ||
         item.kind === "WRITE_BACK_FAILED" ||
         item.kind === "READING_FAILED"
       ) {

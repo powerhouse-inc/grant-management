@@ -17,10 +17,13 @@ import { GrantEvidence } from "../../document-models/grant-evidence/index.js";
 import { documentKey } from "../../editors/grant-management/kit/files/document-links.js";
 import {
   callDocumentLinks,
+  callPageLinks,
   decodeHtml,
   isDocumentLink,
+  isSameSite,
   kindOfFile,
   MAX_LINKED_FILES,
+  MAX_LINKED_PAGES,
   topicDataLink,
   type FileKind,
   type FileText,
@@ -87,8 +90,12 @@ export type HeldCopy = {
 /** A file the call already has: its id and its link. */
 export type KnownFile = { id: string; url?: string | null };
 
-/** The id prefix of a file the call's page brought (ADR 0028). */
+/** The id prefix of a document the call's page brought (ADR 0028). */
 const LINKED_ID = "linked-";
+/** The id prefix of a page of its site the call's page brought (ADR 0054). */
+const LINKED_PAGE_ID = "page-";
+/** A page with less text than this holds a form or a menu, not rules. */
+const PAGE_TEXT_LEAST = 200;
 
 export type FileOutcome = {
   ref: string | null;
@@ -257,7 +264,7 @@ function whyNotKept(text: FileText, held: HeldCopy | null): string | null {
 }
 
 /** A file's id from its link, so the same document is never added twice. */
-function linkedFileId(url: string): string {
+function linkedFileId(url: string, prefix = LINKED_ID): string {
   // FNV-1a, twice with different seeds: short, stable and the same everywhere.
   const hash = (seed: number) => {
     let h = seed;
@@ -267,7 +274,7 @@ function linkedFileId(url: string): string {
     }
     return h.toString(16).padStart(8, "0");
   };
-  return `${LINKED_ID}${hash(0x811c9dc5)}${hash(0x01000193)}`;
+  return `${prefix}${hash(0x811c9dc5)}${hash(0x01000193)}`;
 }
 
 /** A linked document's name: the last part of its link. */
@@ -322,6 +329,65 @@ async function addLinkedDocuments(
 }
 
 /**
+ * When the fetched file is the call's own web page, adds the pages it links
+ * to that hold the rules or say who was funded (ADR 0054). Each is looked
+ * at first: a page that can't be fetched, has almost no text, repeats the
+ * call's page or left the site is not added, so it leaves no problem behind.
+ * A page that came this way brings no further pages, only its documents.
+ */
+async function addLinkedPages(
+  ports: FilesPorts,
+  callId: string,
+  file: { id: string; url: string },
+  fetched: { url: string; bytes: Uint8Array; mimeType: string | null },
+  text: FileText,
+  known: readonly KnownFile[],
+): Promise<void> {
+  if (file.id.startsWith(LINKED_PAGE_ID) || text.kind !== "HTML") return;
+  if (isDocumentLink(file.url) || isDocumentLink(fetched.url)) return;
+  const have = new Set(
+    known.map((each) => (each.url == null ? null : documentKey(each.url))),
+  );
+  const room =
+    MAX_LINKED_PAGES -
+    known.filter((each) => each.id.startsWith(LINKED_PAGE_ID)).length;
+  const links = callPageLinks(
+    decodeHtml(fetched.bytes, fetched.mimeType),
+    fetched.url,
+  )
+    .filter((link) => !have.has(documentKey(link.href)))
+    .slice(0, Math.max(0, room));
+  const looked = await Promise.all(
+    links.map(async (link) => {
+      const page = await safeFetch(link.href, ports, ports.limits);
+      if (!page.ok || !isSameSite(page.url, link.href)) return null;
+      const read = await readBytes(ports, page, link.href);
+      return read.kind === "HTML" &&
+        read.problem === null &&
+        read.pages.join("").trim().length >= PAGE_TEXT_LEAST
+        ? { link, words: comparable(read.pages) }
+        : null;
+    }),
+  );
+  const seen = new Set([comparable(text.pages)]);
+  for (const page of looked) {
+    if (page === null || seen.has(page.words)) continue;
+    seen.add(page.words);
+    const key = documentKey(page.link.href) ?? page.link.href;
+    await report(
+      ports,
+      callId,
+      GrantCall.actions.addCallFile({
+        id: linkedFileId(key, LINKED_PAGE_ID),
+        name:
+          page.link.text.trim().slice(0, 80) || nameOfLinked(page.link.href),
+        url: page.link.href,
+      }),
+    );
+  }
+}
+
+/**
  * Fetches a call's file from its link, stores the copy, splits it into
  * pages and reports with `setFileCopy`. A fetch that fails is reported the
  * same way, with the reason and without a copy, so the copy we hold stays.
@@ -329,8 +395,8 @@ async function addLinkedDocuments(
  * is of another kind than the copy we hold. A fetch that brings the same
  * text keeps the copy we hold and says the text isn't new, so the call
  * isn't read again (ADR 0033). When the file is the call's page, the
- * documents it links to are added to the call first, so the reading waits
- * for them too. A link to an EU topic's page is fetched from the topic's
+ * documents it links to, and the pages of its site with the rules, are
+ * added to the call first, so the reading waits for them too. A link to an EU topic's page is fetched from the topic's
  * JSON, which holds the page's text (ADR 0042).
  */
 export async function fetchCallFile(
@@ -438,6 +504,14 @@ export async function fetchCallFile(
           fetched,
           input.known ?? [],
         );
+        await addLinkedPages(
+          ports,
+          callId,
+          file,
+          fetched,
+          text,
+          input.known ?? [],
+        );
       }
       const reported = await answer(held.copy, read, false);
       return { ref: held.copy, ...read, reported };
@@ -457,7 +531,9 @@ export async function fetchCallFile(
 
     const read = await keep(ports, { ...record, ref }, text);
     if (input.report !== false) {
-      await addLinkedDocuments(ports, callId, file, fetched, input.known ?? []);
+      const known = input.known ?? [];
+      await addLinkedDocuments(ports, callId, file, fetched, known);
+      await addLinkedPages(ports, callId, file, fetched, text, known);
     }
     const reported = await answer(
       ref,

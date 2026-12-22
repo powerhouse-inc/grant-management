@@ -1,11 +1,12 @@
 /**
  * Proof 2, judges conditions correctly: each case is one condition of a
- * call and a company whose facts are on file. Refresh, the app's own job,
- * judges it: by code where the condition carries a test, otherwise by the
- * model. Passes when none is wrong. "Not known" is allowed, but not when
+ * call and a company whose facts are on file. The app's own jobs judge
+ * it: Refresh by code where the condition carries a test, and the match
+ * check with the model for the rest. Passes when none is wrong. "Not known" is allowed, but not when
  * the fact the condition needs is on file.
  */
 import { z } from "zod";
+import { match } from "../pieces/grants/lib/jobs/match.js";
 import { refreshApplication } from "../pieces/grants/lib/jobs/refresh-application.js";
 import type { ModelPort } from "../pieces/grants/lib/ports.js";
 import {
@@ -110,7 +111,15 @@ export function verdictOf(
   return "WRONG";
 }
 
-/** Runs Refresh on one case and reads back what it judged. */
+/** What a match check calls each outcome. */
+const OUTCOME_ASKED = {
+  MET: "MET",
+  NOT_MET: "NOT_MET",
+  NOT_KNOWN: "UNCLEAR",
+  TO_DECLARE: "TO_DO",
+} as const;
+
+/** Runs the app's jobs on one case and reads back what they judged. */
 export async function runConditionCase(
   each: ConditionCase,
   model?: ModelPort,
@@ -124,23 +133,36 @@ export async function runConditionCase(
     }),
   );
   if (model === undefined) {
-    // The stand-in answers what the case says, or that it can't tell.
+    // The stand-in answers what the case says, or that it can't tell. One
+    // reply holds what every ask of a match check looks for.
+    const given = each.standIn;
     w.alwaysReply({
-      judgements: [
-        each.standIn === undefined
-          ? {
-              condition: "c1",
-              outcome: "NOT_KNOWN",
-              why: "Not known.",
-              from: null,
-              page: null,
-              words: null,
-            }
-          : { condition: "c1", ...each.standIn },
+      queries: ["what the company has"],
+      plans: [],
+      verdict: null,
+      summary: "",
+      parts: [],
+      toBuild: [],
+      reasons: [
+        {
+          about: "CONDITION",
+          id: "c1",
+          outcome: OUTCOME_ASKED[given?.outcome ?? "NOT_KNOWN"],
+          why: given?.why ?? "Not known.",
+          proof: "DIRECT",
+          sources:
+            given?.from == null
+              ? []
+              : [{ key: given.from, page: given.page, words: given.words }],
+        },
       ],
+      answers: [],
+      checks: [],
     });
   }
-  await refreshApplication(portsWith(w, model), "application");
+  const ports = portsWith(w, model);
+  await refreshApplication(ports, "application");
+  await match(ports, "application");
   const judged = w
     .application("application")
     .judgements.find((judgement) => judgement.conditionId === "c1");

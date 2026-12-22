@@ -16,7 +16,7 @@ import {
   MakerBadge,
 } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
-import { findingBlocking } from "../../ui/vocabulary.js";
+import { findingBlocking, findingSerious } from "../../ui/vocabulary.js";
 import type { ScreenContext } from "./context.js";
 import { Problem } from "./parts.js";
 
@@ -75,11 +75,17 @@ export function FindingLine({
       <div className="gm-row gm-wrap-row">
         <FindingStateBadge value={finding.state} />
         {finding.blocks && open && <Badge entry={findingBlocking} />}
+        {finding.serious === true && open && <Badge entry={findingSerious} />}
         <MakerBadge value={finding.from} />
       </div>
       <p>{saidFinding(finding, ctx.call?.currency)}</p>
       {finding.quote != null && finding.quote !== "" && (
         <blockquote className="gm-app-quote">“{finding.quote}”</blockquote>
+      )}
+      {finding.fix != null && (
+        <p>
+          <strong>{t.findingFix}</strong> {finding.fix}
+        </p>
       )}
       {finding.state === "DISMISSED" && finding.because != null && (
         <p className="gm-note">

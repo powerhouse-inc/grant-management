@@ -9,6 +9,7 @@ import { signatureOf } from "../../../signature.js";
 import { ph, type InputOf, type SourceOf } from "document-model";
 import {
   AppliesTo,
+  CallPointInput,
   CheckedBy,
   type Condition,
   ConditionInput,
@@ -601,6 +602,10 @@ export const grantCallReading = grantCallModel.module("reading", {
           ...leftOutOfReading,
           ...conflictsOfReading,
           ...ratesOfReading,
+          points: ph.list(ph.ref(CallPointInput, { required: true }), {
+            description:
+              "What the funder wants, beside the numbered items. Left out when the reading didn't get an answer to that, so what the call holds stays.",
+          }),
           ...runOfAnswer,
         },
       }),
@@ -625,6 +630,9 @@ export const grantCallReading = grantCallModel.module("reading", {
         assertOneOfEach(requirements, "required items");
         assertOneOfEach(criteria, "criteria");
         assertWords([...conditions, ...requirements, ...criteria]);
+        if (input.points?.some((point) => !hasWords(point.source))) {
+          throw new MissingWords("A point of the call quotes no words.");
+        }
         const conflicts = conflictsOf(input.conflicts);
         const rates = sizeRatesOf(input.fundingRatesBySize);
         assertNewIds(state, [
@@ -644,6 +652,13 @@ export const grantCallReading = grantCallModel.module("reading", {
         state.readingProblem = null;
         state.leftOut = leftOutOf(input.leftOut);
         state.conflicts = conflicts;
+        if (input.points != null) {
+          state.points = input.points.map(({ kind, text, source }) => ({
+            kind,
+            text,
+            source: toQuote(source),
+          }));
+        }
         if (readingSetsRates(state)) state.fundingRatesBySize = rates;
         closeRequest(state, input.askedAt);
       },

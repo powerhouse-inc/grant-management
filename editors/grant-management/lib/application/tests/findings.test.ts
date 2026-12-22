@@ -10,6 +10,7 @@ import {
   isBudgetCheck,
   isFormCheck,
   openCount,
+  standingsOf,
   toCheckFindings,
 } from "../findings.js";
 import { aCall, finding, requirement, row } from "./fixtures.js";
@@ -229,5 +230,47 @@ describe("callFocusOf", () => {
     ).toBe("requirement:req-3");
     expect(callFocusOf({ kind: "AI_RULE" })).toBe("ai-rule");
     expect(callFocusOf({ kind: "DETAILS" })).toBe("details");
+  });
+});
+
+describe("standingsOf", () => {
+  const judged = (criterionId: string | null, standing: "STRONG" | "WEAK") => ({
+    criterionId,
+    name: `Criterion ${criterionId}`,
+    standing,
+    because: "Because.",
+    rowId: null,
+    quote: null,
+  });
+  const criterion = (id: string, gone = false) =>
+    ({ id, name: id, gone }) as NonNullable<
+      ReturnType<typeof aCall>
+    >["criteria"][number];
+
+  it("lists the weakest first, and a criterion without a sound answer as not judged", () => {
+    const call = {
+      criteria: [
+        criterion("k1"),
+        criterion("k2"),
+        criterion("k3"),
+        criterion("k4", true),
+      ],
+    };
+    expect(
+      standingsOf([judged("k1", "STRONG"), judged("k2", "WEAK")], call).map(
+        ({ key, standing }) => [key, standing],
+      ),
+    ).toEqual([
+      ["k2", "WEAK"],
+      ["k3", "NOT_JUDGED"],
+      ["k1", "STRONG"],
+    ]);
+  });
+
+  it("is empty before a review, and works without the call", () => {
+    expect(standingsOf(null, null)).toEqual([]);
+    expect(standingsOf([judged(null, "WEAK")], null)).toMatchObject([
+      { key: "said-0", standing: "WEAK" },
+    ]);
   });
 });

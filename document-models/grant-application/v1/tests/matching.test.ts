@@ -1,6 +1,17 @@
 import { expect, it } from "vitest";
-import { AiNotAllowed, NotAllowed } from "../errors.js";
-import { actions, at, bob, job, refused, run, started } from "./fixtures.js";
+import { AiNotAllowed, NoSource, NotAllowed } from "../errors.js";
+import {
+  actions,
+  alice,
+  at,
+  bob,
+  condition,
+  job,
+  refused,
+  run,
+  source,
+  started,
+} from "./fixtures.js";
 
 const companyId = "company-1";
 const request = bob(actions.requestMatch({ requestedAt: at(2) }));
@@ -188,4 +199,136 @@ it("keeps an answer about both sides and a step still to do", () => {
   ];
   const app = run(started(), job(actions.setMatch({ ...result, reasons })));
   expect(app.state.global.match?.reasons).toMatchObject(reasons);
+});
+
+const answered = (
+  conditionId: string,
+  outcome: "MET" | "NOT_KNOWN" = "MET",
+) => ({
+  id: `match-${conditionId}`,
+  conditionId,
+  outcome,
+  why: "The note says so.",
+  sources: outcome === "MET" ? [source] : [],
+});
+const judgements = (app: ReturnType<typeof run>) =>
+  app.state.global.judgements.map(({ id, outcome, madeBy }) => [
+    id,
+    outcome,
+    madeBy,
+  ]);
+
+it("fills the conditions as a model's judgements, but not over a person's or a tested one", () => {
+  const app = run(
+    started(),
+    alice(
+      actions.judgeCondition({
+        id: "person",
+        conditionId: "c1",
+        outcome: "NOT_MET",
+        why: "Checked by phone.",
+        sources: [source],
+      }),
+    ),
+    job(
+      actions.proposeJudgements({
+        judgements: [
+          { ...answered("c2"), id: "tested", byModel: false },
+          { ...answered("c3", "NOT_KNOWN"), id: "untested", byModel: false },
+        ],
+      }),
+    ),
+    job(
+      actions.setMatch({
+        ...result,
+        judgements: ["c1", "c2", "c3", "c4"].map((id) => answered(id)),
+      }),
+    ),
+  );
+  expect(judgements(app)).toEqual([
+    ["person", "NOT_MET", "PERSON"],
+    ["tested", "MET", "CODE"],
+    ["match-c3", "MET", "MODEL"],
+    ["match-c4", "MET", "MODEL"],
+  ]);
+});
+
+it("refuses an answer without a source, as every judgement is", () => {
+  refused(
+    started(),
+    job(
+      actions.setMatch({
+        ...result,
+        judgements: [{ ...answered("c1"), sources: [] }],
+      }),
+    ),
+    NoSource,
+  );
+});
+
+it("keeps answers to an older reading out of the conditions of a newer one", () => {
+  const app = run(
+    started(),
+    job(
+      actions.syncCall({
+        callVersion: 2,
+        requirements: [],
+        conditions: [condition("c1", 2)],
+      }),
+    ),
+    job(actions.setMatch({ ...result, judgements: [answered("c1")] })),
+  );
+  expect(app.state.global.match?.callVersion).toBe(1);
+  expect(judgements(app)).toEqual([]);
+});
+
+it("keeps what the check says of each answer, and takes a report without any of it", () => {
+  const plain = {
+    id: "r1",
+    about: "FIT" as const,
+    itemId: "fit",
+    text: "Fit",
+    outcome: "MET" as const,
+    why: "It fits.",
+    sources: [
+      {
+        kind: "VAULT" as const,
+        documentId: "n1",
+        title: "Note",
+        words: "fits",
+      },
+    ],
+  };
+  const more = {
+    proof: "INDIRECT" as const,
+    advances: "Pilot programme",
+    objection: "Not in production.",
+    nextStep: "Show a live site.",
+  };
+  const full = run(
+    started(),
+    job(
+      actions.setMatch({
+        ...result,
+        verdict: "UNSURE",
+        reasons: [{ ...plain, ...more }],
+        parts: [{ name: "Control unit", does: "Runs the pilot." }],
+        toBuild: ["A meter link."],
+        secondCheck: true,
+      }),
+    ),
+  ).state.global.match;
+  expect(full).toMatchObject({
+    verdict: "UNSURE",
+    parts: [{ name: "Control unit" }],
+    toBuild: ["A meter link."],
+    secondCheck: true,
+  });
+  expect(full?.reasons[0]).toMatchObject(more);
+  const old = run(
+    started(),
+    job(actions.setMatch({ ...result, reasons: [plain] })),
+  ).state.global.match;
+  expect(old).toMatchObject({ parts: null, toBuild: null, secondCheck: null });
+  expect(old?.reasons[0]).toMatchObject({ proof: null, objection: null });
 });

@@ -29,7 +29,17 @@ export const AiRuleKind = ph.enum("AiRuleKind", {
 });
 
 export const Outcome = ph.enum("Outcome", {
-  values: ["MET", "NOT_MET", "NOT_KNOWN", "TO_DECLARE"],
+  values: [
+    "MET",
+    "NOT_MET",
+    "NOT_KNOWN",
+    "TO_DECLARE",
+    {
+      name: "TO_DO",
+      description:
+        "A step or a promise any applicant can still make, not a test of who it is.",
+    },
+  ],
 });
 
 export const Maker = ph.enum("Maker", {
@@ -251,11 +261,58 @@ export const Finding = ph.object("Finding", {
     text: ph.String({ required: true }),
     state: ph.ref(FindingState, { required: true }),
     because: ph.String({ description: "Why a person dismissed it." }),
+    fix: ph.String({
+      description:
+        "What to write or attach instead. Empty on a coded check, and on a review from before this was kept.",
+    }),
+    serious: ph.Boolean({
+      description: "Whether the reviewer says it could sink the application.",
+    }),
+    criterionId: ph.OID({
+      description: "The award criterion of the call it costs points on.",
+    }),
   },
+});
+
+export const Standing = ph.enum("Standing", {
+  description:
+    "How the package stands on one thing the funder decides by: it proves it, it only claims it or leaves a gap, or it says nothing.",
+  values: ["STRONG", "WEAK", "MISSING"],
+});
+
+const criterionReviewFields = {
+  criterionId: ph.OID({
+    description:
+      "The call's award criterion. Empty when the call lists none and the reviewer judged by what the call says it wants.",
+  }),
+  name: ph.String({ required: true }),
+  standing: ph.ref(Standing, { required: true }),
+  because: ph.String({ required: true }),
+  rowId: ph.OID({ description: "The row it rests on, when it is one row." }),
+  quote: ph.String({ description: "Our words it rests on." }),
+};
+export const CriterionReview = ph.object("CriterionReview", {
+  description:
+    "How the reviewing model says the package stands on one criterion. Never a score.",
+  fields: criterionReviewFields,
+});
+export const CriterionReviewInput = ph.input("CriterionReviewInput", {
+  fields: criterionReviewFields,
 });
 
 export const ReviewStopped = ph.object("ReviewStopped", {
   description: "A review that ended without findings, and why.",
+  fields: {
+    at: ph.DateTime({ required: true }),
+    why: ph.String({
+      required: true,
+      description: "In plain words, written by the job. Never a model's text.",
+    }),
+  },
+});
+
+export const DraftStopped = ph.object("DraftStopped", {
+  description: "A draft that ended before every item had one, and why.",
   fields: {
     at: ph.DateTime({ required: true }),
     why: ph.String({
@@ -452,12 +509,16 @@ export const ChangedByCall = ph.object("ChangedByCall", {
 export const MatchSource = ph.object("MatchSource", {
   fields: {
     kind: ph.ref(
-      ph.enum("MatchSourceKind", { values: ["VAULT", "CALL", "FACT"] }),
+      ph.enum("MatchSourceKind", {
+        values: ["VAULT", "CALL", "FACT", "EVIDENCE", "WEB"],
+      }),
       { required: true },
     ),
     documentId: ph.PHID({ required: true }),
     title: ph.String({ required: true }),
     words: ph.String({ required: true }),
+    page: ph.Int({ description: "The page of an evidence file." }),
+    url: ph.URL({ description: "The address of a web source." }),
     // A cited fact can later become private through its underlying note or file.
     factSourceKind: ph.ref(SourceKind),
     factSourceId: ph.PHID(),
@@ -495,13 +556,54 @@ export const MatchReason = ph.object("MatchReason", {
     sources: ph.list(ph.ref(MatchSource, { required: true }), {
       required: true,
     }),
+    proof: ph.ref(
+      ph.enum("MatchProof", {
+        values: [
+          { name: "DIRECT", description: "The sources say it." },
+          { name: "INDIRECT", description: "It follows from the sources." },
+          { name: "PLAN", description: "The sources only plan it." },
+        ],
+      }),
+      { description: "How strongly the sources carry the answer." },
+    ),
+    settledBy: ph.ref(Maker, {
+      description:
+        "PERSON or CODE when the answer was theirs already and no model judged it.",
+    }),
+    advances: ph.String({
+      description:
+        "For the company's gain: the product or planned work it moves forward, in the words of its source.",
+    }),
+    nextStep: ph.String({
+      description: "What would settle or prepare it, as one action.",
+    }),
+    objection: ph.String({
+      description: "The strongest argument the second check found against it.",
+    }),
+  },
+});
+export const MatchPart = ph.object("MatchPart", {
+  description: "A part of the company's technology and its work on the grant.",
+  fields: {
+    name: ph.String({ required: true }),
+    does: ph.String({ required: true }),
   },
 });
 export const Match = ph.object("Match", {
   fields: {
     role: ph.ref(Role, { required: true }),
     verdict: ph.ref(
-      ph.enum("MatchVerdict", { values: ["MATCH", "NO_MATCH"] }),
+      ph.enum("MatchVerdict", {
+        values: [
+          "MATCH",
+          "NO_MATCH",
+          {
+            name: "UNSURE",
+            description:
+              "Nothing speaks against it, and something is still unproven.",
+          },
+        ],
+      }),
       { required: true },
     ),
     summary: ph.String({ required: true }),
@@ -512,6 +614,12 @@ export const Match = ph.object("Match", {
     model: ph.String({ required: true }),
     madeAt: ph.DateTime({ required: true }),
     callVersion: ph.Int({ required: true }),
+    parts: ph.list(ph.ref(MatchPart, { required: true })),
+    toBuild: ph.list(ph.String({ required: true })),
+    secondCheck: ph.Boolean({
+      description:
+        "Whether a second ask tried to disprove every main answer. Empty on a check from before there was one.",
+    }),
   },
 });
 export const MatchProblem = ph.object("MatchProblem", {
@@ -599,6 +707,10 @@ export const GrantApplicationStateRoot = ph.object("GrantApplicationState", {
       required: true,
       description: "Evidence the reviewer was not shown.",
     }),
+    criteriaReviewed: ph.list(ph.ref(CriterionReview, { required: true }), {
+      description:
+        "How the package stood on each criterion at the last review. Null before a review that looked.",
+    }),
     aiUses: ph.list(ph.ref(AiUse, { required: true }), { required: true }),
     packages: ph.list(ph.ref(Package, { required: true }), { required: true }),
     submission: ph.ref(Submission),
@@ -630,6 +742,10 @@ export const GrantApplicationStateRoot = ph.object("GrantApplicationState", {
     }),
     draftAskedAt: ph.DateTime({
       description: "Shows that a draft is running. Emptied when done.",
+    }),
+    draftStopped: ph.ref(DraftStopped, {
+      description:
+        "Why the last draft ended early. Emptied when a draft is asked for again, and when one reaches every item.",
     }),
     reviewAskedAt: ph.DateTime({
       description:
@@ -690,6 +806,7 @@ export const grantApplicationModel = defineDocumentModel({
         checkedAt: null,
         findings: [],
         notReviewed: [],
+        criteriaReviewed: null,
         aiUses: [],
         packages: [],
         submission: null,
@@ -705,6 +822,7 @@ export const grantApplicationModel = defineDocumentModel({
         matchProblem: null,
         refreshAskedAt: null,
         draftAskedAt: null,
+        draftStopped: null,
         reviewAskedAt: null,
         reviewStopped: null,
         writeBack: null,

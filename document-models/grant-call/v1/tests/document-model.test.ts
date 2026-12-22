@@ -41,6 +41,7 @@ describe("Grant Call v1", () => {
       requirements: [],
       criteria: [],
       threshold: null,
+      points: null,
       reading: "NOT_READ",
       readAskedAt: null,
       readWith: null,

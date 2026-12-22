@@ -123,6 +123,24 @@ describe("quoteIsOnPage", () => {
 });
 
 describe("quoteIsOnPage on text as calls print it", () => {
+  it("reads Markdown as a person does, and lets a quote leave out whole sentences", () => {
+    const note =
+      "A single **package** bundles [editors](https://docs.example/editors).\nIt runs offline. A person confirms each step.";
+    for (const words of [
+      "A single package bundles editors.",
+      "A single package bundles editors. A person confirms each step.",
+    ]) {
+      expect(quoteIsOnPage(words, 1, [note])).toBe(true);
+    }
+    for (const words of [
+      "A person confirms each step. A single package bundles editors.",
+      "A single package bundles editors. A model confirms each step.",
+      "A single package confirms each step.",
+    ]) {
+      expect(quoteIsOnPage(words, 1, [note])).toBe(false);
+    }
+  });
+
   // An invented call page, shaped like one read from a funder's web page.
   const page = [
     "4.2 Pogoji za prijavo",

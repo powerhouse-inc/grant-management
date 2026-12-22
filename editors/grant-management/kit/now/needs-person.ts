@@ -23,6 +23,7 @@ export const NOW_KINDS = [
   "ERASURE_NEEDED",
   "CONTRACT_DATE_NEEDED",
   "REVIEW_STOPPED",
+  "DRAFT_STOPPED",
   "READING_FAILED",
   "WRITE_BACK_FAILED",
   "SUGGESTION",
@@ -113,6 +114,7 @@ export type NowApplication = {
   result?: { funded?: boolean } | null;
   keepFilesUntil?: string | null;
   reviewStopped?: { why: string; at: string } | null;
+  draftStopped?: { why: string; at: string } | null;
   refreshAskedAt?: string | null;
   draftAskedAt?: string | null;
   matchRequestedAt?: string | null;
@@ -450,6 +452,18 @@ export function needsPerson(input: NowInput): NowItem[] {
         ...about,
         text: application.reviewStopped.why,
         at: application.reviewStopped.at,
+      });
+    }
+    // The same for a draft, while items can still be drafted.
+    if (
+      application.draftStopped &&
+      ["PREPARING", "ANSWERING"].includes(application.stage) &&
+      REVIEW_RULES.includes(application.aiRule ?? "")
+    ) {
+      add("DRAFT_STOPPED", application.id, [], {
+        ...about,
+        text: application.draftStopped.why,
+        at: application.draftStopped.at,
       });
     }
     // No job answers a closed application, and no person can ask again to

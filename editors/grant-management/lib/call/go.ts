@@ -33,7 +33,7 @@ export type GoPorts = {
 
 type Synced = Pick<
   ApplicationState,
-  "stage" | "callVersion" | "cutOff" | "readingCheck"
+  "stage" | "callVersion" | "cutOff" | "readingCheck" | "rows" | "judgements"
 >;
 
 /** `syncCall` works while considering or preparing, and after a no-go. Elsewhere the reducer refuses it. */

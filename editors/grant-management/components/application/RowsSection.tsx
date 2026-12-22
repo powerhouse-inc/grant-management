@@ -20,6 +20,7 @@ import type {
 } from "../../lib/application/types.js";
 import {
   dayPart,
+  formatDayTime,
   isDayString,
   requestState,
   toMidnightUtc,
@@ -134,6 +135,15 @@ export function RowsSection({
               icon={<Sparkles size={18} aria-hidden />}
             >
               {t.draftWorking}
+            </Callout>
+          )}
+          {drafting === "NONE" && state.draftStopped && (
+            <Callout tone="amber" icon={<Sparkles size={18} aria-hidden />}>
+              <strong>
+                {strings.now.kinds.DRAFT_STOPPED} ·{" "}
+                {formatDayTime(state.draftStopped.at)}
+              </strong>{" "}
+              {state.draftStopped.why}
             </Callout>
           )}
           {drafting === "LATE" && (

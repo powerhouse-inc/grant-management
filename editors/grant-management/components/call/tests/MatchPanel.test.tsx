@@ -23,6 +23,9 @@ const match: NonNullable<ApplicationState["match"]> = {
   summary: "Open to see this.",
   reasons: [],
   toMatch: [],
+  parts: null,
+  toBuild: null,
+  secondCheck: true,
 };
 const show = (
   state: Partial<ApplicationState>,
@@ -65,9 +68,13 @@ it("offers the first check, shows progress and explains failures", () => {
   expect(failed).toContain("No vault");
   expect(failed).toContain("Try again");
 });
-it.each(["MATCH", "NO_MATCH"] as const)(
+it.each([
+  ["MATCH", "MATCH", "green"],
+  ["NO_MATCH", "NO MATCH", "red"],
+  ["UNSURE", "NOT SURE YET", "amber"],
+] as const)(
   "labels %s in words and flags a newer reading",
-  (verdict) => {
+  (verdict, words, tone) => {
     const html = show({
       match: {
         ...match,
@@ -76,10 +83,8 @@ it.each(["MATCH", "NO_MATCH"] as const)(
       },
     });
     expect(html).toContain('aria-haspopup="dialog"');
-    expect(html).toContain(verdict.replace("_", " "));
-    expect(html).toContain(
-      verdict === "MATCH" ? 'data-tone="green"' : 'data-tone="red"',
-    );
+    expect(html).toContain(words);
+    expect(html).toContain(`data-tone="${tone}"`);
     expect(html).toContain("The call has changed");
     expect(html).toContain("Check again");
     expect(html).not.toContain("Open to see this.");
@@ -145,6 +150,11 @@ it("puts exclusions and conflicting human judgements beside the verdict", () => 
         text: "Registered",
         why: "",
         sources: [],
+        proof: null,
+        settledBy: null,
+        advances: null,
+        nextStep: null,
+        objection: null,
       },
     ],
   };
@@ -176,6 +186,11 @@ const reason = (
   text,
   why: "",
   sources: [],
+  proof: null,
+  settledBy: null,
+  advances: null,
+  nextStep: null,
+  objection: null,
 });
 
 it("says beside NO MATCH what fails and what nobody could confirm", () => {
@@ -208,7 +223,7 @@ it("keeps the card short and shows no gaps beside MATCH", () => {
   const reasons = ["One", "Two", "Three", "Four", "Five"].map((text) =>
     reason("CONDITION", "UNCLEAR", text),
   );
-  const html = show({ match: { ...match, verdict: "NO_MATCH", reasons } });
+  const html = show({ match: { ...match, verdict: "UNSURE", reasons } });
   expect(html).toContain("Three");
   expect(html).not.toContain("Four");
   expect(html).toContain("and 2 more under Reasons");
@@ -219,11 +234,11 @@ it("keeps the card short and shows no gaps beside MATCH", () => {
   ).not.toContain("You don’t meet");
 });
 
-it("offers a new check for one made before the question of both sides", () => {
+it("offers a new check for one made before answers were tested twice", () => {
   const html = show({
-    match: { ...match, reasons: [reason("PURPOSE", "MET")] },
+    match: { ...match, secondCheck: null, reasons: [reason("FIT", "MET")] },
   });
-  expect(html).toContain("whether both sides gain");
+  expect(html).toContain("tested each answer a second time");
   expect(html).toContain("Check again");
   expect(
     show({ match: { ...match, reasons: [reason("FIT", "MET")] } }),

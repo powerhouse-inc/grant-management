@@ -1,9 +1,8 @@
 # Remaining work
 
 What is left before the team can run Grant Management on real
-applications, as of version 0.0.2 (18 December 2026). Every feature the
-spec names is built and tested, apart from the company profile in
-[What still has to be built](#what-still-has-to-be-built). What is left is
+applications, as of version 0.0.13 (22 December 2026). Every feature the
+spec names is built and tested. What is left is
 grouped by who can move it: the live server, a product decision, data only
 the product owner holds, or more building.
 
@@ -30,8 +29,8 @@ invented data and a test model key.
    and the store check the Switchboard README asks for before the flags go
    on, which the installed package doesn't ship.
 4. **Runs against the real services.** The EU portal and CORDIS have had
-   one live run. The model provider, the mail (SMTP) piece and erasure
-   through the privacy plugin have run only against stand-ins
+   one live run, and the model provider runs daily. The mail (SMTP) piece
+   and erasure through the privacy plugin have run only against stand-ins
    ([the five checks on a running server](adr/0019-five-checks-on-a-running-server.md)).
 5. **Retention periods confirmed by a lawyer.** Clean up deletes personal
    files 12 months after their last use closes, and keeps them after a win
@@ -50,10 +49,8 @@ invented data and a test model key.
    An answer that cites no such file still goes, even when its item has a
    confidential file attached, such as one a person typed from that file.
    Should those answers start left out?
-3. **The company profile from the vault** (feedback 02): should scopes of
-   work and roadmaps feed it, and under what rule; which
-   legal entities will apply, each with its own profile; and who confirms
-   a profile, a decider or anyone on the people list.
+3. **More than one company.** Each company has its own profile
+   (ADR 0056). Which legal entities will apply?
 4. **A turned-down call that changes or reopens.** It is never suggested
    again today. Should it be? Should a new call of the same programme be
    held back?
@@ -64,8 +61,6 @@ invented data and a test model key.
 6. **Smaller questions:**
    - Does "ask why once" for a missed application (FR-19) mean one mail, or
      a daily line until answered?
-   - Are past awards and winner lists needed for funders other than the
-     European Commission?
    - Should a rolling call model the rule to apply eight weeks before the
      funder's council meets?
    - Should the screen remind people about pasted AI text when the funder
@@ -81,6 +76,8 @@ invented data and a test model key.
 
 ## Data only the product owner holds
 
+- **Match cases** ([proofs/README.md](../proofs/README.md)): about ten calls
+  with the label the owner expects, so a change to a prompt is measured.
 - **Proofs 2 to 4** ([proofs/README.md](../proofs/README.md)) need the
   owner's cases in `proofs/owner/` and a model key. Proof 4 also needs
   someone who didn't write the statements to tick its checklist.
@@ -90,9 +87,6 @@ invented data and a test model key.
 
 ## What still has to be built
 
-- **The company profile from the vault** that Suggest matches calls
-  against, with a suggestion's reason citing the profile line or vault
-  note it rests on (feedback 02). It waits on decision 4.
 - **Proof 1's runner**, once its cases exist, in the same shape as proofs
   2 to 5 (ADR 0045).
 - **A phone check of the icon columns.** A phone has no hover, so the

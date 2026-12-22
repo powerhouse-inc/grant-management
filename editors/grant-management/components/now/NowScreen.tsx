@@ -96,6 +96,7 @@ const KIND_LOOK: Record<GrantsNowKind, readonly [Tone, LucideIcon]> = {
   EVIDENCE_EXPIRING: ["amber", FileClock],
   ERASURE_NEEDED: ["amber", Clock3],
   REVIEW_STOPPED: ["amber", RefreshCw],
+  DRAFT_STOPPED: ["amber", RefreshCw],
   WRITE_BACK_FAILED: ["red", LibraryBig],
   READING_FAILED: ["red", FileWarning],
   CONTRACT_DATE_NEEDED: ["amber", Clock3],

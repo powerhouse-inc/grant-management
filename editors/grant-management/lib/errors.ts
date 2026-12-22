@@ -155,7 +155,10 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
     { name: "DuplicateNumber" },
     /( is already numbered |^Two .+ are numbered )/,
   ],
-  [{ name: "MissingWords" }, /quotes no words of the call/],
+  [
+    { name: "MissingWords" },
+    /quotes no words of the call|^A point of the call quotes no words/,
+  ],
   [
     { name: "InvalidRate" },
     /^The funding rate for \S+ companies, .+, is not between 0% and 100%/,
@@ -171,6 +174,11 @@ const RECOGNISERS: readonly (readonly [Recognised, RegExp])[] = [
     /^A person confirmed .+\. Remove that fact before/,
   ],
   [{ name: "FactNotFound" }, /^No fact has id /],
+  [
+    { name: "ProfileLineInvalid" },
+    /^(A profile has between|A line of the profile needs|Two lines of the profile share)/,
+  ],
+  [{ name: "NoProposal" }, /^No profile waits for an answer/],
   [{ name: "AwardNotFound" }, /^No award has id /],
   [{ name: "SignerNotFound" }, /^No signer has id /],
   [

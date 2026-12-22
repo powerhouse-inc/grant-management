@@ -178,6 +178,10 @@ export function companyNameTaken(
 const NUMBER_PATTERN = /^\d+(\.\d+)?$/;
 const DAY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
+/** A GitHub organisation, person or repository, as the reducer takes it. */
+const CODE_PAGE_PATTERN =
+  /^https:\/\/(www\.)?github\.com\/[\w.-]+(\/[\w.-]+)?\/?$/;
+
 const FACT_VALUE_RULES: Partial<
   Record<CompanyFact["key"], { test: (v: string) => boolean; hint: string }>
 > = {
@@ -216,6 +220,10 @@ const FACT_VALUE_RULES: Partial<
   SHARE_CAPITAL: {
     test: (v) => NUMBER_PATTERN.test(v),
     hint: strings.company.factHintAmount,
+  },
+  CODE_PAGE: {
+    test: (v) => CODE_PAGE_PATTERN.test(v),
+    hint: strings.company.factHintCodePage,
   },
 };
 

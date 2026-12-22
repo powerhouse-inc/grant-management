@@ -100,6 +100,16 @@ function markChanges(
 const LEAD_STAGES = ["PREPARING"] as const;
 const FUNDER_STAGES = ["SUBMITTED", "ANSWERING"] as const;
 
+export const DraftStoppedInput = ph.input("DraftStoppedInput", {
+  fields: {
+    at: ph.DateTime({ required: true }),
+    why: ph.String({
+      required: true,
+      description: "In plain words, written by the job. Never a model's text.",
+    }),
+  },
+});
+
 export const grantApplicationRows = grantApplicationModel.module("rows", {
   description: "A row for each thing to send, its draft and its confirmation",
   operations: ({ global }) => ({
@@ -325,6 +335,7 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
           );
         }
         state.draftAskedAt = input.at;
+        state.draftStopped = null;
       },
     }),
 
@@ -403,11 +414,16 @@ export const grantApplicationRows = grantApplicationModel.module("rows", {
             description:
               "The request this ends: the application's draftAskedAt when the drafting started. A request made since then stays open. Left out, any open request is ended.",
           }),
+          stopped: ph.ref(DraftStoppedInput, {
+            description:
+              "Why the draft ended before every item had one. Left out when it reached them all.",
+          }),
         },
       }),
       reduce(state, input) {
         if (endsOpenRequest(state.draftAskedAt, input.askedAt)) {
           state.draftAskedAt = null;
+          state.draftStopped = input.stopped ?? null;
         }
       },
     }),

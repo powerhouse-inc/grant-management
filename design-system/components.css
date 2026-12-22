@@ -27,6 +27,9 @@
 .grant-management h3 {
   font-size: var(--gm-lead);
 }
+.grant-management :where(h4) {
+  font-weight: 640;
+}
 .grant-management :where(input, button, select, textarea) {
   font: inherit;
   color: inherit;
@@ -277,6 +280,88 @@
   padding-inline-start: var(--gm-5);
   list-style: disc;
 }
+.gm-points {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.grant-management .gm-points summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--gm-3);
+  align-items: baseline;
+  min-height: 0;
+  padding-block: var(--gm-2);
+  cursor: pointer;
+  list-style: none;
+}
+.gm-points summary::-webkit-details-marker {
+  display: none;
+}
+.gm-points summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-inline-end: 1.5px solid var(--gm-muted);
+  border-block-end: 1.5px solid var(--gm-muted);
+  transform: translateY(-2px) rotate(45deg);
+}
+.gm-points details[open] > summary::after {
+  transform: rotate(225deg);
+}
+.gm-points details[open] {
+  padding-block-end: var(--gm-2);
+}
+.gm-match-summary {
+  font-size: var(--gm-lead);
+  line-height: 1.55;
+}
+/* One answer is a well: its label, the answer, then what speaks against it. */
+.gm-match-answer {
+  background: var(--gm-rail);
+  border-radius: var(--gm-radius-sm);
+  padding: var(--gm-4);
+}
+.gm-match-against {
+  color: var(--gm-muted);
+}
+.gm-match-against strong {
+  color: var(--gm-text);
+}
+.grant-management .gm-match-details .gm-match-steps {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: var(--gm-3);
+}
+.gm-match-steps li {
+  display: grid;
+  gap: var(--gm-1);
+}
+.gm-match-parts {
+  display: grid;
+  gap: var(--gm-3);
+  margin: 0;
+}
+.gm-match-parts > div {
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) 1fr;
+  gap: var(--gm-1) var(--gm-4);
+}
+.gm-match-parts dt {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.gm-match-parts dd {
+  margin: 0;
+}
+@container work (max-width: 520px) {
+  .gm-match-parts > div {
+    grid-template-columns: 1fr;
+  }
+}
 .gm-match-details summary {
   cursor: pointer;
   width: fit-content;
@@ -442,6 +527,9 @@
 }
 .gm-citation-meta {
   flex-wrap: wrap;
+}
+.gm-citation .gm-btn {
+  white-space: nowrap;
 }
 .gm-citation blockquote {
   border-left: 2px solid var(--gm-line);

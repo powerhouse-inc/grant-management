@@ -29,6 +29,9 @@ export const grantCallRanking = grantCallModel.module("ranking", {
           english: ph.Boolean({
             description: "True when the call's English text was ranked too.",
           }),
+          profile: ph.String({
+            description: "A fingerprint of the profile it was ranked with.",
+          }),
         },
       }),
       reduce(state, input) {
@@ -40,6 +43,7 @@ export const grantCallRanking = grantCallModel.module("ranking", {
           callVersion: input.callVersion,
           refined: input.refined ?? null,
           english: input.english ?? null,
+          profile: input.profile ?? null,
         };
         const index = state.fits.findIndex(
           (each) => each.companyId === input.companyId,

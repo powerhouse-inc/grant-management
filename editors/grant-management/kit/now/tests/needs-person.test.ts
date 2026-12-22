@@ -96,6 +96,7 @@ describe("needsPerson", () => {
           stage: "PREPARING",
           aiRule: "ALLOWED",
           reviewStopped: { why: "Limit reached", at: NOW },
+          draftStopped: { why: "Limit reached", at: NOW },
           rows: [{ state: "ASKED", question: "Who leads the work?" }],
         }),
         application("missed", { stage: "MISSED" }),
@@ -807,6 +808,25 @@ it("drops a confirmed erasure and a dated contract need, then reports a retried 
       at: "2027-03-10T08:15:00.000Z",
     },
   });
+  const halfDrafted = {
+    stage: "PREPARING",
+    aiRule: "ALLOWED",
+    draftStopped: { why: "2 items left", at: "2027-03-10T08:15:00.000Z" },
+  } as const;
+  const drafts = needsPerson({
+    ...empty,
+    applications: [
+      application("half", halfDrafted),
+      application("sent", { ...halfDrafted, stage: "SUBMITTED" }),
+      application("banned", { ...halfDrafted, aiRule: "BANNED" }),
+    ],
+    settings: [settings],
+  }).filter((each) => each.kind === "DRAFT_STOPPED");
+  // Only while its items can still be drafted.
+  expect(drafts).toMatchObject([
+    { applicationId: "half", text: "2 items left" },
+  ]);
+
   const before = needsPerson({
     ...empty,
     applications: [funded, stopped],
@@ -954,7 +974,7 @@ describe("needsPerson: a reading of a call that failed", () => {
 
   it("comes after a stopped review and before suggestions", () => {
     expect(NOW_KINDS.indexOf("READING_FAILED")).toBe(
-      NOW_KINDS.indexOf("REVIEW_STOPPED") + 1,
+      NOW_KINDS.indexOf("DRAFT_STOPPED") + 1,
     );
     expect(NOW_KINDS.indexOf("READING_FAILED")).toBeLessThan(
       NOW_KINDS.indexOf("SUGGESTION"),

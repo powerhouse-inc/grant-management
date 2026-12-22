@@ -86,6 +86,7 @@ export function leadsTo(
     case "FUNDER_REQUEST":
     case "PROPOSED_RESULT":
     case "REVIEW_STOPPED":
+    case "DRAFT_STOPPED":
     case "WRITE_BACK_FAILED":
     case "CONTRACT_DATE_NEEDED":
     case "QUESTION":

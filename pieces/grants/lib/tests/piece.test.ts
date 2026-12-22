@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { grants } from "../../index.js";
 import { grantsCleanUpAction } from "../actions/clean-up.js";
 import { grantsDraftAction } from "../actions/draft.js";
+import { grantsCompanyProfileAction } from "../actions/company-profile.js";
 import { grantsFindFactsAction } from "../actions/find-facts.js";
 import { grantsMatchAction } from "../actions/match.js";
 import { grantsReadCallAction } from "../actions/read-call.js";
@@ -93,6 +94,7 @@ describe("the grants piece", () => {
   it("lists every block", () => {
     expect(Object.keys(grants.actions())).toEqual([
       "find-facts",
+      "company-profile",
       "read-evidence",
       "watch-sources",
       "watch-source",
@@ -148,6 +150,7 @@ describe("the grants piece", () => {
       "waiting-for-reading": ["write", 600, 3],
       "refresh-application": ["write", 1800, 1],
       "find-facts": ["write", 900, 1],
+      "company-profile": ["write", 900, 1],
       "read-evidence": ["write", 900, 1],
       "watch-source": ["write", 900, 1],
       translate: ["write", 600, 1],
@@ -195,6 +198,24 @@ describe("the actions run their jobs on the step's ports", () => {
     expect(portsFor).toHaveBeenCalledWith(
       expect.objectContaining({ auth, reactor }),
     );
+  });
+
+  it("company-profile", async () => {
+    const w = world().put(
+      TYPES.company,
+      "company",
+      COMPANY_DRIVE,
+      COMPANY.requestProfile({ at: NOW }),
+    );
+    wired(w);
+    const context = createMockActionContext<
+      typeof grantsCompanyProfileAction.props
+    >({ propsValue: { companyId: "company" } });
+    expect(await grantsCompanyProfileAction.run(step(context))).toEqual({
+      skipped: "NOTHING_TO_READ",
+      proposed: 0,
+    });
+    expect(w.wrote("company")).toEqual(["FINISH_PROFILE"]);
   });
 
   it("read-evidence", async () => {
@@ -312,14 +333,18 @@ describe("the actions run their jobs on the step's ports", () => {
     const context = createMockActionContext<typeof grantsMatchAction.props>({
       propsValue: { applicationId: "application", afterReading: false },
     });
+    // The test gave the model no reply, so the check fails and says why.
     expect(await grantsMatchAction.run(step(context))).toEqual({
       failed: true,
+      why: "The test gave the model no reply.",
     });
-    expect(w.application("application").matchProblem?.code).toBe("NO_VAULT");
+    expect(w.application("application").matchProblem?.code).toBe(
+      "CHECK_FAILED",
+    );
   });
 
   it("refresh-application, draft and review", async () => {
-    const w = scene({ stage: "PREPARING" }).reply({ judgements: [] });
+    const w = scene({ stage: "PREPARING" });
     wired(w);
     const props = { propsValue: { applicationId: "application" } };
 
@@ -342,7 +367,7 @@ describe("the actions run their jobs on the step's ports", () => {
     expect(await grantsReviewAction.run(step(review))).toMatchObject({
       skipped: "NOT_ASKED",
     });
-    expect(w.sent).toHaveLength(1);
+    expect(w.sent).toEqual([]);
   });
 
   it("suggest and results", async () => {

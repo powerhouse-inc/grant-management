@@ -11,7 +11,9 @@ import {
   CircleHelp,
   CircleCheck,
   CircleMinus,
+  ListTodo,
   PenLine,
+  Sparkles,
   Cpu,
   Bot,
   UserCheck,
@@ -107,8 +109,15 @@ export const conditionOutcomes = withLooks(words.conditionOutcomes, {
   NOT_MET: ["red", CircleX],
   NOT_KNOWN: ["amber", CircleHelp],
   TO_DECLARE: ["amber", PenLine],
+  TO_DO: ["slate", ListTodo],
 });
 export type ConditionOutcome = keyof typeof conditionOutcomes;
+
+export const profileChanges = withLooks(words.profileChanges, {
+  NEW: ["green", Sparkles],
+  CHANGED: ["amber", PenLine],
+  GONE: ["slate", CircleMinus],
+});
 
 export const makers = withLooks(words.makers, {
   CODE: ["blue", Cpu],
@@ -131,6 +140,20 @@ export const findingStates = withLooks(words.findingStates, {
   DISMISSED: ["slate", CircleMinus],
 });
 export type FindingState = keyof typeof findingStates;
+
+export const standings = withLooks(words.standings, {
+  STRONG: ["green", CircleCheck],
+  WEAK: ["amber", TriangleAlert],
+  MISSING: ["red", CircleX],
+  NOT_JUDGED: ["slate", CircleHelp],
+});
+
+export const findingSerious: VocabEntry = [
+  words.findingSerious.label,
+  "red",
+  TriangleAlert,
+  words.findingSerious.description,
+];
 
 export const findingBlocking: VocabEntry = [
   words.findingBlocking.label,

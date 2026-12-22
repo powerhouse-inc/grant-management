@@ -3,13 +3,16 @@ import { ph, type Action } from "document-model";
 import {
   grantApplicationModel,
   Match,
+  MatchPart,
   MatchProblem,
   MatchReason,
   MatchSource,
+  Outcome,
 } from "../definition.js";
-import { AiNotAllowed, NotAllowed } from "../errors.js";
+import { AiNotAllowed, NoSource, NotAllowed } from "../errors.js";
+import { SourceRefInput } from "../inputs.js";
 import { requirePerson, signerOf } from "../signer.js";
-import type { ApplicationState } from "../rules.js";
+import { requireSource, toSources, type ApplicationState } from "../rules.js";
 
 const source = ph.input("MatchSourceInput", { fields: MatchSource.fields });
 const reason = ph.input("MatchReasonInput", {
@@ -18,6 +21,24 @@ const reason = ph.input("MatchReasonInput", {
     sources: ph.list(ph.ref(source, { required: true }), { required: true }),
   },
 });
+const part = ph.input("MatchPartInput", { fields: MatchPart.fields });
+const judgement = ph.input("MatchJudgementInput", {
+  description: "What the match says about one condition of the call.",
+  fields: {
+    id: ph.OID({ required: true }),
+    conditionId: ph.OID({ required: true }),
+    outcome: ph.ref(Outcome, { required: true }),
+    why: ph.String({ required: true }),
+    sources: ph.list(ph.ref(SourceRefInput, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
+/** Whether a match leaves a judgement as it is: a person's, or one code settled. */
+const settled = ({ madeBy, outcome }: ApplicationState["judgements"][number]) =>
+  madeBy === "PERSON" ||
+  (madeBy === "CODE" && (outcome === "MET" || outcome === "NOT_MET"));
 
 // The host verifies the signature and restricts writes. Its job identity
 // must stay off the application's people list (ADR 0005).
@@ -98,7 +119,7 @@ export const grantApplicationMatching = grantApplicationModel.module(
       }),
       setMatch: global({
         description:
-          "Report the match proposed by a model with its checked sources.",
+          "Report the match proposed by a model with its checked sources. Its judgements fill the list of conditions, except where a person or code settled one.",
         input: ph.input({
           fields: {
             ...run,
@@ -106,9 +127,11 @@ export const grantApplicationMatching = grantApplicationModel.module(
             reasons: ph.list(ph.ref(reason, { required: true }), {
               required: true,
             }),
+            parts: ph.list(ph.ref(part, { required: true })),
+            judgements: ph.list(ph.ref(judgement, { required: true })),
           },
         }),
-        errors: [NotAllowed],
+        errors: [NotAllowed, NoSource],
         reduce(state, input, { action }) {
           if (!current(state, action, input)) return;
           const {
@@ -120,14 +143,25 @@ export const grantApplicationMatching = grantApplicationModel.module(
             madeAt,
             callVersion,
           } = input;
+          // Answers to an older reading say nothing of what a newer one changed.
+          const judged =
+            callVersion < state.callVersion ? [] : (input.judgements ?? []);
+          for (const each of judged) requireSource(each);
           state.match = {
             role: input.role,
             verdict,
             summary,
             reasons: reasons.map((r) => ({
               ...r,
+              proof: r.proof ?? null,
+              settledBy: r.settledBy ?? null,
+              advances: r.advances ?? null,
+              nextStep: r.nextStep ?? null,
+              objection: r.objection ?? null,
               sources: r.sources.map((s) => ({
                 ...s,
+                page: s.page ?? null,
+                url: s.url ?? null,
                 factSourceKind: s.factSourceKind ?? null,
                 factSourceId: s.factSourceId ?? null,
               })),
@@ -136,7 +170,30 @@ export const grantApplicationMatching = grantApplicationModel.module(
             model,
             madeAt,
             callVersion,
+            parts: input.parts ?? null,
+            toBuild: input.toBuild ?? null,
+            secondCheck: input.secondCheck ?? null,
           };
+          const kept = new Set(
+            state.judgements
+              .filter(settled)
+              .map(({ conditionId }) => conditionId),
+          );
+          const open = judged.filter((each) => !kept.has(each.conditionId));
+          const replaced = new Set(open.map((each) => each.conditionId));
+          state.judgements = [
+            ...state.judgements.filter(
+              (each) => !replaced.has(each.conditionId),
+            ),
+            ...open.map((each) => ({
+              id: each.id,
+              conditionId: each.conditionId,
+              outcome: each.outcome,
+              madeBy: "MODEL" as const,
+              why: each.why,
+              sources: toSources(each.sources),
+            })),
+          ];
           state.matchClaim = null;
           state.matchRequestedAt = null;
           state.matchProblem = null;

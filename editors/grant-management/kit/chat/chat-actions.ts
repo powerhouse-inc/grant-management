@@ -59,6 +59,8 @@ const JOBS_ONLY = [
   "RECORD_CHANGE",
   // Grant Company
   "FINISH_FACTS",
+  "PROPOSE_PROFILE",
+  "FINISH_PROFILE",
   // Grant Evidence
   "SET_FILE_TEXT",
   "PROPOSE_DETAILS",
@@ -113,6 +115,8 @@ const ALSO_ALWAYS_ASKED = [
   "ADD_ITEM",
   // Grant Company
   "CONFIRM_FACT",
+  "DISMISS_PROFILE",
+  "LEAVE_OUT_NOTE",
   "REMOVE_FACT",
   // Grant Evidence: the file and its privacy labels
   "SET_FILE",
@@ -153,6 +157,7 @@ const ORDINARY = [
   // Grant Company: a fact only as the model's (checked below)
   "SET_FACT",
   "REQUEST_FACTS",
+  "REQUEST_PROFILE",
   "SET_AWARD",
   "REMOVE_AWARD",
   "SET_SIGNER",
@@ -191,7 +196,7 @@ export const CREATABLE_TYPES: readonly string[] = [
 /** The refusals, as the model reads them. */
 export const ACTION_REFUSALS = {
   jobs: (type: string) =>
-    `Refused: ${type} is written by a Grant Management job, never from the chat. Ask for the job instead (REQUEST_MATCH, REQUEST_REFRESH, REQUEST_DRAFT, REQUEST_REVIEW, REQUEST_READING, REQUEST_FETCH, REQUEST_FACTS or REQUEST_FILE_READING), or tell the user what to do on the screen.`,
+    `Refused: ${type} is written by a Grant Management job, never from the chat. Ask for the job instead (REQUEST_MATCH, REQUEST_REFRESH, REQUEST_DRAFT, REQUEST_REVIEW, REQUEST_READING, REQUEST_FETCH, REQUEST_FACTS, REQUEST_PROFILE or REQUEST_FILE_READING), or tell the user what to do on the screen.`,
   words: (type: string) =>
     `Refused: ${type} stores a person's own words, and what you write is the model's. Never write rows, answers, the brief, budget lines, judgements, an evidence file's details or lessons for the user; to have rows drafted, send REQUEST_DRAFT, which the drafting job answers under the AI rules. Offer your text in the conversation for the user to write in themselves.`,
   screen: (type: string) =>

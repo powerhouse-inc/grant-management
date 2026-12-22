@@ -83,6 +83,10 @@ export function rowText(row: Pick<RuleRow, "statements">): string {
     .join(" ");
 }
 
+/** How long an answer is, as a funder's limit counts it. */
+export const textSize = (text: string, unit: Asked["limitUnit"]): number =>
+  unit === "WORDS" ? text.split(/\s+/).filter(Boolean).length : text.length;
+
 function size(
   row: RuleRow,
   unit: Asked["limitUnit"],
@@ -90,10 +94,7 @@ function size(
 ): number {
   if (unit === "PAGES")
     return files.reduce((sum, file) => sum + (file.pages ?? 0), 0);
-  const text = rowText(row);
-  return unit === "WORDS"
-    ? text.split(/\s+/).filter(Boolean).length
-    : text.length;
+  return textSize(rowText(row), unit);
 }
 
 export function checkApplication(input: CheckInput): CodeFinding[] {

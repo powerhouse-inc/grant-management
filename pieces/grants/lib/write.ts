@@ -16,7 +16,13 @@ import type { Ports, Rejected } from "./ports.js";
  */
 export const JOB_OPERATIONS: Readonly<Record<DocumentType, readonly string[]>> =
   {
-    [TYPES.company]: ["SET_FACT", "FINISH_FACTS", "SET_COMPANY_ENGLISH"],
+    [TYPES.company]: [
+      "SET_FACT",
+      "FINISH_FACTS",
+      "SET_COMPANY_ENGLISH",
+      "PROPOSE_PROFILE",
+      "FINISH_PROFILE",
+    ],
     [TYPES.evidence]: ["PROPOSE_DETAILS"],
     [TYPES.call]: [
       "SET_CALL_DETAILS",

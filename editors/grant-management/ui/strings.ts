@@ -349,6 +349,17 @@ export const strings = {
         description: "Does not apply to our company or role for this call.",
       },
     },
+    profileChanges: {
+      NEW: { label: "New", description: "The profile doesn't say this yet." },
+      CHANGED: {
+        label: "Changed",
+        description: "The vault now says it differently.",
+      },
+      GONE: {
+        label: "No longer true?",
+        description: "The vault no longer supports this line.",
+      },
+    },
     conditionOutcomes: {
       MET: {
         label: "Met",
@@ -368,6 +379,11 @@ export const strings = {
         label: "Signer declares",
         description:
           "Cannot be proven from records alone; an authorized signer must declare it.",
+      },
+      TO_DO: {
+        label: "To do",
+        description:
+          "A step or a promise any applicant can still make. It never stands in the way.",
       },
     },
     makers: {
@@ -424,6 +440,28 @@ export const strings = {
         description:
           "Accepted as written with a recorded reason from a person.",
       },
+    },
+    standings: {
+      STRONG: {
+        label: "Strong",
+        description: "The reviewer found words of ours that prove it.",
+      },
+      WEAK: {
+        label: "Weak",
+        description: "We only claim it, or we leave a gap.",
+      },
+      MISSING: {
+        label: "Missing",
+        description: "Nothing in the package speaks to it.",
+      },
+      NOT_JUDGED: {
+        label: "Not judged",
+        description: "The review gave no sound answer on it.",
+      },
+    },
+    findingSerious: {
+      label: "Serious",
+      description: "The reviewer says it could sink the application.",
     },
     findingBlocking: {
       label: "Blocks the package",
@@ -609,6 +647,7 @@ export const strings = {
       BALANCE_SHEET_TOTAL: "Balance sheet total",
       SHARE_CAPITAL: "Share capital",
       RESEARCH_STAFF: "Research staff",
+      CODE_PAGE: "GitHub page",
       OTHER: "Other",
     },
     sourceKinds: {
@@ -736,6 +775,10 @@ export const strings = {
       ConfirmedFactDiffers:
         "A person confirmed another value for this fact. Remove that fact before setting another value.",
       FactNotFound: "That fact is no longer there. Reload to see the latest.",
+      ProfileLineInvalid:
+        "What the company does needs between 1 and 30 lines, each with words and a source.",
+      NoProposal:
+        "Somebody has already answered this. Reload to see the latest.",
       AwardNotFound: "That award is no longer there. Reload to see the latest.",
       SignerNotFound:
         "That signer is no longer there. Reload to see the latest.",
@@ -824,6 +867,7 @@ export const strings = {
       EVIDENCE_EXPIRING: "Update file",
       ERASURE_NEEDED: "Check erasure",
       REVIEW_STOPPED: "Open review",
+      DRAFT_STOPPED: "Open answers",
       WRITE_BACK_FAILED: "Open to retry",
       READING_FAILED: "Open call",
       REQUEST_NOT_FINISHED: "Open to retry",
@@ -927,6 +971,7 @@ export const strings = {
       ERASURE_NEEDED: "Admin erasure needed",
       CONTRACT_DATE_NEEDED: "Contract date needed",
       REVIEW_STOPPED: "Review stopped",
+      DRAFT_STOPPED: "Draft stopped",
       WRITE_BACK_FAILED: "Write-back failed",
       READING_FAILED: "Reading failed",
       QUESTION: "Question for you",
@@ -1160,12 +1205,16 @@ export const strings = {
     LATER: "Later:",
   },
   match: {
-    verdict: { MATCH: "MATCH", NO_MATCH: "NO MATCH" },
+    verdict: {
+      MATCH: "MATCH",
+      NO_MATCH: "NO MATCH",
+      UNSURE: "NOT SURE YET",
+    },
     check: "Check match",
     checking: "Checking the match…",
     late: "The match check didn’t finish.",
     caption:
-      "The verdict covers whether the company’s technology suits the grant, what both sides gain and the conditions. It doesn’t predict your chances of winning.",
+      "The verdict covers whether the company’s technology suits the grant, what both sides gain, the money included, and the conditions. It doesn’t predict your chances of winning.",
     excluded:
       "The application is marked Excluded. Check the exclusion before deciding.",
     disagreement:
@@ -1182,18 +1231,22 @@ export const strings = {
     summary: {
       MATCH:
         "The company’s technology suits this grant, both sides gain and no condition stands in the way.",
-      NO_MATCH:
-        "Something below stands in the way, or the evidence doesn’t settle it.",
+      NO_MATCH: "Something below stands in the way.",
+      UNSURE:
+        "Nothing below speaks against this grant, but something still needs proof.",
     },
     showHow: {
       CONDITION: "Show how the company meets this condition — {item}",
       PURPOSE: "Show how the company’s work suits the call’s purpose.",
       FIT: "Show which parts of the company’s technology would deliver this grant.",
       FUNDER_GAIN: "Show what the funder gains from the company’s work.",
-      COMPANY_GAIN: "Show what the company gains beyond the money.",
+      COMPANY_GAIN:
+        "Show that this grant pays for work on one of the company’s products or plans.",
     },
     older:
-      "This check was made before we asked whether both sides gain. Check again to see that answer.",
+      "This check was made before we tested each answer a second time. Check again for the stronger one.",
+    checkedOnce:
+      "The second check didn’t finish, so nobody tried to disprove these answers. Read them with care, or check again.",
     gaps: {
       NOT_MET: "You don’t meet",
       UNCLEAR: "We couldn’t confirm",
@@ -1201,7 +1254,7 @@ export const strings = {
     missing: {
       FIT: "Technology that can deliver this grant",
       FUNDER_GAIN: "A clear gain for the funder",
-      COMPANY_GAIN: "A gain for the company beyond the money",
+      COMPANY_GAIN: "Money for work on the company’s own products or plans",
     },
     moreGaps: "and {count} more under Reasons",
     questions: {
@@ -1209,7 +1262,25 @@ export const strings = {
       FUNDER_GAIN: "What the funder gains",
       COMPANY_GAIN: "What the company gains",
     },
-    inTheWay: "What stands in the way",
+    settle: {
+      NO_MATCH: "What stands in the way, and what to do",
+      UNSURE: "What would settle it",
+    },
+    proof: {
+      DIRECT: "Our records say so",
+      INDIRECT: "Follows from our records",
+      PLAN: "Planned, not done yet",
+    },
+    settledBy: {
+      CODE: "Checked by code",
+      PERSON: "Decided by a person",
+    },
+    advances: "Moves forward: {name}",
+    objection: "Strongest argument against",
+    parts: "How the company would do it",
+    part: "Part of our technology",
+    does: "What it would do",
+    toBuild: "Still to build",
     bothSides: "Does it work for both sides?",
     toDo: "To do if you apply",
     toDoNote: "These steps and promises don’t affect the verdict.",
@@ -1235,7 +1306,6 @@ export const strings = {
     reasons: "Reasons",
     stale: "The call has changed since this check.",
     proposed: "Proposed by a model ({model}) on {date}",
-    toMatch: "What would make it a match",
     groups: {
       CONDITION: "Conditions",
       PURPOSE: "Purpose",
@@ -1250,8 +1320,21 @@ export const strings = {
       UNCLEAR: "Unclear",
       TO_DO: "To do",
     },
+    requirementOutcomes: {
+      MET: "We have it",
+      NOT_MET: "Missing",
+      UNCLEAR: "Unclear",
+      TO_DO: "To prepare",
+    },
+    criterionOutcomes: {
+      MET: "Strong",
+      NOT_MET: "Weak",
+      UNCLEAR: "Can’t tell",
+      TO_DO: "To do",
+    },
     answers: { MET: "Yes", NOT_MET: "No", UNCLEAR: "Unclear", TO_DO: "To do" },
     fact: "Company fact",
+    page: "page {page}",
   },
   call: {
     title: "Call",
@@ -1581,9 +1664,9 @@ export const strings = {
     fileNotCopied: "Not copied yet",
     filePage: "1 page with text",
     notReadYet: " · Not read yet",
-    addGuide: "Add the guide",
+    addGuide: "Add the rules",
     shortReading:
-      "The reading found few or no items. This page may not contain the full call. Add the guide to check what the funder requires.",
+      "The reading found few or no items, so the rules are probably on another page. Add its link or paste its text before you decide.",
     filePages: "{pages} pages with text",
     readFile: "Read",
     readFileOf: "Read the file {name}",
@@ -1600,11 +1683,26 @@ export const strings = {
     dropOnCall: "Drop to add these files to the call",
     addFileTitle: "Add a file of the call",
     addFileNote:
-      "Give the link to the funder's text, upload it, or both. Once it is in, it can be fetched and the call read from it.",
+      "Give the link to the funder's text, upload it or paste it. Once it is in, it can be fetched and the call read from it.",
     addFileLink: "Link to the file",
     addFileUpload: "Or upload them",
+    addFilePaste: "Or paste the text",
+    addFilePasteNote:
+      "For a page our server can’t read: open it in your browser, select everything and paste it here.",
+    addFilePasteName: "Pasted call text",
+    pointsHeading: "What this funder wants",
+    pointsNote:
+      "Read by AI from the call. Open a line to see the funder’s own words.",
+    pointKinds: {
+      AIM: "What it wants to achieve",
+      FUNDED: "What it pays for",
+      NOT_FUNDED: "What it doesn’t pay for",
+      HOW_DECIDED: "How it decides",
+      TECHNOLOGY: "Technology it names",
+      PAST_WINNER: "Who it has funded",
+    },
     addFileAskReading: "Read the call once the file is in",
-    addFileNeedOne: "Give a link or choose a file.",
+    addFileNeedOne: "Give a link, choose a file or paste the text.",
     addFileSteps: {
       UPLOAD: "Sending the file…",
       ADD_FILE: "Adding the file to the call…",
@@ -2514,7 +2612,10 @@ export const strings = {
     findingDismissedBecause: "Dismissed because:",
     reviewHeading: "Review by a second model",
     reviewNote:
-      "A second model reads the package as the funder would and lists faults. It gives no verdict and no score.",
+      "A second model reads the package as the funder would: how each award criterion stands, and what to fix. It gives no score.",
+    reviewByCriterion: "What the funder decides by",
+    reviewNotJudged: "The review gave no sound answer on this one.",
+    findingFix: "To fix it:",
     reviewAsk: "Ask for a review",
     reviewAskAgain: "Ask for a new review",
     reviewWorking: "The review is running. This can take a few minutes.",
@@ -2831,6 +2932,8 @@ export const strings = {
     factHintSize: "Choose MICRO, SMALL, MEDIUM or LARGE.",
     factHintNumber: "Must be a number, zero or more.",
     factHintAmount: "Must be an amount, zero or more.",
+    factHintCodePage:
+      "Must be a GitHub address, such as https://github.com/acme. Each match check reads the public repositories behind it.",
     untitledCompany: "Untitled company",
     addedLabel: "Added",
     factQuoteLabel: "Note or exact words (optional)",
@@ -2933,6 +3036,50 @@ export const strings = {
     correctFactTitle: "Correct company fact",
     factValueLabel: "Value",
     factSourceLabel: "Source document or record",
+    profile: {
+      heading: "What the company does",
+      kinds: { BUILDS: "Builds", DONE: "Has done", PLANS: "Plans" },
+      read: "Read from the vault",
+      readAgain: "Read the vault again",
+      write: "Write it yourself",
+      edit: "Correct",
+      empty:
+        "Suggestions can't tell yet which calls suit this company. Have its products, finished work and plans read from the vault, then confirm them.",
+      noVault:
+        "Suggestions can't tell yet which calls suit this company. Write what it builds and plans, or name a vault in Settings to have it read there.",
+      looking: "Reading the vault. Asked {when}.",
+      didNotFinish: "The reading asked for {when} didn't finish. Try again.",
+      nothingFound:
+        "The vault was read on {when} and said nothing about what this company does. Check that the company's name is the one the vault uses.",
+      nothingNew: "The vault was read on {when}. Nothing has changed.",
+      nothingToRead:
+        "The vault had nothing AI may read about this company on {when}.",
+      stopped: "The reading on {when} stopped: {why}",
+      confirmed:
+        "Confirmed by {who}, {when}. Suggestions look for calls that suit it.",
+      proposalFirst: "This is what the vault says. Is it right?",
+      proposalChange: "The vault has changed. Is this still right?",
+      proposalNote:
+        "Change any words, or untick a line to leave it out. Suggestions use it once you confirm.",
+      onlyDecider:
+        "A person who may decide confirms it before suggestions use it.",
+      editNote: "Suggestions use the lines you keep.",
+      keep: "Keep",
+      before: "Before: {text}",
+      why: "Where this comes from",
+      lineLabel: "{kind}, one line",
+      addLineTo: "Add a line to “{kind}”",
+      addLine: "Add a line",
+      confirm: "Confirm what it does",
+      notNow: "Not now",
+      leaveOut: "Leave this note out",
+      leaveOutNamed: "Leave out the note {note}",
+      letIn: "Read it again",
+      leftOutOne: "1 note is left out",
+      leftOutMany: "{n} notes are left out",
+      unnamedNote: "A vault note",
+      ownWords: "Written by a person",
+    },
     findFacts: "Find missing facts",
     findFactsNote:
       "A job looks in the evidence and the vault notes that AI may read. What it finds shows as unconfirmed, with the page and the words it rests on.",

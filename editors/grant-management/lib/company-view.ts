@@ -31,7 +31,7 @@ const GROUP_KEYS: Record<FactGroup, readonly CompanyFact["key"][]> = {
   PLACE: ["COUNTRY", "REGION", "ADDRESS"],
   SIZE: ["MAIN_ACTIVITY", "SIZE", "EMPLOYEES", "RESEARCH_STAFF"],
   MONEY: ["TURNOVER", "BALANCE_SHEET_TOTAL", "SHARE_CAPITAL"],
-  OTHER: ["OTHER"],
+  OTHER: ["CODE_PAGE", "OTHER"],
 };
 
 const KEY_PLACE = new Map<CompanyFact["key"], { group: FactGroup; at: number }>(

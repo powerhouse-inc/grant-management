@@ -1,6 +1,7 @@
 /**
- * The documents a call's web page links to: its guide, forms, budget sheet
- * and the like, which are the call's own files. A call added by its page is
+ * What a call's web page links to that belongs to the call: its documents,
+ * such as its guide, forms and budget sheet, and the pages of its own site
+ * that hold the rules or say who was funded. A call added by its page is
  * read from these as well as from the page.
  */
 import { parse } from "node-html-parser";
@@ -86,4 +87,144 @@ export function callDocumentLinks(
       return true;
     })
     .slice(0, limit);
+}
+
+/** How many pages of its site a call's page brings, at most (ADR 0054). */
+export const MAX_LINKED_PAGES = 8;
+
+/** The most of those that say who was funded, so the rules always have room. */
+const FUNDED_PAGES_MOST = 3;
+
+/**
+ * The start of a word that says a page holds the call's rules, in the
+ * languages calls come in.
+ */
+const RULE_WORDS = [
+  "eligib",
+  "criteria",
+  "guideline",
+  "guidance",
+  "rule",
+  "faq",
+  "apply",
+  "applying",
+  "requirement",
+  "terms",
+  "how-it-works",
+  "pogoj",
+  "navodil",
+  "pojasnil",
+  "vprasanj",
+  "razpisn",
+  "richtlini",
+  "bedingung",
+  "bewerb",
+  "requisit",
+  "criteri",
+  "critere",
+  "reglement",
+  "condizion",
+  "bando",
+];
+/** The start of a word that says a page shows who was funded. */
+const FUNDED_WORDS = [
+  "grantee",
+  "recipient",
+  "winner",
+  "awarded",
+  "awardee",
+  "portfolio",
+  "funded",
+  "invested",
+  "cohort",
+  "past-project",
+  "past-grant",
+  "prejemnik",
+  "gefordert",
+  "beneficia",
+];
+/** What a list of grants calls the link to the funder's own page of a call. */
+const OFFICIAL_PAGE =
+  /^(visit-)?(the-)?official-(web-?)?(site|page|call)|^(program|programme|grant|call|funder)-(web-?)?(site|page)$/;
+/** Pages about the site or its users, whatever else their link says. */
+const NOT_THE_CALL =
+  /privac|cookie|login|log-in|sign-?in|sign-?up|account|career|jobs|press|terms-(of-)?(service|use)|terms-and-conditions-of-use|imprint/;
+
+/** Text to look for words in: lower case, no accents, a dash between words. */
+const plainWords = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-");
+
+const saysOneOf = (text: string, words: readonly string[]) =>
+  words.some((word) => `-${text}`.includes(`-${word}`));
+
+const siteOf = (url: URL) => url.hostname.toLowerCase().replace(/^www\./, "");
+
+/** Whether two web links are on one site, with or without `www`. */
+export function isSameSite(a: string, b: string): boolean {
+  try {
+    return siteOf(new URL(a)) === siteOf(new URL(b));
+  } catch {
+    return false;
+  }
+}
+
+const pageKey = (href: string) =>
+  documentKey(href)?.replace(/\/$/, "").replace("://www.", "://") ?? null;
+
+/** The part of a site a call's page is in: its folder, its own address at the top of the site, or all of a site it is the front page of. */
+function folderOf(pageUrl: string): string {
+  const path = new URL(pageUrl).pathname.replace(/\/$/, "");
+  const folder = path.slice(0, path.lastIndexOf("/") + 1);
+  return folder === "/" || folder === "" ? `${path}/` : folder;
+}
+
+/**
+ * The pages a call's page links to that hold the call's rules or say who
+ * was funded, by what the link says and where it goes: the rules first, once
+ * each, at most `MAX_LINKED_PAGES`. They are pages of its own site, and one
+ * of another site only where a list of grants names it the official one. The
+ * menus of the site count only for links in the call's own folder, so a
+ * company's general help pages stay out.
+ */
+export function callPageLinks(html: string, pageUrl: string): HtmlLink[] {
+  const root = parse(html, { comment: false });
+  const menus = root.querySelectorAll(SITE_PARTS).map((part) => {
+    part.remove();
+    return part.toString();
+  });
+  const folder = folderOf(pageUrl);
+  const inMenus = readHtml(menus.join("\n"), pageUrl).links.filter((link) =>
+    new URL(link.href).pathname.startsWith(folder),
+  );
+  const seen = new Set([pageKey(pageUrl)]);
+  const rules: HtmlLink[] = [];
+  const funded: HtmlLink[] = [];
+  for (const link of [
+    ...readHtml(root.toString(), pageUrl).links,
+    ...inMenus,
+  ]) {
+    const key = pageKey(link.href);
+    if (key === null || seen.has(key)) continue;
+    if (isDocumentLink(link.href)) continue;
+    const official = OFFICIAL_PAGE.test(plainWords(link.text.trim()));
+    if (!official && !isSameSite(link.href, pageUrl)) continue;
+    const says = `${plainWords(link.text)}-${plainWords(new URL(link.href).pathname)}`;
+    if (NOT_THE_CALL.test(says)) continue;
+    const list =
+      official || saysOneOf(says, RULE_WORDS)
+        ? rules
+        : saysOneOf(says, FUNDED_WORDS)
+          ? funded
+          : null;
+    if (list === null) continue;
+    seen.add(key);
+    list.push(link);
+  }
+  const room = MAX_LINKED_PAGES - Math.min(funded.length, FUNDED_PAGES_MOST);
+  const first = rules.slice(0, room);
+  return [...first, ...funded.slice(0, MAX_LINKED_PAGES - first.length)];
 }

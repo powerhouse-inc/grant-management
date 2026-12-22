@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import { documentKey } from "../document-links.js";
 import {
   callDocumentLinks,
+  callPageLinks,
   isDocumentLink,
+  isSameSite,
   MAX_LINKED_FILES,
+  MAX_LINKED_PAGES,
 } from "../index.js";
 
 const PAGE = "https://fund.northwind.example/calls/open-tools-3/";
@@ -154,5 +157,83 @@ describe("isDocumentLink", () => {
     expect(isDocumentLink("https://x.example/a/poster.png")).toBe(false);
     expect(isDocumentLink("ftp://x.example/a/guide.pdf")).toBe(false);
     expect(isDocumentLink("not a link.pdf")).toBe(false);
+  });
+});
+
+describe("callPageLinks", () => {
+  const hrefs = (main: string, page = PAGE) =>
+    callPageLinks(callPage(main), page).map((link) => link.href);
+
+  it("takes the pages of the site with the rules, then the ones that say who was funded", () => {
+    expect(
+      hrefs(`
+        <a href="/open-tools/portfolio">Our portfolio</a>
+        <a href="/open-tools/eligibility">Who can apply</a>
+        <a href="https://www.fund.northwind.example/help/faq/">Questions</a>
+        <a href="/open-tools/eligibility?ref=2#top">Eligibility</a>
+        <a href="https://other.example/faq">Someone else's FAQ</a>
+        <a href="files/rules.pdf">Rules as a document</a>
+        <a href="/privacy-rules">Privacy rules</a>
+        <a href="/login?next=apply">Log in to apply</a>
+        <a href="/news/">News</a>
+        <a href="#apply">How to apply</a>`),
+    ).toEqual([
+      "https://fund.northwind.example/open-tools/eligibility",
+      "https://www.fund.northwind.example/help/faq/",
+      "https://fund.northwind.example/open-tools/portfolio",
+    ]);
+  });
+
+  it("knows the words in other languages, with or without accents", () => {
+    expect(
+      hrefs(`<a href="/r/1">Pogoji za prijavo</a>
+        <a href="/r/2">Vprašanja in odgovori</a>
+        <a href="/r/3">Förderrichtlinien und Bedingungen</a>
+        <a href="/r/4">Critères</a>
+        <a href="/r/5">Kontakt</a>`),
+    ).toEqual([1, 2, 3, 4].map((n) => `https://fund.northwind.example/r/${n}`));
+  });
+
+  it("takes a menu's links only below the call's own address", () => {
+    const html = `<nav><a href="/faq">Site help</a>
+      <a href="/calls/open-tools-3/faq">Call questions</a></nav><main>Text</main>`;
+    expect(callPageLinks(html, PAGE).map((link) => link.href)).toEqual([
+      `${PAGE}faq`,
+    ]);
+  });
+
+  it("takes a menu's links in the folder the call's page is in, and all of them on a call's own site", () => {
+    const html = `<nav><a href="/fund/invested-companies">Invested companies</a>
+      <a href="/help/faq">Help</a></nav><main>Text</main>`;
+    const from = (page: string) =>
+      callPageLinks(html, `https://fund.northwind.example${page}`).map(
+        (link) => new URL(link.href).pathname,
+      );
+    expect(from("/fund/scale-up")).toEqual(["/fund/invested-companies"]);
+    expect(from("/scale-up")).toEqual([]);
+    // The front page of a site is the call's own site.
+    expect(from("/")).toEqual(["/help/faq", "/fund/invested-companies"]);
+  });
+
+  it("leaves a list of grants for the funder's own page of the call", () => {
+    expect(
+      hrefs(`<a href="https://harbour.example/rounds">Official website</a>
+        <a href="https://harbour.example/blog">Read more</a>`),
+    ).toEqual(["https://harbour.example/rounds"]);
+  });
+
+  it("stops at eight, with room for who was funded", () => {
+    const many = Array.from(
+      { length: 12 },
+      (_, i) => `<a href="/rules/${i}">Rules ${i}</a>`,
+    ).join("");
+    const found = hrefs(`${many}<a href="/winners">Past winners</a>`);
+    expect(found).toHaveLength(MAX_LINKED_PAGES);
+    expect(found.at(-1)).toBe("https://fund.northwind.example/winners");
+    expect(hrefs(many)).toHaveLength(MAX_LINKED_PAGES);
+  });
+
+  it("says no for an address that isn't one", () => {
+    expect(isSameSite("not a link", PAGE)).toBe(false);
   });
 });

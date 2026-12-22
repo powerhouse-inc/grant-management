@@ -10,7 +10,7 @@ export {
   type CheckFindingInput,
 } from "../../kit/rules/finding-id.js";
 import { requirementFocus, type CallFocus } from "../routes.js";
-import type { CallView, Finding, Row } from "./types.js";
+import type { ApplicationState, CallView, Finding, Row } from "./types.js";
 
 /** Where a budget finding is shown: beside the amount requested, or over the whole budget. */
 export type BudgetPlace = "REQUESTED" | "BUDGET";
@@ -148,4 +148,55 @@ export function callFocusOf(source: CallSource): CallFocus {
     case "DETAILS":
       return "details";
   }
+}
+
+export type StandingLine = {
+  key: string;
+  name: string;
+  standing: "MISSING" | "WEAK" | "NOT_JUDGED" | "STRONG";
+  because: string | null;
+  quote: string | null;
+};
+
+/** The order a person works in: what is missing first, what is strong last. */
+const STANDING_ORDER: StandingLine["standing"][] = [
+  "MISSING",
+  "WEAK",
+  "NOT_JUDGED",
+  "STRONG",
+];
+
+/**
+ * How the package stood on each criterion at the last review, the weakest
+ * first. A criterion of the call the review gave no sound answer on is
+ * listed as not judged, so none goes unseen. Empty before a review.
+ */
+export function standingsOf(
+  reviewed: ApplicationState["criteriaReviewed"],
+  call: Pick<CallView, "criteria"> | null,
+): StandingLine[] {
+  if (reviewed == null) return [];
+  const judged = reviewed.map((each, index) => ({
+    key: each.criterionId ?? `said-${index}`,
+    name: each.name,
+    standing: each.standing,
+    because: each.because,
+    quote: each.quote ?? null,
+  }));
+  const open = (call?.criteria ?? [])
+    .filter(
+      (each) =>
+        !each.gone && !reviewed.some((one) => one.criterionId === each.id),
+    )
+    .map((each) => ({
+      key: each.id,
+      name: each.name,
+      standing: "NOT_JUDGED" as const,
+      because: null,
+      quote: null,
+    }));
+  return [...judged, ...open].toSorted(
+    (a, b) =>
+      STANDING_ORDER.indexOf(a.standing) - STANDING_ORDER.indexOf(b.standing),
+  );
 }

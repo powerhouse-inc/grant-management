@@ -2,6 +2,7 @@
  * The rules in code: pure functions with no reactor and no AI model. Screens,
  * jobs, processors and tests all import these same files.
  */
+export * from "./changed-since.js";
 export * from "./check-application.js";
 export * from "./check-budget.js";
 export * from "./check-form.js";

@@ -153,9 +153,13 @@ describe("Review", () => {
         state: "OPEN",
       },
     ]);
-    expect(state.aiUses).toMatchObject([
-      { purpose: "REVIEW", model: "review-model-1" },
-    ]);
+    // By criterion, once more for one without an answer, then the rest.
+    expect(state.aiUses).toMatchObject(
+      Array.from({ length: 3 }, () => ({
+        purpose: "REVIEW",
+        model: "review-model-1",
+      })),
+    );
   });
 
   it("never stores the reviewer's yes or no", async () => {
@@ -175,7 +179,7 @@ describe("Review", () => {
     )) as Doc<ApplicationState>;
     const answer = await askReviewer(w.ports, application);
     expect(answer).toMatchObject({ ok: true, fund: true });
-    expect(w.wrote("application")).toEqual(["LOG_AI_USE"]);
+    expect(new Set(w.wrote("application"))).toEqual(new Set(["LOG_AI_USE"]));
   });
 
   it("shows the reviewer the call and the package, and nothing else", async () => {
@@ -184,7 +188,7 @@ describe("Review", () => {
     const { user } = w.sent[0];
     // The call's text and its award criteria.
     expect(user).toContain("call for clean energy storage pilots");
-    expect(user).toContain("[I] Excellence (50 points)");
+    expect(w.asides[0].user).toContain("c1: [I] Excellence (50 points)");
     // The package: each answer, the files named by their block, the budget.
     expect(user).toContain(`key=row:${ROWS.A}`);
     expect(user).toContain(`Our answer: ${ANSWER}`);
@@ -373,7 +377,8 @@ describe("Review stops cleanly", () => {
     expect(await review(bad.ports, "application")).toMatchObject({
       stopped: "BAD_ANSWER",
     });
-    expect(bad.wrote("application")).toEqual(["LOG_AI_USE", "FINISH_REVIEW"]);
+    expect(bad.wrote("application").at(-1)).toBe("FINISH_REVIEW");
+    expect(bad.wrote("application")).not.toContain("RECORD_REVIEW");
 
     const noCall = packed();
     noCall.entries.delete("call");
@@ -622,5 +627,148 @@ describe("Review never loses an earlier review or a person's word on it", () => 
     const state = w.application("application");
     expect(state.reviewAskedAt).toBeNull();
     expect(state.findings.filter((each) => each.from === "MODEL")).toEqual([]);
+  });
+});
+
+describe("Review by criterion", () => {
+  const strong = {
+    id: "c1",
+    standing: "STRONG",
+    because: "The answer measures the battery for a year.",
+    row: `row:${ROWS.A}`,
+    words: "measure it for a year",
+  };
+
+  it("stores how each criterion stands, and its faults before the others, the serious first", async () => {
+    const w = packed().reply({
+      findings: [finding({ about: "Budget", text: "The sums disagree." })],
+    });
+    w.side.criteria = {
+      criteria: [
+        {
+          ...strong,
+          standing: "WEAK",
+          faults: [
+            { text: "No baseline is named.", fix: "Name the baseline." },
+            {
+              text: "No partner is named.",
+              fix: "Name the site's owner.",
+              serious: true,
+              row: `row:${ROWS.A}`,
+              words: "words that are nowhere",
+            },
+            { fix: "No fault at all." },
+          ],
+        },
+      ],
+    };
+    await review(w.ports, "application");
+    const state = w.application("application");
+    expect(w.asides).toHaveLength(1);
+    const [criterion] = w.call("call").criteria;
+    expect(state.criteriaReviewed).toMatchObject([
+      {
+        criterionId: criterion.id,
+        name: "Excellence",
+        standing: "WEAK",
+        because: strong.because,
+        rowId: ROWS.A,
+        quote: "measure it for a year",
+      },
+    ]);
+    expect(
+      state.findings.filter((each) => each.from === "MODEL"),
+    ).toMatchObject([
+      {
+        check: "Excellence",
+        text: "No partner is named.",
+        fix: "Name the site's owner.",
+        serious: true,
+        criterionId: criterion.id,
+        quote: null,
+      },
+      { check: "Excellence", text: "No baseline is named.", serious: null },
+      { check: "Budget", criterionId: null },
+    ]);
+    // The second ask is told what the first found.
+    expect(w.sent[0].user).toContain("No baseline is named.\nNo partner");
+  });
+
+  it("asks once more for a criterion without an answer, or a strong one without words of ours", async () => {
+    const answers: object[] = [
+      { criteria: [{ ...strong, words: "words that are nowhere" }] },
+      { criteria: [strong] },
+      { findings: [] },
+    ];
+    const w = packed().reply(...answers);
+    w.side.criteria = null;
+    await review(w.ports, "application");
+    expect(w.sent).toHaveLength(3);
+    expect(w.application("application").criteriaReviewed).toMatchObject([
+      { standing: "STRONG", quote: "measure it for a year" },
+    ]);
+  });
+
+  it("leaves out a criterion that never got a sound answer", async () => {
+    const w = packed().reply({ findings: [] });
+    w.side.criteria = { criteria: [{ ...strong, words: null }, null] };
+    await review(w.ports, "application");
+    expect(w.asides).toHaveLength(2);
+    expect(w.application("application").criteriaReviewed).toEqual([]);
+  });
+
+  it("judges by what the call says it wants when it lists no criteria", async () => {
+    const w = packed();
+    w.act(
+      "call",
+      CALL.recordReading({
+        conditions: [],
+        requirements: [],
+        criteria: [],
+        points: [
+          {
+            kind: "AIM",
+            text: "It wants storage that others can copy.",
+            source: { fileId: "f1", page: 1, words: "clean energy storage" },
+          },
+          {
+            kind: "FUNDED",
+            text: "It pays for hardware.",
+            source: { fileId: "f1", page: 1, words: "clean energy storage" },
+          },
+        ],
+        readWith: "main-model-1",
+      }),
+    );
+    // The reading left no item, so no answer of ours can be quoted.
+    w.side.criteria = { criteria: [{ ...strong, standing: "WEAK" }] };
+    w.reply({ findings: [] });
+    const application = (await w.ports.documents.get(
+      "application",
+    )) as Doc<ApplicationState>;
+    expect(await askReviewer(w.ports, application)).toMatchObject({
+      criteria: [
+        { name: "It wants storage that others can copy.", standing: "WEAK" },
+      ],
+    });
+    expect(w.asides[0].user).not.toContain("It pays for hardware.");
+  });
+
+  it("stops when the first ask fails, and stores nothing", async () => {
+    const w = packed().reply("no json");
+    w.side.criteria = null;
+    expect(await review(w.ports, "application")).toMatchObject({
+      stopped: "BAD_ANSWER",
+    });
+    expect(w.application("application").criteriaReviewed).toBeNull();
+  });
+
+  it("shows the first pages of a long file, and says so", async () => {
+    const w = packed()
+      .file("extract", OPEN, ["First page.", "x".repeat(50_000)])
+      .reply({ findings: [] });
+    await review(w.ports, "application");
+    expect(w.sent[0].user).toContain("a long one: you see its first pages");
+    expect(w.sent[0].user).not.toContain("x".repeat(50));
   });
 });

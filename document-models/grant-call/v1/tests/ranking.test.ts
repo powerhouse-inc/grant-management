@@ -9,6 +9,7 @@ const fit = {
   callVersion: 3,
   english: null,
   refined: null,
+  profile: null,
 };
 
 describe("Grant Call v1 ranking", () => {
@@ -24,8 +25,13 @@ describe("Grant Call v1 ranking", () => {
   });
 
   it("records whether the call's English was ranked too", () => {
-    const document = run(actions.setFit({ ...fit, english: true }));
-    expect(document.state.global.fits[0].english).toBe(true);
+    const document = run(
+      actions.setFit({ ...fit, english: true, profile: "0badc0de" }),
+    );
+    expect(document.state.global.fits[0]).toMatchObject({
+      english: true,
+      profile: "0badc0de",
+    });
   });
 
   it("keeps the call's title and summary in English, in place of an earlier translation", () => {

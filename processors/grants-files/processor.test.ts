@@ -2027,6 +2027,79 @@ describe("GrantsFiles: the documents a call's page links to", () => {
     expect(processor.lastFailure).toBeNull();
   });
 
+  it("adds the pages of the site with the call's rules, and follows none of their links to pages", async () => {
+    const { world, html } = linkedWorld();
+    const long = (what: string) => `${what} `.repeat(40);
+    const RULES = "https://northwind.example/open-tools/eligibility";
+    const TERMS = "https://northwind.example/open-tools/terms.pdf";
+    html(
+      PAGE_URL,
+      pageHtml(`<p>${long("The call.")}</p>
+        <a href="/open-tools/eligibility">Who can apply</a>
+        <a href="/open-tools/faq">FAQ</a>
+        <a href="/open-tools/apply">Apply</a>
+        <a href="/open-tools/criteria">Criteria</a>
+        <a href="/open-tools/rules">Rules</a>`),
+    );
+    html(
+      RULES,
+      pageHtml(`<p>${long("Only small teams.")}</p>
+        <a href="/open-tools/more-rules">More rules</a>
+        <a href="/open-tools/terms.pdf">Terms</a>`),
+    );
+    // Almost no text, gone, another site, and the call's page again: none is worth a file.
+    html("https://northwind.example/open-tools/apply", pageHtml("Form"));
+    world.web.set(
+      "https://northwind.example/open-tools/faq",
+      () => new Response("Gone", { status: 404 }),
+    );
+    world.web.set(
+      "https://northwind.example/open-tools/criteria",
+      () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: `https://${OTHER_HOST}/criteria` },
+        }),
+    );
+    html(`https://${OTHER_HOST}/criteria`, pageHtml(long("Elsewhere.")));
+    html(
+      "https://northwind.example/open-tools/rules",
+      pageHtml(`<p>${long("The call.")}</p>
+        <a href="/open-tools/eligibility">Who can apply</a>
+        <a href="/open-tools/faq">FAQ</a>
+        <a href="/open-tools/apply">Apply</a>
+        <a href="/open-tools/criteria">Criteria</a>
+        <a href="/open-tools/rules">Rules</a>`),
+    );
+    world.pdf(TERMS, "The fund pays 60%.");
+    const { processor } = await createProcessor({
+      ...world,
+      ports: { ...world.ports, readFileText },
+    });
+    const call = callAddedByLink(world);
+    const id = call.header.id;
+
+    await processor.onOperations(delivery(call));
+    expect(filesOf(world, id).map((file) => [file.name, file.url])).toEqual([
+      [PAGE_URL, PAGE_URL],
+      ["Who can apply", RULES],
+    ]);
+    // It was added before the page was reported, so the reading waits for it.
+    expect(world.sent.map((each) => each.action.type)).toEqual([
+      "ADD_CALL_FILE",
+      "SET_FILE_COPY",
+    ]);
+
+    await deliverFrom(processor, world, id, 2);
+    expect(filesOf(world, id).map((file) => file.url)).toEqual([
+      PAGE_URL,
+      RULES,
+      TERMS,
+    ]);
+    expect(filesOf(world, id)[1]).toMatchObject({ problem: null });
+    expect(processor.lastFailure).toBeNull();
+  });
+
   it("adds no document twice when the page is fetched again, and takes up a new one", async () => {
     const { world, html } = linkedWorld();
     const { processor } = await createProcessor(world);

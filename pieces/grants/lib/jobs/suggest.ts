@@ -4,9 +4,11 @@
  * Each grants drive is a team of its own: its companies are matched only
  * with the calls of the same drive, and its settings alone rule it.
  *
+ * 0. It proposes a company's profile when the vault notes behind it changed,
+ *    for a person to confirm.
  * 1. It ranks the calls that are new or changed, for each company. Code
- *    scores every one from the call's conditions, the company's facts and
- *    its past awards. A model may then adjust the best of them.
+ *    scores every one from the call's conditions, the company's facts, its
+ *    confirmed profile and its past awards. A model may then adjust the best of them.
  * 2. For the ten best calls nobody has read, it adds the call's page as a
  *    file and asks for a reading, paid by the drive. A request no run
  *    answered, because a restart ended the run or the model service
@@ -17,8 +19,8 @@
  * 5. Last, it refreshes every open application by code.
  *
  * The score only orders calls. No sentence a model wrote is stored: the
- * reason of a fit is always code's own words, so a suggestion never carries
- * a model's text into an application.
+ * reason of a fit is code's own words or a line of the profile a person
+ * confirmed, so a suggestion never carries a model's text into an application.
  *
  * The step is never run again, since that would pay for the ranking twice.
  * So a server error stops only what it touches: a drive that can't be read,
@@ -58,10 +60,16 @@ import {
 } from "../documents.js";
 import { companyName } from "../facts.js";
 import type { Doc, Ports } from "../ports.js";
-import { sendable } from "../readable.js";
+import { sendable, type ProfileLine } from "../readable.js";
 import { refreshWhere, type Refreshed } from "../refresh.js";
+import { companyProfile } from "./company-profile.js";
 import { limitReached } from "../spending.js";
-import { callEnglish, companyEnglish, companyTexts } from "../english.js";
+import {
+  callEnglish,
+  companyEnglish,
+  companyTexts,
+  fingerprint,
+} from "../english.js";
 import { wordsOf } from "../words.js";
 import { WriteRejected, write } from "../write.js";
 
@@ -105,6 +113,8 @@ type Fit = { fits: boolean; score: number; because: string };
 export type SuggestResult = {
   /** Drives where suggesting is off. Nothing is ranked, read or suggested for them. */
   off: number;
+  /** Companies a new profile was proposed for. */
+  profiles?: number;
   /** Fits recorded, one for a call and a company. */
   ranked: number;
   /** Of those, the ones a model adjusted. */
@@ -130,7 +140,7 @@ export type SuggestResult = {
  * be made for. Each is tried again the next day.
  */
 export type Failure = {
-  step: "DRIVE" | "RANK" | "READ" | "SUGGEST";
+  step: "DRIVE" | "PROFILE" | "RANK" | "READ" | "SUGGEST";
   id: string;
 };
 
@@ -197,6 +207,19 @@ function whyNot(reason: RuledOut): string {
     : `The company doesn't meet condition ${reason.conditionNumber}.`;
 }
 
+/** What the company builds, has done or plans that a call is for, in the words a person confirmed. */
+const becauseOf = (line: ProfileLine) =>
+  `${
+    {
+      BUILDS: "It is for what the company builds",
+      DONE: "It is for what the company has done",
+      PLANS: "It is for what the company plans",
+    }[line.kind]
+  }: “${line.text}”`;
+
+/** A line of the profile must share this many words with a call to link the two by code alone. */
+const LINE_SHARES = 3;
+
 /**
  * How well a call fits a company, by code alone: what the company does and
  * has won against the call's words, and the conditions code can test.
@@ -207,6 +230,7 @@ export function codedFit(
     english?: CompanyState["english"];
   },
   others: OtherApplication[],
+  profile: readonly ProfileLine[] = [],
 ): Fit {
   const role = roleFor(call, company, others);
   if (role.role === null) {
@@ -234,7 +258,17 @@ export function codedFit(
       testCondition(each, company)?.outcome === "MET",
   ).length;
 
+  const line = profile
+    .map((each) => ({
+      line: each,
+      shared: [...wordsOf(each.text)].filter((word) => theirs.has(word)).length,
+    }))
+    .filter((each) => each.shared >= LINE_SHARES)
+    .toSorted((a, b) => b.shared - a.shared)
+    .at(0);
+
   const reasons = [
+    ...(line === undefined ? [] : [becauseOf(line.line)]),
     ...(shared.length === 0
       ? []
       : [
@@ -245,13 +279,13 @@ export function codedFit(
       ? []
       : [`The company meets ${met} of the conditions that code can test.`]),
   ];
-  const fits = shared.length >= 2 || wonHere;
+  const fits = line !== undefined || shared.length >= 2 || wonHere;
   return {
     fits,
     score: Math.min(
       100,
       20 +
-        Math.min(40, shared.length * 10) +
+        Math.min(40, Math.max(shared.length, line?.shared ?? 0) * 10) +
         (wonHere ? 25 : 0) +
         Math.min(15, met * 5),
     ),
@@ -268,6 +302,7 @@ const Ranked = z.object({
         call: z.string(),
         fits: z.boolean(),
         score: z.number().min(0).max(100),
+        line: z.string().nullish().catch(null),
       })
       .nullable()
       .catch(null),
@@ -275,14 +310,20 @@ const Ranked = z.object({
 });
 
 const INSTRUCTIONS = [
-  `The block with the key "company" describes a company. Every other block describes one funder's call for applications.`,
-  `Say for each call whether this company should look at it: whether the call funds the kind of work the company does, and whether the company is the kind of applicant it is for.`,
-  `Answer {"calls": [{"call", "fits", "score"}]}, one for each call. "call" is the key of the call's block. "fits" is true or false. "score" is a whole number from 0 to 100, higher for a better match.`,
+  `Should this "company" look at this call: does it pay money for the kind of work the company does, to this kind of applicant?`,
+  `Answer {"calls": [{"call", "fits", "score", "line"}]}: "call" is the block's key, "fits" true or false, "score" a whole number from 0 to 100, higher for a better match, and "line" the key of the one line about the company that this call would pay for, such as "p1", or null.`,
 ].join("\n");
 
 /** A call and what the model says, mixed into the coded fit. The words stay code's. */
-function refinedFit(coded: Fit, model: { fits: boolean; score: number }): Fit {
+function refinedFit(
+  coded: Fit,
+  model: { fits: boolean; score: number },
+  line: ProfileLine | undefined,
+): Fit {
   const score = Math.round((coded.score + model.score) / 2);
+  if (model.fits && line !== undefined) {
+    return { fits: true, score, because: becauseOf(line) };
+  }
   if (model.fits === coded.fits) return { ...coded, score };
   return {
     fits: model.fits,
@@ -381,6 +422,18 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
 
   const cappedDrives = new Set<string>();
   if (teams.length > 0) {
+    // 0. Propose what the vault says about each company, when it changed (ADR 0056).
+    for (const company of teams.flatMap((team) => team.companies)) {
+      try {
+        const { proposed } = await companyProfile(ports, company.id, {
+          asked: false,
+        });
+        if (proposed > 0) result.profiles = (result.profiles ?? 0) + 1;
+      } catch {
+        fail("PROFILE", company.id);
+      }
+    }
+
     // 1. Rank what is new or changed, for each team from its own calls.
     for (const team of teams) {
       const settings = team.settings.state;
@@ -396,6 +449,14 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
         // A server error stops only this company's ranking. It is ranked again the next day.
         try {
           const others = othersOf(team, company.id);
+          const open = await sendable(ports, company, team.driveId, settings);
+          // The mark is of the profile as confirmed, so a note that is only
+          // out of reach for a morning doesn't rank every call again.
+          const lines = company.state.profile?.lines ?? [];
+          const mark =
+            lines.length === 0
+              ? null
+              : fingerprint(lines.flatMap((line) => [line.kind, line.text]));
           const pending = calls
             .filter((call) => {
               const held = call.state.fits.find(
@@ -406,12 +467,13 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
                 held.refined === false ||
                 held.callVersion < call.state.version ||
                 // Its English came after it was ranked (ADR 0040).
-                (callEnglish(call.state).length > 0 && held.english !== true)
+                (callEnglish(call.state).length > 0 && held.english !== true) ||
+                (held.profile ?? null) !== mark
               );
             })
             .map((call) => ({
               call,
-              fit: codedFit(call, company.state, others),
+              fit: codedFit(call, company.state, others, open.profile),
               refined: false,
             }))
             .toSorted(
@@ -435,7 +497,6 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
             result.stopped !== "MODEL_REFUSED" &&
             result.stopped !== "MODEL_FAILED";
           if (toRefine.length > 0 && available()) {
-            const open = await sendable(ports, company, team.driveId, settings);
             profile = {
               kind: "OURS",
               key: "company",
@@ -447,6 +508,9 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
                   .map((fact) => `${fact.key}: ${fact.value}`),
                 ...open.awards.map(
                   (award) => `Won before: ${award.programme}, ${award.project}`,
+                ),
+                ...open.profile.map(
+                  (line, index) => `p${index + 1}: ${line.kind}: ${line.text}`,
                 ),
               ].join("\n"),
             };
@@ -477,10 +541,16 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
               });
               if (reply.ok) {
                 const said = reply.answer.calls.find(
-                  (item) => item?.call === "file:c1",
+                  (item) => item?.call === "file:c1" || item?.call === "c1",
                 );
                 if (said) {
-                  each.fit = refinedFit(each.fit, said);
+                  each.fit = refinedFit(
+                    each.fit,
+                    said,
+                    open.profile[
+                      Number(/^p(\d+)$/.exec(said.line ?? "")?.[1]) - 1
+                    ],
+                  );
                   each.refined = true;
                 }
               } else if (reply.stopped === "SPENDING_LIMIT") {
@@ -502,6 +572,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
               held?.refined === false &&
               held.callVersion === each.call.state.version &&
               held.english === callEnglish(each.call.state).length > 0 &&
+              (held.profile ?? null) === mark &&
               held.score === each.fit.score &&
               held.fits === each.fit.fits &&
               held.because === each.fit.because
@@ -518,6 +589,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
                     refined: each.refined,
                     callVersion: each.call.state.version,
                     english: callEnglish(each.call.state).length > 0,
+                    ...(mark === null ? {} : { profile: mark }),
                   }),
                 ],
               });
@@ -735,9 +807,7 @@ export async function suggest(ports: Ports): Promise<SuggestResult> {
   const refresh: Refreshed = { refreshed: [], failed: [] };
   for (const drive of await grantsDrives(ports)) {
     try {
-      const done = await refreshWhere(ports, () => true, drive.id, {
-        byCode: true,
-      });
+      const done = await refreshWhere(ports, () => true, drive.id);
       refresh.refreshed.push(...done.refreshed);
       refresh.failed.push(...done.failed);
     } catch {

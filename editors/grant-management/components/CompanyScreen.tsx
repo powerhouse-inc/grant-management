@@ -66,6 +66,7 @@ import { FactRow, factTitle } from "./company/FactRow.js";
 import type { SeePage } from "./company/FactRow.js";
 import type { CitableFile } from "./company/SourceFields.js";
 import { FindFacts } from "./company/FindFacts.js";
+import { ProfilePanel } from "./company/ProfilePanel.js";
 import { PageDialog } from "./company/PageDialog.js";
 import { CreateCompanyDialog } from "./CreateCompanyDialog.js";
 import { EditEvidenceDialog } from "./EditEvidenceDialog.js";
@@ -74,6 +75,7 @@ import type { FactFormValues } from "./FactDialog.js";
 import { SignerDialog } from "./SignerDialog.js";
 import type { SignerFormValues } from "./SignerDialog.js";
 import { UploadEvidenceDialog } from "./UploadEvidenceDialog.js";
+import { useVaultDriveId } from "./data/useVaultNotes.js";
 import { useDriveDocuments, useEditorRecord } from "./data/driveData.js";
 
 type CompanyAction = ActionOf<typeof GrantCompany>;
@@ -287,6 +289,12 @@ function CompanyDetail({
   const settingsId =
     (driveDocuments ?? []).find(GrantSettings.utils.isDocumentOfType)?.header
       .id ?? null;
+  const hasVault = useVaultDriveId() !== null;
+  const mayDecide = people.some(
+    (person) =>
+      person.mayDecide &&
+      person.address?.trim().toLowerCase() === auth.address?.toLowerCase(),
+  );
   const applyingAsThis = applicationDocs
     .filter((doc) => doc.state.global.companyId === entry.company.header.id)
     .map(
@@ -474,6 +482,11 @@ function CompanyDetail({
   }
   const sections: CompanySection[] = [
     {
+      id: "profile",
+      label: strings.company.profile.heading,
+      count: (state.profile ?? state.proposedProfile)?.lines.length ?? 0,
+    },
+    {
       id: "facts",
       label: strings.company.factsHeading,
       count: state.facts.length,
@@ -633,6 +646,46 @@ function CompanyDetail({
       <CompanyOverview counts={counts} onJump={goTo} />
 
       <SectionLinks sections={sections} onGo={goTo} />
+
+      <ProfilePanel
+        state={state}
+        headingId={targetId("profile")}
+        nowMs={nowMs}
+        mayDecide={mayDecide}
+        hasVault={hasVault}
+        confirmedByName={
+          state.profile == null
+            ? null
+            : displayActor(people, state.profile.confirmedBy)
+        }
+        onAsk={() =>
+          runCompanyAction(
+            GrantCompany.actions.requestProfile({
+              at: new Date().toISOString(),
+            }),
+          )
+        }
+        onConfirm={(lines) =>
+          runCompanyAction(
+            GrantCompany.actions.confirmProfile({
+              lines,
+              at: new Date().toISOString(),
+            }),
+          )
+        }
+        onDismiss={() =>
+          runCompanyAction(
+            GrantCompany.actions.dismissProfile({
+              at: new Date().toISOString(),
+            }),
+          )
+        }
+        onLeaveOut={(noteId, leftOut) =>
+          runCompanyAction(
+            GrantCompany.actions.leaveOutNote({ noteId, leftOut }),
+          )
+        }
+      />
 
       {/* Company facts */}
       <section className="gm-co-section" aria-labelledby={targetId("facts")}>

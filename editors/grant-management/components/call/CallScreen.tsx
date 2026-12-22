@@ -58,6 +58,7 @@ import {
   tally,
 } from "../../lib/call/judgements.js";
 import type { JudgementInput, PageRef } from "../../lib/call/judgements.js";
+import { suggestGuide } from "../../lib/call/left-out.js";
 import { fitNote } from "../../lib/call/marks.js";
 import { fundingRateFor, rateIn } from "../../kit/rules/funding-rate.js";
 import { ownShare } from "../../lib/call/own-share.js";
@@ -135,6 +136,7 @@ import type { HeldItem } from "./ItemDialog.js";
 import { ItemsPanel } from "./ItemsPanel.js";
 import { JudgeDialog } from "./JudgeDialog.js";
 import { PageDialog } from "./PageDialog.js";
+import { PointsPanel } from "./PointsPanel.js";
 import { ReadingPanel } from "./ReadingPanel.js";
 import { RequestsBar } from "./RequestsBar.js";
 import { Locked, Refused, useNow, useRun, whyNot } from "./shared.js";
@@ -1074,6 +1076,8 @@ function CallView({
               writeOff={writeOff}
             />
 
+            <PointsPanel call={call} callId={callId} onOpenPage={openPage} />
+
             {movedOn && (
               <Callout
                 tone="amber"
@@ -1498,7 +1502,7 @@ function CallView({
       {dialog?.kind === "ADD_FILE" && (
         <AddFileDialog
           callId={callId}
-          hasFiles={call.files.length > 0}
+          readAfter={call.files.length === 0 || suggestGuide(call)}
           signedIn={signedIn}
           {...(dialog.dropped ? { dropped: dialog.dropped } : {})}
           onAdded={() => {

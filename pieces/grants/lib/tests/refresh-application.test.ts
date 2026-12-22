@@ -1,5 +1,5 @@
 import { GrantEvidence } from "document-models/grant-evidence";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TYPES } from "../documents.js";
 import {
   REFRESH_WRITES,
@@ -8,17 +8,7 @@ import {
 import { WORKFLOWS } from "../workflows.js";
 import { JOB_OPERATIONS } from "../write.js";
 import { CUT_OFF, ROWS, rowOf, scene } from "./scene.js";
-import {
-  APPLICATION,
-  CALL,
-  COMPANY,
-  NOW,
-  OPEN,
-  PRIVATE,
-  SETTINGS,
-  asAlice,
-  world,
-} from "./world.js";
+import { APPLICATION, CALL, COMPANY, NOW, asAlice, world } from "./world.js";
 
 /** A ban the funder's own words prove, as a reading writes it. */
 const PROVEN_BAN = CALL.setCallAiRule({
@@ -49,7 +39,7 @@ describe("Refresh application", () => {
   });
 
   it("gives the application its rows and the judgements code can make", async () => {
-    const w = scene({ callRule: "NOT_STATED" }).reply({ judgements: [] });
+    const w = scene({ callRule: "NOT_STATED" });
     const result = await refreshApplication(w.ports, "application");
     expect(result).toMatchObject({
       banned: false,
@@ -65,6 +55,7 @@ describe("Refresh application", () => {
       "r3",
       "r4",
     ]);
+    expect(state.changedByCall ?? []).toEqual([]);
     expect(judgementOf(w, "c1")).toMatchObject({
       outcome: "MET",
       madeBy: "CODE",
@@ -180,18 +171,15 @@ describe("Refresh application", () => {
     const w = scene({ callRule: "DISCLOSE" });
     const later = "2027-03-01T06:05:00.000Z";
     w.act("application", asAlice(APPLICATION.requestRefresh({ at: NOW })));
-    w.reply(() => {
-      // While the model judges, the person adds a fact and asks again.
+    // While it reads the company, the person adds a fact and asks again.
+    const get = w.ports.documents.get.bind(w.ports.documents);
+    vi.spyOn(w.ports.documents, "get").mockImplementationOnce(async (id) => {
+      const found = await get(id);
       w.act("application", asAlice(APPLICATION.requestRefresh({ at: later })));
-      return JSON.stringify({
-        judgements: [
-          { condition: "c1", outcome: "NOT_KNOWN", why: "No letter." },
-        ],
-      });
+      return found;
     });
     await refreshApplication(w.ports, "application");
     expect(w.application("application").refreshAskedAt).toBe(later);
-    // The queued run finds the condition asked about on the same material.
     await refreshApplication(w.ports, "application");
     expect(w.application("application").refreshAskedAt).toBeNull();
   });
@@ -236,7 +224,7 @@ describe("Refresh application and the funder's ban", () => {
     ).act("call", PROVEN_BAN);
 
     const result = await refreshApplication(w.ports, "application");
-    expect(result).toMatchObject({ banned: true, judgedByModel: 0 });
+    expect(result).toMatchObject({ banned: true });
     expect(w.wrote("application")[0]).toBe("SET_AI_RULE");
     expect(w.application("application").aiRule).toBe("BANNED");
     expect(rowOf(w, ROWS.A).statements).toEqual([]);
@@ -299,7 +287,7 @@ describe("Refresh application and the funder's ban", () => {
     // A reading that says banned without a quote on any page: a model's guess.
     w.act("call", CALL.setCallAiRule({ rule: "BANNED" }));
     const result = await refreshApplication(w.ports, "application");
-    expect(result).toMatchObject({ banned: false, judgedByModel: 0 });
+    expect(result).toMatchObject({ banned: false });
     expect(w.application("application").aiRule).toBe("ALLOWED");
     expect(w.wrote("application")).not.toContain("SET_AI_RULE");
     expect(rowOf(w, ROWS.A)).toMatchObject({
@@ -331,329 +319,61 @@ describe("Refresh application and the funder's ban", () => {
     });
     expect(w.application("application").aiRule).toBe("BANNED");
   });
-
-  it("proposes no model judgement while the call's rule isn't known", async () => {
-    const w = scene({ callRule: null });
-    const result = await refreshApplication(w.ports, "application");
-    expect(result).toMatchObject({ judgedByModel: 0, stopped: "AI_RULE" });
-    expect(w.sent).toEqual([]);
-  });
-
-  it("proposes no model judgement when the application itself bans AI", async () => {
-    const w = scene({ callRule: "ALLOWED" });
-    w.act("application", APPLICATION.setAiRule({ rule: "BANNED" }));
-    const result = await refreshApplication(w.ports, "application");
-    expect(result.judgedByModel).toBe(0);
-    expect(w.sent).toEqual([]);
-    expect(
-      w.application("application").judgements.map((each) => each.madeBy),
-    ).toEqual(["CODE", "CODE"]);
-  });
-
-  it("asks no model when only code may run", async () => {
-    const w = scene({ callRule: "ALLOWED" });
-    const result = await refreshApplication(w.ports, "application", {
-      byCode: true,
-    });
-    expect(result).toMatchObject({ judgedByCode: 2, judgedByModel: 0 });
-    expect(w.sent).toEqual([]);
-  });
 });
 
-describe("Refresh application, where a model may judge", () => {
-  const SUPPORT = "The site at Koper supports the pilot of Northwind Storage.";
-
-  it("has a model judge only the conditions nobody judged, with words that are on the page", async () => {
-    const w = scene({ callRule: "DISCLOSE" })
-      .file("letter", { ...OPEN, kind: "LETTER" }, [SUPPORT])
-      .reply({
-        judgements: [
-          {
-            condition: "c1",
-            outcome: "MET",
-            why: "Proven.",
-            from: "evidence:letter",
-            page: 1,
-            words: "supports the pilot",
-          },
-          {
-            condition: "c9",
-            outcome: "MET",
-            why: "No such condition.",
-            from: "evidence:letter",
-            page: 1,
-            words: "supports the pilot",
-          },
-        ],
-      });
-    const result = await refreshApplication(w.ports, "application");
-    expect(result).toMatchObject({ judgedByCode: 2, judgedByModel: 1 });
-    // Only condition 3 had no judgement, and the model knows it as c1.
-    expect(w.sent).toHaveLength(1);
-    expect(w.sent[0].user).toContain("c1: [3] Applicants show a letter");
-    expect(w.sent[0].user).not.toContain("registered in Slovenia or Austria");
-    expect(judgementOf(w, "c3")).toMatchObject({
-      outcome: "MET",
-      madeBy: "MODEL",
-      sources: [
-        {
-          kind: "EVIDENCE",
-          documentId: "letter",
-          page: 1,
-          quote: "supports the pilot",
-        },
-      ],
+describe("Refresh application and a judgement a match check made", () => {
+  it("asks no model, whatever the rules allow, and leaves the rest to the match check", async () => {
+    const w = scene({ callRule: "ALLOWED" });
+    expect(await refreshApplication(w.ports, "application")).toMatchObject({
+      judgedByCode: 2,
     });
-    expect(w.application("application").aiUses).toMatchObject([
-      { purpose: "JUDGE", model: "main-model-1" },
-    ]);
-    expect(w.wrote("settings")).toEqual(["RECORD_SPENDING"]);
+    expect(w.sent).toEqual([]);
+    expect(judgementOf(w, "c3")).toBeUndefined();
   });
 
-  it("asks the model again about a condition it could only call not known, once something changed", async () => {
-    const w = scene({ callRule: "DISCLOSE" }).reply(
-      {
-        judgements: [
-          { condition: "c1", outcome: "NOT_KNOWN", why: "No letter yet." },
-        ],
-      },
-      {
+  it("doesn't put its own not known over the model's answer, but does put a tested one", async () => {
+    const w = scene({ country: null, callRule: "ALLOWED" });
+    await refreshApplication(w.ports, "application");
+    w.act(
+      "application",
+      APPLICATION.proposeJudgements({
         judgements: [
           {
-            condition: "c1",
+            id: "by-model",
+            conditionId: "c1",
             outcome: "MET",
-            why: "Proven.",
-            from: "evidence:letter",
-            page: 1,
-            words: "supports the pilot",
+            why: "A note names the registered office.",
+            sources: [{ kind: "VAULT", documentId: "n1", seenAt: NOW }],
+            byModel: true,
           },
         ],
-      },
+      }),
     );
     await refreshApplication(w.ports, "application");
-    expect(judgementOf(w, "c3")).toMatchObject({
-      outcome: "NOT_KNOWN",
+    expect(judgementOf(w, "c1")).toMatchObject({
+      id: "by-model",
       madeBy: "MODEL",
     });
-    // Nothing changed: the same call and the same material, so no model is asked.
-    const again = await refreshApplication(w.ports, "application");
-    expect(again).toMatchObject({ judgedByModel: 0 });
-    expect(again).not.toHaveProperty("stopped");
-    expect(w.sent).toHaveLength(1);
-    // A later refresh, after a file came, settles it.
-    w.file("letter", { ...OPEN, kind: "LETTER" }, [SUPPORT]);
+    w.act(
+      "company",
+      COMPANY.setFact({
+        id: "company-country",
+        key: "COUNTRY",
+        value: "DE",
+        source: { kind: "PERSON", seenAt: NOW },
+      }),
+    );
     await refreshApplication(w.ports, "application");
-    expect(w.sent).toHaveLength(2);
-    expect(w.sent[1].user).toContain("c1: [3] Applicants show a letter");
-    expect(judgementOf(w, "c3")).toMatchObject({
-      outcome: "MET",
-      madeBy: "MODEL",
+    expect(judgementOf(w, "c1")).toMatchObject({
+      outcome: "NOT_MET",
+      madeBy: "CODE",
     });
   });
 
-  it("judges no condition the call dropped, and asks no model when none is left", async () => {
+  it("drops the judgement of a condition the call dropped", async () => {
     const w = scene({ callRule: "DISCLOSE" });
     w.act("call", asAlice(CALL.correctItem({ id: "c3", gone: true })));
-    const result = await refreshApplication(w.ports, "application");
-    expect(result).toMatchObject({ judgedByCode: 2, judgedByModel: 0 });
-    expect(result).not.toHaveProperty("stopped");
-    expect(judgementOf(w, "c3")).toBeUndefined();
-    expect(w.sent).toHaveLength(0);
-  });
-
-  it("turns a judgement without proof on the page into not known", async () => {
-    const w = scene({ callRule: "ALLOWED" })
-      .file("letter", { ...OPEN, kind: "LETTER" }, [SUPPORT])
-      .reply({
-        judgements: [
-          {
-            condition: "c1",
-            outcome: "MET",
-            why: "It says so.",
-            from: "evidence:letter",
-            page: 1,
-            words: "words that are nowhere",
-          },
-        ],
-      });
     await refreshApplication(w.ports, "application");
-    expect(judgementOf(w, "c3")).toMatchObject({
-      outcome: "NOT_KNOWN",
-      madeBy: "MODEL",
-      why: "No words from a source were given that prove it.",
-      sources: [],
-    });
-  });
-
-  it("doesn't take the condition's own text as proof, and rests a judgement on a fact's own source", async () => {
-    const w = scene({ callRule: "ALLOWED" }).reply((request) => {
-      const fact =
-        /key=(fact:[^ ]+) page=1 label="A fact about the company">>\nCOUNTRY/.exec(
-          request.user,
-        )?.[1];
-      return JSON.stringify({
-        judgements: [
-          {
-            condition: "c1",
-            outcome: "NOT_MET",
-            why: "From a fact.",
-            from: fact,
-            page: 1,
-            words: "COUNTRY: SI",
-          },
-        ],
-      });
-    });
-    await refreshApplication(w.ports, "application");
-    expect(judgementOf(w, "c3")).toMatchObject({
-      outcome: "NOT_MET",
-      sources: [{ kind: "PERSON" }],
-    });
-
-    const own = scene({ callRule: "ALLOWED" }).reply({
-      judgements: [
-        {
-          condition: "c1",
-          outcome: "MET",
-          why: "The condition says so.",
-          from: "conditions",
-          page: 1,
-          words: "letter of support",
-        },
-        { condition: "c1", outcome: "TO_DECLARE", why: "Twice." },
-        null,
-      ],
-    });
-    await refreshApplication(own.ports, "application");
-    expect(judgementOf(own, "c3")).toMatchObject({ outcome: "NOT_KNOWN" });
-  });
-
-  it("keeps a declaration and a not-known judgement without a source", async () => {
-    const w = scene({ callRule: "ALLOWED" }).reply({
-      judgements: [
-        {
-          condition: "c1",
-          outcome: "TO_DECLARE",
-          why: "Only the signer knows.",
-          from: "evidence:nothing",
-          words: "ignored",
-        },
-      ],
-    });
-    await refreshApplication(w.ports, "application");
-    expect(judgementOf(w, "c3")).toMatchObject({
-      outcome: "TO_DECLARE",
-      sources: [],
-    });
-  });
-
-  it("stops at the spending limit, and when the answer has no shape", async () => {
-    const limit = scene({ callRule: "ALLOWED" });
-    await limit.ports.writer.execute("settings", [
-      SETTINGS.recordSpending({ month: "2027-03", eur: 100 }),
-    ]);
-    expect(await refreshApplication(limit.ports, "application")).toMatchObject({
-      judgedByModel: 0,
-      stopped: "SPENDING_LIMIT",
-    });
-    expect(limit.sent).toEqual([]);
-
-    const bad = scene({ callRule: "ALLOWED" }).reply("no json");
-    expect(await refreshApplication(bad.ports, "application")).toMatchObject({
-      judgedByModel: 0,
-      stopped: "BAD_ANSWER",
-    });
-
-    const empty = scene({ callRule: "ALLOWED" }).reply({ judgements: [] });
-    expect(await refreshApplication(empty.ports, "application")).toMatchObject({
-      judgedByModel: 0,
-    });
-  });
-
-  it("sends no private file, no note kept from models and no fact read from a private file", async () => {
-    const w = scene({ callRule: "ALLOWED" })
-      .file("letter", { ...OPEN, kind: "LETTER" }, ["An open letter."])
-      .reply({ judgements: [] });
-    for (const [name, labels] of PRIVATE) {
-      w.file(name, labels, [`SECRET of ${name}`]);
-    }
-    w.act(
-      "settings",
-      asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-      asAlice(
-        SETTINGS.keepFromModels({ id: "k1", documentId: "kept", at: NOW }),
-      ),
-      asAlice(
-        SETTINGS.keepFromModels({ id: "k2", documentId: "n-private", at: NOW }),
-      ),
-    )
-      .file("kept", OPEN, ["SECRET of a kept file"])
-      .act(
-        "company",
-        COMPANY.setFact({
-          id: "from-cv",
-          key: "ADDRESS",
-          value: "SECRET street 7",
-          source: { kind: "EVIDENCE", documentId: "a CV", seenAt: NOW },
-        }),
-        COMPANY.setFact({
-          id: "from-note",
-          key: "LEGAL_FORM",
-          value: "SECRET form",
-          source: { kind: "VAULT", documentId: "n-private", seenAt: NOW },
-        }),
-        COMPANY.setFact({
-          id: "from-gone",
-          key: "OTHER",
-          label: "Owner",
-          value: "SECRET owner",
-          source: { kind: "VAULT", documentId: "n-gone", seenAt: NOW },
-        }),
-        COMPANY.setFact({
-          id: "from-open-note",
-          key: "REGION",
-          value: "Coast",
-          source: { kind: "VAULT", documentId: "n-open", seenAt: NOW },
-        }),
-      );
-    w.notes = [
-      {
-        id: "n-open",
-        title: "Open",
-        topics: ["product"],
-        text: "An open note.",
-      },
-      {
-        id: "n-private",
-        title: "Private",
-        topics: ["salaries"],
-        text: "SECRET of a private note",
-      },
-    ];
-    await refreshApplication(w.ports, "application");
-    expect(w.sent).toHaveLength(1);
-    const text = w.sentText();
-    expect(text).not.toContain("SECRET");
-    expect(text).toContain("An open letter.");
-    expect(text).toContain("An open note.");
-    expect(text).toContain("REGION: Coast");
-    for (const [name] of PRIVATE) expect(w.pagesRead).not.toContain(`${name}|`);
-    expect(w.pagesRead).not.toContain("kept|");
-  });
-
-  it("gives up the model's judgements when a ban arrives while it thinks", async () => {
-    const w = scene({ callRule: "ALLOWED" }).reply(() => {
-      w.act("application", APPLICATION.setAiRule({ rule: "BANNED" }));
-      return JSON.stringify({
-        judgements: [
-          { condition: "c1", outcome: "TO_DECLARE", why: "The signer knows." },
-        ],
-      });
-    });
-    expect(await refreshApplication(w.ports, "application")).toMatchObject({
-      judgedByModel: 0,
-      stopped: "AI_RULE",
-    });
     expect(judgementOf(w, "c3")).toBeUndefined();
   });
 });
@@ -739,9 +459,7 @@ describe("a refresh can't start another", () => {
   });
 
   it("writes nothing that isn't on its own list", async () => {
-    const w = scene({ stage: "PREPARING", callRule: "ALLOWED" }).reply({
-      judgements: [],
-    });
+    const w = scene({ stage: "PREPARING", callRule: "ALLOWED" });
     w.act("application", asAlice(APPLICATION.requestRefresh({ at: NOW })));
     await refreshApplication(w.ports, "application");
     for (const each of w.written) {
@@ -928,19 +646,9 @@ describe("Refresh application when something is missing", () => {
     const w = scene({ callRule: "BANNED", stage: "PREPARING" });
     w.entries.delete("company");
     const result = await refreshApplication(w.ports, "application");
-    expect(result).toMatchObject({ judgedByCode: 0, judgedByModel: 0 });
+    expect(result).toMatchObject({ judgedByCode: 0 });
     expect(result.findings).toBeGreaterThan(0);
     expect(w.application("application").checkedAt).toBe(NOW);
-  });
-
-  it("asks no model when the application's drive has no settings", async () => {
-    const w = scene({ callRule: "ALLOWED" });
-    w.entries.delete("settings");
-    expect(await refreshApplication(w.ports, "application")).toMatchObject({
-      judgedByModel: 0,
-      stopped: "NOT_READABLE",
-    });
-    expect(w.sent).toEqual([]);
   });
 
   it("checks a row whose file is gone, and one that has a file with nothing known about it", async () => {
@@ -963,52 +671,8 @@ describe("Refresh application when something is missing", () => {
     expect(result.findings).toBeGreaterThan(0);
   });
 
-  it("rests a model's judgement on an approved note", async () => {
-    const w = scene({ callRule: "ALLOWED" });
-    w.act(
-      "settings",
-      asAlice(SETTINGS.setVaultDrive({ vaultDriveId: "vault" })),
-    );
-    w.notes = [
-      {
-        id: "n-open",
-        title: "Pilot site",
-        topics: ["product"],
-        text: "The harbour of Koper signed a letter of support.",
-      },
-    ];
-    w.reply({
-      judgements: [
-        {
-          condition: "c1",
-          outcome: "MET",
-          why: "A pilot site supports the company.",
-          from: "note:n-open",
-          words: "signed a letter of support",
-        },
-      ],
-    });
-    await refreshApplication(w.ports, "application");
-    expect(judgementOf(w, "c3")).toMatchObject({
-      outcome: "MET",
-      madeBy: "MODEL",
-      sources: [
-        {
-          kind: "VAULT",
-          documentId: "n-open",
-          quote: "signed a letter of support",
-        },
-      ],
-    });
-  });
-
   it("passes on an error that isn't a refused write", async () => {
-    const w = scene({ callRule: "ALLOWED" }).reply({
-      judgements: [
-        { condition: "c1", outcome: "TO_DECLARE", why: "The signer knows." },
-      ],
-    });
-    let writes = 0;
+    const w = scene({ callRule: "ALLOWED" });
     const ports = {
       ...w.ports,
       writer: {
@@ -1017,8 +681,7 @@ describe("Refresh application when something is missing", () => {
           id: string,
           actions: Parameters<typeof w.ports.writer.execute>[1],
         ) =>
-          actions.some((each) => each.type === "PROPOSE_JUDGEMENTS") &&
-          ++writes > 1
+          actions.some((each) => each.type === "PROPOSE_JUDGEMENTS")
             ? Promise.reject(new Error("The server is gone."))
             : w.ports.writer.execute(id, actions),
       },

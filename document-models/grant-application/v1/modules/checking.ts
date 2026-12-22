@@ -4,7 +4,11 @@
  * every use of AI.
  */
 import { ph } from "document-model";
-import { AiPurpose, grantApplicationModel } from "../definition.js";
+import {
+  AiPurpose,
+  CriterionReviewInput,
+  grantApplicationModel,
+} from "../definition.js";
 import {
   AiNotAllowed,
   BlockerStaysOpen,
@@ -42,6 +46,11 @@ export const ReviewFindingInput = ph.input("ReviewFindingInput", {
     rowId: ph.OID(),
     quote: ph.String(),
     text: ph.String({ required: true }),
+    fix: ph.String({ description: "What to write or attach instead." }),
+    serious: ph.Boolean({
+      description: "Whether it could sink the application.",
+    }),
+    criterionId: ph.OID({ description: "The criterion it costs points on." }),
   },
 });
 
@@ -84,6 +93,9 @@ export const grantApplicationChecking = grantApplicationModel.module(
                   ? ("OPEN" as const)
                   : ("DISMISSED" as const),
               because: reason ?? null,
+              fix: null,
+              serious: null,
+              criterionId: null,
             };
           });
           state.findings = [
@@ -136,6 +148,13 @@ export const grantApplicationChecking = grantApplicationModel.module(
             notReviewed: ph.list(ph.PHID({ required: true }), {
               required: true,
             }),
+            criteria: ph.list(
+              ph.ref(CriterionReviewInput, { required: true }),
+              {
+                description:
+                  "How the package stands on each criterion. Left out when the reviewer wasn't asked.",
+              },
+            ),
             askedAt: ph.DateTime({
               description:
                 "The request this answers: the application's reviewAskedAt when the review started. A request made since then stays open. Left out, any open request is ended.",
@@ -167,6 +186,9 @@ export const grantApplicationChecking = grantApplicationModel.module(
                   ? ("OPEN" as const)
                   : ("DISMISSED" as const),
               because: reason ?? null,
+              fix: each.fix ?? null,
+              serious: each.serious ?? null,
+              criterionId: each.criterionId ?? null,
             };
           });
           state.findings = [
@@ -174,6 +196,15 @@ export const grantApplicationChecking = grantApplicationModel.module(
             ...reviewed,
           ];
           state.notReviewed = [...input.notReviewed];
+          state.criteriaReviewed =
+            input.criteria?.map((each) => ({
+              criterionId: each.criterionId ?? null,
+              name: each.name,
+              standing: each.standing,
+              because: each.because,
+              rowId: each.rowId ?? null,
+              quote: each.quote ?? null,
+            })) ?? null;
           // A late review of an older request leaves a newer one open, and
           // its stop reason, if any, to the run that answers it.
           if (

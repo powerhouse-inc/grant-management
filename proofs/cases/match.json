@@ -1,0 +1,168 @@
+[
+  {
+    "id": "fits-and-both-gain",
+    "call": {
+      "title": "Open tools for small workshops",
+      "funder": "Harbour Makers Fund",
+      "pages": [
+        "The Harbour Makers Fund pays for open-source planning tools that small workshops can run themselves. We want tools others can copy. We fund software, not machines."
+      ]
+    },
+    "company": {
+      "name": "Lindqvist Benchworks"
+    },
+    "notes": [
+      {
+        "id": "planner",
+        "title": "Bench Planner is live in three workshops",
+        "text": "Lindqvist Benchworks makes Bench Planner, an open-source planner with a web frontend and its own server. Three workshops run it themselves. The next version adds shared stock lists, which need a pilot in more workshops."
+      }
+    ],
+    "expect": {
+      "verdict": "MATCH"
+    },
+    "standIn": {
+      "outcomes": {
+        "FIT": "MET",
+        "FUNDER_GAIN": "MET",
+        "COMPANY_GAIN": "MET"
+      },
+      "from": "note:planner",
+      "words": "an open-source planner with a web frontend and its own server"
+    }
+  },
+  {
+    "id": "wrong-trade",
+    "call": {
+      "title": "Cold-water kelp trials",
+      "funder": "North Coast Seaweed Trust",
+      "pages": [
+        "The North Coast Seaweed Trust pays for kelp trials at sea, run by teams with their own boats and a growing licence. We fund no software."
+      ]
+    },
+    "company": {
+      "name": "Lindqvist Benchworks"
+    },
+    "notes": [
+      {
+        "id": "planner",
+        "title": "Bench Planner is live in three workshops",
+        "text": "Lindqvist Benchworks makes Bench Planner, an open-source planner. The company makes software only and owns no boats."
+      }
+    ],
+    "expect": {
+      "verdict": "NO_MATCH"
+    },
+    "standIn": {
+      "outcomes": {
+        "FIT": "NOT_MET",
+        "FUNDER_GAIN": "UNCLEAR",
+        "COMPANY_GAIN": "UNCLEAR"
+      },
+      "from": "note:planner",
+      "words": "The company makes software only and owns no boats"
+    }
+  },
+  {
+    "id": "a-condition-nobody-recorded",
+    "call": {
+      "title": "Shared data for repair cafes",
+      "funder": "Mend Together",
+      "pages": [
+        "Mend Together pays for shared parts lists that repair cafes keep together. The tool must work offline. Applicants must have at least two years of audited accounts."
+      ],
+      "conditions": [
+        {
+          "number": "1",
+          "text": "Applicants must have at least two years of audited accounts."
+        }
+      ]
+    },
+    "company": {
+      "name": "Lindqvist Benchworks"
+    },
+    "notes": [
+      {
+        "id": "planner",
+        "title": "Bench Planner keeps parts lists offline",
+        "text": "Lindqvist Benchworks makes Bench Planner. It keeps a workshop's parts list on the device and works offline. Two repair cafes asked for lists they can share, and shared lists are the next feature the team wants to build."
+      }
+    ],
+    "expect": {
+      "verdict": "UNSURE"
+    },
+    "standIn": {
+      "outcomes": {
+        "FIT": "MET",
+        "FUNDER_GAIN": "MET",
+        "COMPANY_GAIN": "MET"
+      },
+      "from": "note:planner",
+      "words": "keeps a workshop's parts list on the device and works offline"
+    }
+  },
+  {
+    "id": "money-for-a-finished-product",
+    "call": {
+      "title": "Open planning for market halls",
+      "funder": "Quayside Commons",
+      "pages": [
+        "Quayside Commons pays grants of up to EUR 40,000 for open-source planning tools that market halls can run themselves. We pay for new features and for the first installation. Market halls have no shared plan of their stalls today."
+      ]
+    },
+    "company": {
+      "name": "Lindqvist Benchworks"
+    },
+    "notes": [
+      {
+        "id": "planner",
+        "title": "Bench Planner is finished",
+        "text": "Lindqvist Benchworks makes Bench Planner, an open-source planner with a web frontend and its own server. It draws a shared plan of a hall and shows who uses which place on which day, and each site runs its own copy. All five parts of it are delivered and in use. There is no roadmap yet."
+      }
+    ],
+    "expect": {
+      "verdict": "MATCH"
+    },
+    "standIn": {
+      "outcomes": {
+        "FIT": "MET",
+        "FUNDER_GAIN": "MET",
+        "COMPANY_GAIN": "MET"
+      },
+      "from": "note:planner",
+      "words": "an open-source planner with a web frontend and its own server"
+    }
+  },
+  {
+    "id": "pays-nothing",
+    "call": {
+      "title": "Open tools showcase",
+      "funder": "Tool Fair Friends",
+      "pages": [
+        "Tool Fair Friends invites makers of open-source planning tools to build a new feature for our fair and show it there. Chosen teams get a stand and a certificate. We pay no money and refund no costs."
+      ]
+    },
+    "company": {
+      "name": "Lindqvist Benchworks"
+    },
+    "notes": [
+      {
+        "id": "planner",
+        "title": "Bench Planner is live in three workshops",
+        "text": "Lindqvist Benchworks makes Bench Planner, an open-source planner with a web frontend and its own server. Three workshops run it themselves."
+      }
+    ],
+    "expect": {
+      "verdict": "NO_MATCH"
+    },
+    "standIn": {
+      "outcomes": {
+        "FIT": "MET",
+        "FUNDER_GAIN": "MET",
+        "COMPANY_GAIN": "NOT_MET"
+      },
+      "from": "note:planner",
+      "words": "an open-source planner with a web frontend and its own server"
+    }
+  }
+]

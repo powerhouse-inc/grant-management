@@ -158,6 +158,17 @@ export const WORKFLOWS: PlannedWorkflow[] = [
     prop: "companyId",
   }),
   onOperation({
+    key: "company-profile",
+    since: "0.0.13",
+    name: "Grants: company profile",
+    description:
+      "Reads what a company builds and plans in the vault when someone asks.",
+    documentType: TYPES.company,
+    operation: "REQUEST_PROFILE",
+    action: "company-profile",
+    prop: "companyId",
+  }),
+  onOperation({
     key: "read-evidence",
     name: "Grants: read evidence",
     description: "Proposes a file's details once its text is there.",

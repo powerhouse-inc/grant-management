@@ -26,6 +26,11 @@ export const FactKey = ph.enum("FactKey", {
     "BALANCE_SHEET_TOTAL",
     "SHARE_CAPITAL",
     "RESEARCH_STAFF",
+    {
+      name: "CODE_PAGE",
+      description:
+        "Where the company's code is public: a GitHub address of an organisation or a repository.",
+    },
     { name: "OTHER", description: "Named by the fact's label." },
   ],
 });
@@ -104,6 +109,62 @@ export const Fact = ph.object("Fact", {
   },
 });
 
+export const ProfileKind = ph.enum("ProfileKind", {
+  values: [
+    { name: "BUILDS", description: "A product or a technology it has." },
+    { name: "DONE", description: "Work it finished, or who uses it." },
+    { name: "PLANS", description: "Work it plans or is after." },
+  ],
+});
+
+const profileLineFields = {
+  id: ph.OID({ required: true }),
+  kind: ph.ref(ProfileKind, { required: true }),
+  text: ph.String({ required: true, description: "One English sentence." }),
+};
+
+export const ProfileLine = ph.object("ProfileLine", {
+  fields: {
+    ...profileLineFields,
+    sources: ph.list(ph.ref(SourceRef, { required: true }), {
+      required: true,
+      description: "The vault notes it rests on, with their words.",
+    }),
+  },
+});
+
+export const ProfileLineInput = ph.input("ProfileLineInput", {
+  fields: {
+    ...profileLineFields,
+    sources: ph.list(ph.ref(SourceRefInput, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
+export const CompanyProfile = ph.object("CompanyProfile", {
+  description:
+    "What the company builds, has done and plans, read from the vault and confirmed by a person (ADR 0056).",
+  fields: {
+    lines: ph.list(ph.ref(ProfileLine, { required: true }), {
+      required: true,
+    }),
+    confirmedBy: ph.EthereumAddress({ required: true }),
+    confirmedAt: ph.DateTime({ required: true }),
+  },
+});
+
+export const ProposedProfile = ph.object("ProposedProfile", {
+  description:
+    "A whole profile a job proposes. Nothing uses it before a person confirms it.",
+  fields: {
+    lines: ph.list(ph.ref(ProfileLine, { required: true }), {
+      required: true,
+    }),
+    at: ph.DateTime({ required: true }),
+  },
+});
+
 export const Award = ph.object("Award", {
   fields: {
     id: ph.OID({ required: true }),
@@ -178,6 +239,25 @@ export const grantCompanyModel = defineDocumentModel({
             description:
               "Empty until a job finds what the company does isn't in English.",
           }),
+          profile: ph.ref(CompanyProfile, {
+            description: "Empty until a person confirms one.",
+          }),
+          proposedProfile: ph.ref(ProposedProfile, {
+            description: "Waits for a person. Emptied when they answer.",
+          }),
+          profileAskedAt: ph.DateTime({
+            description: "Shows 'looking'. Emptied when done.",
+          }),
+          profileOutcome: ph.ref(FactsOutcome, {
+            description: "How the last look for a profile ended.",
+          }),
+          profileBasis: ph.String({
+            description:
+              "A fingerprint of the notes the last look read. The next one asks a model only when they changed.",
+          }),
+          profileLeftOut: ph.list(ph.PHID({ required: true }), {
+            description: "Vault notes a person left out of the profile.",
+          }),
         },
       }),
       initialValue: {
@@ -187,6 +267,12 @@ export const grantCompanyModel = defineDocumentModel({
         factsAskedAt: null,
         factsOutcome: null,
         english: null,
+        profile: null,
+        proposedProfile: null,
+        profileAskedAt: null,
+        profileOutcome: null,
+        profileBasis: null,
+        profileLeftOut: null,
       },
     },
   },

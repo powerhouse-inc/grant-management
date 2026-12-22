@@ -247,6 +247,8 @@ export function describeNow(
         item.text,
         actions.openApplication,
       );
+    case "DRAFT_STOPPED":
+      return plain(now.kinds.DRAFT_STOPPED, item.text, actions.openApplication);
     case "WRITE_BACK_FAILED":
       return plain(
         now.kinds.WRITE_BACK_FAILED,

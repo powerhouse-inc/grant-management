@@ -390,6 +390,10 @@ export const Fit = ph.object("Fit", {
       description:
         "True when the call's English text was ranked too. A call whose English came later is ranked again.",
     }),
+    profile: ph.String({
+      description:
+        "A fingerprint of the company's profile it was ranked with (ADR 0056). When the profile changes, the call is ranked again.",
+    }),
   },
 });
 
@@ -435,6 +439,39 @@ export const CallChange = ph.object("CallChange", {
     what: ph.String({ required: true }),
     before: ph.String(),
     after: ph.String(),
+  },
+});
+
+export const CallPointKind = ph.enum("CallPointKind", {
+  description:
+    "What a sentence of the call says about what the funder wants: an aim, what it pays for, what it doesn't, how it decides, a project or company it funded, or a technology it names.",
+  values: [
+    "AIM",
+    "FUNDED",
+    "NOT_FUNDED",
+    "HOW_DECIDED",
+    "PAST_WINNER",
+    "TECHNOLOGY",
+  ],
+});
+
+const callPointFields = {
+  kind: ph.ref(CallPointKind, { required: true }),
+  text: ph.String({
+    required: true,
+    description: "The point in one plain English sentence.",
+  }),
+};
+
+export const CallPoint = ph.object("CallPoint", {
+  description:
+    "Something the call says about what the funder wants, which no numbered item carries, with the funder's words.",
+  fields: { ...callPointFields, source: ph.ref(Quote, { required: true }) },
+});
+export const CallPointInput = ph.input("CallPointInput", {
+  fields: {
+    ...callPointFields,
+    source: ph.ref(QuoteInput, { required: true }),
   },
 });
 
@@ -517,6 +554,10 @@ export const GrantCallState = ph.object("GrantCallState", {
       required: true,
     }),
     threshold: ph.Float({ description: "The points needed to pass." }),
+    points: ph.list(ph.ref(CallPoint, { required: true }), {
+      description:
+        "What the funder wants, beside the numbered items. Replaced by every reading that looked for it. Null on a call not read since this was kept.",
+    }),
     reading: ph.ref(ReadingState, { required: true }),
     readAskedAt: ph.DateTime({
       description:
@@ -608,6 +649,7 @@ export const grantCallModel = defineDocumentModel({
         requirements: [],
         criteria: [],
         threshold: null,
+        points: null,
         reading: "NOT_READ",
         readAskedAt: null,
         readWith: null,

@@ -54,3 +54,8 @@ Numbered decisions for Grant Management. Each record says what was decided, why,
 - [0050. AI reads the vault with the reader's own access](0050-ai-reads-the-vault-with-the-readers-own-access.md)
 - [0051. Check the match against the vault](0051-match-against-the-vault.md)
 - [0052. A match asks whether both sides gain](0052-a-match-asks-whether-both-sides-gain.md)
+- [0053. One evaluation of an application](0053-one-evaluation-of-an-application.md)
+- [0054. A reading gathers what the funder wants, from the pages that say it](0054-a-reading-gathers-what-the-funder-wants.md)
+- [0055. Answers are planned first, and reviewed by criterion](0055-answers-are-planned-and-reviewed-by-criterion.md)
+- [0056. The company profile comes from the vault, and a person confirms it](0056-the-company-profile-comes-from-the-vault.md)
+- [0057. The money is a gain](0057-the-money-is-a-gain.md)

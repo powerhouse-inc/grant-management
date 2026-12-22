@@ -159,10 +159,10 @@ export async function findFacts(
     purpose: "FIND_FACTS",
     about: company.id,
     instructions: [
-      `Find facts about the company named in the block with the key "company". Use only the material. Leave out a fact the material doesn't state about that company.`,
-      `We still miss these facts: ${missing.join(", ")}. Give no others.`,
+      `Find facts the material states about the company in "company", and no others.`,
+      `We still miss these facts: ${missing.join(", ")}.`,
       FACT_FORMATS,
-      `Answer {"facts": [{"key", "year", "value", "from", "page", "words"}]}. "from" is the key of the block that states the fact, "page" its page, and "words" the exact words that state it, copied as they are. "year" is null unless the figure is for one year.`,
+      `Answer {"facts": [{"key", "year", "value", "from", "page", "words"}]}. "words" are the exact words that state it, "from" the key of their block and "page" its page. "year" is null unless the figure is for one year.`,
     ].join("\n"),
     material: [
       {

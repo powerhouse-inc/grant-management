@@ -3,6 +3,7 @@
  * application's reducer reads. A reducer can't read another document, so
  * the screen carries the call's version, deadline and items over.
  */
+import { changedSince } from "../../kit/rules/changed-since.js";
 import { aimedCutOff, defaultDecideBy } from "./cut-off.js";
 import type { ApplicationState, CallState, CutOff } from "./types.js";
 
@@ -25,7 +26,10 @@ export type SyncCallInput = {
  */
 export function syncCallInput(
   call: Pick<CallState, "version" | "dates" | "requirements" | "conditions">,
-  application: Pick<ApplicationState, "cutOff">,
+  application: Pick<
+    ApplicationState,
+    "cutOff" | "callVersion" | "rows" | "judgements"
+  >,
   context: { now: string; newId: () => string },
 ): SyncCallInput {
   const cutOff = aimedCutOff(call, application.cutOff, context.now);
@@ -40,12 +44,12 @@ export function syncCallInput(
       rowId: context.newId(),
       mandatory: requirement.mandatory,
       gone: requirement.gone,
-      changedIn: requirement.changedIn,
+      changedIn: changedSince(application, requirement.changedIn),
     })),
     conditions: call.conditions.map((condition) => ({
       id: condition.id,
       gone: condition.gone,
-      changedIn: condition.changedIn,
+      changedIn: changedSince(application, condition.changedIn),
     })),
   };
 }

@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { TYPES } from "../pieces/grants/lib/documents.js";
 import { draft } from "../pieces/grants/lib/jobs/draft.js";
 import { readCall } from "../pieces/grants/lib/jobs/read-call.js";
+import { match } from "../pieces/grants/lib/jobs/match.js";
 import { refreshApplication } from "../pieces/grants/lib/jobs/refresh-application.js";
 import { review } from "../pieces/grants/lib/jobs/review.js";
 import { watchSource } from "../pieces/grants/lib/jobs/watch.js";
@@ -316,20 +317,30 @@ describe("Proof 5: catches planted faults", () => {
   });
 
   it("9. a model's judgement quoting words that are on no page: not known, never met", async () => {
-    const w = preparing().reply({
-      judgements: [
+    const w = preparing();
+    // The same reply answers every ask of the check.
+    w.alwaysReply({
+      queries: ["pilot site"],
+      reasons: [
         {
-          // The model knows the conditions by their place in what it was sent: c3 is its first.
-          condition: "c1",
+          about: "CONDITION",
+          id: "c3",
           outcome: "MET",
           why: "The pilot site wrote a letter.",
-          from: "evidence:extract",
-          page: 1,
-          words: "Old Mill Water Works supports the pilot",
+          proof: "DIRECT",
+          sources: [
+            {
+              key: "evidence:extract",
+              page: 1,
+              words: "Old Mill Water Works supports the pilot",
+            },
+          ],
         },
       ],
+      answers: [],
+      checks: [],
     });
-    await refreshApplication(w.ports, "application");
+    await match(w.ports, "application");
     const judgement = w
       .application("application")
       .judgements.find((each) => each.conditionId === "c3");

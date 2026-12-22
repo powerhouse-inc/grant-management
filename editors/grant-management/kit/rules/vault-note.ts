@@ -25,6 +25,22 @@ export type VaultGraphNode = {
   status?: string | null;
 };
 
+/** The document type and the graph status of a scope of work. */
+export const VAULT_PLAN_TYPE = "powerhouse/scopeofwork";
+export const VAULT_PLAN_STATUS = "SCOPE";
+
+/**
+ * Whether a graph record is a scope of work: what a team plans and what it
+ * has delivered. Only a job that asks for plans gets one, and it is told to
+ * read it as a plan (ADR 0053).
+ */
+export function isVaultPlan(node: VaultGraphNode): boolean {
+  return (
+    (node.documentType ?? "").trim() === VAULT_PLAN_TYPE &&
+    (node.status ?? "").trim().toUpperCase() === VAULT_PLAN_STATUS
+  );
+}
+
 /** Whether a graph record is a knowledge-vault note that is approved or in review. */
 export function isVaultNote(node: VaultGraphNode): boolean {
   return (

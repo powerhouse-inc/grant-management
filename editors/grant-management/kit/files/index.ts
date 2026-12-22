@@ -13,8 +13,11 @@ export { decodeText } from "./decode-text.js";
 export { topicDataLink, topicText } from "./eu-topic.js";
 export {
   callDocumentLinks,
+  callPageLinks,
   isDocumentLink,
+  isSameSite,
   MAX_LINKED_FILES,
+  MAX_LINKED_PAGES,
 } from "./document-links.js";
 export { normalizeText } from "./normalize-text.js";
 export { PROBLEMS, problemCode } from "./problems.js";

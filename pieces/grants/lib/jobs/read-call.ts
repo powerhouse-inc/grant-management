@@ -243,6 +243,8 @@ export type ReadCallResult = {
   dates?: number;
   /** Items the call held that this reading didn't give, kept because their words are still there or weren't read. */
   keptHeld?: number;
+  /** How many points about what the funder wants were kept. Missing when no part gave an answer. */
+  points?: number;
   /** Writes of details or dates the call refused; the reading went on without them. */
   refused?: string[];
   refresh: Refreshed;
@@ -270,7 +272,28 @@ function fileIdOf(
   return files.find((file) => keyOfFile(file.id) === key)?.id ?? null;
 }
 
-const FILE_KEYS = `"from" is the key of the block the words are in, "page" its page, and "words" the exact words, copied as they are, in the language of the call.`;
+const SOURCE = `"words" are the exact words, in the call's language, "from" the key of their block and "page" its page.`;
+
+const POINT_KINDS = [
+  "AIM",
+  "FUNDED",
+  "NOT_FUNDED",
+  "HOW_DECIDED",
+  "PAST_WINNER",
+  "TECHNOLOGY",
+] as const;
+
+/** What the funder wants is on its own page and in its guides, which come first. */
+const POINTS_PARTS_MOST = 2;
+
+/** The most points of one kind a call keeps, so a long call stays readable. */
+const POINTS_OF_A_KIND = 8;
+
+const Points = z.object({
+  points: listOf(
+    z.object({ kind: z.enum(POINT_KINDS), text: z.string().min(1), ...from }),
+  ),
+});
 
 /** Which part of the call an ask reads. */
 type Part = { index: number; count: number };
@@ -279,9 +302,7 @@ type Part = { index: number; count: number };
 function partLine({ index, count }: Part, only: string): string[] {
   return count === 1
     ? []
-    : [
-        `The material is part ${index + 1} of ${count} of the call's files, which are read one part at a time. ${only}`,
-      ];
+    : [`The material is part ${index + 1} of ${count} of the call. ${only}`];
 }
 
 /** The first ask: the rule on AI, the details and the dates. */
@@ -295,19 +316,19 @@ async function askFacts(
     purpose: "READ_CALL",
     about: call.id,
     instructions: [
-      "The material is a funder's call for applications. Read it and answer with one JSON object.",
+      "Read a funder's call for applications.",
       ...partLine(
         part,
-        "Answer from this part only: give NOT_STATED, null or an empty list for what it doesn't say.",
+        "Answer from this part only: NOT_STATED, null or an empty list for what it doesn't say.",
       ),
-      `"aiRule": what the funder says about using AI to write an application. {"rule", "from", "page", "words"}. "rule" is BANNED when it forbids AI, DISCLOSE when AI is allowed but must be declared, ALLOWED when it is allowed without that, and NOT_STATED when the call says nothing about it. For any rule but NOT_STATED, quote the words that say so. ${FILE_KEYS}`,
-      `"title", "funder", "programme" (the series the call belongs to): as the call gives them, or null.`,
-      `"summary": two or three sentences in English about who can apply and what is funded.`,
-      `"languages": the languages an application may be written in, as two-letter codes. "rolling": true when the call is open all year with no deadline.`,
-      `"currency": the three-letter code of the currency of the amounts.`,
-      `"amountMin", "amountMax" (the least and most one application can receive), "fundingRate" (the share of costs the funder pays, as a percentage: 70 for 70%, when one rate holds for every applicant), "threshold" (the points needed to pass): each {"value", "from", "page", "words"}, or null when the call doesn't say.`,
-      `"fundingRatesBySize": when the share the funder pays depends on the company's size, the highest rate for each size, one entry per size: {"size", "value", "from", "page", "words"}. "size" is MICRO, SMALL, MEDIUM or LARGE; "value" is the percentage. When one rate covers several sizes, such as "micro and small companies up to 45%", give an entry for each of those sizes with the same value and the same words. Then "fundingRate" is null. An empty list when the call doesn't set rates by size.`,
-      `"dates": every date the call gives for opening (OPENS), for a deadline (CUT_OFF) and for results (RESULT). Each {"kind", "day", "time", "timeZone", "from", "page", "words"}. "day" is YYYY-MM-DD. "time" is HH:MM on a 24-hour clock, or null when the call gives a day without a time. "timeZone" is the funder's zone, such as Europe/Vienna.`,
+      `${SOURCE} Null for what the call doesn't say.`,
+      `"aiRule": {"rule", "from", "page", "words"}, on using AI to write an application: BANNED, DISCLOSE (allowed, but must be declared), ALLOWED or NOT_STATED.`,
+      `"title", "funder", "programme": as the call gives them.`,
+      `"summary": two or three English sentences on who can apply and what is funded.`,
+      `"languages": two-letter codes an application may be written in. "rolling": true when open with no deadline. "currency": its three-letter code.`,
+      `"amountMin", "amountMax" (what one application can receive), "fundingRate" (the percentage paid: 70 for 70%), "threshold" (points needed to pass): each {"value", "from", "page", "words"}.`,
+      `"fundingRatesBySize": only when the rate depends on company size, and "fundingRate" is then null. The highest rate, one entry per size: {"size", "value", "from", "page", "words"}. "size" is MICRO, SMALL, MEDIUM or LARGE. Words that cover several sizes give an entry for each.`,
+      `"dates": each {"kind", "day", "time", "timeZone", "from", "page", "words"}. "kind" is OPENS, CUT_OFF (a deadline) or RESULT. "day" is YYYY-MM-DD, "time" HH:MM or null, "timeZone" the funder's, such as Europe/Vienna.`,
     ].join("\n"),
     material,
     shape: Facts,
@@ -368,16 +389,16 @@ async function askItems(
     purpose: "READ_CALL",
     about: call.id,
     instructions: [
-      "The material is a funder's call for applications. List what it asks of an applicant, as one JSON object with three lists. Leave nothing out and add nothing.",
+      "List all that a funder's call asks of an applicant, also where running text only says who or what it is for. Add nothing.",
       ...partLine(
         part,
         "List only the items in this part, with empty lists when it has none.",
       ),
-      `Every item has "number" (as printed in the call, such as "4.2.5"; if the call prints none, number the items of a list 1, 2, 3), and its source: ${FILE_KEYS} Write each item's text in the language of the call.`,
-      `"conditions": what the applicant must be or have. {"number", "text", "appliesTo", "checkedBy", "group", "test", "from", "page", "words"}. "appliesTo" is EVERYONE, LEAD or PARTNER. "checkedBy" is how the funder checks it: REGISTER, DECLARATION, DOCUMENT or FUNDER_RECORDS. "group" is a name shared by calls that exclude each other, or null.`,
-      `"test" is null unless the condition is a plain test of one fact. Then it is {"fact", "year", "op", "values"}: "fact" is COUNTRY, REGION, LEGAL_FORM, REGISTERED_ON, MAIN_ACTIVITY, SIZE, EMPLOYEES, TURNOVER, BALANCE_SHEET_TOTAL, SHARE_CAPITAL, RESEARCH_STAFF or EARLIER_AWARD; "op" is ONE_OF, NONE_OF, AT_LEAST, AT_MOST or BETWEEN; "values" are texts, with a day as YYYY-MM-DD, a size as MICRO, SMALL, MEDIUM or LARGE, and a country as two capital letters.`,
-      `"requirements": what the applicant must send. {"number", "text", "kind", "mandatory", "form", "limit", "limitUnit", "copies", "maxAgeDays", "formats", "from", "page", "words"}. "kind" is ANSWER, DOCUMENT, DECLARATION or BUDGET. "form" is the key of the block that holds the funder's own form for it, or null. "limitUnit" is CHARACTERS, WORDS or PAGES. "formats" are file types such as "pdf".`,
-      `"criteria": what the funder scores. {"number", "name", "maxPoints", "threshold", "from", "page", "words"}.`,
+      `Every item has "number", as the call prints it, such as "4.2.5", or 1, 2, 3 in each list when it prints none, and its text in the call's language. ${SOURCE}`,
+      `"conditions", what the applicant must be or have: {"number", "text", "appliesTo", "checkedBy", "group", "test", "from", "page", "words"}. "appliesTo" is EVERYONE, LEAD or PARTNER. "checkedBy" is REGISTER, DECLARATION, DOCUMENT or FUNDER_RECORDS. "group" is a name shared by calls that exclude each other, or null.`,
+      `"test" is for a plain test of one fact, else null: {"fact", "year", "op", "values"}. "fact" is COUNTRY, REGION, LEGAL_FORM, REGISTERED_ON, MAIN_ACTIVITY, SIZE, EMPLOYEES, TURNOVER, BALANCE_SHEET_TOTAL, SHARE_CAPITAL, RESEARCH_STAFF or EARLIER_AWARD. "op" is ONE_OF, NONE_OF, AT_LEAST, AT_MOST or BETWEEN. "values" are texts: a day as YYYY-MM-DD, a size as MICRO, SMALL, MEDIUM or LARGE, a country as two capital letters.`,
+      `"requirements", what the applicant must send: {"number", "text", "kind", "mandatory", "form", "limit", "limitUnit", "copies", "maxAgeDays", "formats", "from", "page", "words"}. "kind" is ANSWER, DOCUMENT, DECLARATION or BUDGET. "form" is the key of the block with the funder's form, or null. "limitUnit" is CHARACTERS, WORDS or PAGES. "formats" are file types such as "pdf".`,
+      `"criteria", what the funder scores or weighs: {"number", "name", "maxPoints", "threshold", "from", "page", "words"}.`,
     ].join("\n"),
     material,
     shape: Items,
@@ -396,6 +417,36 @@ async function askItems(
     },
   });
   return { ...asked, wrongShape };
+}
+
+/** The third ask: what the funder wants, which no numbered item says. */
+async function askPoints(
+  ports: Ports,
+  call: Doc<CallState>,
+  material: Material[],
+  part: Part,
+) {
+  return askModel(ports, {
+    purpose: "READ_CALL",
+    about: call.id,
+    instructions: [
+      `Say what this funder wants: {"points": [{"kind", "text", "from", "page", "words"}]}.`,
+      ...partLine(part, "Give only what this part says."),
+      `"kind" is AIM (what it wants to change, and for whom), FUNDED or NOT_FUNDED (work, projects or costs it does or doesn't pay for), HOW_DECIDED (who chooses, in which steps, on what), PAST_WINNER (a project it funded and what it does) or TECHNOLOGY (its product, network or tool a project must or should work with).`,
+      `"text" is one plain English sentence that says no more than the words do. At most 8 of a kind, the most telling first. From a bare list of winners, say what kinds of project won in one point and name them in others.`,
+      `Leave out slogans, praise, who may apply and what to send. ${SOURCE}`,
+    ].join("\n"),
+    material,
+    shape: Points,
+    checkQuotes: (answer, onPage) => ({
+      points: answer.points.map((point) =>
+        point !== null &&
+        onPage({ key: point.from, page: point.page, words: point.words })
+          ? point
+          : null,
+      ),
+    }),
+  });
 }
 
 /** A text to compare two items by: lower case, single spaces, no closing stop. */
@@ -734,6 +785,25 @@ function ratesWithHeld(
       },
     })),
   ];
+}
+
+/** The points worth storing: once each, a bounded number of each kind, in the parts' order. */
+function pointsOf(
+  given: NonNullable<z.infer<typeof Points>["points"][number]>[],
+  files: CallFile[],
+) {
+  const seen = new Set<string>();
+  const taken = new Map<string, number>();
+  return given.flatMap(({ kind, text, from: key, page, words }) => {
+    const fileId = fileIdOf(key, files);
+    const same = `${kind}|${plain(text)}`;
+    const count = taken.get(kind) ?? 0;
+    if (fileId === null || seen.has(same) || count >= POINTS_OF_A_KIND)
+      return [];
+    seen.add(same);
+    taken.set(kind, count + 1);
+    return [{ kind, text, source: { fileId, page: page ?? null, words } }];
+  });
 }
 
 /**
@@ -1300,6 +1370,21 @@ async function readClaimed(
     });
   }
 
+  // What the funder wants helps judge and write, but a reading stands without it.
+  const pointsPass = await askEachPart(
+    Math.min(itemsPass.endedAt, POINTS_PARTS_MOST),
+    (index) =>
+      askPoints(ports, call, materialOf(plan.parts[index]), { index, count }),
+  ).catch(() => null);
+  const pointsAnswered = pointsPass?.answered.filter(present) ?? [];
+  const points =
+    pointsAnswered.length === 0
+      ? undefined
+      : pointsOf(
+          pointsAnswered.flatMap((each) => each.answer.points.filter(present)),
+          files,
+        );
+
   const beforeRecord = await stillOurs();
   if (beforeRecord === null) {
     return takenOver({ aiRule, dropped, ...counts, ...parts });
@@ -1383,6 +1468,7 @@ async function readClaimed(
         leftOut,
         conflicts,
         fundingRatesBySize,
+        points,
         run: runId,
       }),
     );
@@ -1398,6 +1484,7 @@ async function readClaimed(
     ...counts,
     leftOut,
     ...parts,
+    ...(points === undefined ? {} : { points: points.length }),
     keptHeld,
     ...(refused.length > 0 ? { refused } : {}),
     ...(dropped > 0 ? { missed: missedOf(answered) } : {}),

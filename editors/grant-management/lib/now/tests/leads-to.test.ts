@@ -36,6 +36,7 @@ describe("leadsTo", () => {
     "PROPOSED_RESULT",
     "QUESTION",
     "REVIEW_STOPPED",
+    "DRAFT_STOPPED",
     "CONTRACT_DATE_NEEDED",
   ] as const)("opens the application for %s", (kind) => {
     expect(

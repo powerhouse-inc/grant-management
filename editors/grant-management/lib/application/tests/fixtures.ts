@@ -142,6 +142,9 @@ export function finding(id: string, changes: Partial<Finding> = {}): Finding {
     text: `Finding ${id}`,
     state: "OPEN",
     because: null,
+    fix: null,
+    serious: null,
+    criterionId: null,
     ...changes,
   };
 }

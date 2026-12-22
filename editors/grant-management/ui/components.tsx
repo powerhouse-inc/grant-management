@@ -6,6 +6,7 @@ import {
   ChevronDown,
   CalendarClock,
   CircleCheck,
+  CircleHelp,
   CircleX,
   Clock3,
   FileDiff,
@@ -55,12 +56,17 @@ import { strings } from "./strings.js";
 const fillIn = (template: string, values: Record<string, string>) =>
   template.replace(/\{(\w+)\}/g, (whole, key: string) => values[key] ?? whole);
 
-/** A binary verdict with a distinct outline and a label in both tones. */
-export function Stamp({ verdict }: { verdict: "MATCH" | "NO_MATCH" }) {
-  const positive = verdict === "MATCH";
-  const Icon = positive ? CircleCheck : CircleX;
+const STAMPS = {
+  MATCH: ["green", CircleCheck],
+  NO_MATCH: ["red", CircleX],
+  UNSURE: ["amber", CircleHelp],
+} as const;
+
+/** A match's verdict: a tone, an icon and its words, so no colour stands alone. */
+export function Stamp({ verdict }: { verdict: keyof typeof STAMPS }) {
+  const [tone, Icon] = STAMPS[verdict];
   return (
-    <span className="gm-badge gm-stamp" data-tone={positive ? "green" : "red"}>
+    <span className="gm-badge gm-stamp" data-tone={tone}>
       <Icon aria-hidden />
       {strings.match.verdict[verdict]}
     </span>

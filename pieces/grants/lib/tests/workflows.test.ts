@@ -53,6 +53,7 @@ describe("the workflows of the jobs", () => {
   it("has one for each start of a job", () => {
     expect(WORKFLOWS.map((each) => each.key)).toEqual([
       "find-facts",
+      "company-profile",
       "read-evidence",
       "morning",
       "read-call-on-request",
@@ -85,6 +86,13 @@ describe("the workflows of the jobs", () => {
         TYPES.company,
         "REQUEST_FACTS",
         "find-facts",
+        { companyId: "{{trigger.payload.documentId}}" },
+      ],
+      [
+        "company-profile",
+        TYPES.company,
+        "REQUEST_PROFILE",
+        "company-profile",
         { companyId: "{{trigger.payload.documentId}}" },
       ],
       [
@@ -335,6 +343,7 @@ describe("the workflows of the jobs", () => {
         each.policy.maxParallelRuns,
       ]),
     ).toEqual([
+      ["QUEUE", undefined],
       ["QUEUE", undefined],
       ["QUEUE", undefined],
       ["QUEUE", undefined],

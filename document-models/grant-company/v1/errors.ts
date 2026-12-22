@@ -34,6 +34,15 @@ export const SignerNotFound = ph.error("SignerNotFound", {
   description: "No signer has the given id.",
 });
 
+export const ProfileLineInvalid = ph.error("ProfileLineInvalid", {
+  description:
+    "A profile has no lines or too many, or a line without a text, a source or its own id.",
+});
+
+export const NoProposal = ph.error("NoProposal", {
+  description: "No proposed profile waits for an answer.",
+});
+
 export const EnglishWithoutBasis = ph.error("EnglishWithoutBasis", {
   description:
     "A translation came without the fingerprint of what it translates, or without a language code.",

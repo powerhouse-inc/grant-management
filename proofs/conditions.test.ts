@@ -1,6 +1,6 @@
 /**
  * Proof 2 with invented cases and a stand-in model. It checks that the
- * cases run through Refresh and that the scoring follows the spec. It is no
+ * cases run through the app's jobs and that the scoring follows the spec. It is no
  * proof of the app's judgement: that needs the owner's cases and a real
  * model (`bun proofs/run.ts conditions`).
  */
@@ -20,7 +20,7 @@ const byId = (id: string) =>
   CASES.find((each) => each.id === id) as ConditionCase;
 
 describe("Proof 2: the harness and its scoring (invented cases, stand-in model)", () => {
-  it("runs every committed case through Refresh, and they pass", async () => {
+  it("runs every committed case through the app's jobs, and they pass", async () => {
     const results = await runConditions(CASES);
     expect(results.map((each) => [each.id, each.verdict, each.madeBy])).toEqual(
       [
@@ -57,10 +57,7 @@ describe("Proof 2: the harness and its scoring (invented cases, stand-in model)"
 
   it("turns a model's claim whose words aren't on the page into not known", async () => {
     const result = await runConditionCase(byId("claim-without-proof"));
-    expect(result).toMatchObject({
-      outcome: "NOT_KNOWN",
-      why: "No words from a source were given that prove it.",
-    });
+    expect(result).toMatchObject({ outcome: "NOT_KNOWN", madeBy: "MODEL" });
   });
 
   it("fails on one wrong judgement", async () => {

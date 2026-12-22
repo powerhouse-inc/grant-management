@@ -167,7 +167,8 @@ export function ReadingPanel({
           {text.readingNotRead}
         </Callout>
       )}
-      {call.reading === "FAILED" && (
+      {/* The callout that asks for the rules says it better. */}
+      {call.reading === "FAILED" && !suggestGuide(call) && (
         <Callout
           tone="red"
           role="alert"

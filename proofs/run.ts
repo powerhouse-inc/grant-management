@@ -1,8 +1,9 @@
 /**
- * Runs a proof of spec §11 with the owner's data. See proofs/README.md.
+ * Runs a proof of spec §11, or the match cases, with the owner's data. See proofs/README.md.
  *
  *   bun proofs/run.ts conditions proofs/owner/conditions.json [--stand-in]
  *   bun proofs/run.ts reviewer   proofs/owner/reviewer.json   [--stand-in]
+ *   bun proofs/run.ts match      proofs/owner/match.json      [--stand-in] [--runs 3]
  *   bun proofs/run.ts sample --url <graphql> --applications <id,id,id> [--count 100] [--seed 1] [--vault-drive <id>] [--out <file>]
  *   bun proofs/run.ts score  proofs/owner/statements.md [--needed 100]
  *   bun proofs/run.ts items  --url <graphql> --applications <id,id,id>
@@ -19,6 +20,7 @@ import {
   runConditions,
   scoreConditions,
 } from "./conditions.js";
+import { MatchCases, matchReport, runMatches, scoreMatches } from "./match.js";
 import { realModel } from "./model.js";
 import {
   ReviewerCases,
@@ -90,6 +92,16 @@ async function main(): Promise<boolean> {
       );
       console.log(reviewerReport(results));
       return scoreReviewer(results).passed;
+    }
+    case "match": {
+      const cases = readCases(file ?? fail("Name the case file."), MatchCases);
+      const results = await runMatches(
+        cases,
+        has("stand-in") ? undefined : realModel(env),
+        Number(flag("runs") ?? "1"),
+      );
+      console.log(matchReport(results));
+      return scoreMatches(results).passed;
     }
     case "sample": {
       const ids = applications();

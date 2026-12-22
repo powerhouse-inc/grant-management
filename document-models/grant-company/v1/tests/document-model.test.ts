@@ -12,6 +12,12 @@ describe("Grant Company v1", () => {
       factsAskedAt: null,
       factsOutcome: null,
       english: null,
+      profile: null,
+      proposedProfile: null,
+      profileAskedAt: null,
+      profileOutcome: null,
+      profileBasis: null,
+      profileLeftOut: null,
     });
   });
 });

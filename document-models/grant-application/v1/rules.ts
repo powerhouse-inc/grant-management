@@ -11,6 +11,7 @@ import {
   NotAskedFor,
   RowNotFound,
   WrongStage,
+  NoSource,
 } from "./errors.js";
 import type { SourceRefInput } from "./inputs.js";
 
@@ -73,6 +74,18 @@ export function toSources(
     quote: source.quote ?? null,
     seenAt: source.seenAt,
   }));
+}
+
+/** Refuse a judgement of met or not met that names no source. */
+export function requireSource(judgement: {
+  outcome: string;
+  sources: readonly unknown[];
+}): void {
+  const decided =
+    judgement.outcome === "MET" || judgement.outcome === "NOT_MET";
+  if (decided && judgement.sources.length === 0) {
+    throw new NoSource("A judgement of met or not met needs a source.");
+  }
 }
 
 /** A new, empty row for a requirement of the call or for an extra item. */
@@ -252,6 +265,7 @@ export function applyBan(state: ApplicationState): void {
     );
     state.findings = state.findings.filter((each) => each.from !== "MODEL");
     state.notReviewed = [];
+    state.criteriaReviewed = null;
   } else if (state.stage === "ANSWERING") {
     const named = openRequestRowIds(state);
     rows = state.rows.filter((each) => named.has(each.id));

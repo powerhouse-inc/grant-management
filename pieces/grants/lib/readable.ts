@@ -8,6 +8,7 @@
  * private, so a figure taken from a confidential file doesn't leave with
  * the facts.
  */
+import { quotesKeptText } from "../../../editors/grant-management/kit/sensitivity/index.js";
 import { mayRead } from "../../../editors/grant-management/kit/rules/may-read.js";
 import type { Material } from "./ask-model.js";
 import {
@@ -21,6 +22,7 @@ import type { Doc, Ports } from "./ports.js";
 
 type Fact = CompanyState["facts"][number];
 type Source = Fact["source"];
+export type ProfileLine = NonNullable<CompanyState["profile"]>["lines"][number];
 
 /** The kinds of evidence most likely to hold what a job looks for, best first. */
 const USEFUL_KINDS = [
@@ -72,35 +74,18 @@ export async function readableEvidence(
     .slice(0, most);
 }
 
-/** The notes of the vault that match the words and that a model may read. */
-export async function readableNotes(
-  ports: Pick<Ports, "vault">,
-  settings: SettingsState,
-  words: string,
-  most: number,
-): Promise<string[]> {
-  if (settings.vaultDriveId == null || words.trim() === "") return [];
-  const notes = await ports.vault.search(
-    settings.vaultDriveId,
-    words,
-    most * 4,
-  );
-  return notes
-    .filter((note) => mayRead({ kind: "NOTE", id: note.id }, settings).allowed)
-    .slice(0, most)
-    .map((note) => note.id);
-}
-
 /** The key of the data block a fact is sent in. A quote names it. */
 export const factKey = (factId: string) => `fact:${factId}`;
 
 export type Sendable = {
   facts: Fact[];
   awards: CompanyState["awards"];
+  /** The lines of the confirmed profile whose notes a model may still read. */
+  profile: ProfileLine[];
 };
 
 /**
- * The facts and awards of a company a model may see: those a person gave,
+ * The facts, awards and profile of a company a model may see: those a person gave,
  * those from a web page or a call, and those read from a file or a note
  * that a model may read itself.
  */
@@ -113,8 +98,14 @@ export async function sendable(
   const evidence = new Map(
     (await all(ports, TYPES.evidence, driveId)).map((each) => [each.id, each]),
   );
-  const held = [...company.state.facts, ...company.state.awards];
-  const noteIds = held.flatMap(({ source }) =>
+  const lines = company.state.profile?.lines ?? [];
+  const held = [...company.state.facts, ...company.state.awards].map(
+    ({ source }) => source,
+  );
+  const noteIds = [
+    ...held,
+    ...lines.flatMap((line): Source[] => line.sources),
+  ].flatMap((source) =>
     source.kind === "VAULT" && source.documentId != null
       ? [source.documentId]
       : [],
@@ -140,6 +131,11 @@ export async function sendable(
   return {
     facts: company.state.facts.filter(open),
     awards: company.state.awards.filter(open),
+    profile: lines.filter(
+      (line) =>
+        line.sources.every((source) => open({ source })) &&
+        !quotesKeptText(line.text, settings.keptFromModels),
+    ),
   };
 }
 

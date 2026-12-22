@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { amountText } from "../../lib/calls/amounts.js";
 import { applicationForCall } from "../../lib/calls/applications.js";
+import { isOver } from "../../kit/index/list-calls.js";
+import { hasPassed } from "../../lib/call/cut-off.js";
 import { deadlineInfo } from "../../lib/calls/deadline-info.js";
 import { reasonTexts, type ReasonContext } from "../../lib/calls/reasons.js";
 import type { DriveCompanyEntry } from "../../lib/companies.js";
@@ -142,6 +144,20 @@ export function CallsScreen({
     );
     const amount = amountText(row);
     const reasons = reasonTexts(row.ruledOut, reasonContext);
+    const over =
+      row.cutOff !== null &&
+      isOver(
+        row,
+        hasPassed(
+          {
+            dateId: "",
+            at: row.cutOff,
+            timeKnown: row.timeKnown ?? false,
+            timeZone: row.timeZone ?? "UTC",
+          },
+          now,
+        ),
+      );
     const from = [row.funder, row.programme].filter(Boolean).join(" · ");
     return (
       <article key={row.id} className="gm-record gm-call-row">
@@ -159,7 +175,13 @@ export function CallsScreen({
               </button>
             </h2>
             {Object.hasOwn(callStatuses, row.status) && (
-              <CallStatusBadge value={row.status as CallStatus} />
+              <CallStatusBadge
+                value={
+                  over && row.status !== "CANCELLED"
+                    ? "CLOSED"
+                    : (row.status as CallStatus)
+                }
+              />
             )}
             {Object.hasOwn(aiRules, row.aiRule) && (
               <Badge

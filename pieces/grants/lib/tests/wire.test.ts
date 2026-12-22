@@ -406,7 +406,7 @@ describe("the ports of a step", () => {
     const ports = portsFor({ reactor: client, auth: { props: CONNECTION } });
     // No such application: the job reads, finds nothing and writes nothing.
     await expect(
-      ports.refresh.application("application-1", { byCode: true }),
+      ports.refresh.application("application-1"),
     ).resolves.toBeUndefined();
     expect(calls).toEqual([["find", { ids: ["application-1"] }]]);
   });

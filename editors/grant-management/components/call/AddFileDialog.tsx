@@ -20,13 +20,13 @@ import { Refused } from "./shared.js";
 const text = strings.call;
 
 /**
- * Adds the funder's file to a call that exists: by link, by upload, or
- * both. Then the files can be fetched and the call read. A retry after a
+ * Adds the funder's text to a call that exists: by link, by upload, or
+ * pasted from a page only a browser can show. Then the files can be fetched and the call read. A retry after a
  * failure goes on from the failed step, so the file is never added twice.
  */
 export function AddFileDialog({
   callId,
-  hasFiles,
+  readAfter,
   signedIn,
   dropped = [],
   onAdded,
@@ -35,16 +35,17 @@ export function AddFileDialog({
   callId: string;
   /** Files dropped on the Call screen, to start with. */
   dropped?: File[];
-  /** False when the call has no file yet, so a reading is asked for by default. */
-  hasFiles: boolean;
+  /** True to ask for a reading unless a person unticks it: the call has no file yet, or its rules were missing. */
+  readAfter: boolean;
   signedIn: boolean;
   onAdded: () => void;
   onClose: () => void;
 }) {
   const [link, setLink] = useState("");
   const [files, setFiles] = useState<File[]>(dropped);
+  const [pasted, setPasted] = useState("");
   const [progress, setProgress] = useState<Record<string, number>>();
-  const [askReading, setAskReading] = useState(!hasFiles);
+  const [askReading, setAskReading] = useState(readAfter);
   const [step, setStep] = useState<AddFileStep | null>(null);
   const [problem, setProblem] = useState<string>();
   const [failed, setFailed] = useState<Extract<AddFileResult, { ok: false }>>();
@@ -57,7 +58,17 @@ export function AddFileDialog({
     event.preventDefault();
     setProblem(undefined);
     const trimmed = link.trim();
-    if (!trimmed && files.length === 0) {
+    const words = pasted.trim();
+    // Pasted text is a file of the call like any other, so its words can be quoted.
+    const chosen = words
+      ? [
+          ...files,
+          new File([words], `${text.addFilePasteName}.txt`, {
+            type: "text/plain",
+          }),
+        ]
+      : files;
+    if (!trimmed && chosen.length === 0) {
       setProblem(text.addFileNeedOne);
       return;
     }
@@ -71,7 +82,7 @@ export function AddFileDialog({
       callId,
       {
         link: trimmed || null,
-        files,
+        files: chosen,
         askReading,
         now: new Date().toISOString(),
       },
@@ -132,6 +143,16 @@ export function AddFileDialog({
           />
           <span className="gm-note">{strings.now.addCall.fileNote}</span>
         </div>
+        <label>
+          {text.addFilePaste}
+          <textarea
+            rows={5}
+            value={pasted}
+            disabled={working || started}
+            onChange={(event) => setPasted(event.target.value)}
+          />
+          <span className="gm-note">{text.addFilePasteNote}</span>
+        </label>
         <label className="gm-check">
           <input
             type="checkbox"

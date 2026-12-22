@@ -62,7 +62,7 @@ function considering(): Doc {
     actions.syncCall(
       syncCallInput(
         version1,
-        { cutOff: null },
+        { cutOff: null, callVersion: 0, rows: [], judgements: [] },
         {
           now: NOW,
           newId: () => `row-${++ids}`,
