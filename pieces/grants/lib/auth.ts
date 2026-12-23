@@ -90,8 +90,8 @@ export function problemWith(connection: GrantsConnection): string | null {
   if (intake !== "" && !isWebAddress(intake)) {
     return "The vault intake address must start with http or https.";
   }
-  if ((intake === "") !== (intakeKey === "")) {
-    return "Give the vault intake address and its key together, or leave both empty.";
+  if (intake !== "" && intakeKey === "") {
+    return "Give the vault intake its key too, or leave both empty.";
   }
   const from = connection.mailFrom?.trim() ?? "";
   if (from !== "" && !/^[^\s@<>]+@[^\s@<>]+$/.test(from)) {
@@ -182,13 +182,13 @@ export const grantsAuth = PieceAuth.CustomAuth({
     vaultIntakeUrl: Property.ShortText({
       displayName: "Vault intake: address",
       description:
-        "The address of the Switchboard that holds the knowledge vault, such as https://switchboard.example. Give back sends an approved write-back to its sources intake. Left empty, nothing is given back and the application says so.",
+        "Leave empty when the knowledge vault runs on this Switchboard: Give back then uses the server's own PUBLIC_URL. For a vault on another one, its address, such as https://switchboard.example.",
       required: false,
     }),
     vaultIntakeKey: PieceAuth.SecretText({
       displayName: "Vault intake: key",
       description:
-        "A bearer token of an account that may write to the vault drive and nothing else. It is used for nothing but adding a source through the vault's intake.",
+        "A bearer token of an account that may write to the vault drive and nothing else. It is used for nothing but adding a source through the vault's intake. Left empty, nothing is given back and the application says so.",
       required: false,
     }),
     mailFrom: Property.ShortText({

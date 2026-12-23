@@ -414,11 +414,7 @@ describe("the connection", () => {
     ],
     [
       { vaultIntakeUrl: "https://switchboard.northwind.example" },
-      "Give the vault intake address and its key together, or leave both empty.",
-    ],
-    [
-      { vaultIntakeKey: "intake-key" },
-      "Give the vault intake address and its key together, or leave both empty.",
+      "Give the vault intake its key too, or leave both empty.",
     ],
     [{ modelKey: "  " }, MODEL_KEY_MISSING],
     [{ modelKey: PLACEHOLDER_MODEL_KEY }, MODEL_KEY_MISSING],

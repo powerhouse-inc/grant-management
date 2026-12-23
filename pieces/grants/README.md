@@ -57,23 +57,23 @@ The jobs work in every Grant Management drive, and in each one on its own ([ADR 
 
 Every action uses one connection. Create it once, in Workflow Studio or as a `powerhouse/connection` document.
 
-| Field                                   | Needed           | What it is                                                                                                                                                      |
-| --------------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model endpoint                          | yes              | The full address that takes a chat completions request.                                                                                                         |
-| OpenRouter API key                      | yes              | The key the model endpoint takes, sent as a bearer token. Stored as a secret. With another provider, that provider's key.                                       |
-| Main model                              | yes              | The model that reads and drafts.                                                                                                                                |
-| Reviewer model                          | yes              | A different model. The connection is refused when both names are the same.                                                                                      |
-| Price of input, Price of output         | yes              | Euros for a million tokens of the main model.                                                                                                                   |
-| Reviewer's price of input and of output | no               | Left empty, the main model's prices count.                                                                                                                      |
-| Most output tokens                      | no               | Sent as `max_tokens` when set.                                                                                                                                  |
-| Vault on another server: address        | no               | Only for a vault on another Switchboard, with its key. Left empty, the jobs read the vault on this Switchboard directly, as the workflow's publisher.           |
-| Vault on another server: key            | no               | A bearer token that may read that vault. Stored as a secret.                                                                                                    |
-| Vault intake: address                   | for Give back    | The address of the Switchboard whose knowledge vault takes write-backs, such as `http://localhost:7179`. The job posts to its sources intake.                   |
-| Vault intake: key                       | with the address | A bearer token that may only add sources to the vault drive. Stored as a secret. Without the address and key, Give back records that the vault isn't set up.    |
-| Reminder's sender                       | for Remind       | The plain email address the daily reminder comes from. Without it, the Remind step fails on a day when something needs a person.                                |
-| App address                             | no               | The address of Grant Management. The reminder ends with it as its one link.                                                                                     |
-| Erasure address                         | no               | The GraphQL address of the Switchboard whose privacy plugin erases deleted documents. Left empty, Clean up deletes and reports each file for an admin to erase. |
-| Erasure key                             | with the address | An admin's bearer token. The server lets only an admin erase. Stored as a secret.                                                                               |
+| Field                                   | Needed             | What it is                                                                                                                                                      |
+| --------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model endpoint                          | yes                | The full address that takes a chat completions request.                                                                                                         |
+| OpenRouter API key                      | yes                | The key the model endpoint takes, sent as a bearer token. Stored as a secret. With another provider, that provider's key.                                       |
+| Main model                              | yes                | The model that reads and drafts.                                                                                                                                |
+| Reviewer model                          | yes                | A different model. The connection is refused when both names are the same.                                                                                      |
+| Price of input, Price of output         | yes                | Euros for a million tokens of the main model.                                                                                                                   |
+| Reviewer's price of input and of output | no                 | Left empty, the main model's prices count.                                                                                                                      |
+| Most output tokens                      | no                 | Sent as `max_tokens` when set.                                                                                                                                  |
+| Vault on another server: address        | no                 | Only for a vault on another Switchboard, with its key. Left empty, the jobs read the vault on this Switchboard directly, as the workflow's publisher.           |
+| Vault on another server: key            | no                 | A bearer token that may read that vault. Stored as a secret.                                                                                                    |
+| Vault intake: address                   | for another server | Leave empty when the vault runs on this Switchboard: Give back uses its `PUBLIC_URL`. Otherwise the address of the Switchboard whose vault takes write-backs.   |
+| Vault intake: key                       | for Give back      | A bearer token that may only add sources to the vault drive. Stored as a secret. Without it, Give back records that the vault isn't set up.                     |
+| Reminder's sender                       | for Remind         | The plain email address the daily reminder comes from. Without it, the Remind step fails on a day when something needs a person.                                |
+| App address                             | no                 | The address of Grant Management. The reminder ends with it as its one link.                                                                                     |
+| Erasure address                         | no                 | The GraphQL address of the Switchboard whose privacy plugin erases deleted documents. Left empty, Clean up deletes and reports each file for an admin to erase. |
+| Erasure key                             | with the address   | An admin's bearer token. The server lets only an admin erase. Stored as a secret.                                                                               |
 
 A step also needs a reactor connection that may write (`@powerhousedao/reactor#reactor`, auth type `REACTOR`).
 

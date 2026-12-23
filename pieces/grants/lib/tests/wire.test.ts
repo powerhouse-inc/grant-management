@@ -312,6 +312,48 @@ describe("the ports of a step", () => {
     expect(sent[1].headers.Authorization).toBe("Bearer intake-key");
   });
 
+  it("sends a write-back to its own Switchboard when the connection names no address", async () => {
+    const source = {
+      driveId: "vault",
+      title: "t",
+      content: "c",
+      description: "d",
+      author: null,
+      publishedAt: "2027-03-01T06:00:00.000Z",
+    };
+    const giveBack = async (server: StepContext["server"]) => {
+      const { fetch, sent } = net(
+        { status: 200, body: JSON.stringify({ id: "folder-1" }) },
+        {
+          status: 201,
+          body: JSON.stringify({ id: "source-1", readBack: "confirmed" }),
+        },
+      );
+      const step = { ...context({ vaultIntakeKey: "intake-key" }), server };
+      const answer = await portsFor(step, {
+        fetch,
+        lookup: () => Promise.resolve(["93.184.216.34"]),
+      }).vaultIntake.add(source);
+      return { answer, sent: sent.map((each) => new URL(each.url).origin) };
+    };
+    const own = { publicUrl: "https://switchboard.renamed.example" };
+    expect(await giveBack(own)).toEqual({
+      answer: { ok: true, sourceId: "source-1", confirmed: true },
+      sent: [own.publicUrl, own.publicUrl],
+    });
+    // A server that doesn't know its address: nothing is sent anywhere.
+    for (const server of [
+      undefined,
+      {},
+      { publicUrl: "http://reactor.invalid" },
+    ]) {
+      expect(await giveBack(server)).toMatchObject({
+        answer: { ok: false, why: "NOT_SET_UP" },
+        sent: [],
+      });
+    }
+  });
+
   it("reads a web page with the kit's own HTML reader, in the page's charset", async () => {
     const html =
       '<html><head><meta charset="iso-8859-1"></head><body><p>Förderung</p><a href="/calls/round-3">Round 3</a></body></html>';

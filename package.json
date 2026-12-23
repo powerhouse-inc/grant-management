@@ -1,6 +1,6 @@
 {
   "name": "@powerhousedao/grant-management",
-  "version": "0.0.14",
+  "version": "0.0.15",
   "description": "Grant management for Powerhouse teams: watch funding calls, judge whether a company can win them, and build an application ready to submit.",
   "license": "AGPL-3.0-only",
   "files": [
@@ -109,7 +109,7 @@
     "@powerhousedao/desktop": "6.3.7",
     "@powerhousedao/document-engineering": "1.40.5",
     "@powerhousedao/host-core": "6.3.7",
-    "@powerhousedao/knowledge-note": "1.0.59",
+    "@powerhousedao/knowledge-note": "1.0.60",
     "@powerhousedao/ph-cli": "6.3.7",
     "@powerhousedao/pieces-framework": "6.3.7",
     "@powerhousedao/reactor": "6.3.7",

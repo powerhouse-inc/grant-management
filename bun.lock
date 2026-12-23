@@ -23,7 +23,7 @@
         "@powerhousedao/desktop": "6.3.7",
         "@powerhousedao/document-engineering": "1.40.5",
         "@powerhousedao/host-core": "6.3.7",
-        "@powerhousedao/knowledge-note": "1.0.59",
+        "@powerhousedao/knowledge-note": "1.0.60",
         "@powerhousedao/ph-cli": "6.3.7",
         "@powerhousedao/pieces-framework": "6.3.7",
         "@powerhousedao/reactor": "6.3.7",
@@ -1052,7 +1052,7 @@
 
     "@powerhousedao/host-core": ["@powerhousedao/host-core@6.3.7", "https://registry.vetra.io/@powerhousedao/host-core/-/host-core-6.3.7.tgz", { "dependencies": { "@powerhousedao/shared": "6.3.7", "zod": "^4.3.6" } }, "sha512-davfYGyUQYfvvBTy9+KrGSpuQ4MwthMUai9vDei4vLhFZAQyMi6oa2ALfSnGl67fpeMtHdmQzJB4ilA8d++hvw=="],
 
-    "@powerhousedao/knowledge-note": ["@powerhousedao/knowledge-note@1.0.59", "https://registry.vetra.io/@powerhousedao/knowledge-note/-/knowledge-note-1.0.59.tgz", { "dependencies": { "@huggingface/transformers": "^4.0.1", "@noble/hashes": "^2.4.0", "@powerhousedao/reactor-attachments": "6.3.7", "pdfjs-dist": "^6.3.289", "sharp": "^0.35.4" }, "peerDependencies": { "@powerhousedao/connect-core": "6.3.7", "@powerhousedao/knowledge-vault-assets": "1.0.0", "@powerhousedao/reactor-api": "6.3.7", "@powerhousedao/reactor-browser": "6.3.7", "@powerhousedao/shared": "6.3.7", "@tanstack/react-router": "^1.170.41", "docling.rs-wasm": "2.46.3", "document-model": "6.3.7", "graphql": "^16", "graphql-tag": "^2", "kysely": "^0.28", "react": "^19", "react-dom": "^19", "zod": "^4" }, "optionalPeers": ["@powerhousedao/knowledge-vault-assets", "docling.rs-wasm"] }, "sha512-GW28obGmroyC0IlPYvBJilbcPv+tHYzlBt1DZd3POimTPf3w9hNv56mB3xvJPdku3m6OJDWs0FRH0fwZSt3QVA=="],
+    "@powerhousedao/knowledge-note": ["@powerhousedao/knowledge-note@1.0.60", "https://registry.vetra.io/@powerhousedao/knowledge-note/-/knowledge-note-1.0.60.tgz", { "dependencies": { "@huggingface/transformers": "^4.0.1", "@noble/hashes": "^2.4.0", "@powerhousedao/reactor-attachments": "6.3.7", "pdfjs-dist": "^6.3.289", "sharp": "^0.35.4" }, "peerDependencies": { "@powerhousedao/connect-core": "6.3.7", "@powerhousedao/knowledge-vault-assets": "1.0.0", "@powerhousedao/reactor-api": "6.3.7", "@powerhousedao/reactor-browser": "6.3.7", "@powerhousedao/shared": "6.3.7", "@tanstack/react-router": "^1.170.41", "docling.rs-wasm": "2.46.3", "document-model": "6.3.7", "graphql": "^16", "graphql-tag": "^2", "kysely": "^0.28", "react": "^19", "react-dom": "^19", "zod": "^4" }, "optionalPeers": ["@powerhousedao/knowledge-vault-assets", "docling.rs-wasm"] }, "sha512-Y/L6Y5ikkjlcEx4bWrVSMRM8erj3x+fs2NiFcggLa09j30xrmTIweBqHlVDRJFpEBNgPdMGnnHNSvaUjetr+qA=="],
 
     "@powerhousedao/opentelemetry-instrumentation-reactor": ["@powerhousedao/opentelemetry-instrumentation-reactor@6.3.7", "https://registry.vetra.io/@powerhousedao/opentelemetry-instrumentation-reactor/-/opentelemetry-instrumentation-reactor-6.3.7.tgz", { "dependencies": { "@opentelemetry/api": "^1.9.0" }, "peerDependencies": { "@powerhousedao/reactor": "6.3.7" } }, "sha512-mYg6pkGZ765QKl8PHDFfSr/I15p2iBmeJHJ/mq4+/hpsB0VeGQHoFqTwfKiZdJ6rnkX34bFhc25JNAu9tLhOvg=="],
 

@@ -34,7 +34,7 @@ The vault takes new material as a source, through its REST intake (`POST <origin
 
 **Taking the result back** (`undoResult`) removes an unsent write-back and its request, since what it says may no longer hold. A sent one stays: the vault has it, and the application keeps the record of what was sent.
 
-**Without a vault nothing happens.** A drive whose settings name no vault shows no panel, and the job records nothing. A connection without the intake's address and key makes the job record that the vault isn't set up.
+**Without a vault nothing happens.** A drive whose settings name no vault shows no panel, and the job records nothing. A connection without the intake's key makes the job record that the vault isn't set up.
 
 **The words that go are English data, not screen text.** They are written into the vault, which other teams and models read, so they live in the builder and not in the strings file. The screen's own words are in the strings file.
 
@@ -43,7 +43,7 @@ The vault takes new material as a source, through its REST intake (`POST <origin
 ## Consequences
 
 - The jobs now add to the vault. Only the `write-back` job reaches the intake, through one port (`vaultIntake`) that only adds sources; a structure test checks that nothing else names the intake and that the vault's GraphQL port still sends no mutation.
-- The connection gains "Vault intake: address" and "Vault intake: key". The key needs only the right to add sources to the vault drive.
+- The connection gains "Vault intake: address" and "Vault intake: key". Without an address, the intake is the one on this Switchboard, at its `PUBLIC_URL`, so a new domain changes nothing in the connection. The key needs only the right to add sources to the vault drive.
 - A person who approves again while a send runs, in the seconds it takes, can leave a source in the vault that the application doesn't record: the job's answer for the older approval is refused as changed. The vault then holds both, and the application names the newer one.
 - The chat withholds an answer in a write-back when its row rests on a private source, and every answer in an approval's history, since a write-back copies rows' words without their sources.
 - Now shows a send that didn't finish within the hour, and one that failed until a person approves again.

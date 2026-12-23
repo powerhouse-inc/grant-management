@@ -36,7 +36,19 @@ import type { Ports } from "./ports.js";
 export type StepContext = {
   reactor: ReactorClient;
   auth: { props: GrantsConnection };
+  /** What the runtime says about the Switchboard the step runs on. */
+  server?: { publicUrl?: string };
 };
+
+/** This Switchboard's public address, from its PUBLIC_URL; null where the runtime gives none. */
+function ownAddress(context: StepContext): string | null {
+  try {
+    const url = context.server?.publicUrl ?? "";
+    return new URL(url).hostname.endsWith(".invalid") ? null : url;
+  } catch {
+    return null;
+  }
+}
 
 /** The process's own network, which a test replaces. */
 export type Outside = {
@@ -85,7 +97,11 @@ export function portsFor(
     ),
     // Only an approved write-back goes this way, through the vault's own intake.
     vaultIntake: vaultIntakePort(
-      { url: connection.vaultIntakeUrl, key: connection.vaultIntakeKey },
+      {
+        // No address: the vault on this Switchboard, wherever it is deployed.
+        url: connection.vaultIntakeUrl?.trim() || ownAddress(context),
+        key: connection.vaultIntakeKey,
+      },
       net.fetch,
     ),
     web: webPort({
