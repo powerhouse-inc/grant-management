@@ -106,6 +106,12 @@
       "type": "var",
       "description": "The GraphQL address the automatic seed reaches this Switchboard at. Only when PORT and BASE_PATH don't give it.",
       "required": false
+    },
+    {
+      "name": "PUBLIC_URL",
+      "type": "var",
+      "description": "The address of this Switchboard, such as https://switchboard.example.org, without /graphql. Give back uses it to reach the vault on this Switchboard, and webhook addresses start with it. Change it when the domain changes.",
+      "required": false
     }
   ]
 }
