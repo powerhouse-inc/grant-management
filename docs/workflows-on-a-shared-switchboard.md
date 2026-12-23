@@ -159,8 +159,8 @@ seed itself each time it starts (ADR 0048).
    - `GRANTS_SEED_TURN_ON`: `true` to switch on what the seed creates.
    - `GRANTS_WORKFLOWS_DRIVE`: the Workflow Studio drive's slug, if the
      Switchboard has several.
-   - `GRANTS_SWITCHBOARD_URL`: only if the Switchboard isn't reachable at
-     `PORT` and `BASE_PATH` on its own machine.
+   - `PUBLIC_URL`: the Switchboard's own address. The seed uses it when
+     `PORT` doesn't reach the Switchboard.
 3. Restart the Switchboard. Its log shows lines starting
    `[grants-workflows]`, which say what the seed did.
 4. Delete `publisher-key.json` once the secret is saved.

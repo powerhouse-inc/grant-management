@@ -15,8 +15,8 @@ The package declares an optional secret, `GRANTS_PUBLISHER_KEY`, in `powerhouse.
 
 When it is set, the grants subgraph's `onSetup` starts the seed, without waiting for it:
 
-- It reaches its own Switchboard at `GRANTS_SWITCHBOARD_URL`, or else at this machine on `PORT` under `BASE_PATH`.
-- It waits until the Switchboard answers.
+- It reaches its own Switchboard at this machine on `PORT`, or else at its `PUBLIC_URL`, both under `BASE_PATH`. (Until 0.0.16 a setting of its own, `GRANTS_SWITCHBOARD_URL`, named the address. It was one more place to change when the domain changed.)
+- It waits until the Switchboard answers. A 5xx doesn't count: while the Switchboard restarts, the proxy in front of it answers.
 - It makes the publisher's bearer token from the key and the login the way `ph access-token` does, with no network call and good for an hour.
 - It seeds signed and with `--force`, so it creates what a release adds. It switches on only what it creates, and only with `GRANTS_SEED_TURN_ON`.
 - It runs once per process, after the replicas' usual random wait, and logs an error rather than failing the start.

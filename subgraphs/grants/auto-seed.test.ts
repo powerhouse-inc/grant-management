@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { SEED_STARTED, ownGraphqlUrl, startAutoSeed } from "./auto-seed.js";
+import { SEED_STARTED, ownGraphqlUrls, startAutoSeed } from "./auto-seed.js";
 
 /** What an admin puts in GRANTS_PUBLISHER_KEY; its text must never be logged. */
 const KEY = '{"keyPair":{"privateKey":{"d":"never-logged"}},"user":{}}';
@@ -18,35 +18,46 @@ function fakeSeed(run: () => Promise<unknown> = () => Promise.resolve({})) {
   };
 }
 
-describe("ownGraphqlUrl", () => {
-  it("takes the address given, with or without /graphql", () => {
+describe("ownGraphqlUrls", () => {
+  it("reaches this machine at PORT under BASE_PATH", () => {
+    expect(ownGraphqlUrls({ PORT: "4001" })).toEqual([
+      "http://127.0.0.1:4001/graphql",
+    ]);
+    expect(
+      ownGraphqlUrls({ PORT: "4001", BASE_PATH: "/switchboard/" }),
+    ).toEqual(["http://127.0.0.1:4001/switchboard/graphql"]);
+    expect(ownGraphqlUrls({ PORT: "4001", BASE_PATH: "api" })).toEqual([
+      "http://127.0.0.1:4001/api/graphql",
+    ]);
+  });
+
+  it("then at its public address, with or without https", () => {
     for (const given of [
       "https://sb.example",
       "https://sb.example/",
-      "https://sb.example/graphql",
-      " https://sb.example/graphql/ ",
+      " sb.example ",
     ]) {
-      expect(ownGraphqlUrl({ GRANTS_SWITCHBOARD_URL: given, PORT: "1" })).toBe(
+      expect(ownGraphqlUrls({ PUBLIC_URL: given })).toEqual([
         "https://sb.example/graphql",
-      );
+      ]);
     }
-  });
-
-  it("else reaches this machine at PORT under BASE_PATH", () => {
-    expect(ownGraphqlUrl({ PORT: "4001" })).toBe(
-      "http://127.0.0.1:4001/graphql",
-    );
-    expect(ownGraphqlUrl({ PORT: "4001", BASE_PATH: "/switchboard/" })).toBe(
-      "http://127.0.0.1:4001/switchboard/graphql",
-    );
-    expect(ownGraphqlUrl({ PORT: "4001", BASE_PATH: "api" })).toBe(
+    expect(
+      ownGraphqlUrls({
+        PORT: "4001",
+        PUBLIC_URL: "https://sb.example",
+        BASE_PATH: "/api",
+      }),
+    ).toEqual([
       "http://127.0.0.1:4001/api/graphql",
-    );
+      "https://sb.example/api/graphql",
+    ]);
   });
 
-  it("knows none without a port", () => {
-    expect(ownGraphqlUrl({})).toBeNull();
-    expect(ownGraphqlUrl({ PORT: "auto" })).toBeNull();
+  it("knows none without a port or a public address", () => {
+    expect(ownGraphqlUrls({})).toEqual([]);
+    expect(ownGraphqlUrls({ PORT: "auto", PUBLIC_URL: "https://" })).toEqual(
+      [],
+    );
   });
 });
 
@@ -74,11 +85,11 @@ describe("startAutoSeed", () => {
   it("with the key, seeds this Switchboard once, signed and forced, after it answers", async () => {
     const { load, seedWorkflows } = fakeSeed();
     const marks: Record<symbol, unknown> = {};
-    const answers = vi.fn(() => Promise.resolve(true));
+    const answers = vi.fn((urls: string[]) => Promise.resolve(urls[0]));
     const env = { PORT: "4001", GRANTS_PUBLISHER_KEY: KEY };
     const log = vi.fn();
     await startAutoSeed({ env, load, answers, log, marks });
-    expect(answers).toHaveBeenCalledWith("http://127.0.0.1:4001/graphql");
+    expect(answers).toHaveBeenCalledWith(["http://127.0.0.1:4001/graphql"]);
     expect(seedWorkflows).toHaveBeenCalledTimes(1);
     expect(seedWorkflows).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -107,15 +118,13 @@ describe("startAutoSeed", () => {
         marks: {},
       }),
     ).toBeNull();
-    expect(log).toHaveBeenCalledWith(
-      expect.stringContaining("GRANTS_SWITCHBOARD_URL"),
-    );
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("PUBLIC_URL"));
 
     const quiet = vi.fn();
     await startAutoSeed({
       env: { PORT: "4001", GRANTS_PUBLISHER_KEY: KEY },
       load,
-      answers: () => Promise.resolve(false),
+      answers: () => Promise.resolve(null),
       log: quiet,
       marks: {},
     });
@@ -132,7 +141,7 @@ describe("startAutoSeed", () => {
       startAutoSeed({
         env: { PORT: "4001", GRANTS_PUBLISHER_KEY: KEY },
         load,
-        answers: () => Promise.resolve(true),
+        answers: (urls) => Promise.resolve(urls[0]),
         log,
         marks: {},
       }),
@@ -161,6 +170,48 @@ describe("startAutoSeed", () => {
       await running;
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(seedWorkflows).toHaveBeenCalledTimes(1);
+      fetchMock.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("takes the public address when this machine doesn't answer, and not a proxy's 503", async () => {
+    vi.useFakeTimers();
+    try {
+      let publicAnswers = 0;
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation((input) => {
+          if (input !== "https://sb.example/graphql") {
+            return Promise.reject(new Error("ECONNREFUSED"));
+          }
+          publicAnswers += 1;
+          return Promise.resolve(
+            new Response("{}", { status: publicAnswers === 1 ? 503 : 401 }),
+          );
+        });
+      const { load, seedWorkflows } = fakeSeed();
+      const running = startAutoSeed({
+        env: {
+          PORT: "4001",
+          PUBLIC_URL: "https://sb.example",
+          GRANTS_PUBLISHER_KEY: KEY,
+        },
+        load,
+        log: () => {},
+        marks: {},
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(seedWorkflows).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await running;
+      expect(seedWorkflows).toHaveBeenCalledWith(
+        expect.objectContaining({
+          graphqlUrl: "https://sb.example/graphql",
+          origin: "https://sb.example",
+        }),
+      );
       fetchMock.mockRestore();
     } finally {
       vi.useRealTimers();

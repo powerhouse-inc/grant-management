@@ -30,45 +30,57 @@ export type AutoSeedOptions = {
   log?: (line: string) => void;
   /** The seed library; loaded only when the seed runs. */
   load?: () => Promise<Seed>;
-  /** Resolves once the Switchboard answers at `graphqlUrl`. */
-  answers?: (graphqlUrl: string) => Promise<boolean>;
+  /** Resolves to the first address the Switchboard answers at, or null. */
+  answers?: (graphqlUrls: string[]) => Promise<string | null>;
   /** Where the "started" mark is kept; the process's globals by default. */
   marks?: Record<symbol, unknown>;
 };
 
 /**
- * The Switchboard's own GraphQL address: GRANTS_SWITCHBOARD_URL when given,
- * else this machine at PORT and BASE_PATH, as the Docker image serves it.
- * Null when neither is known.
+ * Where this Switchboard may be reached, best first: this machine at PORT, as
+ * the Docker image serves it, then its PUBLIC_URL. Both sit under BASE_PATH.
+ * Empty when neither is known.
  */
-export function ownGraphqlUrl(env: NodeJS.ProcessEnv): string | null {
-  const given = (env.GRANTS_SWITCHBOARD_URL ?? "").trim();
-  if (given !== "") {
-    return `${given.replace(/\/+$/, "").replace(/\/graphql$/, "")}/graphql`;
-  }
-  const port = (env.PORT ?? "").trim();
-  if (!/^\d+$/.test(port)) return null;
+export function ownGraphqlUrls(env: NodeJS.ProcessEnv): string[] {
   const base = (env.BASE_PATH ?? "").trim().replace(/\/+$/, "");
   const prefix = base === "" || base.startsWith("/") ? base : `/${base}`;
-  return `http://127.0.0.1:${port}${prefix}/graphql`;
+  const urls: string[] = [];
+  const port = (env.PORT ?? "").trim();
+  if (/^\d+$/.test(port)) urls.push(`http://127.0.0.1:${port}`);
+  const given = (env.PUBLIC_URL ?? "").trim();
+  if (given !== "") {
+    // The host takes a bare domain too, and reads it as https.
+    const url = /^https?:\/\//i.test(given) ? given : `https://${given}`;
+    if (URL.canParse(url)) urls.push(new URL(url).origin);
+  }
+  return urls.map((origin) => `${origin}${prefix}/graphql`);
 }
 
-/** Asks the Switchboard until it answers, or the wait is over. */
-async function waitForAnswer(graphqlUrl: string): Promise<boolean> {
+/**
+ * True when the Switchboard itself answers. While it restarts, a proxy in
+ * front of it answers with a 5xx of its own.
+ */
+async function isUp(graphqlUrl: string): Promise<boolean> {
+  try {
+    const response = await fetch(graphqlUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "{ __typename }" }),
+    });
+    return response.status < 500;
+  } catch {
+    return false;
+  }
+}
+
+/** Asks each address in turn until one answers, or the wait is over. */
+async function waitForAnswer(graphqlUrls: string[]): Promise<string | null> {
   const until = Date.now() + ANSWER_WAIT_MS;
   while (Date.now() < until) {
-    try {
-      await fetch(graphqlUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ query: "{ __typename }" }),
-      });
-      return true;
-    } catch {
-      await new Promise((done) => setTimeout(done, ANSWER_EVERY_MS));
-    }
+    for (const url of graphqlUrls) if (await isUp(url)) return url;
+    await new Promise((done) => setTimeout(done, ANSWER_EVERY_MS));
   }
-  return false;
+  return null;
 }
 
 /**
@@ -85,10 +97,10 @@ export function startAutoSeed(
   const marks: Record<symbol, unknown> = options.marks ?? globalThis;
   if (marks[SEED_STARTED] === true) return null;
   marks[SEED_STARTED] = true;
-  const graphqlUrl = ownGraphqlUrl(env);
-  if (graphqlUrl === null) {
+  const graphqlUrls = ownGraphqlUrls(env);
+  if (graphqlUrls.length === 0) {
     log(
-      "[grants-workflows] GRANTS_PUBLISHER_KEY is set, but this Switchboard's address isn't known: set GRANTS_SWITCHBOARD_URL to its GraphQL address. Nothing was seeded.",
+      "[grants-workflows] GRANTS_PUBLISHER_KEY is set, but this Switchboard's address isn't known: set PUBLIC_URL. Nothing was seeded.",
     );
     return null;
   }
@@ -96,9 +108,10 @@ export function startAutoSeed(
     options.load ?? (() => import("../../scripts/lib/seed-workflows.mjs"));
   const answers = options.answers ?? waitForAnswer;
   return (async () => {
-    if (!(await answers(graphqlUrl))) {
+    const graphqlUrl = await answers(graphqlUrls);
+    if (graphqlUrl === null) {
       log(
-        `[grants-workflows] the automatic seed gave up: nothing answered at ${graphqlUrl}. Set GRANTS_SWITCHBOARD_URL, or run the seed by hand.`,
+        `[grants-workflows] the automatic seed gave up: nothing answered at ${graphqlUrls.join(" or ")}. Set PUBLIC_URL, or run the seed by hand.`,
       );
       return;
     }
