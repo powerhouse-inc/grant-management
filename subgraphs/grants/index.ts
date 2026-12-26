@@ -15,6 +15,7 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
+import { offerAssistant } from "./assistant.js";
 import { startAutoSeed } from "./auto-seed.js";
 import type { GrantsHost } from "./host.js";
 import {
@@ -42,6 +43,7 @@ export class GrantsSubgraph extends Subgraph {
   /** Seeds the Grant workflows when this Switchboard holds the publisher's key (ADR 0048). */
   override async onSetup(): Promise<void> {
     await super.onSetup();
+    offerAssistant();
     // Not awaited: the seed waits for the Switchboard to answer.
     void startAutoSeed();
   }
