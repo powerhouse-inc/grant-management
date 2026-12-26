@@ -109,7 +109,7 @@
     "@powerhousedao/desktop": "6.3.12",
     "@powerhousedao/document-engineering": "1.40.5",
     "@powerhousedao/host-core": "6.3.12",
-    "@powerhousedao/knowledge-note": "1.0.62",
+    "@powerhousedao/knowledge-note": "1.0.65",
     "@powerhousedao/ph-cli": "6.3.12",
     "@powerhousedao/pieces-framework": "6.3.12",
     "@powerhousedao/reactor": "6.3.12",
