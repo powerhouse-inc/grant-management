@@ -7,7 +7,8 @@
  * globalThis, a Map by package name), so neither side imports the other. Who
  * uses it checks who may read the drive, reads the records itself, and passes
  * `ask`: queries to this Switchboard, in process, with the access of the
- * person it answers for. Nothing here writes.
+ * person it answers for. Nothing here writes, except what a person lets happen
+ * in assistant-changes.ts.
  */
 import { z } from "zod";
 import { hideByAiRule } from "../../editors/grant-management/kit/chat/ai-reads.js";
@@ -31,6 +32,7 @@ import {
   type EvidenceLabels,
 } from "../../editors/grant-management/kit/chat/private-data.js";
 import { redactToolResult } from "../../editors/grant-management/kit/chat/redact.js";
+import { grantChanges, type Stored } from "./assistant-changes.js";
 
 export interface AssistantContext {
   driveId: string;
@@ -353,6 +355,46 @@ async function clean(records: readonly StoredRecord[], ctx: AssistantContext) {
   );
 }
 
+const storedOf = (item: Item): Stored => ({
+  id: item.id,
+  revision:
+    item.revisionsList.find(({ scope }) => scope === "global")?.revision ?? 0,
+  global: globalOf(item),
+});
+
+/** The records of a kind that an AI may read, by the same rules as above. */
+async function readable(
+  ctx: AssistantContext,
+  type: string,
+): Promise<Stored[]> {
+  const nodes = await nodesOf(ctx);
+  const items = (await itemsOf(ctx, type)).filter(({ id }) => nodes.has(id));
+  const left = await clean(
+    items.map((item) => ({
+      id: item.id,
+      type,
+      name: item.name ?? "",
+      state: globalOf(item),
+    })),
+    ctx,
+  );
+  return items.flatMap((item, index) => {
+    const { state } = left[index];
+    const isKept = typeof state !== "object" || !state || "withheld" in state;
+    return isKept ? [] : [{ ...storedOf(item), global: state }];
+  });
+}
+
+async function stored(
+  ctx: AssistantContext,
+  type: string,
+  id: string,
+): Promise<Stored | undefined> {
+  const [nodes, items] = await Promise.all([nodesOf(ctx), itemsOf(ctx, type)]);
+  const item = nodes.has(id) && items.find((each) => each.id === id);
+  return item ? storedOf(item) : undefined;
+}
+
 /** What the tools say of themselves here: no other chat, and no drive's own history. */
 const DESCRIPTIONS: Record<string, string> = {
   [RECENT_CHANGES_TOOL]:
@@ -395,6 +437,7 @@ export const assistant = {
     run: (args: Record<string, unknown>, ctx: AssistantContext) =>
       run(name, args, ctx),
   })),
+  changes: grantChanges({ readable, stored }),
   clean,
 } as const;
 
