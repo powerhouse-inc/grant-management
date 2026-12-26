@@ -1,5 +1,5 @@
 /** What Grant Management lets bots change: shown before, done once, read back, by the app's own rules. */
-import type { Action, PHDocument } from "document-model";
+import { deriveDocumentId, type Action, type PHDocument } from "document-model";
 import { beforeEach, describe, expect, it } from "vitest";
 import { GrantCall } from "../../document-models/grant-call/index.js";
 import { GrantSource } from "../../document-models/grant-source/index.js";
@@ -102,7 +102,17 @@ class Switchboard {
           actions: Action[];
         };
         if (name === "Add") {
-          const { id } = given.document.header;
+          const { header } = given.document;
+          const { id } = header;
+          // The Switchboard takes no other id for a new document.
+          expect(id).toBe(
+            deriveDocumentId({
+              documentType: header.documentType,
+              createdAtUtcIso: header.createdAtUtcIso,
+              nonce: header.sig.nonce,
+              protocolVersions: header.protocolVersions ?? {},
+            }),
+          );
           if (this.docs.has(id))
             return Promise.reject(new Error("already exists"));
           this.docs.set(id, given.document);
@@ -224,12 +234,15 @@ describe("adding a call", () => {
     );
     // Nor when the first run stopped before the link was written.
     const other = await plan("add_call", { title: "Other", link: `${LINK}/b` });
-    const { header } = other.todo as { header: PHDocument["header"] };
-    board.docs.set(header.id, {
+    const again = board.ctx({ changeId: "change-2" });
+    const { documents } = await run("add_call", other.todo, again);
+    board.docs.set(documents[0].id, {
       ...(GrantCall.utils.createDocument() as Doc),
-      header,
+      header: board.docs.get(documents[0].id)!.header,
     });
-    await expect(run("add_call", other.todo)).rejects.toThrow("added before");
+    await expect(run("add_call", other.todo, again)).rejects.toThrow(
+      "added before",
+    );
     expect(board.docs.size).toBe(2);
   });
 

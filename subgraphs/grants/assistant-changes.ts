@@ -15,7 +15,7 @@
  * funder said and deleting always wait for a person: they are `careful`.
  */
 import { createHash } from "node:crypto";
-import type { Action, PHDocument } from "document-model";
+import { deriveDocumentId, type Action, type PHDocument } from "document-model";
 import { z } from "zod";
 import { GrantCall } from "../../document-models/grant-call/index.js";
 import { same } from "../../document-models/grant-call/v1/values.js";
@@ -103,7 +103,6 @@ export interface Done {
   documents: { id: string; title: string }[];
 }
 
-type Header = PHDocument["header"];
 const CALL = "grant-management/call";
 const SOURCE = "grant-management/source";
 type SourceState = ReturnType<
@@ -205,17 +204,36 @@ export function grantChanges({ readable, stored }: Reading) {
   }
 
   /**
-   * A new record with its first changes. Its header is part of the plan: the
-   * server takes only an id that comes from the header's own nonce and time,
-   * so this is what makes a second run find the first one's record.
+   * A new record with its first changes. The server takes only an id that comes
+   * from the header's nonce and time, so these are the change's and the plan's:
+   * a second run then finds the first one's record.
    */
   async function make<State>(
     ctx: ChangeContext,
-    document: PHDocument,
+    draft: PHDocument,
+    { name, at }: { name: string; at: string },
     actions: Action[],
     wanted: (state: State) => string[],
   ): Promise<string> {
-    const { id, documentType, name } = document.header;
+    const { documentType, protocolVersions = {} } = draft.header;
+    const nonce = idFrom(ctx.changeId, documentType);
+    const id = deriveDocumentId({
+      documentType,
+      createdAtUtcIso: at,
+      nonce,
+      protocolVersions,
+    });
+    const document = {
+      ...draft,
+      header: {
+        ...draft.header,
+        id,
+        name,
+        createdAtUtcIso: at,
+        lastModifiedAtUtcIso: at,
+        sig: { ...draft.header.sig, nonce },
+      },
+    };
     if (await stored(ctx, documentType, id))
       throw no(`“${name}” was added before, so nothing was done.`);
     const { missing, cause } = await lacking<State>(
@@ -515,17 +533,18 @@ export function grantChanges({ readable, stored }: Reading) {
           link: given.link,
           details,
           date,
-          header: { ...GrantCall.utils.createDocument().header, name: title },
+          at: new Date().toISOString(),
         },
       };
     },
-    async run(todo: CallTodo & { link: string; header: Header }, ctx) {
+    async run(todo: CallTodo & { link: string; at: string }, ctx) {
       refuseTwice(await records(ctx, CALL), todo.link);
       const { actions, wanted } = callWork(todo, ctx.changeId);
       const fileId = idFrom(ctx.changeId, "page");
       const id = await make<CallState>(
         ctx,
-        { ...GrantCall.utils.createDocument(), header: todo.header },
+        GrantCall.utils.createDocument(),
+        { name: todo.title, at: todo.at },
         [
           ...actions,
           // As the app's own "Add a call" does: the link is a file to fetch, and to read.
@@ -752,18 +771,16 @@ export function grantChanges({ readable, stored }: Reading) {
         basis: "new",
         todo: {
           draft,
-          header: {
-            ...GrantSource.utils.createDocument().header,
-            name: draft.title,
-          },
+          at: new Date().toISOString(),
         },
       };
     },
-    async run({ draft, header }: { draft: SourceDraft; header: Header }, ctx) {
+    async run({ draft, at }: { draft: SourceDraft; at: string }, ctx) {
       refuseSameAddress(await records(ctx, SOURCE), draft);
       const id = await make(
         ctx,
-        { ...GrantSource.utils.createDocument(), header },
+        GrantSource.utils.createDocument(),
+        { name: draft.title, at },
         [setSource(draft)],
         sourceLacks(draft),
       );
