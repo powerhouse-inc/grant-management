@@ -541,6 +541,11 @@ describe("having a call read", () => {
     await expect(
       plan("add_to_call", { callId: id, link: `${LINK}/` }),
     ).rejects.toThrow("has this page already");
+    // Beside a text it only says where that is from.
+    const both = { callId: id, link: LINK, text: PASTED };
+    const { lines } = await plan("add_to_call", both);
+    expect(lines.map(({ label }) => label)).not.toContain("Link");
+    expect(lines[0]).toMatchObject({ label: "Text" });
     await expect(plan("add_to_call", { callId: id })).rejects.toThrow(
       "Give a link or a text",
     );

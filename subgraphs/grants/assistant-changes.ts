@@ -731,8 +731,10 @@ export function grantChanges({ readable, stored }: Reading) {
       link: ofCall.link.optional().describe("Another page of the funder."),
       text: pasted.optional(),
     },
-    async plan({ callId, link, text: words }, ctx) {
+    async plan({ callId, link: page, text: words }, ctx) {
       const { id, state } = await one<CallState>(ctx, CALL, callId);
+      // With a text, a page that is there already only says where it is from.
+      const link = page && words && hasLink(state, page) ? undefined : page;
       if (!link && !words) throw no("Give a link or a text to add.");
       checkLink(link);
       if (link && hasLink(state, link))
