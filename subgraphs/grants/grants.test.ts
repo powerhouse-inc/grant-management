@@ -1168,10 +1168,14 @@ describe("GrantsSubgraph", () => {
         Record<string, (...of: unknown[]) => Promise<string>>
       >
     ).Mutation;
-    const keep = (callId: string) =>
+    const keep = (
+      callId: string,
+      text = "Apply by May.",
+      name = "Pasted.txt",
+    ) =>
       grantsKeepText(
         {},
-        { callId, name: "Pasted.txt", text: "Apply by May." },
+        { callId, name, text },
         {
           clients: {
             read: { get: (id: string) => Promise.resolve(documents.get(id)) },
@@ -1188,6 +1192,13 @@ describe("GrantsSubgraph", () => {
       expect.objectContaining({ documentId: call.header.id }),
     );
     await expect(keep(source.header.id)).rejects.toThrow("isn't a call");
+    for (const [text, name] of [
+      ["x".repeat(100_001), "Pasted.txt"],
+      ["Apply by May.", "x".repeat(201)],
+    ])
+      await expect(keep(call.header.id, text, name)).rejects.toThrow(
+        "too long",
+      );
     may.mockRejectedValue(new Error("Forbidden"));
     await expect(keep(call.header.id)).rejects.toThrow("Forbidden");
     expect(upload).toHaveBeenCalledTimes(1);

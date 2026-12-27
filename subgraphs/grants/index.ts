@@ -40,6 +40,10 @@ import {
 } from "./schema.js";
 import { switchboardHost } from "./switchboard.js";
 
+/** The longest text that `grantsKeepText` takes: about 40 pages. Files are for more. */
+const MOST_KEPT_TEXT = 100_000;
+const MOST_KEPT_NAME = 200;
+
 export class GrantsSubgraph extends Subgraph {
   static override readonly subgraphName = "grants";
 
@@ -126,6 +130,8 @@ export class GrantsSubgraph extends Subgraph {
         type: ph.String({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
           const { callId, name, text } = args;
+          if (text.length > MOST_KEPT_TEXT || name.length > MOST_KEPT_NAME)
+            throw new GraphQLError("The text or its name is too long.");
           const handle = await subgraph.assertCanExecuteOperation(
             callId,
             "ADD_CALL_FILE",
