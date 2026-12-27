@@ -1,4 +1,5 @@
 import type { IRelationalDb } from "@powerhousedao/reactor-browser";
+import { createHeads } from "../shared/caught-up.js";
 
 /**
  * The index of calls. `calls`, `ruled_out` and `sources` are what the lists
@@ -109,10 +110,13 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
     .addPrimaryKeyConstraint("undos_pk", ["document_id", "scope", "op_index"])
     .ifNotExists()
     .execute();
+
+  await createHeads(db);
 }
 
 export async function down(db: IRelationalDb<any>): Promise<void> {
   for (const table of [
+    "heads",
     "undos",
     "applications",
     "companies",

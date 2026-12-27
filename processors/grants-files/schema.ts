@@ -1,3 +1,5 @@
+import type { HeadsTable } from "../shared/caught-up.js";
+
 /** The table types of `migrations.ts`. Change both together. */
 
 export interface PagesTable {
@@ -27,6 +29,7 @@ export interface PendingTable {
 }
 
 export interface DB {
+  heads: HeadsTable;
   pages: PagesTable;
   files: FilesTable;
   pending: PendingTable;

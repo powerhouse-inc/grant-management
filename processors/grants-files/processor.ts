@@ -32,13 +32,11 @@
  * which request each file last answered. A delivery waits for its fetches,
  * so the host moves on only once the answer is sent.
  */
-import {
-  deletedDocumentId,
-  RelationalDbProcessor,
-} from "@powerhousedao/shared/processors";
+import { deletedDocumentId } from "@powerhousedao/shared/processors";
 import type { Action, OperationWithContext } from "document-model";
 import { GrantCall } from "../../document-models/grant-call/index.js";
 import type { FileKind } from "../../editors/grant-management/kit/files/index.js";
+import { CaughtUpProcessor, type FoundDocument } from "../shared/caught-up.js";
 import { up } from "./migrations.js";
 import type { DB } from "./schema.js";
 import {
@@ -110,13 +108,15 @@ export type DriveReads = {
   holdersOf: (documentId: string) => Promise<string[]>;
 };
 
-export class GrantsFiles extends RelationalDbProcessor<DB> {
+export class GrantsFiles extends CaughtUpProcessor<DB> {
+  protected override readonly projection = 1;
+  protected override readonly caughtUpTypes = [CALL_TYPE, EVIDENCE_TYPE];
+
   /**
    * One namespace per drive, named here rather than from the class name,
    * which a bundler may change. The subgraph opens it with
    * `GrantsFiles.query(driveId)`. Before ADR 0023 all drives shared one
-   * namespace. The new name is a new processor to the host, so on the first
-   * start after the upgrade it builds the pages again from history, from
+   * namespace. A new namespace is filled from the documents: the pages from
    * the copies already stored, without fetching or reporting again.
    */
   static override getNamespace(driveId: string): string {
@@ -153,7 +153,47 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
     { documentId: string; action: Action }
   >();
 
-  async onOperations(operations: OperationWithContext[]): Promise<void> {
+  /**
+   * A call or an evidence file that changed while no processor listened:
+   * what its operations would have done, from its state as it is now.
+   */
+  protected override async takeIn(document: FoundDocument): Promise<void> {
+    const { id, documentType, at } = document;
+    const holder = await this.holderOf(id);
+    if (holder === "other") return this.forgetPending(id);
+    if (holder === "ours") {
+      await this.forgetPending(id);
+      return this.settleState(id, documentType, document.state, at);
+    }
+    await this.keepPending(id, documentType, {
+      state: JSON.stringify({ global: document.state }),
+      index: document.head - 1,
+      at,
+    });
+  }
+
+  protected override async indexed(): Promise<string[]> {
+    const rows = await Promise.all(
+      (["files", "pages", "pending"] as const).map((table) =>
+        this.relationalDb
+          .selectFrom(table)
+          .select("document_id")
+          .distinct()
+          .execute(),
+      ),
+    );
+    return rows.flat().map((row) => row.document_id);
+  }
+
+  protected override async takeOut(documentId: string): Promise<void> {
+    this.holders.delete(documentId);
+    await this.deleteDocumentRows(documentId);
+    this.waiting?.delete(documentId);
+  }
+
+  protected override async deliver(
+    operations: OperationWithContext[],
+  ): Promise<void> {
     if (this.ports !== null) {
       const now = Date.parse(this.ports.now());
       if (now - this.lastRecheck >= RECHECK_MS) {
@@ -166,6 +206,7 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
       try {
         if (await this.apply(entry)) return;
       } catch (error) {
+        this.failed.add(entry.context.documentId);
         this.fail(entry.context.documentId, error);
       }
     }
@@ -197,6 +238,7 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
     if (deleted !== undefined) {
       // This processor's drive is gone, and its pages with it.
       if (deleted === this._driveId) {
+        this.ended = true;
         await this.dropNamespace();
         this.waiting = null;
         return true;
@@ -411,28 +453,42 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
       .executeTakeFirst();
     await this.forgetPending(documentId);
     if (row === undefined) return;
-    if (row.document_type === CALL_TYPE) {
-      const state = this.stateOf<CallState>(row.state);
-      if (state === null) return;
+    await this.settleState(
+      documentId,
+      row.document_type,
+      this.stateOf(row.state),
+      row.seen_at,
+    );
+  }
+
+  /** What every operation up to this state would have done, last changed `at`. */
+  private async settleState(
+    documentId: string,
+    documentType: string,
+    found: unknown,
+    at: string,
+  ): Promise<void> {
+    if (found == null) return;
+    if (documentType === CALL_TYPE) {
+      const state = found as CallState;
       const askedAt = state.fetchAskedAt ?? null;
       const asked = askedAt === null ? [] : (state.fetchWaitsFor ?? []);
       if (askedAt !== null) await this.answerFetch(documentId, state, askedAt);
       for (const file of state.files) {
         if (!asked.includes(file.id)) {
-          await this.settle(documentId, file, row.seen_at, state.files);
+          await this.settle(documentId, file, at, state.files);
         }
       }
       return;
     }
-    const state = this.stateOf<EvidenceState>(row.state);
-    if (state === null) return;
+    const state = found as EvidenceState;
     // A file that was never asked to be read has no pages to build.
     const asked =
       state.readAskedAt != null || state.pages != null || state.problem != null;
     await this.onEvidence(documentId, state, {
       reading: asked,
       at: state.readAskedAt ?? undefined,
-      timestamp: row.seen_at,
+      timestamp: at,
     });
   }
 
@@ -776,10 +832,6 @@ export class GrantsFiles extends RelationalDbProcessor<DB> {
         )
         .execute();
     });
-  }
-
-  onDisconnect(): Promise<void> {
-    return Promise.resolve();
   }
 
   override async initAndUpgrade(): Promise<void> {

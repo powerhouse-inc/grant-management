@@ -103,15 +103,22 @@ export const grantsFilesFactoryBuilder: ProcessorFactoryBuilder =
     const processor = new GrantsFiles(namespace, filter, store, driveHeader.id);
     processor.ports = hostPorts(module);
     processor.drives = hostDrives(module);
+    processor.reads = module.read;
 
     // Runs the migration. Nothing in the runtime calls this, so without it
     // the first write hits a database with no tables.
     await processor.initAndUpgrade();
+    await processor.begin();
+    // From here on the host keeps what happens for it.
+    void processor.catchUp();
 
     return [
       {
         processor,
         filter,
+        id: "grants-files",
+        // What came before is found in the documents, not in the log.
+        startFrom: "current",
       },
     ];
   };

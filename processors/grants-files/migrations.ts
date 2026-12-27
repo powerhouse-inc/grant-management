@@ -1,4 +1,5 @@
 import type { IRelationalDb } from "@powerhousedao/reactor-browser";
+import { createHeads } from "../shared/caught-up.js";
 
 /**
  * `pages` holds the text of each page of a call's file or an evidence file.
@@ -52,9 +53,12 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
     .addColumn("seen_at", "varchar(32)", (col) => col.notNull())
     .ifNotExists()
     .execute();
+
+  await createHeads(db);
 }
 
 export async function down(db: IRelationalDb<any>): Promise<void> {
+  await db.schema.dropTable("heads").ifExists().execute();
   await db.schema.dropTable("pending").ifExists().execute();
   await db.schema.dropTable("files").ifExists().execute();
   await db.schema.dropTable("pages").ifExists().execute();

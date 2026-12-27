@@ -1,3 +1,5 @@
+import type { HeadsTable } from "../shared/caught-up.js";
+
 /** The table types of `migrations.ts`. Change both together. */
 
 export interface CallsTable {
@@ -77,6 +79,7 @@ export interface UndosTable {
 }
 
 export interface DB {
+  heads: HeadsTable;
   calls: CallsTable;
   ruled_out: RuledOutTable;
   sources: SourcesTable;

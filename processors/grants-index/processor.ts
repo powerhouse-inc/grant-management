@@ -18,10 +18,7 @@
  * restarts it, and every row here is written again from the document's
  * state the next time the document changes.
  */
-import {
-  deletedDocumentId,
-  RelationalDbProcessor,
-} from "@powerhousedao/shared/processors";
+import { deletedDocumentId } from "@powerhousedao/shared/processors";
 import type { OperationWithContext } from "document-model";
 import {
   callRow,
@@ -40,6 +37,11 @@ import type {
   RuleStage,
 } from "../../editors/grant-management/kit/rules/types.js";
 import { makerOf } from "../../editors/grant-management/kit/rules/test-condition.js";
+import {
+  CaughtUpProcessor,
+  type FoundDocument,
+  type FoundOperation,
+} from "../shared/caught-up.js";
 import { up } from "./migrations.js";
 import type { DB } from "./schema.js";
 
@@ -58,6 +60,7 @@ const UNDO_WATCHED: readonly string[] = [
 ];
 
 type Latest = { documentType: string; state: string; at: string };
+type Found = Pick<FoundDocument, "documentType" | "state" | "at">;
 
 type CompanyState = { facts: RuleFact[]; awards: RuleAward[] };
 
@@ -68,8 +71,8 @@ type ApplicationState = {
 };
 
 /** The shared state of a document, from the JSON a processor receives. */
-function globalOf<State>(resultingState: string): State | null {
-  const parsed = JSON.parse(resultingState) as { global?: State } | null;
+function globalOf(resultingState: string): unknown {
+  const parsed = JSON.parse(resultingState) as { global?: unknown } | null;
   return parsed?.global ?? null;
 }
 
@@ -77,13 +80,26 @@ function list<Item>(json: string): Item[] {
   return JSON.parse(json) as Item[];
 }
 
-export class GrantsIndex extends RelationalDbProcessor<DB> {
+export class GrantsIndex extends CaughtUpProcessor<DB> {
+  protected override readonly projection = 1;
+  protected override readonly caughtUpTypes = [
+    CALL_TYPE,
+    SOURCE_TYPE,
+    COMPANY_TYPE,
+    APPLICATION_TYPE,
+    EVIDENCE_TYPE,
+    SETTINGS_TYPE,
+  ];
+
+  /** What a pass changed, to work out once at its end what is ruled out. */
+  private readonly passCalls = new Set<string>();
+  private readonly passCompanies = new Set<string>();
+
   /**
    * One namespace per drive, named here rather than from the class name,
    * which a bundler may change. The subgraph opens it with
    * `GrantsIndex.query(driveId)`. Before ADR 0023 all drives shared one
-   * namespace. The new name is a new processor to the host, so on the first
-   * start after the upgrade it builds the tables again from history.
+   * namespace. A new namespace is filled from the documents.
    */
   static override getNamespace(driveId: string): string {
     return `GrantsIndex_${driveId.replaceAll("-", "_")}`;
@@ -92,10 +108,13 @@ export class GrantsIndex extends RelationalDbProcessor<DB> {
   /** What went wrong last, for a test or a log reader. Empty when all is well. */
   lastFailure: string | null = null;
 
-  async onOperations(operations: OperationWithContext[]): Promise<void> {
+  protected override async deliver(
+    operations: OperationWithContext[],
+  ): Promise<void> {
     try {
       await this.apply(operations);
     } catch (error) {
+      for (const { context } of operations) this.failed.add(context.documentId);
       this.fail("a batch of operations", error);
     }
   }
@@ -110,6 +129,7 @@ export class GrantsIndex extends RelationalDbProcessor<DB> {
       if (deleted !== undefined) {
         // This processor's drive is gone, and its index with it.
         if (deleted === this._driveId) {
+          this.ended = true;
           await this.dropNamespace();
           return;
         }
@@ -121,23 +141,7 @@ export class GrantsIndex extends RelationalDbProcessor<DB> {
       }
       if (context.scope !== "global") continue;
 
-      const undo = undoOf(operation.action);
-      if (undo !== null && UNDO_WATCHED.includes(context.documentType)) {
-        await this.relationalDb
-          .insertInto("undos")
-          .values({
-            document_id: context.documentId,
-            scope: context.scope,
-            op_index: operation.index,
-            document_type: context.documentType,
-            action_type: undo.actionType,
-            target: undo.target,
-            by_address: undo.by,
-            at: operation.timestampUtcMs,
-          })
-          .onConflict((oc) => oc.doNothing())
-          .execute();
-      }
+      await this.noteUndo(context.documentId, context.documentType, operation);
 
       // A replay can leave the state out. The next live operation brings it.
       if (!context.resultingState) continue;
@@ -150,8 +154,10 @@ export class GrantsIndex extends RelationalDbProcessor<DB> {
 
     for (const [documentId, entry] of latest) {
       try {
-        await this.write(documentId, entry, calls, companies);
+        const state = globalOf(entry.state);
+        await this.write(documentId, { ...entry, state }, calls, companies);
       } catch (error) {
+        this.failed.add(documentId);
         this.fail(`document ${documentId}`, error);
       }
     }
@@ -159,15 +165,71 @@ export class GrantsIndex extends RelationalDbProcessor<DB> {
     await this.ruleOut(calls, companies);
   }
 
+  /** Records an operation that takes another one back. */
+  private async noteUndo(
+    documentId: string,
+    documentType: string,
+    operation: FoundOperation,
+  ): Promise<void> {
+    const undo = undoOf(operation.action);
+    if (undo === null || !UNDO_WATCHED.includes(documentType)) return;
+    await this.relationalDb
+      .insertInto("undos")
+      .values({
+        document_id: documentId,
+        scope: "global",
+        op_index: operation.index,
+        document_type: documentType,
+        action_type: undo.actionType,
+        target: undo.target,
+        by_address: undo.by,
+        at: operation.timestampUtcMs,
+      })
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+  }
+
+  protected override async takeIn(
+    document: FoundDocument,
+    since: number,
+  ): Promise<void> {
+    // The document as it is now doesn't say what was taken back. Its log does.
+    if (UNDO_WATCHED.includes(document.documentType)) {
+      for (const each of await this.operationsSince(document.id, since))
+        await this.noteUndo(document.id, document.documentType, each);
+    }
+    await this.write(document.id, document, this.passCalls, this.passCompanies);
+  }
+
+  protected override async indexed(): Promise<string[]> {
+    const tables = ["calls", "sources", "companies", "applications"] as const;
+    const rows = await Promise.all(
+      tables.map((table) =>
+        this.relationalDb.selectFrom(table).select("document_id").execute(),
+      ),
+    );
+    return rows.flat().map((row) => row.document_id);
+  }
+
+  protected override takeOut(documentId: string): Promise<void> {
+    return this.forget(documentId, this.passCompanies);
+  }
+
+  protected override async passed(): Promise<void> {
+    await this.ruleOut(this.passCalls, this.passCompanies);
+    this.passCalls.clear();
+    this.passCompanies.clear();
+  }
+
   /** Writes one document's row from its state. */
   private async write(
     documentId: string,
-    entry: Latest,
+    entry: Found,
     calls: Set<string>,
     companies: Set<string>,
   ): Promise<void> {
     if (entry.documentType === CALL_TYPE) {
-      const state = globalOf<IndexCallState>(entry.state);
+      const state = entry.state as IndexCallState | null;
       if (state === null) return;
       const row = callRow(state);
       const values = {
@@ -201,7 +263,7 @@ export class GrantsIndex extends RelationalDbProcessor<DB> {
     }
 
     if (entry.documentType === SOURCE_TYPE) {
-      const state = globalOf<IndexSourceState>(entry.state);
+      const state = entry.state as IndexSourceState | null;
       if (state === null) return;
       const row = sourceRow(state);
       const values = {
@@ -226,7 +288,7 @@ export class GrantsIndex extends RelationalDbProcessor<DB> {
     }
 
     if (entry.documentType === COMPANY_TYPE) {
-      const state = globalOf<CompanyState>(entry.state);
+      const state = entry.state as CompanyState | null;
       if (state === null) return;
       const values = {
         facts: JSON.stringify(
@@ -258,7 +320,7 @@ export class GrantsIndex extends RelationalDbProcessor<DB> {
     }
 
     if (entry.documentType === APPLICATION_TYPE) {
-      const state = globalOf<ApplicationState>(entry.state);
+      const state = entry.state as ApplicationState | null;
       if (state === null) return;
       const before = await this.relationalDb
         .selectFrom("applications")
@@ -426,10 +488,6 @@ export class GrantsIndex extends RelationalDbProcessor<DB> {
   private fail(what: string, error: unknown): void {
     this.lastFailure = `${what}: ${error instanceof Error ? error.message : String(error)}`;
     console.error(`[grants-index] Could not index ${this.lastFailure}`);
-  }
-
-  onDisconnect(): Promise<void> {
-    return Promise.resolve();
   }
 
   override async initAndUpgrade(): Promise<void> {
