@@ -1,6 +1,7 @@
 /**
  * What a bot of another app may change in Grant Management: add a call,
- * correct one, and add, change or delete a source to watch. The rest of the
+ * correct one, give it another page or text, have it read again, and add,
+ * change or delete a source to watch. The rest of the
  * app (companies, evidence, applications, settings) is closed to bots, and so
  * is a call whose funder bans AI or that a person kept from AI: it is answered
  * like one that isn't there.
@@ -10,6 +11,9 @@
  * `change`: a mutation in the name of the bot's owner, whom the Switchboard
  * checks. A reducer's refusal fails no mutation, so `run` believes only what
  * it reads back.
+ *
+ * Whatever has a call read isn't over when it is written: `follow` says, each
+ * time it is asked, how the reading goes and how it ended.
  *
  * As in the app's own chat (kit/chat/chat-actions.ts), correcting what a
  * funder said and deleting always wait for a person: they are `careful`.
@@ -44,6 +48,8 @@ import { formatDay } from "../../editors/grant-management/lib/dates.js";
 import {
   callLinkKey,
   existingCall,
+  isCallLink,
+  nameOfNewCall,
 } from "../../editors/grant-management/lib/now/add-call.js";
 import {
   SOURCE_PRESETS,
@@ -53,9 +59,9 @@ import {
 } from "../../editors/grant-management/lib/sources/presets.js";
 import { strings } from "../../editors/grant-management/ui/strings.js";
 import type { AssistantContext } from "./assistant.js";
+import { howReadingIs, type Reached } from "./assistant-reading.js";
 
 export interface ChangeContext extends AssistantContext {
-  now: number;
   /** A mutation on this Switchboard in the name of the bot's owner. Rejects on any error. */
   change(
     subgraph: string | null,
@@ -101,7 +107,15 @@ export interface Plan<Todo> {
 export interface Done {
   text: string;
   documents: { id: string; title: string }[];
+  /** What `follow` needs, where it isn't over yet. */
+  follow?: { callId: string };
 }
+
+/** As much text as fits on a card in full, beside everything else of a call. */
+const MOST_TEXT = 32_000;
+const MOST_LINE = 2_000;
+/** A reading asked for longer ago than this was left by a job that is gone. */
+const READING_LASTS_MS = 3600 * 1000;
 
 const CALL = "grant-management/call";
 const SOURCE = "grant-management/source";
@@ -122,7 +136,17 @@ const quoted = (name: string | null | undefined) =>
   name?.trim() ? `“${short(name.trim())}”` : "without a title";
 /** A line holds at most 2,000 letters. */
 const cut = (value: string) =>
-  value.length > 2000 ? `${value.slice(0, 1999)}…` : value;
+  value.length > MOST_LINE ? `${value.slice(0, MOST_LINE - 1)}…` : value;
+/** All of a text, since somebody says yes to it: in as many lines as it takes. */
+function textLines(value: string): Line[] {
+  const lines: Line[] = [];
+  for (let at = 0; at < value.length; at += MOST_LINE)
+    lines.push({
+      label: at === 0 ? "Text" : "Text, continued",
+      after: value.slice(at, at + MOST_LINE),
+    });
+  return lines;
+}
 
 /** The same id each time for the same change, in the form of the others. */
 function idFrom(changeId: string, what: string): string {
@@ -212,7 +236,7 @@ export function grantChanges({ readable, stored }: Reading) {
     ctx: ChangeContext,
     draft: PHDocument,
     { name, at }: { name: string; at: string },
-    actions: Action[],
+    actions: Action[] | ((id: string) => Promise<Action[]>),
     wanted: (state: State) => string[],
   ): Promise<string> {
     const { documentType, protocolVersions = {} } = draft.header;
@@ -248,7 +272,11 @@ export function grantChanges({ readable, stored }: Reading) {
           }`,
           { driveId: ctx.driveId, document },
         );
-        await send(ctx, id, actions);
+        await send(
+          ctx,
+          id,
+          typeof actions === "function" ? await actions(id) : actions,
+        );
       },
       wanted,
     );
@@ -269,14 +297,19 @@ export function grantChanges({ readable, stored }: Reading) {
     ctx: ChangeContext,
     type: string,
     id: string,
-    actions: Action[],
+    actions: Action[] | (() => Promise<Action[]>),
     wanted: (state: State) => string[],
   ) {
     const { missing, cause } = await lacking<State>(
       ctx,
       type,
       id,
-      () => send(ctx, id, actions),
+      async () =>
+        send(
+          ctx,
+          id,
+          typeof actions === "function" ? await actions() : actions,
+        ),
       wanted,
     );
     if (!missing || missing.length > 0)
@@ -333,8 +366,20 @@ export function grantChanges({ readable, stored }: Reading) {
       : `${formatDay(day)}, no time given (${timeZone})`;
   };
 
+  const pasted = z
+    .string()
+    .min(20)
+    .max(MOST_TEXT)
+    .describe(
+      "The funder's text, word for word as a person gave it here. Never your own words or a summary.",
+    );
   const ofCall = {
-    title: z.string().max(300).describe("What the funder calls it."),
+    title: z
+      .string()
+      .max(300)
+      .describe(
+        "What the funder calls it. Leave it out unless the page or a person says it: the reading finds it.",
+      ),
     link: z
       .string()
       .max(2000)
@@ -502,73 +547,288 @@ export function grantChanges({ readable, stored }: Reading) {
     };
   }
 
+  // ── having it read ──────────────────────────────────────────────────────
+
+  /** What a call gets to be read, as the app's own "Add a file" gives it. */
+  interface ToRead {
+    link?: string;
+    text?: string;
+  }
+
+  const AFTER = {
+    label: "After that",
+    after:
+      "The app opens the link, keeps a copy, and AI reads the dates and conditions from it.",
+  };
+  const AFTER_TEXT = {
+    label: "After that",
+    after:
+      "The app keeps the text as a file of the call, and AI reads the dates and conditions from it.",
+  };
+  const afterOf = ({ link }: ToRead) => (link ? AFTER : AFTER_TEXT);
+
+  const linkFile = (changeId: string) => idFrom(changeId, "page");
+  const textFile = (changeId: string) => idFrom(changeId, "text");
+
+  /** Keeps a text as an attachment of the call, in the owner's name, and gives its reference. */
+  async function keepText(ctx: ChangeContext, callId: string, words: string) {
+    const { grantsKeepText } = await ctx.change(
+      "grants",
+      `mutation Keep($callId: String!, $name: String!, $text: String!) {
+        grantsKeepText(callId: $callId, name: $name, text: $text)
+      }`,
+      { callId, name: `${text.addFilePasteName}.txt`, text: words },
+    );
+    return grantsKeepText as `attachment://v1:${string}`;
+  }
+
+  async function readActions(
+    ctx: ChangeContext,
+    callId: string,
+    { link, text: words }: ToRead,
+  ): Promise<Action[]> {
+    return [
+      ...(link
+        ? [
+            GrantCall.actions.addCallFile({
+              id: linkFile(ctx.changeId),
+              name: link,
+              url: link,
+            }),
+          ]
+        : []),
+      ...(words
+        ? [
+            GrantCall.actions.addCallFile({
+              id: textFile(ctx.changeId),
+              name: `${text.addFilePasteName}.txt`,
+              copy: await keepText(ctx, callId, words),
+            }),
+          ]
+        : []),
+      GrantCall.actions.requestReading({ at: new Date(ctx.now).toISOString() }),
+    ];
+  }
+
+  /** What of it the call doesn't have. */
+  const lacksFiles = (
+    { link, text: words }: ToRead,
+    changeId: string,
+    { files }: CallState,
+  ): string[] => {
+    const has = (id: string) => files.some((file) => file.id === id);
+    return [
+      ...(link && !has(linkFile(changeId)) ? ["the page to read"] : []),
+      ...(words && !has(textFile(changeId)) ? ["the text to read"] : []),
+    ];
+  };
+
+  const hasLink = ({ files }: Pick<CallState, "files">, link: string) =>
+    files.some(
+      (file) => file.url && callLinkKey(file.url) === callLinkKey(link),
+    );
+
+  function checkLink(link: string | undefined) {
+    if (link && !isCallLink(link)) throw no(strings.now.addCall.linkInvalid);
+  }
+
+  /** How the reading goes that a change asked for. */
+  async function follow(
+    { callId }: { callId: string },
+    ctx: AssistantContext,
+  ): Promise<Reached> {
+    const found = (await records(ctx, CALL)).find(({ id }) => id === callId);
+    if (found) return howReadingIs(found.global as CallState, ctx.now);
+    return {
+      state: "STUCK",
+      text: "The app keeps this call from AI now, such as because its funder bans AI. People go on with it in Grant Management.",
+    };
+  }
+
   const addCall = offered({
     name: "add_call",
     label: "Add a call",
     about:
       "A call that somebody found, with its link, funder and deadline. The app then opens the link and reads it.",
     description:
-      "Adds a funding call that isn't in Grant Management yet. Give its title and link, and beyond that only what the funder's page or a person here says: the app keeps what you give as corrected by a person, and reads the rest from the link itself. It starts no application; people do that in the app.",
+      "Adds a funding call that isn't in Grant Management yet. Give its link, or its text when somebody pasted it here, and beyond that only what the funder's page or a person here says: the app keeps what you give as corrected by a person, so a guess stays wrong, and it finds the rest by reading. It starts no application; people do that in the app.",
     careful: true,
-    fields: ofCall,
-    async plan(given, ctx) {
-      const calls = await records(ctx, CALL);
-      refuseTwice(calls, given.link);
+    fields: {
+      ...ofCall,
+      title: ofCall.title.optional(),
+      link: ofCall.link.optional(),
+      text: pasted.optional(),
+    },
+    async plan({ text: words, ...given }, ctx) {
+      const { link } = given;
+      if (!link && !words) throw no("A call needs its link or its text.");
+      if (!link && !given.title)
+        throw no("A call without a link needs its title.");
+      if (link) refuseTwice(await records(ctx, CALL), link);
       const { details, date, lines } = callPlan(null, given);
-      const { title } = given;
+      const title =
+        given.title ?? nameOfNewCall({ link: link ?? null, files: [] });
       return {
         title: `Add the call ${quoted(title)}`,
-        lines: [
-          ...lines,
-          {
-            label: "After that",
-            after:
-              "The app opens the link, keeps a copy, and AI reads the dates and conditions from it.",
-          },
-        ],
+        lines: [...lines, ...textLines(words ?? ""), afterOf({ link })],
         touches: [ctx.driveId],
         basis: "new",
         todo: {
           title,
-          link: given.link,
+          link,
+          text: words,
           details,
           date,
           at: new Date().toISOString(),
         },
       };
     },
-    async run(todo: CallTodo & { link: string; at: string }, ctx) {
-      refuseTwice(await records(ctx, CALL), todo.link);
+    async run(todo: CallTodo & ToRead & { at: string }, ctx) {
+      const known = await records(ctx, CALL);
+      if (todo.link) refuseTwice(known, todo.link);
       const { actions, wanted } = callWork(todo, ctx.changeId);
-      const fileId = idFrom(ctx.changeId, "page");
       const id = await make<CallState>(
         ctx,
         GrantCall.utils.createDocument(),
         { name: todo.title, at: todo.at },
-        [
+        // As the app's own "Add a call" does: the link is a file to fetch, and to read.
+        async (callId) => [
           ...actions,
-          // As the app's own "Add a call" does: the link is a file to fetch, and to read.
-          GrantCall.actions.addCallFile({
-            id: fileId,
-            name: todo.link,
-            url: todo.link,
-          }),
-          GrantCall.actions.requestReading({
-            at: new Date(ctx.now).toISOString(),
-          }),
+          ...(await readActions(ctx, callId, todo)),
         ],
-        (state) => [
-          ...wanted(state),
-          ...(state.files.some((file) => file.id === fileId)
-            ? []
-            : ["the page to read"]),
-        ],
+        (state) => [...wanted(state), ...lacksFiles(todo, ctx.changeId, state)],
       );
       return {
         text: `The call ${quoted(todo.title)} is added. Its reading is on the way.`,
         documents: [{ id, title: todo.title }],
+        follow: { callId: id },
       };
     },
+    follow,
+  });
+
+  const addToCall = offered({
+    name: "add_to_call",
+    label: "Give a call another page or text",
+    about:
+      "A further link of the funder, or text that somebody pasted in the chat. The app keeps it with the call and reads the call again.",
+    description:
+      "Adds a page or a text to a call that is there, and has the call read again. For a call whose page shows its text only in a browser, or whose rules are on another page. The text is the funder's, as a person gave it here; a long text or a PDF is added in the app.",
+    careful: true,
+    fields: {
+      callId: z.string().describe("The call's id."),
+      link: ofCall.link.optional().describe("Another page of the funder."),
+      text: pasted.optional(),
+    },
+    async plan({ callId, link, text: words }, ctx) {
+      const { id, state } = await one<CallState>(ctx, CALL, callId);
+      if (!link && !words) throw no("Give a link or a text to add.");
+      checkLink(link);
+      if (link && hasLink(state, link))
+        throw no(
+          "The call has this page already. To have it opened and read again, use read_call.",
+        );
+      return {
+        title: `Add to the call ${quoted(state.title)}`,
+        lines: [
+          ...(link ? [{ label: text.fieldLink, after: link }] : []),
+          ...textLines(words ?? ""),
+          afterOf({ link }),
+        ],
+        touches: [id],
+        // Whatever else the call says by then, this only adds to it.
+        basis: id,
+        todo: {
+          id,
+          link,
+          text: words,
+          title: state.title ?? text.untitledCall,
+        },
+      };
+    },
+    async run(todo: ToRead & { id: string; title: string }, ctx) {
+      const { state } = await one<CallState>(ctx, CALL, todo.id);
+      if (todo.link && hasLink(state, todo.link))
+        throw no("The call has this page by now, so nothing was done.");
+      await correct<CallState>(
+        ctx,
+        CALL,
+        todo.id,
+        () => readActions(ctx, todo.id, todo),
+        (now) => lacksFiles(todo, ctx.changeId, now),
+      );
+      return {
+        text: `The call ${quoted(todo.title)} has it now. Its reading is on the way.`,
+        documents: [{ id: todo.id, title: todo.title }],
+        follow: { callId: todo.id },
+      };
+    },
+    follow,
+  });
+
+  const readCall = offered({
+    name: "read_call",
+    label: "Read a call again",
+    about:
+      "The app opens the call's links once more, and AI reads what they say now. What a person corrected stays.",
+    description:
+      "Has a call's pages fetched and read again: after a reading that failed because of the AI service or its limit, or when the funder changed the page. It gives nothing new when the page only shows its text in a browser: then add the text with add_to_call.",
+    careful: false,
+    fields: { callId: z.string().describe("The call's id.") },
+    async plan({ callId }, ctx) {
+      const { id, state } = await one<CallState>(ctx, CALL, callId);
+      const { files, readAskedAt, readingProblem } = state;
+      if (files.length === 0)
+        throw no(
+          "This call has no page or text to read. Add its link or text with add_to_call.",
+        );
+      if (readAskedAt && ctx.now - Date.parse(readAskedAt) < READING_LASTS_MS)
+        throw no("This call is being read right now.");
+      if (readingProblem === "NEEDS_BROWSER")
+        throw no(
+          "The call's page shows its text only in a browser, so reading it again finds nothing. Ask for its text and add it with add_to_call.",
+        );
+      return {
+        title: `Read the call ${quoted(state.title)} again`,
+        lines: [
+          {
+            label: "What happens",
+            after:
+              "The app opens the call's links again, and AI reads the dates and conditions. What a person corrected stays.",
+          },
+        ],
+        touches: [id],
+        basis: id,
+        todo: {
+          id,
+          isLinked: files.some(({ url }) => url),
+          title: state.title ?? text.untitledCall,
+        },
+      };
+    },
+    async run(todo: { id: string; isLinked: boolean; title: string }, ctx) {
+      const at = new Date(ctx.now).toISOString();
+      const before = await one<CallState>(ctx, CALL, todo.id);
+      await correct<CallState>(
+        ctx,
+        CALL,
+        todo.id,
+        [
+          ...(todo.isLinked ? [GrantCall.actions.requestFetch({ at })] : []),
+          GrantCall.actions.requestReading({ at }),
+        ],
+        ({ readAskedAt, reading }) =>
+          readAskedAt || reading !== before.state.reading
+            ? []
+            : ["the request to read it"],
+      );
+      return {
+        text: `The call ${quoted(todo.title)} is being read again.`,
+        documents: [{ id: todo.id, title: todo.title }],
+        follow: { callId: todo.id },
+      };
+    },
+    follow,
   });
 
   /** One that the bot may not read isn't told of: the drive then holds it twice, as after "Add anyway". */
@@ -590,7 +850,7 @@ export function grantChanges({ readable, stored }: Reading) {
     about:
       "Its deadline, status, title, funder, link, summary or amounts. What was read from the call later doesn't change it back.",
     description:
-      "Corrects what Grant Management says about a call: only what the funder's page or a person here says is different. Give only what changes. The rule on AI, conditions, requirements and the go or no-go decision are for people in the app.",
+      "Corrects what Grant Management says about a call: only what the funder's page or a person here says is different. Give only what changes. Another link is opened and read, as for a new call. The rule on AI, conditions, requirements and the go or no-go decision are for people in the app.",
     careful: true,
     fields: {
       callId: z.string().describe("The call's id."),
@@ -603,18 +863,27 @@ export function grantChanges({ readable, stored }: Reading) {
       const { details, date, lines } = callPlan(state, given);
       if (lines.length === 0)
         throw no("The call says that already, so nothing would change.");
+      const link = details?.url ?? undefined;
+      if (link)
+        refuseTwice(
+          (await records(ctx, CALL)).filter((each) => each.id !== id),
+          link,
+        );
       return {
         title: `Correct the call ${quoted(state.title)}`,
-        lines: date
-          ? [
-              ...lines,
-              {
-                label: "After that",
-                after:
-                  "The call has a new version, so whoever confirmed its reading has to confirm it again.",
-              },
-            ]
-          : lines,
+        lines: [
+          ...lines,
+          ...(link ? [AFTER] : []),
+          ...(date
+            ? [
+                {
+                  label: "After that",
+                  after:
+                    "The call has a new version, so whoever confirmed its reading has to confirm it again.",
+                },
+              ]
+            : []),
+        ],
         touches: [id],
         basis: `${id}:${revision}`,
         todo: {
@@ -623,18 +892,40 @@ export function grantChanges({ readable, stored }: Reading) {
           title: details?.title ?? state.title ?? text.untitledCall,
           details,
           date,
+          link,
         },
       };
     },
-    async run(todo: CallTodo & { id: string; revision: number }, ctx) {
-      await unchanged(ctx, CALL, todo);
+    async run(
+      todo: CallTodo & { id: string; revision: number; link?: string },
+      ctx,
+    ) {
+      const { state } = await unchanged<CallState>(ctx, CALL, todo);
       const { actions, wanted } = callWork(todo, ctx.changeId);
-      await correct(ctx, CALL, todo.id, actions, wanted);
+      const { link } = todo;
+      // A page that the call has already is only opened once more.
+      const isKnown = link !== undefined && hasLink(state, link);
+      const at = new Date(ctx.now).toISOString();
+      const toRead = isKnown ? {} : { link };
+      await correct<CallState>(
+        ctx,
+        CALL,
+        todo.id,
+        async () => [
+          ...actions,
+          ...(isKnown ? [GrantCall.actions.requestFetch({ at })] : []),
+          ...(link ? await readActions(ctx, todo.id, toRead) : []),
+        ],
+        (now) => [...wanted(now), ...lacksFiles(toRead, ctx.changeId, now)],
+      );
+      const done = `The call ${quoted(todo.title)} is corrected.`;
       return {
-        text: `The call ${quoted(todo.title)} is corrected.`,
+        text: link ? `${done} Its reading is on the way.` : done,
         documents: [{ id: todo.id, title: todo.title }],
+        ...(link ? { follow: { callId: todo.id } } : {}),
       };
     },
+    follow,
   });
 
   // ── sources ─────────────────────────────────────────────────────────────
@@ -925,7 +1216,15 @@ export function grantChanges({ readable, stored }: Reading) {
     },
   });
 
-  return [addCall, updateCall, addSource, updateSource, deleteSource];
+  return [
+    addCall,
+    updateCall,
+    addToCall,
+    readCall,
+    addSource,
+    updateSource,
+    deleteSource,
+  ];
 }
 
 /** An AI fills in what it doesn't know with nothing: that is as good as not given. */
@@ -944,6 +1243,7 @@ function offered<Fields extends z.ZodRawShape, Todo>({
   fields,
   plan,
   run,
+  follow,
   ...rest
 }: {
   name: string;
@@ -957,6 +1257,10 @@ function offered<Fields extends z.ZodRawShape, Todo>({
     ctx: AssistantContext,
   ) => Promise<Plan<Todo>>;
   run: (todo: Todo, ctx: ChangeContext) => Promise<Done>;
+  follow?: (
+    what: { callId: string },
+    ctx: AssistantContext,
+  ) => Promise<Reached>;
 }) {
   const schema = z.object(fields);
   return {
@@ -974,5 +1278,12 @@ function offered<Fields extends z.ZodRawShape, Todo>({
       return plan(read.data, ctx);
     },
     run: (todo: unknown, ctx: ChangeContext) => run(todo as Todo, ctx),
+    /** Asked again after `run`, with what it gave as `follow`, until it isn't WAITING. */
+    ...(follow
+      ? {
+          follow: (what: unknown, ctx: AssistantContext) =>
+            follow(what as { callId: string }, ctx),
+        }
+      : {}),
   };
 }

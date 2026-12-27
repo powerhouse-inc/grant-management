@@ -32,12 +32,16 @@ import {
   type EvidenceLabels,
 } from "../../editors/grant-management/kit/chat/private-data.js";
 import { redactToolResult } from "../../editors/grant-management/kit/chat/redact.js";
+import type { CallState } from "../../editors/grant-management/lib/call/types.js";
+import { readingFailedText } from "../../editors/grant-management/lib/now/wording.js";
 import { grantChanges, type Stored } from "./assistant-changes.js";
+import { howReadingIs } from "./assistant-reading.js";
 
 export interface AssistantContext {
   driveId: string;
   /** The types of records the bot was let into; null for all. */
   types: readonly string[] | null;
+  now: number;
   /** A query to a subgraph by name, or to the Switchboard's own documents (null). Rejects on any error. */
   ask(
     subgraph: string | null,
@@ -236,16 +240,21 @@ interface Result {
   structuredContent?: unknown;
 }
 
-/** How well a company fits rests on facts about it, some from private files: never for a bot. */
-function withoutFits(value: unknown): unknown {
-  const { history } = value as { history?: { change: string }[] };
+/**
+ * How well a company fits rests on facts about it, some from private files:
+ * never for a bot. Why a reading failed is a code, which it gets in words.
+ */
+function forBots(value: unknown): unknown {
+  type Row = { change: string; details?: unknown };
+  const { history } = value as { history?: Row[] };
+  const shown = (row: Row): Row => {
+    if (row.change === "SET_FIT") return { ...row, details: PRIVATE_NOTE };
+    if (row.change !== "FAIL_READING") return row;
+    const { why } = (row.details ?? {}) as { why?: string };
+    return { ...row, details: { why: readingFailedText(why) } };
+  };
   return history
-    ? {
-        ...(value as object),
-        history: history.map((row) =>
-          row.change === "SET_FIT" ? { ...row, details: PRIVATE_NOTE } : row,
-        ),
-      }
+    ? { ...(value as object), history: history.map(shown) }
     : value;
 }
 
@@ -291,7 +300,7 @@ async function run(
   )) as Result;
   if (isError) return { text: content[0].text, documents: [] };
   // The same rules in the same order as the app's own chat (kit/chat/tools.ts).
-  const shown = withoutFits(hidePrivateHistory(structuredContent, privacy));
+  const shown = forBots(hidePrivateHistory(structuredContent, privacy));
   if (quotesKept(shown, privacy))
     return { text: KEPT_TEXT_REFUSED, documents: [] };
   const text = JSON.stringify(
@@ -355,6 +364,24 @@ async function clean(records: readonly StoredRecord[], ctx: AssistantContext) {
   );
 }
 
+/** The same, with the reading in a sentence instead of codes. */
+const cleanForBots: typeof clean = async (records, ctx) => {
+  const left = await clean(records, ctx);
+  return left.map((record, at) => {
+    const state = record.state as Partial<CallState> | null | undefined;
+    if (records[at].type !== CALL || !Array.isArray(state?.files))
+      return record;
+    const {
+      readingProblem: _,
+      readingBy: __,
+      readAskedAt: ___,
+      ...rest
+    } = state as CallState;
+    const { text } = howReadingIs(state as CallState, ctx.now);
+    return { ...record, state: { ...rest, reading: text } };
+  });
+};
+
 const storedOf = (item: Item): Stored => ({
   id: item.id,
   revision:
@@ -411,7 +438,19 @@ const INSTRUCTIONS = `Grant Management is the team's app for going from a fundin
 - Whether a company fits a call or may apply is worked out in the app from facts you can't read. Name the call's conditions and what would have to be shown for each. Never say that it matches, and never give a score or a chance of winning.
 - When a funder bans AI, the call is withheld from you whole. Say so with the reason given, and that people can read it in the app. Never guess what is withheld or try to get round it.
 - When AI use is only not stated, say that it isn't stated. Never help to write an application's text: the app checks for each one whether AI is allowed.
-- Use the team's words: call, funder, condition, requirement, criterion, source; not document, operation or id.`;
+- Use the team's words: call, funder, condition, requirement, criterion, source; not document, operation or id.
+
+Changing something: a card waits for a yes, then the app goes on by itself. How it ended is on the card, or else in the call's "reading": tell it when you are asked again, with what is still missing and the next step. Never call something finished before that. What you give for a call counts as a person's word, and no reading corrects it: take it from the funder's page or from a person here, leave out the rest, and never guess.
+
+- add_call needs the link of the call's own page, or its pasted text with a title. The app then opens the page and AI reads dates, amounts, conditions, requirements and criteria, within minutes. Finished when it says "Read: …".
+- update_call needs what is different and who says so. A new link is opened and read as for a new call; anything else is finished at once.
+- add_to_call gives a call another page of the funder, or text that somebody pasted, word for word; then all is read again.
+- read_call has the same pages opened and read again.
+- add_source and update_source need a name, and the address of a page that lists calls. The first check comes with the next daily run, so no calls are there before. When a check failed, the source says why: correct its address or turn it off. delete_source is for good; its calls stay.
+
+When a call "couldn't be read", it says why. A page that shows its text only in a browser: ask for its text here and use add_to_call, or have somebody add it as a PDF in the app; the same link again doesn't help. A link that fails: ask for the right one and use update_call. No conditions found: ask for the page or guide with the rules. The AI service or its limit: use read_call later, or an administrator looks at the app's settings.
+
+Only people do this, in the app: confirm a reading, correct conditions and the rule on AI, add PDFs and other files, judge whether a company fits, decide go or no-go, start and write an application.`;
 
 export const assistant = {
   version: 1,
@@ -438,7 +477,7 @@ export const assistant = {
       run(name, args, ctx),
   })),
   changes: grantChanges({ readable, stored }),
-  clean,
+  clean: cleanForBots,
 } as const;
 
 function never(): Promise<never> {

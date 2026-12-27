@@ -1,6 +1,7 @@
 /**
- * The grants subgraph: what the screens and the daily reminder read. It has
- * no mutations. Every query checks what the caller may read before it reads
+ * The grants subgraph: what the screens and the daily reminder read. Its one
+ * mutation keeps a text as a file of a call, for whoever isn't in a browser;
+ * documents are changed through their own operations. Every query checks what the caller may read before it reads
  * anything, and none returns a fit score. A query's `driveId` names one
  * Grant Management drive, by id or slug, and it answers with that drive's own
  * documents only. Any other drive answers like an empty one (ADR 0023).
@@ -15,6 +16,8 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
+import { GraphQLError } from "graphql";
+import { GrantCall } from "../../document-models/grant-call/index.js";
 import { offerAssistant } from "./assistant.js";
 import { startAutoSeed } from "./auto-seed.js";
 import type { GrantsHost } from "./host.js";
@@ -111,6 +114,35 @@ export class GrantsSubgraph extends Subgraph {
         type: ph.ref(GrantsPage),
         resolve: ({ args, request, subgraph }) =>
           grantsPage(subgraph.host(request), args),
+      }),
+      schema.mutation("grantsKeepText", {
+        description:
+          "Keeps a text as an attachment of a call and gives its reference, for ADD_CALL_FILE. For a bot, which has no browser to upload with.",
+        args: {
+          callId: ph.String({ required: true }),
+          name: ph.String({ required: true }),
+          text: ph.String({ required: true }),
+        },
+        type: ph.String({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { callId, name, text } = args;
+          const handle = await subgraph.assertCanExecuteOperation(
+            callId,
+            "ADD_CALL_FILE",
+            request,
+          );
+          const call = await request.clients.read.get(handle.fetchIdentifier);
+          if (!GrantCall.utils.isDocumentOfType(call))
+            throw new GraphQLError("The document isn't a call.");
+          const type = "text/plain;charset=utf-8";
+          const { ref } = await subgraph.attachmentsFor(request).upload({
+            file: new Blob([text], { type }),
+            fileName: name,
+            mimeType: type,
+            documentId: call.header.id,
+          });
+          return ref;
+        },
       }),
       schema.query("grantsLessons", {
         description:

@@ -1,5 +1,6 @@
 /** What Grant Management offers an AI of another app: its history tools through the caller's own `ask`, and what it withholds. */
 import { describe, expect, it } from "vitest";
+import { GrantCall } from "../../document-models/grant-call/index.js";
 import {
   assistant,
   offerAssistant,
@@ -64,6 +65,7 @@ function question(more: object[] = []) {
   ];
   const ctx: AssistantContext = {
     driveId: "grants-1",
+    now: Date.parse("2026-12-26T10:00:00.000Z"),
     types: ["grant-management/call"],
     names: () => Promise.resolve(new Map()),
     ask: (subgraph, query, variables = {}) => {
@@ -168,6 +170,33 @@ describe("what Grant Management offers", () => {
     const { text } = await run("getRecordHistory", { documentId });
     expect(text).toBe("That isn't the id of a record you can read here.");
     expect(read).toEqual([]);
+  });
+
+  it("says in words how a reading stands and why it failed, not in codes", async () => {
+    const { text } = await question([
+      operation(3, "FAIL_READING", { tryAgain: false, why: "NO_ITEMS" }),
+    ]).run("getRecordHistory", { documentId: "call-open" });
+    expect(text).toContain("add the file that lists them");
+    const { state } = GrantCall.utils.createDocument();
+    const [{ state: read }] = await question().clean("call", {
+      ...state.global,
+      title: "One",
+      files: [{ id: "f", name: "winter", url: null, problem: null }],
+      reading: "FAILED",
+      readingProblem: "NEEDS_BROWSER",
+    });
+    expect((read as { reading: string }).reading).toMatch(
+      /^Couldn't be read\. .*only in a browser.*paste its text/,
+    );
+    expect(`${text}${JSON.stringify(read)}`).not.toMatch(
+      /NO_ITEMS|NEEDS_BROWSER|"FAILED"/,
+    );
+  });
+
+  it("tells what each change needs, in few enough words for every question", () => {
+    for (const { name } of assistant.changes)
+      expect(assistant.instructions).toContain(name);
+    expect(assistant.instructions.length).toBeLessThan(5000);
   });
 
   it("applies its own rules to a record that is read otherwise", async () => {

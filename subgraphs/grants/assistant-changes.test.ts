@@ -23,6 +23,8 @@ class Switchboard {
   mutations: string[] = [];
   /** Takes the next mutation, then answers with an error or not at all. */
   broken: string | null = null;
+  /** Texts kept as files, by their references. */
+  texts = new Map<string, string>();
   settings = { people: [], keptFromModels: [{ id: "k", text: KEPT }] };
 
   add(type: keyof typeof models, name: string, actions: Action[]) {
@@ -91,7 +93,7 @@ class Switchboard {
           items.push({ state: { global: this.settings } } as never);
         return Promise.resolve({ findDocuments: { items } });
       },
-      change: (_subgraph, mutation, variables = {}) => {
+      change: (subgraph, mutation, variables = {}) => {
         const [, name] = /mutation (\w+)/.exec(mutation) ?? [];
         this.mutations.push(name);
         if (this.broken) return Promise.reject(new Error(this.broken));
@@ -101,6 +103,17 @@ class Switchboard {
           document: Doc;
           actions: Action[];
         };
+        if (name === "Keep") {
+          expect(subgraph).toBe("grants");
+          const { callId, text } = variables as Record<string, string>;
+          // As the Switchboard does: only for a document that is there.
+          if (!this.docs.has(callId))
+            return Promise.reject(new Error("Document not found"));
+          const ref = `attachment://v1:${String(this.texts.size + 1).padStart(64, "0")}`;
+          this.texts.set(ref, text);
+          return Promise.resolve({ grantsKeepText: ref });
+        }
+        expect(subgraph).toBeNull();
         if (name === "Add") {
           const { header } = given.document;
           const { id } = header;
@@ -163,6 +176,8 @@ describe("what is offered", () => {
     ).toEqual([
       ["add_call", true],
       ["update_call", true],
+      ["add_to_call", true],
+      ["read_call", false],
       ["add_source", false],
       ["update_source", false],
       ["delete_source", true],
@@ -268,7 +283,7 @@ describe("adding a call", () => {
         (error: Error) => error.message,
       );
     expect(await refusal({ link: "harbour" })).toContain("http://");
-    expect(await refusal({ title: " " })).toBe(
+    expect(await refusal({ title: 7 })).toBe(
       "Missing, or not as it has to be: title.",
     );
     expect(await refusal({ amountMin: 90000 })).toContain("smallest grant");
@@ -349,6 +364,218 @@ describe("correcting a call", () => {
       "Not saved in Grant Management: Smallest grant, Largest grant.",
     );
     expect(board.state(id).amountMax).toBeNull();
+  });
+});
+
+/** What a job reports of a call's pages and their reading. */
+const { addCallFile, setFileCopy, failReading, recordReading, setCallDate } =
+  GrantCall.actions;
+const COPY = `attachment://v1:${"c".repeat(64)}` as const;
+const fetched = (id: string, problem?: string) =>
+  setFileCopy({
+    id,
+    copy: COPY,
+    pages: 1,
+    problem,
+    copiedAt: "2026-12-26T10:00:05.000Z",
+    newText: false,
+  });
+const quote = (id: string) => ({ fileId: id, page: 1, words: "as it says" });
+
+describe("having a call read", () => {
+  const PASTED = `Round 3. Applications close on 10 January 2027.\n${"Each project shows what it did. ".repeat(100)}`;
+  const follow = (name: string, what: unknown, ctx = board.ctx()) => {
+    const { follow: ask } = change(name) as {
+      follow?: (
+        what: unknown,
+        ctx: ChangeContext,
+      ) => Promise<{ state: string; text: string }>;
+    };
+    if (!ask) throw new Error(`${name} isn't followed`);
+    return ask(kept(what), ctx);
+  };
+  const filesOf = (id: string) =>
+    board.state(id).files as { id: string; url: string; copy: string }[];
+  const failed = (why: string, problem?: string) => {
+    const id = board.add(CALL, "Winter", [
+      GrantCall.actions.correctDetails({ title: "Winter", url: LINK }),
+      addCallFile({ id: "page", name: "winter", url: LINK }),
+      fetched("page", problem),
+      failReading({ tryAgain: false, why }),
+    ]);
+    return id;
+  };
+
+  it("follows a new call to what was found, or to what helps", async () => {
+    const { todo } = await plan("add_call", { link: LINK });
+    const { documents, follow: what } = await run("add_call", todo);
+    const [{ id, title }] = documents;
+    expect(title).toBe("harbour.example · 2027");
+    // Nobody said a title, so the reading may find one.
+    expect(board.state(id).setByPerson).not.toContain("title");
+    expect(await follow("add_call", what)).toEqual({
+      state: "WAITING",
+      text: "The app is opening the call's page. AI reads it after that.",
+    });
+    const [file] = filesOf(id);
+    board.apply(id, [fetched(file.id)]);
+    expect(await follow("add_call", what)).toMatchObject({
+      state: "WAITING",
+      text: "AI is reading the call.",
+    });
+    const before = board.docs.get(id)!;
+    board.apply(id, [failReading({ tryAgain: false, why: "NEEDS_BROWSER" })]);
+    const stuck = await follow("add_call", what);
+    expect(stuck.state).toBe("STUCK");
+    expect(stuck.text).toMatch(/only in a browser.*PDF, or paste its text/);
+
+    board.docs.set(id, before);
+    board.apply(id, [
+      GrantCall.actions.setCallDetails({ title: "Winter", funder: "Harbour" }),
+      setCallDate({
+        id: "d",
+        kind: "CUT_OFF",
+        at: "2027-01-10T00:00:00.000Z",
+        timeKnown: false,
+        timeZone: "Etc/UTC",
+        source: quote(file.id),
+        gone: false,
+      }),
+    ]);
+    board.apply(id, [
+      recordReading({
+        conditions: ["1", "2"].map((number) => ({
+          id: `c${number}`,
+          number,
+          text: `Condition ${number}`,
+          appliesTo: "EVERYONE",
+          checkedBy: "DOCUMENT",
+          source: quote(file.id),
+        })),
+        requirements: [],
+        criteria: [],
+        readWith: "a stand-in",
+      }),
+    ]);
+    expect(await follow("add_call", what)).toEqual({
+      state: "WELL",
+      text: "Read: deadline 10 Jan 2027, 2 conditions. Not found: amounts. A person still confirms the reading in the app.",
+    });
+  });
+
+  it("adds a call from its text alone, kept as the app keeps a pasted one", async () => {
+    await expect(plan("add_call", { text: PASTED })).rejects.toThrow(
+      "without a link needs its title",
+    );
+    await expect(plan("add_call", { title: "Winter" })).rejects.toThrow(
+      "needs its link or its text",
+    );
+    const { lines, todo } = await plan("add_call", {
+      title: "Winter",
+      text: PASTED,
+    });
+    // All of it is on the card, since somebody says yes to all of it.
+    const shown = lines.filter(({ label }) => label.startsWith("Text"));
+    expect(shown.map(({ after }) => after).join("")).toBe(PASTED.trim());
+    const { documents } = await run("add_call", todo);
+    const [file] = filesOf(documents[0].id);
+    expect(file).toMatchObject({ name: "Pasted call text.txt", url: null });
+    expect(board.texts.get(file.copy)).toBe(PASTED.trim());
+    expect(board.state(documents[0].id).readAskedAt).toBeTruthy();
+  });
+
+  it("gives a call that couldn't be read its text, and has it read", async () => {
+    const id = failed("NEEDS_BROWSER");
+    const args = { callId: id, text: PASTED };
+    const { title, todo, touches } = await plan("add_to_call", args);
+    expect(title).toBe("Add to the call “Winter”");
+    expect(touches).toEqual([id]);
+    const { follow: what } = await run("add_to_call", todo);
+    expect(filesOf(id)).toHaveLength(2);
+    expect(await follow("add_to_call", what)).toMatchObject({
+      state: "WAITING",
+    });
+    // The page that is there already isn't added again: that changed nothing before.
+    await expect(
+      plan("add_to_call", { callId: id, link: `${LINK}/` }),
+    ).rejects.toThrow("has this page already");
+    await expect(plan("add_to_call", { callId: id })).rejects.toThrow(
+      "Give a link or a text",
+    );
+  });
+
+  it("says when the text couldn't be kept, and adds nothing", async () => {
+    const id = failed("NEEDS_BROWSER");
+    const { todo } = await plan("add_to_call", { callId: id, text: PASTED });
+    board.broken = "Forbidden";
+    await expect(run("add_to_call", todo)).rejects.toThrow(
+      "Not saved in Grant Management: the text to read.",
+    );
+    expect(filesOf(id)).toHaveLength(1);
+  });
+
+  it("reads a call again, unless that can't help", async () => {
+    const id = failed("MODEL_FAILED");
+    const { todo } = await plan("read_call", { callId: id });
+    await run("read_call", todo);
+    expect(board.state(id)).toMatchObject({
+      fetchWaitsFor: ["page"],
+      readAskedAt: "2026-12-26T10:00:00.000Z",
+    });
+    await expect(plan("read_call", { callId: id })).rejects.toThrow(
+      "being read right now",
+    );
+    await expect(
+      plan("read_call", { callId: failed("NEEDS_BROWSER") }),
+    ).rejects.toThrow("Ask for its text and add it with add_to_call");
+    const empty = board.add(CALL, "Empty", []);
+    await expect(plan("read_call", { callId: empty })).rejects.toThrow(
+      "no page or text to read",
+    );
+  });
+
+  it("opens and reads a corrected link, and nothing for another correction", async () => {
+    const id = failed("NOTHING_TO_READ", "The link answered with 404.");
+    const link = `${LINK}/rules`;
+    const { lines, todo } = await plan("update_call", { callId: id, link });
+    expect(texts(lines)[0]).toBe(`Link: ${LINK} → ${link}`);
+    expect(lines.at(-1)?.after).toContain("The app opens the link");
+    const { follow: what } = await run("update_call", todo);
+    expect(board.state(id)).toMatchObject({
+      url: link,
+      files: [{ url: LINK }, { url: link }],
+      readAskedAt: "2026-12-26T10:00:00.000Z",
+    });
+    expect(await follow("update_call", what)).toMatchObject({
+      state: "WAITING",
+    });
+    const other = await plan("update_call", { callId: id, funder: "Trust" });
+    const done = await run("update_call", other.todo);
+    expect(done).not.toHaveProperty("follow");
+    // Another call's link stays that call's.
+    const second = board.add(CALL, "Second", []);
+    await expect(plan("update_call", { callId: second, link })).rejects.toThrow(
+      "already has a call with this link: “Winter”",
+    );
+  });
+
+  it("tells no more of a call once its funder turns out to ban AI", async () => {
+    const id = failed("NO_ITEMS");
+    board.apply(id, [GrantCall.actions.setCallAiRule({ rule: "BANNED" })]);
+    const { state, text } = await follow("add_call", { callId: id });
+    expect(state).toBe("STUCK");
+    expect(text).toMatch(/keeps this call from AI now/);
+    for (const name of ["add_to_call", "read_call"])
+      await expect(plan(name, { callId: id, text: PASTED })).rejects.toThrow(
+        NOT_A_CALL,
+      );
+  });
+
+  it("names what went wrong with a link, and keeps an older reading in mind", async () => {
+    const problem = "The link answered with 404.";
+    const id = failed("NOTHING_TO_READ", problem);
+    const { text } = await follow("read_call", { callId: id });
+    expect(text).toContain(problem);
   });
 });
 

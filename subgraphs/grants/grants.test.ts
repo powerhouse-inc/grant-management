@@ -6,8 +6,10 @@ import {
 } from "@powerhousedao/shared/processors/testing";
 import type { OperationWithContext } from "document-model";
 import { buildASTSchema, parse, validate, visit } from "graphql";
+import { GrantCall } from "../../document-models/grant-call/index.js";
+import { GrantSource } from "../../document-models/grant-source/index.js";
 import { GRANTS_NOW_QUERY } from "../../editors/grant-management/lib/grants-types.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GrantsFiles } from "../../processors/grants-files/processor.js";
 import type { DB as FilesDB } from "../../processors/grants-files/schema.js";
 import { EVIDENCE_FILE_ID } from "../../processors/grants-files/work.js";
@@ -1121,7 +1123,7 @@ describe("grantsLessons and grantsSources", () => {
 });
 
 describe("GrantsSubgraph", () => {
-  it("serves six queries and no mutation, and no type has a score", () => {
+  it("serves six queries, one mutation that only keeps a text, and no type has a score", () => {
     const subgraph = new GrantsSubgraph({} as never);
     const resolvers = subgraph.resolvers as Record<string, object>;
 
@@ -1133,7 +1135,7 @@ describe("GrantsSubgraph", () => {
       "grantsLessons",
       "grantsSources",
     ]);
-    expect(resolvers.Mutation).toBeUndefined();
+    expect(Object.keys(resolvers.Mutation)).toEqual(["grantsKeepText"]);
     const fields: string[] = [];
     visit(subgraph.typeDefs, {
       FieldDefinition(node) {
@@ -1144,6 +1146,51 @@ describe("GrantsSubgraph", () => {
     expect(fields.filter((name) => /score|chance|probab/i.test(name))).toEqual(
       [],
     );
+  });
+
+  it("keeps a text only for who may add a file to that very call", async () => {
+    const subgraph = new GrantsSubgraph({} as never);
+    const call = GrantCall.utils.createDocument();
+    const source = GrantSource.utils.createDocument();
+    const documents = new Map(
+      [call, source].map((each) => [each.header.id, each]),
+    );
+    const upload = vi.fn(() => Promise.resolve({ ref: "attachment://v1:a" }));
+    const may = vi
+      .spyOn(subgraph, "assertCanExecuteOperation")
+      .mockImplementation((id) =>
+        Promise.resolve({ fetchIdentifier: id } as never),
+      );
+    vi.spyOn(subgraph, "attachmentsFor").mockReturnValue({ upload } as never);
+    const { grantsKeepText } = (
+      subgraph.resolvers as Record<
+        string,
+        Record<string, (...of: unknown[]) => Promise<string>>
+      >
+    ).Mutation;
+    const keep = (callId: string) =>
+      grantsKeepText(
+        {},
+        { callId, name: "Pasted.txt", text: "Apply by May." },
+        {
+          clients: {
+            read: { get: (id: string) => Promise.resolve(documents.get(id)) },
+          },
+        },
+      );
+    expect(await keep(call.header.id)).toBe("attachment://v1:a");
+    expect(may).toHaveBeenCalledWith(
+      call.header.id,
+      "ADD_CALL_FILE",
+      expect.anything(),
+    );
+    expect(upload).toHaveBeenCalledWith(
+      expect.objectContaining({ documentId: call.header.id }),
+    );
+    await expect(keep(source.header.id)).rejects.toThrow("isn't a call");
+    may.mockRejectedValue(new Error("Forbidden"));
+    await expect(keep(call.header.id)).rejects.toThrow("Forbidden");
+    expect(upload).toHaveBeenCalledTimes(1);
   });
 
   it("answers the app's Now query, with the workflows' runtime and problems", () => {
