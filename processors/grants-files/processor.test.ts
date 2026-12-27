@@ -823,6 +823,22 @@ describe("GrantsFiles: a report that didn't arrive", () => {
     expect(world.fetched).toEqual([GUIDE_URL]);
   });
 
+  it("leaves the call for the next start to look at", async () => {
+    const { processor, store, world } = await createProcessor();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    processor.reads = {} as never;
+    const heads = () => store.selectFrom("heads").selectAll().execute();
+    world.pdf(GUIDE_URL, "Who may apply");
+    world.failDispatch(true);
+    await processor.onOperations(delivery(callWithGuide(world)));
+    expect(await heads()).toEqual([]);
+
+    world.failDispatch(false);
+    const told = callWithGuide(world);
+    await processor.onOperations(delivery(told));
+    expect(await heads()).toMatchObject([{ document_id: told.header.id }]);
+  });
+
   it("sends a failure it holds again too", async () => {
     const { processor, world } = await createProcessor();
     vi.spyOn(console, "error").mockImplementation(() => {});

@@ -162,7 +162,10 @@ export class GrantsIndex extends CaughtUpProcessor<DB> {
       }
     }
 
-    await this.ruleOut(calls, companies);
+    const failed = await this.ruleOut(calls, companies);
+    // Any of these can be the reason, so the next start looks at all of them.
+    if (failed.length > 0)
+      for (const id of [...failed, ...latest.keys()]) this.failed.add(id);
   }
 
   /** Records an operation that takes another one back. */
@@ -202,10 +205,20 @@ export class GrantsIndex extends CaughtUpProcessor<DB> {
   }
 
   protected override async indexed(): Promise<string[]> {
-    const tables = ["calls", "sources", "companies", "applications"] as const;
+    const tables = [
+      "calls",
+      "sources",
+      "companies",
+      "applications",
+      "undos",
+    ] as const;
     const rows = await Promise.all(
       tables.map((table) =>
-        this.relationalDb.selectFrom(table).select("document_id").execute(),
+        this.relationalDb
+          .selectFrom(table)
+          .select("document_id")
+          .distinct()
+          .execute(),
       ),
     );
     return rows.flat().map((row) => row.document_id);
@@ -215,8 +228,18 @@ export class GrantsIndex extends CaughtUpProcessor<DB> {
     return this.forget(documentId, this.passCompanies);
   }
 
-  protected override async passed(): Promise<void> {
-    await this.ruleOut(this.passCalls, this.passCompanies);
+  protected override async passed(cutOff: boolean): Promise<void> {
+    if (cutOff) {
+      // Whose reasons the pass that was cut off had still to work out is not known any more.
+      const all = await this.relationalDb
+        .selectFrom("companies")
+        .select("document_id")
+        .execute();
+      for (const { document_id } of all) this.passCompanies.add(document_id);
+    }
+    const failed = await this.ruleOut(this.passCalls, this.passCompanies);
+    if (failed.length > 0)
+      throw new Error(`the calls ruled out for ${failed.join(", ")}`);
     this.passCalls.clear();
     this.passCompanies.clear();
   }
@@ -364,13 +387,15 @@ export class GrantsIndex extends CaughtUpProcessor<DB> {
 
   /**
    * Works out again why calls are ruled out: every call for a company that
-   * changed, and every company for a call that changed.
+   * changed, and every company for a call that changed. Gives the companies
+   * it could not do that for.
    */
   private async ruleOut(
     calls: Set<string>,
     companies: Set<string>,
-  ): Promise<void> {
-    if (calls.size === 0 && companies.size === 0) return;
+  ): Promise<string[]> {
+    const failed: string[] = [];
+    if (calls.size === 0 && companies.size === 0) return failed;
     const db = this.relationalDb;
 
     const allCalls = (
@@ -432,9 +457,11 @@ export class GrantsIndex extends CaughtUpProcessor<DB> {
           others,
         });
       } catch (error) {
+        failed.push(company.document_id);
         this.fail(`the calls ruled out for ${company.document_id}`, error);
       }
     }
+    return failed;
   }
 
   private async replaceReasons(

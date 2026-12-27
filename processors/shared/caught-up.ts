@@ -25,6 +25,8 @@ export interface HeadsTable {
   projection: number;
 }
 type WithHeads = { heads: HeadsTable };
+/** Stands among the heads while a pass is under way: found at the start, the last one was cut off. */
+const UNFINISHED = "an unfinished pass";
 
 export async function createHeads(db: IRelationalDb<any>): Promise<void> {
   await db.schema
@@ -93,8 +95,8 @@ export abstract class CaughtUpProcessor<DB> extends RelationalDbProcessor<DB> {
   protected abstract indexed(): Promise<string[]>;
   /** Removes what a document left that is gone. */
   protected abstract takeOut(documentId: string): Promise<void>;
-  /** After the last document of a pass. */
-  protected passed(): Promise<void> {
+  /** After the last document of a pass. `cutOff` when an earlier one never came this far. */
+  protected passed(_cutOff: boolean): Promise<void> {
     return Promise.resolve();
   }
 
@@ -109,6 +111,7 @@ export abstract class CaughtUpProcessor<DB> extends RelationalDbProcessor<DB> {
   private readonly covered = new Map<string, number>();
   /** Heads that wait for the pass: until it is through, a gap may lie before them. */
   private waitingHeads: Map<string, number> | undefined;
+  private cutOff = false;
   private turn: Promise<unknown> = Promise.resolve();
   private retry: ReturnType<typeof setTimeout> | undefined;
   private wait = RETRY_MS;
@@ -144,7 +147,10 @@ export abstract class CaughtUpProcessor<DB> extends RelationalDbProcessor<DB> {
     this.waitingHeads = new Map();
     this.covered.clear();
     const rows = await this.heads.selectFrom("heads").selectAll().execute();
-    this.noted = rows.map((row) => row.document_id);
+    this.noted = rows
+      .map((row) => row.document_id)
+      .filter((id) => id !== UNFINISHED);
+    this.cutOff = this.noted.length < rows.length;
     this.before = new Map(
       rows
         .filter((row) => row.projection === this.projection)
@@ -180,6 +186,14 @@ export abstract class CaughtUpProcessor<DB> extends RelationalDbProcessor<DB> {
         failures.push(`${what}: ${messageOf(error)}`);
       }
     };
+    /** Before the first change: what `passed` works out would be lost with this process. */
+    let marked = false;
+    const change = (work: () => Promise<void>) =>
+      this.inTurn(async () => {
+        if (!marked) await this.writeHeads(new Map([[UNFINISHED, 0]]));
+        marked = true;
+        await work();
+      });
     // The tables before the documents: one made meanwhile isn't a deleted one.
     const missing = new Set([...this.noted, ...(await this.indexed())]);
     for (const type of this.caughtUpTypes) {
@@ -193,18 +207,28 @@ export abstract class CaughtUpProcessor<DB> extends RelationalDbProcessor<DB> {
         const since = this.before.get(header.id) ?? 0;
         if (since >= (header.revision.global ?? 0)) continue;
         await attempt(header.id, () =>
-          this.inTurn(() => this.bringUpToDate(reads, header.id, since)),
+          change(() => this.bringUpToDate(reads, header.id, since)),
         );
       }
     }
     for (const id of missing) {
       await attempt(id, () =>
-        this.inTurn(async () => {
+        change(async () => {
           if ((await this.found(reads, id)) === undefined) await this.drop(id);
         }),
       );
     }
-    await attempt("the end", () => this.inTurn(() => this.passed()));
+    await attempt("the end", () =>
+      this.inTurn(async () => {
+        await this.passed(this.cutOff);
+        if (failures.length > 0 || this.ended) return;
+        this.cutOff = false;
+        await this.heads
+          .deleteFrom("heads")
+          .where("document_id", "=", UNFINISHED)
+          .execute();
+      }),
+    );
     if (failures.length > 0) throw new Error(failures.join("; "));
     await this.inTurn(async () => {
       const waiting = this.waitingHeads;
@@ -222,10 +246,12 @@ export abstract class CaughtUpProcessor<DB> extends RelationalDbProcessor<DB> {
     // Read here and not from the list: it may have changed or gone since.
     const document = await this.found(reads, id);
     if (document === undefined) return this.drop(id);
-    await this.takeIn(document, since);
     this.failed.delete(id);
+    await this.takeIn(document, since);
     this.covered.set(id, document.head);
     this.before.set(id, document.head);
+    // Something of it is still to be done, such as a report that wasn't sent.
+    if (this.failed.has(id)) return;
     await this.writeHeads(new Map([[id, document.head]]));
   }
 

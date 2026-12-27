@@ -703,6 +703,8 @@ export class GrantsFiles extends CaughtUpProcessor<DB> {
     try {
       await (this.ports as GrantsFilesPorts).dispatch(documentId, actions);
     } catch (error) {
+      // What waits to be sent again is lost with this process: the next start looks.
+      this.failed.add(documentId);
       for (const { action, input } of reports) {
         this.unsent.set(fileKey(documentId, input.id), { documentId, action });
       }
