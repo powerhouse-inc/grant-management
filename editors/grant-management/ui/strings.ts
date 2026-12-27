@@ -1448,6 +1448,8 @@ export const strings = {
         "The model found no condition, required item or criterion whose words are on the call's pages. Enter them by hand, or add the file that lists them and ask for a new reading.",
       NOTHING_TO_READ:
         "No file of the call has text to read: a link failed, or a file is a scan. Add a copy with text, such as the guide as a PDF or Word file.",
+      NEEDS_BROWSER:
+        "The call's page shows its text only in a browser, so there was nothing to read, and no AI was asked. Add the page as a PDF, or paste its text.",
       REFUSED:
         "The items the model read couldn't be stored. Ask for a new reading, or enter them by hand.",
       NOT_READABLE:
@@ -1680,6 +1682,7 @@ export const strings = {
     readingAsked: "A reading was asked for.",
     fetchAsked: "The files were asked for.",
     addFile: "Add a file",
+    addPageText: "Add a PDF or the text",
     dropOnCall: "Drop to add these files to the call",
     addFileTitle: "Add a file of the call",
     addFileNote:
@@ -3284,6 +3287,8 @@ export const strings = {
       xlsxNoValues: "This Excel file has no values in its sheets.",
       htmlNoText:
         "This web page has no text to read. It may only show its text in a browser.",
+      needsBrowser:
+        "This page shows its text only in a browser. Add the page as a PDF, or paste its text.",
       textNoText: "The file has no text.",
       failed: "The file couldn't be read.",
     },

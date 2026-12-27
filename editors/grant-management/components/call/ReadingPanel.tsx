@@ -136,6 +136,17 @@ export function ReadingPanel({
   const unread = leftOut.filter((line) => line.readBy === null);
   const unreadNote = confirmed ? null : unreadConfirmNote(unread.length);
   const conflicts = detailConflicts(call);
+  // Only a copy of the page helps, so the way to add one is right here.
+  const needsText = call.readingProblem === "NEEDS_BROWSER";
+  const addText = (
+    <Button
+      onClick={onAddGuide}
+      disabled={writeOff !== undefined}
+      title={writeOff}
+    >
+      {text.addPageText}
+    </Button>
+  );
   const hasCopy = (fileId: string) =>
     call.files.some((file) => file.id === fileId && file.copy != null);
 
@@ -173,8 +184,9 @@ export function ReadingPanel({
           tone="red"
           role="alert"
           icon={<TriangleAlert size={18} aria-hidden />}
+          action={needsText ? addText : undefined}
         >
-          <p>{text.readingFailed}</p>
+          {!needsText && <p>{text.readingFailed}</p>}
           <p>{readingFailedText(call.readingProblem)}</p>
         </Callout>
       )}

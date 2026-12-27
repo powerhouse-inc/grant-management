@@ -1502,7 +1502,11 @@ function CallView({
       {dialog?.kind === "ADD_FILE" && (
         <AddFileDialog
           callId={callId}
-          readAfter={call.files.length === 0 || suggestGuide(call)}
+          readAfter={
+            call.files.length === 0 ||
+            suggestGuide(call) ||
+            call.readingProblem === "NEEDS_BROWSER"
+          }
           signedIn={signedIn}
           {...(dialog.dropped ? { dropped: dialog.dropped } : {})}
           onAdded={() => {

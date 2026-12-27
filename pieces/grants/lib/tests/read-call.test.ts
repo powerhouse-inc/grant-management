@@ -1,5 +1,6 @@
 import { ModelFailed, ModelRefused } from "../ports.js";
 import { describe, expect, it } from "vitest";
+import { PROBLEMS } from "../../../../editors/grant-management/kit/files/problems.js";
 import { TYPES } from "../documents.js";
 import { readCall } from "../jobs/read-call.js";
 import {
@@ -62,6 +63,9 @@ function asked(): World {
 /** An answer with nothing to say about what the funder wants. */
 const NO_POINTS = { points: [] };
 
+const GUIDE_LINK = "https://northwind.example/winter";
+const noAnswer = { aiRule: { rule: "NOT_STATED" }, dates: [] };
+const nothing = { conditions: [], requirements: [], criteria: [] };
 const facts = (over: object = {}) => ({
   aiRule: {
     rule: "DISCLOSE",
@@ -954,6 +958,101 @@ describe("Read call: a reading that ends without items", () => {
       reading: "FAILED",
     });
     expect(w.wrote("call")).toEqual(["START_READING", "FAIL_READING"]);
+  });
+
+  describe("a page that only a browser fills", () => {
+    const page = (words: string, problem?: string) =>
+      world()
+        .put(
+          TYPES.call,
+          "call",
+          COMPANY_DRIVE,
+          CALL.addCallFile({ id: "page", name: "winter", url: GUIDE_LINK }),
+          CALL.setFileCopy({
+            id: "page",
+            copy: REF_A,
+            pages: words === "" ? 0 : 1,
+            problem,
+            copiedAt: NOW,
+          }),
+          CALL.requestReading({ at: ASKED }),
+        )
+        .pages("call", "page", words === "" ? [] : [words]);
+
+    it("is never sent to a model, and the call says what to do", async () => {
+      for (const w of [
+        page("Winter round", PROBLEMS.needsBrowser),
+        page("", PROBLEMS.needsBrowser),
+        // As a version before this one stored it.
+        page("Donate\nSign In\nLoading...\nTerms of use"),
+      ]) {
+        expect(await readCall(w.ports, "call")).toMatchObject({
+          stopped: "NEEDS_BROWSER",
+          reading: "FAILED",
+        });
+        expect(w.sent).toHaveLength(0);
+        expect(w.call("call")).toMatchObject({
+          reading: "FAILED",
+          readingProblem: "NEEDS_BROWSER",
+          readAskedAt: null,
+          summary: null,
+        });
+      }
+    });
+
+    it("isn't taken for one because it is short", async () => {
+      const w = page(PAGE_1.slice(0, 150)).reply(noAnswer, nothing);
+      await readCall(w.ports, "call");
+      expect(w.sent.length).toBeGreaterThan(0);
+    });
+
+    it("doesn't keep a file beside it from being read", async () => {
+      const w = asked().reply(facts(), items());
+      w.put(
+        TYPES.call,
+        "call",
+        COMPANY_DRIVE,
+        CALL.addCallFile({ id: "page", name: "winter", url: GUIDE_LINK }),
+        CALL.setFileCopy({
+          id: "page",
+          copy: REF_A,
+          pages: 0,
+          problem: PROBLEMS.needsBrowser,
+          copiedAt: NOW,
+        }),
+        CALL.addCallFile({ id: "guide", name: "Guide", url: GUIDE_LINK }),
+        CALL.setFileCopy({ id: "guide", copy: REF_A, pages: 2, copiedAt: NOW }),
+        CALL.requestReading({ at: ASKED }),
+      );
+      await readCall(w.ports, "call");
+      expect(w.sent.length).toBeGreaterThan(0);
+    });
+  });
+
+  it("writes no summary over a call of which nothing was found", async () => {
+    const empty = {
+      ...noAnswer,
+      summary: "The available text does not specify anything.",
+    };
+    const none = asked().reply(empty, nothing);
+    await readCall(none.ports, "call");
+    expect(none.call("call")).toMatchObject({
+      readingProblem: "NO_ITEMS",
+      summary: null,
+    });
+    // One date or amount that is proven, or an item, and it is about something.
+    const some = asked().reply(
+      { ...empty, amountMin: facts().amountMin },
+      nothing,
+    );
+    await readCall(some.ports, "call");
+    expect(some.call("call").summary).toBe(empty.summary);
+    const later = asked().reply(empty, items());
+    await readCall(later.ports, "call");
+    expect(later.call("call")).toMatchObject({
+      reading: "READ",
+      summary: empty.summary,
+    });
   });
 
   it("fails when not a single item survives", async () => {

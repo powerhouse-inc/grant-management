@@ -532,8 +532,13 @@ describe("readFileText on text and web pages", () => {
     const shell =
       '<html><body><div id="app"></div><script src="app.js"></script></body></html>';
     expect(await readFileText(utf8(shell), { name: "app.html" })).toStrictEqual(
-      unread("HTML", PROBLEMS.htmlNoText),
+      unread("HTML", PROBLEMS.needsBrowser),
     );
+    expect(
+      await readFileText(utf8("<html><body><img></body></html>"), {
+        name: "app.html",
+      }),
+    ).toStrictEqual(unread("HTML", PROBLEMS.htmlNoText));
   });
 
   it("reads a PDF that has a little junk before its mark, when the name says PDF", async () => {

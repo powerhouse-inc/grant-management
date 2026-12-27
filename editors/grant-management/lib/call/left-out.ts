@@ -4,6 +4,7 @@
  * 0030). Each comes once with its name, so the Call screen can say which
  * files a person should read by hand, and who already did.
  */
+import { problemCode } from "../../kit/files/problems.js";
 import { strings } from "../../ui/strings.js";
 import { fill } from "./text.js";
 import type { CallState } from "./types.js";
@@ -35,7 +36,8 @@ export function leftOutFiles(call: CallState): LeftOutLine[] {
     return mark === undefined ? null : { by: mark.by, at: mark.at };
   };
   const withoutText = (file: CallState["files"][number]) =>
-    file.copy != null && file.pages === 0;
+    file.copy != null &&
+    (file.pages === 0 || problemCode(file.problem ?? "") === "needsBrowser");
   const listed = (call.leftOut ?? []).flatMap(({ fileId, pagesRead }) => {
     const file = call.files.find((each) => each.id === fileId);
     if (file?.pages == null) return [];

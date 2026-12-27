@@ -28,6 +28,8 @@ export const PROBLEMS = {
   xlsxNoValues: "This Excel file has no values in its sheets.",
   htmlNoText:
     "This web page has no text to read. It may only show its text in a browser.",
+  needsBrowser:
+    "This page shows its text only in a browser. Add the page as a PDF, or paste its text.",
   textNoText: "The file has no text.",
   failed: "The file couldn't be read.",
 } as const;

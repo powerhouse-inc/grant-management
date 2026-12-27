@@ -22,6 +22,7 @@
  */
 import { z } from "zod";
 import { quoteIsOnPage } from "../../../../editors/grant-management/kit/rules/quote-is-on-page.js";
+import { needsBrowser } from "../../../../editors/grant-management/kit/files/unfilled-page.js";
 import { GrantCall } from "../../../../document-models/grant-call/index.js";
 import {
   askModel,
@@ -214,7 +215,12 @@ export type ReadCallResult = {
    * call while this one asked, so this one wrote nothing more.
    */
   stopped?:
-    StopReason | "NOTHING_TO_READ" | "NO_ITEMS" | "REFUSED" | "TAKEN_OVER";
+    | StopReason
+    | "NOTHING_TO_READ"
+    | "NEEDS_BROWSER"
+    | "NO_ITEMS"
+    | "REFUSED"
+    | "TAKEN_OVER";
   /** READ, FAILED, or NOT_READ when the reading will be tried again. A call read before stays READ. */
   reading?: CallState["reading"];
   aiRule?: (typeof AI_RULES)[number];
@@ -1196,7 +1202,12 @@ async function readClaimed(
   const readable = files.filter(
     (file) => file.copy != null && (file.pages ?? 0) > 0,
   );
-  if (readable.length === 0) return fail("NOTHING_TO_READ");
+  if (readable.length === 0)
+    return fail(
+      files.some((file) => needsBrowser(file.problem, []))
+        ? "NEEDS_BROWSER"
+        : "NOTHING_TO_READ",
+    );
   const loaded: FileToRead[] = [];
   for (const file of readable) {
     loaded.push({
@@ -1206,6 +1217,13 @@ async function readClaimed(
       pages: await ports.pages.read(call.id, file.id, file.pages ?? 0),
     });
   }
+  // A page that only a browser fills isn't the call's text: asking a model about it finds nothing.
+  if (
+    loaded.every((file, index) =>
+      needsBrowser(readable[index].problem, file.pages),
+    )
+  )
+    return fail("NEEDS_BROWSER");
   const everyFile = loaded.length === files.length;
   // A reading asks in bounded parts, the call's own page and guides first (ADR 0029, 0030).
   const plan = planReading(loaded, call.state.url);
@@ -1258,7 +1276,16 @@ async function readClaimed(
     }),
   );
 
-  const details = detailsOf(facts.answer, afterFacts.state);
+  const { summary, ...details } = detailsOf(facts.answer, afterFacts.state);
+  const wantedDates = datesOf(facts.answer, files);
+  // Nothing proves a summary by itself. While nothing else was found it may only
+  // say that the text says nothing, which isn't written over a call.
+  const isAboutCall =
+    proven ||
+    wantedDates.length > 0 ||
+    details.amountMin !== undefined ||
+    details.amountMax !== undefined ||
+    details.fundingRate !== undefined;
   fundingRatesBySize = ratesWithHeld(
     ratesOf(facts.answer, files),
     afterFacts.state.fundingRatesBySize,
@@ -1270,16 +1297,17 @@ async function readClaimed(
     fundingRatesBySize,
     files,
   );
-  if (Object.keys(details).length > 0) {
+  const first =
+    isAboutCall && summary !== undefined ? { ...details, summary } : details;
+  if (Object.keys(first).length > 0) {
     await tolerated("SET_CALL_DETAILS", [
-      GrantCall.actions.setCallDetails(details),
+      GrantCall.actions.setCallDetails(first),
     ]);
   }
   const source =
     sourceId == null ? null : await read(ports, TYPES.source, sourceId);
   const role =
     source?.state.reader === PORTAL_READER ? READING_OF_PORTAL_CALL : READING;
-  const wantedDates = datesOf(facts.answer, files);
   // A date the answer left out goes only when the call no longer gives it.
   const factWords = wordsAfter(
     loaded,
@@ -1389,6 +1417,10 @@ async function readClaimed(
   if (beforeRecord === null) {
     return takenOver({ aiRule, dropped, ...counts, ...parts });
   }
+  if (!isAboutCall && summary !== undefined)
+    await tolerated("SET_CALL_DETAILS", [
+      GrantCall.actions.setCallDetails({ summary }),
+    ]);
   const sourceOf = (item: {
     from: string;
     page?: number | null;

@@ -29,6 +29,7 @@ export {
 } from "./read-file-text.js";
 export { checkUploadedForm, formOf, readForm } from "./read-form.js";
 export { readHtml } from "./read-html.js";
+export { isUnfilledText, needsBrowser } from "./unfilled-page.js";
 export { unzipFiles, zipFiles } from "./zip-files.js";
 export type { Unzipped } from "./zip-files.js";
 export type {

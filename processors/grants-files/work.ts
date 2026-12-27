@@ -21,6 +21,7 @@ import {
   decodeHtml,
   isDocumentLink,
   isSameSite,
+  isUnfilledText,
   kindOfFile,
   MAX_LINKED_FILES,
   MAX_LINKED_PAGES,
@@ -255,6 +256,8 @@ function whyNotKept(text: FileText, held: HeldCopy | null): string | null {
   if (held === null || held.pages === null || !hasText(held.pages)) {
     return null;
   }
+  // What stood on the page before a script filled it was never its text.
+  if (isUnfilledText(held.pages.join("\n"))) return null;
   if (text.problem !== null) return NOT_KEPT.unreadable(text.problem);
   if (!hasText(text.pages)) return NOT_KEPT.noText;
   if (held.kind !== null && text.kind !== held.kind) {
@@ -538,7 +541,7 @@ export async function fetchCallFile(
     const reported = await answer(
       ref,
       read,
-      read.pages > 0 && hasText(text.pages),
+      read.problem === null && hasText(text.pages),
     );
     return { ref, ...read, reported };
   } catch (error) {
@@ -585,7 +588,7 @@ export async function readCallCopy(
             problem: read.problem,
             copiedAt: ports.now(),
             // An upload's pages arrive for the first time.
-            newText: read.pages > 0 && hasText(text.pages),
+            newText: read.problem === null && hasText(text.pages),
           }),
         );
   return { ref: file.copy, ...read, reported };

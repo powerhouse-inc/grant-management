@@ -1732,6 +1732,55 @@ describe("fetchCallFile", () => {
     });
   });
 
+  it("says of a page that needs a browser what to do, never trades words for it, and lets go of what an older version took for its text", async () => {
+    const SHELL = `<html><head><title>Winter round</title>${'<script src="/a.js"></script>'.repeat(9)}</head><body><div>Menu</div><div>Loading...</div></body></html>`;
+    const url = "https://northwind.example/winter";
+    const file = { id: "file-page", name: "winter", url };
+    const tried = async (pages: string[] | null) => {
+      const world = createWorld();
+      world.web.set(
+        url,
+        () => new Response(SHELL, { headers: { "content-type": "text/html" } }),
+      );
+      const call = [
+        GrantCall.actions.addCallFile(file),
+        GrantCall.actions.requestReading({ at: NOW }),
+      ].reduce((state, action) => GrantCall.reducer(state, action), newCall());
+      world.calls.set(call.header.id, call);
+      const outcome = await fetchCallFile(
+        { ...world.ports, readFileText, savePages: () => Promise.resolve() },
+        {
+          callId: call.header.id,
+          file,
+          askedAt: NOW,
+          held: pages && { copy: "attachment://v1:old", kind: "HTML", pages },
+        },
+      );
+      const { files, readAskedAt } = (
+        world.calls.get(call.header.id) as ReturnType<typeof newCall>
+      ).state.global;
+      return { outcome, file: files[0], readAskedAt };
+    };
+
+    const first = await tried(null);
+    expect(first.file).toMatchObject({
+      pages: 1,
+      problem: PROBLEMS.needsBrowser,
+    });
+    // It answers the request that is open, and asks for none of its own.
+    expect(first.readAskedAt).toBe(NOW);
+
+    const good = await tried(["Apply by 1 March 2027."]);
+    expect(good.outcome.ref).toBeNull();
+    expect(good.file.problem).toContain("so the copy we hold is kept");
+
+    const stale = await tried(["Menu\nLoading..."]);
+    expect(stale.file).toMatchObject({
+      pages: 1,
+      problem: PROBLEMS.needsBrowser,
+    });
+  });
+
   it("keeps a result off the document when asked, and reports pages that couldn't be kept", async () => {
     const world = createWorld();
     world.pdf(GUIDE_URL, "Who may apply");

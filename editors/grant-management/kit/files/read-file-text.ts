@@ -14,6 +14,7 @@ import { readPdf } from "./read-pdf.js";
 import { isXlsxPart, readXlsx } from "./read-xlsx.js";
 import { splitPages } from "./split-pages.js";
 import type { FileHint, FileKind, FileText } from "./types.js";
+import { unfilledPage } from "./unfilled-page.js";
 import { unzipFiles } from "./zip-files.js";
 
 const fail = (kind: FileKind, problem: string): FileText => ({
@@ -121,6 +122,14 @@ function readPage(bytes: Uint8Array, hint: FileHint): FileText {
   const text =
     readHtml(html, undefined, { withoutSiteParts: true }).text ||
     readHtml(html).text;
+  const unfilled = unfilledPage(html, text);
+  // What it says of itself is kept beside the problem, so other files can be read with it.
+  if (unfilled !== null)
+    return {
+      kind: "HTML",
+      pages: unfilled.text === "" ? [] : [unfilled.text],
+      problem: unfilled.isEnough ? null : PROBLEMS.needsBrowser,
+    };
   return text === ""
     ? fail("HTML", PROBLEMS.htmlNoText)
     : { kind: "HTML", pages: [text], problem: null };
