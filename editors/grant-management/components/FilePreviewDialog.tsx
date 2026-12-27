@@ -1,7 +1,7 @@
 import { useAttachments } from "@powerhousedao/reactor-browser";
 import { Download, FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { unzipFiles } from "../kit/files/index.js";
+import { unzipFiles } from "../kit/files/zip-files.js";
 import { fill } from "../lib/application/text.js";
 import { layoutDocx } from "../lib/docx-view.js";
 import type { DocxLayout } from "../lib/docx-view.js";

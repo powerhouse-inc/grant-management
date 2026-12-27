@@ -5,7 +5,6 @@ import {
 } from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
 import { GrantApplication } from "document-models/grant-application";
-import { checkUploadedForm } from "../../kit/files/index.js";
 import { checkApplication, checkForm } from "../../kit/rules/index.js";
 import type { CodeFinding } from "../../kit/rules/index.js";
 import {
@@ -131,14 +130,19 @@ export function usePackages(ctx: ScreenContext) {
     });
     for (const form of forms) {
       const bytes = await bytesOf(form.evidenceId, form.file);
-      const findings =
+      // The readers of every kind of file, so only once there is a form to read.
+      const reader =
         bytes === null
+          ? null
+          : await import("../../kit/files/read-form.js").catch(() => null);
+      const findings =
+        bytes === null || reader === null
           ? // A form that can't be fetched is said to be unchecked, never passed in silence.
             checkForm(form.confirmed, {
               readable: false,
               problem: fill(t.formNotFetched, { file: form.file.name }),
             })
-          : await checkUploadedForm(form.confirmed, bytes, {
+          : await reader.checkUploadedForm(form.confirmed, bytes, {
               name: form.file.name,
               mimeType: form.file.mimeType,
             });

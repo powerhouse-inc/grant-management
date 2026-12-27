@@ -5,8 +5,8 @@
  * inside a package would outlive the file's deletion. The browser adds the
  * personal files again when someone downloads the package.
  */
-import { unzipFiles, zipFiles } from "../../kit/files/index.js";
-import type { ZipEntry } from "../../kit/files/index.js";
+import { unzipFiles, zipFiles } from "../../kit/files/zip-files.js";
+import type { ZipEntry } from "../../kit/files/types.js";
 import { rowText } from "../../kit/rules/index.js";
 import type { AskedItem } from "./call.js";
 import type { EvidenceEntry } from "./checks.js";
