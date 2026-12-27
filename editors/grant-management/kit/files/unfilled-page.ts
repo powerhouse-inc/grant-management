@@ -99,7 +99,7 @@ export const needsBrowser = (
 
 /** What a part of a page shows beside its links and buttons. */
 const ownText = (node: Node): string =>
-  NOT_CONTENT.test(node.rawTagName ?? "")
+  NOT_CONTENT.test(node.rawTagName)
     ? ""
     : node.childNodes.length === 0
       ? node.text
