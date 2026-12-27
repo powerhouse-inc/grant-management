@@ -110,4 +110,65 @@ describe("a page that is only short", () => {
     );
     expect(problem).toBeNull();
   });
+
+  const NOTICE =
+    "<noscript>Please enable JavaScript to use all of this site.</noscript>";
+  const WAITING = "<div>Loading...</div>";
+  it.each([
+    [
+      "a table",
+      "<table><tr><td>Who</td><td>Schools and sports clubs</td></tr><tr><td>Where</td><td>Lower Austria</td></tr></table>",
+    ],
+    [
+      "a list",
+      "<main><ul><li>Registered charity</li><li>Based in Austria</li><li>At least two people</li></ul></main>",
+    ],
+    [
+      "a line in Slovene",
+      "<p>Rok za oddajo: 15. 3. 2027. Višina sredstev: 20.000 EUR.</p>",
+    ],
+    [
+      "a line in Japanese",
+      "<p>応募締切は2027年3月15日です。助成額は最大500万円です。</p>",
+    ],
+  ])("is read when it holds little more than %s", async (_, content) => {
+    for (const more of [NOTICE, WAITING, '<div id="app"></div>']) {
+      const { pages, problem } = await read(
+        `<html>${HEAD}<body>${content}${more}</body></html>`,
+      );
+      expect(problem).toBeNull();
+      expect(pages[0]).not.toContain(DESCRIPTION);
+    }
+  });
+});
+
+describe("a page made to keep the server busy", () => {
+  const many = (words: string) =>
+    words.repeat(Math.ceil(200_000 / words.length));
+  const data = (value: unknown) =>
+    `<script type="application/json">${JSON.stringify(value)}</script>`;
+  it.each([
+    ["the words of a page not found", data(`A ${many("page not ")}.`)],
+    ["a word without end", data(`A b c d e f g h, a${many(".")}<`)],
+    ["tags that never close", data(many("<a"))],
+    ["line breaks that never close", data(`<b>${many("<br")}`)],
+    ["a notice without end", `<noscript>${many("enable ")}</noscript>`],
+    [
+      "React's pieces that never close",
+      `<script>${many('self.__next_f.push([1,"')}</script>`,
+    ],
+    [
+      "quotes that never close",
+      `<script>self.__next_f.push([1,${JSON.stringify(`"${many('\\"')}`)}])</script>`,
+    ],
+    [
+      "data inside data without end",
+      `<script type="application/json">${"[".repeat(50_000)}${"]".repeat(50_000)}</script>`,
+    ],
+  ])("is over soon: %s", async (_, more) => {
+    const start = performance.now();
+    const { problem } = await read(shell(more));
+    expect(problem).not.toBe(PROBLEMS.failed);
+    expect(performance.now() - start).toBeLessThan(700);
+  });
 });
