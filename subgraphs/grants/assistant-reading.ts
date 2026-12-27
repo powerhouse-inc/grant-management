@@ -72,6 +72,13 @@ export function howReadingIs(call: CallState, now: number): Reached {
     const isFetched = files.every(
       ({ problem, copiedAt }) => problem != null || copiedAt != null,
     );
+    // The job that reads ends it soon; until then nobody should wait for AI.
+    const [failed] = files.flatMap(({ problem }) => problem ?? []);
+    if (isFetched && failed && files.every(({ copy }) => copy == null))
+      return {
+        state: "WAITING",
+        text: `The call's page couldn't be opened. ${failed} Paste its text here, or give another link.`,
+      };
     return {
       state: "WAITING",
       text: isFetched

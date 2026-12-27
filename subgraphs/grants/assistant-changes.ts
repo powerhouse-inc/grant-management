@@ -724,7 +724,7 @@ export function grantChanges({ readable, stored }: Reading) {
     about:
       "A further link of the funder, or text that somebody pasted in the chat. The app keeps it with the call and reads the call again.",
     description:
-      "Adds a page or a text to a call that is there, and has the call read again. For a call whose page shows its text only in a browser, or whose rules are on another page. The text is the funder's, as a person gave it here; a long text or a PDF is added in the app.",
+      "Adds a page or a text to a call that is there, and has the call read again. For a call whose page couldn't be opened or shows its text only in a browser, or whose rules are on another page. When somebody gives you what a call's page says, propose this at once with all of it, rather than picking facts out for update_call. The text is the funder's, as a person gave it here; a long text or a PDF is added in the app.",
     careful: true,
     fields: {
       callId: z.string().describe("The call's id."),

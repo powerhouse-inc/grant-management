@@ -420,6 +420,20 @@ describe("having a call read", () => {
       text: `${added} The app is opening the call's page. AI reads it after that.`,
     });
     const [file] = filesOf(id);
+    const unread = board.docs.get(id)!;
+    board.apply(id, [
+      setFileCopy({
+        id: file.id,
+        problem: "The server answered with an error.",
+        copiedAt: "2026-12-26T10:00:05.000Z",
+        newText: false,
+      }),
+    ]);
+    expect(await follow("add_call", what)).toEqual({
+      state: "WAITING",
+      text: `${added} The call's page couldn't be opened. The server answered with an error. Paste its text here, or give another link.`,
+    });
+    board.docs.set(id, unread);
     board.apply(id, [fetched(file.id)]);
     expect(await follow("add_call", what)).toMatchObject({
       state: "WAITING",
