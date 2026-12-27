@@ -24,8 +24,12 @@ const shell = (more = "") =>
 describe("a page that only a browser fills", () => {
   it("says so, and keeps what it says of itself", async () => {
     // React's data holds class names, drawings and the words for a page that isn't there.
+    const icon =
+      "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
+    const icons = Array.from({ length: 9 }, (_, n) => `"${icon} ${n}",`);
     const data = JSON.stringify(
-      '7:["$","p",null,{"className":"mx-auto mt-8 flex max-w-xl items-center gap-2 rounded-2xl border px-4","children":"The page you are looking for does not exist, has moved, or the link you followed is old."}]',
+      icons.join("") +
+        '7:["$","p",null,{"className":"mx-auto mt-8 flex max-w-xl items-center gap-2 rounded-2xl border px-4","children":"The page you are looking for does not exist, has moved, or the link you followed is old."}]',
     );
     const page = shell(`<script>self.__next_f.push([1,${data}])</script>`);
     expect(await read(page)).toStrictEqual({

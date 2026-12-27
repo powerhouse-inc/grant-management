@@ -42,10 +42,13 @@ export function sentencesIn(text: string): string[] {
         word,
       ),
     );
+    // An icon's lines ("M3 10a2 2 0 0 1…") are made of numbers.
+    const spoken = words.filter((word) => /^\P{N}*\p{L}{2}\P{N}*$/u.test(word));
     return words.length >= 8 &&
       /^[\p{P}]*[\p{Lu}\p{N}]/u.test(said) &&
       /[.!?:;,]/.test(said) &&
       plain.length >= words.length * 0.9 &&
+      spoken.length >= words.length * 0.5 &&
       !NOT_FOUND.test(said)
       ? [said]
       : [];
@@ -137,8 +140,9 @@ function saidOfItself(root: HTMLElement): string[] {
     .map(({ text }) => text);
   // React sends its page as pieces of text, in which the page's words are quoted.
   const pushed = root.querySelectorAll("script").flatMap((script) => {
-    const [, piece] =
-      /self\.__next_f\.push\(\[1,(".*")\]\)/s.exec(script.rawText) ?? [];
+    const piece = /self\.__next_f\.push\(\[1,(".*")\]\)/s
+      .exec(script.rawText)
+      ?.at(1);
     const text = piece === undefined ? null : jsonOf(piece);
     return typeof text === "string" ? [text] : [];
   });
