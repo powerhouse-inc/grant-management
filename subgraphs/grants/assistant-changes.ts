@@ -36,6 +36,7 @@ import {
   type DetailsCorrection,
   type NewDate,
 } from "../../editors/grant-management/lib/call/corrections.js";
+import { requestState } from "../../editors/grant-management/lib/call/requests.js";
 import {
   fill,
   plainAmount,
@@ -114,8 +115,6 @@ export interface Done {
 /** As much text as fits on a card in full, beside everything else of a call. */
 const MOST_TEXT = 32_000;
 const MOST_LINE = 2_000;
-/** A reading asked for longer ago than this was left by a job that is gone. */
-const READING_LASTS_MS = 3600 * 1000;
 
 const CALL = "grant-management/call";
 const SOURCE = "grant-management/source";
@@ -785,7 +784,11 @@ export function grantChanges({ readable, stored }: Reading) {
         throw no(
           "This call has no page or text to read. Add its link or text with add_to_call.",
         );
-      if (readAskedAt && ctx.now - Date.parse(readAskedAt) < READING_LASTS_MS)
+      // One that has waited longer may have been cut off: the app's own screen
+      // offers to ask again then, too.
+      if (
+        requestState(readAskedAt, new Date(ctx.now).toISOString()) === "RUNNING"
+      )
         throw no("This call is being read right now.");
       if (readingProblem === "NEEDS_BROWSER")
         throw no(

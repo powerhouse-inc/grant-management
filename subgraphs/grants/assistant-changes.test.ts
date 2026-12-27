@@ -542,6 +542,25 @@ describe("having a call read", () => {
     await expect(
       plan("read_call", { callId: failed("NEEDS_BROWSER") }),
     ).rejects.toThrow("Ask for its text and add it with add_to_call");
+    // One that a restart cut off, say, doesn't wait for ever.
+    const cut = board.add(CALL, "Cut off", [
+      addCallFile({ id: "page", name: "winter", url: LINK }),
+      fetched("page"),
+      GrantCall.actions.requestReading({ at: "2026-12-26T09:50:00.000Z" }),
+    ]);
+    expect(await follow("read_call", { callId: cut })).toMatchObject({
+      state: "WAITING",
+      text: expect.stringContaining("takes longer than usual") as string,
+    });
+    await plan("read_call", { callId: cut });
+    const lost = board.add(CALL, "Lost", [
+      addCallFile({ id: "page", name: "winter", url: LINK }),
+      GrantCall.actions.requestReading({ at: "2026-12-26T08:50:00.000Z" }),
+    ]);
+    expect(await follow("read_call", { callId: lost })).toMatchObject({
+      state: "STUCK",
+      text: expect.stringContaining("didn't finish") as string,
+    });
     const empty = board.add(CALL, "Empty", []);
     await expect(plan("read_call", { callId: empty })).rejects.toThrow(
       "no page or text to read",

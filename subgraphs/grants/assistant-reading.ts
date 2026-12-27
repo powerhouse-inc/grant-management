@@ -4,6 +4,7 @@
  */
 import { formatDay } from "../../editors/grant-management/lib/dates.js";
 import { dateFormOf } from "../../editors/grant-management/lib/call/corrections.js";
+import { requestState } from "../../editors/grant-management/lib/call/requests.js";
 import type { CallState } from "../../editors/grant-management/lib/call/types.js";
 import { readingFailedText } from "../../editors/grant-management/lib/now/wording.js";
 
@@ -55,7 +56,19 @@ function missing(call: CallState): string {
 
 export function howReadingIs(call: CallState, now: number): Reached {
   const { files, reading, readingProblem, readAskedAt } = call;
-  if (readAskedAt != null) {
+  const asked = requestState(readAskedAt, new Date(now).toISOString());
+  // Such as one that a restart of the server cut off.
+  if (asked === "NOT_FINISHED")
+    return {
+      state: "STUCK",
+      text: "The reading didn't finish. It can be asked for again.",
+    };
+  if (asked === "SLOW")
+    return {
+      state: "WAITING",
+      text: "The reading takes longer than usual. If nothing comes, it can be asked for again.",
+    };
+  if (asked === "RUNNING") {
     const isFetched = files.every(
       ({ problem, copiedAt }) => problem != null || copiedAt != null,
     );
