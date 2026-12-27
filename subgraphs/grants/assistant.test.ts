@@ -193,10 +193,21 @@ describe("what Grant Management offers", () => {
     );
   });
 
-  it("tells what each change needs, in few enough words for every question", () => {
-    for (const { name } of assistant.changes)
-      expect(assistant.instructions).toContain(name);
-    expect(assistant.instructions.length).toBeLessThan(5000);
+  it("tells what each change needs with the change, so only bots that may do it pay for it", () => {
+    const { instructions, tools, changes } = assistant;
+    for (const { name, description } of changes) {
+      expect(instructions).not.toContain(name);
+      expect(description.length).toBeGreaterThan(80);
+    }
+    // Power Chat gives an app's tools from the start up to 6,000 letters.
+    const offered = JSON.stringify(
+      tools.map(({ name, description, parameters }) => [
+        name,
+        description,
+        parameters,
+      ]),
+    );
+    expect(instructions.length + offered.length).toBeLessThan(4500);
   });
 
   it("applies its own rules to a record that is read otherwise", async () => {

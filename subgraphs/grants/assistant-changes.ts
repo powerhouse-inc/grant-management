@@ -109,7 +109,12 @@ export interface Done {
   text: string;
   documents: { id: string; title: string }[];
   /** What `follow` needs, where it isn't over yet. */
-  follow?: { callId: string };
+  follow?: Follow;
+}
+interface Follow {
+  callId: string;
+  /** What was done already: it stays true however the reading ends. */
+  done: string;
 }
 
 /** As much text as fits on a card in full, beside everything else of a call. */
@@ -636,14 +641,17 @@ export function grantChanges({ readable, stored }: Reading) {
 
   /** How the reading goes that a change asked for. */
   async function follow(
-    { callId }: { callId: string },
+    { callId, done }: Follow,
     ctx: AssistantContext,
   ): Promise<Reached> {
     const found = (await records(ctx, CALL)).find(({ id }) => id === callId);
-    if (found) return howReadingIs(found.global as CallState, ctx.now);
+    if (found) {
+      const { state, text } = howReadingIs(found.global as CallState, ctx.now);
+      return { state, text: `${done} ${text}` };
+    }
     return {
       state: "STUCK",
-      text: "The app keeps this call from AI now, such as because its funder bans AI. People go on with it in Grant Management.",
+      text: `It was done. The app keeps this call from AI now, such as because its funder bans AI. People go on with it in Grant Management.`,
     };
   }
 
@@ -653,7 +661,7 @@ export function grantChanges({ readable, stored }: Reading) {
     about:
       "A call that somebody found, with its link, funder and deadline. The app then opens the link and reads it.",
     description:
-      "Adds a funding call that isn't in Grant Management yet. Give its link, or its text when somebody pasted it here, and beyond that only what the funder's page or a person here says: the app keeps what you give as corrected by a person, so a guess stays wrong, and it finds the rest by reading. It starts no application; people do that in the app.",
+      "Adds a funding call that isn't in Grant Management yet. Give its link, or its text when somebody pasted it here, and beyond that only what the funder's page or a person here says: the app keeps what you give as corrected by a person, so a guess stays wrong, and it finds dates, amounts, conditions, requirements and criteria by reading, within minutes. Finished when the call says “Read: …”. It starts no application; people do that in the app.",
     careful: true,
     fields: {
       ...ofCall,
@@ -700,10 +708,11 @@ export function grantChanges({ readable, stored }: Reading) {
         ],
         (state) => [...wanted(state), ...lacksFiles(todo, ctx.changeId, state)],
       );
+      const done = `The call ${quoted(todo.title)} is added.`;
       return {
-        text: `The call ${quoted(todo.title)} is added. Its reading is on the way.`,
+        text: `${done} Its reading is on the way.`,
         documents: [{ id, title: todo.title }],
-        follow: { callId: id },
+        follow: { callId: id, done },
       };
     },
     follow,
@@ -759,10 +768,11 @@ export function grantChanges({ readable, stored }: Reading) {
         () => readActions(ctx, todo.id, todo),
         (now) => lacksFiles(todo, ctx.changeId, now),
       );
+      const done = `The call ${quoted(todo.title)} has the new ${todo.link ? "page" : "text"}.`;
       return {
-        text: `The call ${quoted(todo.title)} has it now. Its reading is on the way.`,
+        text: `${done} Its reading is on the way.`,
         documents: [{ id: todo.id, title: todo.title }],
-        follow: { callId: todo.id },
+        follow: { callId: todo.id, done },
       };
     },
     follow,
@@ -828,10 +838,11 @@ export function grantChanges({ readable, stored }: Reading) {
             ? []
             : ["the request to read it"],
       );
+      const done = `A new reading of the call ${quoted(todo.title)} was asked for.`;
       return {
         text: `The call ${quoted(todo.title)} is being read again.`,
         documents: [{ id: todo.id, title: todo.title }],
-        follow: { callId: todo.id },
+        follow: { callId: todo.id, done },
       };
     },
     follow,
@@ -856,7 +867,7 @@ export function grantChanges({ readable, stored }: Reading) {
     about:
       "Its deadline, status, title, funder, link, summary or amounts. What was read from the call later doesn't change it back.",
     description:
-      "Corrects what Grant Management says about a call: only what the funder's page or a person here says is different. Give only what changes. Another link is opened and read, as for a new call. The rule on AI, conditions, requirements and the go or no-go decision are for people in the app.",
+      "Corrects what Grant Management says about a call: only what the funder's page or a person here says is different. Give only what changes. Another link is opened and read, as for a new call; anything else is finished at once. The rule on AI, conditions, requirements and the go or no-go decision are for people in the app.",
     careful: true,
     fields: {
       callId: z.string().describe("The call's id."),
@@ -928,7 +939,7 @@ export function grantChanges({ readable, stored }: Reading) {
       return {
         text: link ? `${done} Its reading is on the way.` : done,
         documents: [{ id: todo.id, title: todo.title }],
-        ...(link ? { follow: { callId: todo.id } } : {}),
+        ...(link ? { follow: { callId: todo.id, done } } : {}),
       };
     },
     follow,
@@ -1049,7 +1060,7 @@ export function grantChanges({ readable, stored }: Reading) {
     about:
       "A funder's page or portal where new calls appear. The app then checks it every day.",
     description:
-      "Adds a place that Grant Management watches for new calls. Use add_call for one single call.",
+      "Adds a place that Grant Management watches for new calls. Use add_call for one single call. The first check comes with the next daily run, so no calls are there before.",
     careful: false,
     fields: ofSource,
     async plan(given, ctx) {
@@ -1094,7 +1105,7 @@ export function grantChanges({ readable, stored }: Reading) {
     about:
       "Its name, address or how it is read, and whether the app watches it.",
     description:
-      "Changes a source of Grant Management, or turns watching it off or on. Give only what changes.",
+      "Changes a source of Grant Management, or turns watching it off or on. Give only what changes. When a check failed, the source says why: correct its address, or turn it off.",
     careful: false,
     fields: {
       sourceId: z.string().describe("The source's id."),
@@ -1174,7 +1185,7 @@ export function grantChanges({ readable, stored }: Reading) {
     about:
       "For everyone, and for good. The calls found in it stay. Watching can also just be turned off.",
     description:
-      "Deletes a source of Grant Management for good. Only when somebody asks for exactly that; to stop checking it, use update_source with watch false.",
+      "Deletes a source of Grant Management for good; its calls stay. Only when somebody asks for exactly that; to stop checking it, use update_source with watch false.",
     careful: true,
     fields: { sourceId: z.string().describe("The source's id.") },
     async plan({ sourceId }, ctx) {
@@ -1263,10 +1274,7 @@ function offered<Fields extends z.ZodRawShape, Todo>({
     ctx: AssistantContext,
   ) => Promise<Plan<Todo>>;
   run: (todo: Todo, ctx: ChangeContext) => Promise<Done>;
-  follow?: (
-    what: { callId: string },
-    ctx: AssistantContext,
-  ) => Promise<Reached>;
+  follow?: (what: Follow, ctx: AssistantContext) => Promise<Reached>;
 }) {
   const schema = z.object(fields);
   return {
@@ -1288,7 +1296,7 @@ function offered<Fields extends z.ZodRawShape, Todo>({
     ...(follow
       ? {
           follow: (what: unknown, ctx: AssistantContext) =>
-            follow(what as { callId: string }, ctx),
+            follow(what as Follow, ctx),
         }
       : {}),
   };

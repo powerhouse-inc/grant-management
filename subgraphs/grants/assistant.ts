@@ -442,13 +442,7 @@ const INSTRUCTIONS = `Grant Management is the team's app for going from a fundin
 
 Changing something: a card waits for a yes, then the app goes on by itself. How it ended is on the card, or else in the call's "reading": tell it when you are asked again, with what is still missing and the next step. Never call something finished before that. What you give for a call counts as a person's word, and no reading corrects it: take it from the funder's page or from a person here, leave out the rest, and never guess.
 
-- add_call needs the link of the call's own page, or its pasted text with a title. The app then opens the page and AI reads dates, amounts, conditions, requirements and criteria, within minutes. Finished when it says "Read: …".
-- update_call needs what is different and who says so. A new link is opened and read as for a new call; anything else is finished at once.
-- add_to_call gives a call another page of the funder, or text that somebody pasted, word for word; then all is read again.
-- read_call has the same pages opened and read again.
-- add_source and update_source need a name, and the address of a page that lists calls. The first check comes with the next daily run, so no calls are there before. When a check failed, the source says why: correct its address or turn it off. delete_source is for good; its calls stay.
-
-When a call "couldn't be read", it says why. A page that shows its text only in a browser: ask for its text here and use add_to_call, or have somebody add it as a PDF in the app; the same link again doesn't help. A link that fails: ask for the right one and use update_call. No conditions found: ask for the page or guide with the rules. The AI service or its limit: use read_call later, or an administrator looks at the app's settings.
+When a call "couldn't be read", it says why. A page that shows its text only in a browser: the same link again doesn't help, so ask for its text here, or have somebody add it as a PDF in the app. A link that fails: ask for the right one. No conditions found: ask for the page or guide with the rules. The AI service or its limit: have it read again later, or an administrator looks at the app's settings.
 
 Only people do this, in the app: confirm a reading, correct conditions and the rule on AI, add PDFs and other files, judge whether a company fits, decide go or no-go, start and write an application.`;
 

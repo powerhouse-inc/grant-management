@@ -413,20 +413,23 @@ describe("having a call read", () => {
     expect(title).toBe("harbour.example · 2027");
     // Nobody said a title, so the reading may find one.
     expect(board.state(id).setByPerson).not.toContain("title");
+    // However it goes on, the card still says that the call is there.
+    const added = "The call “harbour.example · 2027” is added.";
     expect(await follow("add_call", what)).toEqual({
       state: "WAITING",
-      text: "The app is opening the call's page. AI reads it after that.",
+      text: `${added} The app is opening the call's page. AI reads it after that.`,
     });
     const [file] = filesOf(id);
     board.apply(id, [fetched(file.id)]);
     expect(await follow("add_call", what)).toMatchObject({
       state: "WAITING",
-      text: "AI is reading the call.",
+      text: `${added} AI is reading the call.`,
     });
     const before = board.docs.get(id)!;
     board.apply(id, [failReading({ tryAgain: false, why: "NEEDS_BROWSER" })]);
     const stuck = await follow("add_call", what);
     expect(stuck.state).toBe("STUCK");
+    expect(stuck.text).toContain(`${added} Couldn't be read.`);
     expect(stuck.text).toMatch(/only in a browser.*PDF, or paste its text/);
 
     board.docs.set(id, before);
@@ -459,7 +462,7 @@ describe("having a call read", () => {
     ]);
     expect(await follow("add_call", what)).toEqual({
       state: "WELL",
-      text: "Read: deadline 10 Jan 2027, 2 conditions. Not found: amounts. A person still confirms the reading in the app.",
+      text: `${added} Read: deadline 10 Jan 2027, 2 conditions. Not found: amounts. A person still confirms the reading in the app.`,
     });
   });
 
@@ -482,6 +485,31 @@ describe("having a call read", () => {
     expect(file).toMatchObject({ name: "Pasted call text.txt", url: null });
     expect(board.texts.get(file.copy)).toBe(PASTED.trim());
     expect(board.state(documents[0].id).readAskedAt).toBeTruthy();
+  });
+
+  it("fits the longest call on a card that Power Chat takes", async () => {
+    const { title, lines, touches, basis, todo } = await plan("add_call", {
+      title: "T".repeat(300),
+      link: `${LINK}?${"q".repeat(1900)}`,
+      funder: "F".repeat(200),
+      programme: "P".repeat(200),
+      summary: "S".repeat(1500),
+      status: "OPEN",
+      rolling: true,
+      amountMin: 1000,
+      amountMax: 50_000,
+      currency: "EUR",
+      fundingRate: 80,
+      deadline: { day: "2027-01-10", timeZone: "Europe/Brussels" },
+      text: "w".repeat(32_000),
+    });
+    expect(title.length).toBeLessThanOrEqual(120);
+    expect(lines.length).toBeLessThanOrEqual(30);
+    for (const { after } of lines)
+      expect(after.length).toBeLessThanOrEqual(2000);
+    expect(touches).toEqual(["grants-1"]);
+    expect(basis).toBeTruthy();
+    expect(JSON.stringify(todo).length).toBeLessThan(200_000);
   });
 
   it("gives a call that couldn't be read its text, and has it read", async () => {
@@ -548,7 +576,9 @@ describe("having a call read", () => {
       fetched("page"),
       GrantCall.actions.requestReading({ at: "2026-12-26T09:50:00.000Z" }),
     ]);
-    expect(await follow("read_call", { callId: cut })).toMatchObject({
+    expect(
+      await follow("read_call", { callId: cut, done: "Asked." }),
+    ).toMatchObject({
       state: "WAITING",
       text: expect.stringContaining("takes longer than usual") as string,
     });
@@ -557,7 +587,9 @@ describe("having a call read", () => {
       addCallFile({ id: "page", name: "winter", url: LINK }),
       GrantCall.actions.requestReading({ at: "2026-12-26T08:50:00.000Z" }),
     ]);
-    expect(await follow("read_call", { callId: lost })).toMatchObject({
+    expect(
+      await follow("read_call", { callId: lost, done: "Asked." }),
+    ).toMatchObject({
       state: "STUCK",
       text: expect.stringContaining("didn't finish") as string,
     });
@@ -595,8 +627,12 @@ describe("having a call read", () => {
   it("tells no more of a call once its funder turns out to ban AI", async () => {
     const id = failed("NO_ITEMS");
     board.apply(id, [GrantCall.actions.setCallAiRule({ rule: "BANNED" })]);
-    const { state, text } = await follow("add_call", { callId: id });
+    const { state, text } = await follow("add_call", {
+      callId: id,
+      done: "The call “Winter” is added.",
+    });
     expect(state).toBe("STUCK");
+    expect(text).not.toContain("Winter");
     expect(text).toMatch(/keeps this call from AI now/);
     for (const name of ["add_to_call", "read_call"])
       await expect(plan(name, { callId: id, text: PASTED })).rejects.toThrow(
@@ -607,7 +643,7 @@ describe("having a call read", () => {
   it("names what went wrong with a link, and keeps an older reading in mind", async () => {
     const problem = "The link answered with 404.";
     const id = failed("NOTHING_TO_READ", problem);
-    const { text } = await follow("read_call", { callId: id });
+    const { text } = await follow("read_call", { callId: id, done: "Asked." });
     expect(text).toContain(problem);
   });
 });
