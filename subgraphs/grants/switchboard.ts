@@ -219,7 +219,11 @@ export function ownVersion(): Promise<string | null> {
 /** The Workflow Studio drives on the server, found by their preferred editor. */
 async function studiosOf(subgraph: Subgraph): Promise<JobsSummary["studios"]> {
   const studios: JobsSummary["studios"] = [];
-  let page = await subgraph.readClient.find({ type: DRIVE_TYPE });
+  // Only their headers: whole, every drive of every app came with all it lists.
+  let page = await subgraph.readClient.find(
+    { type: DRIVE_TYPE },
+    { scopes: ["document"] },
+  );
   for (;;) {
     for (const drive of page.results) {
       const header = drive.header as {

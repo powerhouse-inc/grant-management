@@ -644,6 +644,11 @@ describe("switchboardHost", () => {
 
     expect(await host().missingJobs()).toEqual([WORKFLOWS.at(-1)?.name]);
     expect(find).toHaveBeenCalledWith({ type: "powerhouse/workflow" });
+    // Every drive of every app is among these: never what they hold.
+    expect(find).toHaveBeenCalledWith(
+      { type: "powerhouse/document-drive" },
+      { scopes: ["document"] },
+    );
     expect(await host().jobsSummary()).toEqual({
       known: true,
       planned: WORKFLOWS.length,
