@@ -12,6 +12,7 @@ import {
   type ServerVault,
 } from "../server.js";
 import type { GrantsQueryOptions, GrantsQueryState } from "../use-grants.js";
+import { whileSeen } from "../while-seen.js";
 
 type Settled<T> = {
   key: string;
@@ -72,8 +73,7 @@ export function useVaultQuery<T>(
 
   useEffect(() => {
     if (skip || refreshMs === undefined || refreshMs <= 0) return;
-    const timer = setInterval(() => setTurn((n) => n + 1), refreshMs);
-    return () => clearInterval(timer);
+    return whileSeen(() => setTurn((n) => n + 1), refreshMs);
   }, [skip, refreshMs]);
 
   const reload = useCallback(() => setTurn((n) => n + 1), []);

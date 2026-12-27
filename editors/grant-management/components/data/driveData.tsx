@@ -17,6 +17,7 @@ import {
   type ReactNode,
 } from "react";
 import { VIEW_ONLY } from "../../kit/access/access.js";
+import { keepCurrent } from "../../kit/live-drive/keep-current.js";
 import {
   createLiveDrive,
   type LiveDrive,
@@ -57,10 +58,6 @@ const BackendContext = createContext<DriveBackend | undefined>(undefined);
 /** Whether the person may change the drive: false for a view-only member; undefined until known. */
 const WritableContext = createContext<boolean | undefined>(undefined);
 
-/** How often the server is read again while its change feed is down, and while it is up. */
-const FEED_DOWN_MS = 60_000;
-const SAFETY_NET_MS = 5 * 60_000;
-
 const homes = new WeakMap<object, Map<string, Promise<DriveHome>>>();
 const NO_DIRECTORY = {};
 /** One lookup per directory and drive, so `use` meets the same promise on every render. */
@@ -90,50 +87,32 @@ function serverBackend(base: string, driveId: string): DriveBackend {
   return backend;
 }
 
-/** Keeps a server drive's live copy current: the change feed, and a read on a slow clock as a safety net. */
+/** Keeps a server drive's live copy current: the change feed while the page is looked at, and a slow safety net. */
 function useKeptCurrent(backend: DriveBackend | undefined) {
   useEffect(() => {
     if (!backend) return;
     const { base, driveId, live } = backend;
-    let down = false;
-    let lastRead = Date.now();
-    const read = () => {
-      lastRead = Date.now();
-      void live.refresh();
-    };
-    const listen = () =>
-      startLiveFeed(base, driveId, live, {
-        onEvent: () => {
-          down = false;
-        },
-        onDown: (error) => {
-          down = true;
-          console.warn(
-            "Grant Management: live updates paused; checking the server every minute.",
-            error,
-          );
-        },
-      });
-    let stop = listen();
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      if (Date.now() - lastRead >= (down ? FEED_DOWN_MS : SAFETY_NET_MS))
-        read();
-    }, 15_000);
-    const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      if (down) {
-        stop();
-        stop = listen();
-      }
-      if (Date.now() - lastRead >= FEED_DOWN_MS) read();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      stop();
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
+    return keepCurrent({
+      listen: ({ onEvent, onDown }) =>
+        startLiveFeed(base, driveId, live, {
+          onEvent,
+          onDown: (error) => {
+            onDown(error);
+            console.warn(
+              "Grant Management: live updates paused; checking the server every minute.",
+              error,
+            );
+          },
+        }),
+      refresh: () => {
+        void live.refresh();
+      },
+      visible: () => document.visibilityState === "visible",
+      onVisibility: (listener) => {
+        document.addEventListener("visibilitychange", listener);
+        return () => document.removeEventListener("visibilitychange", listener);
+      },
+    });
   }, [backend]);
 }
 

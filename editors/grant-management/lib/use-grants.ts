@@ -9,11 +9,12 @@ import {
   type ServerProblem,
   type ServerResult,
 } from "./server.js";
+import { whileSeen } from "./while-seen.js";
 
 export type GrantsQueryOptions = {
   /** True to ask nothing yet, such as while an id is still unknown. */
   skip?: boolean;
-  /** Ask again this often, in milliseconds. Off unless given. */
+  /** Ask again this often while the page is looked at, in milliseconds. Off unless given. */
   refreshMs?: number;
 };
 
@@ -82,8 +83,7 @@ export function useGrantsQuery<T>(
 
   useEffect(() => {
     if (skip || refreshMs === undefined || refreshMs <= 0) return;
-    const timer = setInterval(() => setTurn((n) => n + 1), refreshMs);
-    return () => clearInterval(timer);
+    return whileSeen(() => setTurn((n) => n + 1), refreshMs);
   }, [skip, refreshMs]);
 
   const reload = useCallback(() => setTurn((n) => n + 1), []);
