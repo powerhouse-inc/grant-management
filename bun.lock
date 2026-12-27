@@ -23,7 +23,7 @@
         "@powerhousedao/desktop": "6.3.13",
         "@powerhousedao/document-engineering": "1.40.5",
         "@powerhousedao/host-core": "6.3.13",
-        "@powerhousedao/knowledge-note": "1.0.65",
+        "@powerhousedao/knowledge-note": "1.0.66",
         "@powerhousedao/ph-cli": "6.3.13",
         "@powerhousedao/pieces-framework": "6.3.13",
         "@powerhousedao/reactor": "6.3.13",
@@ -1030,7 +1030,7 @@
 
     "@powerhousedao/host-core": ["@powerhousedao/host-core@6.3.13", "https://registry.vetra.io/@powerhousedao/host-core/-/host-core-6.3.13.tgz", { "dependencies": { "@powerhousedao/shared": "6.3.13", "zod": "^4.3.6" } }, "sha512-Q0RVKasWPuw2yYnmClUnqqNndRNZPuhAZ2n0s5j/oL1I1eTJCu0dm0i1EJsK6EfQvMFM7GwUUEFfyax/XDOl4Q=="],
 
-    "@powerhousedao/knowledge-note": ["@powerhousedao/knowledge-note@1.0.65", "https://registry.vetra.io/@powerhousedao/knowledge-note/-/knowledge-note-1.0.65.tgz", { "dependencies": { "@huggingface/transformers": "^4.0.1", "@noble/hashes": "^2.4.0", "@powerhousedao/reactor-attachments": "6.3.12", "pdfjs-dist": "^6.3.289", "sharp": "^0.35.4" }, "peerDependencies": { "@powerhousedao/connect-core": "6.3.12", "@powerhousedao/knowledge-vault-assets": "1.0.0", "@powerhousedao/reactor-api": "6.3.12", "@powerhousedao/reactor-browser": "6.3.12", "@powerhousedao/shared": "6.3.12", "@tanstack/react-router": "^1.170.41", "docling.rs-wasm": "2.46.3", "document-model": "6.3.12", "graphql": "^16", "graphql-tag": "^2", "kysely": "^0.28", "react": "^19", "react-dom": "^19", "zod": "^4" }, "optionalPeers": ["@powerhousedao/knowledge-vault-assets", "docling.rs-wasm"] }, "sha512-w1aG7Hdkq5YKgtdsyxqnJfUi6Fnla8+yG0kh9z9aqrI8vvFCsLVb4ARNXtN6bJRe+vsliV3IrNTtVLRf+1AGzw=="],
+    "@powerhousedao/knowledge-note": ["@powerhousedao/knowledge-note@1.0.66", "https://registry.vetra.io/@powerhousedao/knowledge-note/-/knowledge-note-1.0.66.tgz", { "dependencies": { "@huggingface/transformers": "^4.0.1", "@noble/hashes": "^2.4.0", "@powerhousedao/reactor-attachments": "6.3.13", "pdfjs-dist": "^6.3.289", "sharp": "^0.35.4" }, "peerDependencies": { "@powerhousedao/connect-core": "~6.3.0", "@powerhousedao/knowledge-vault-assets": "1.0.0", "@powerhousedao/reactor-api": "~6.3.0", "@powerhousedao/reactor-browser": "~6.3.0", "@powerhousedao/shared": "~6.3.0", "@tanstack/react-router": "^1.170.41", "docling.rs-wasm": "2.46.3", "document-model": "~6.3.0", "graphql": "^16", "graphql-tag": "^2", "kysely": "^0.28", "react": "^19", "react-dom": "^19", "zod": "^4" }, "optionalPeers": ["@powerhousedao/knowledge-vault-assets", "docling.rs-wasm"] }, "sha512-KkGvNiQs75qmxDNg8pc6Ft8DTSC+7HYI19SunPDJFoV3QsWdFC+1VGtDrzyCRSie+m0RFuu1WCcXWB3WdmFWqw=="],
 
     "@powerhousedao/opentelemetry-instrumentation-reactor": ["@powerhousedao/opentelemetry-instrumentation-reactor@6.3.13", "https://registry.vetra.io/@powerhousedao/opentelemetry-instrumentation-reactor/-/opentelemetry-instrumentation-reactor-6.3.13.tgz", { "dependencies": { "@opentelemetry/api": "^1.9.0" }, "peerDependencies": { "@powerhousedao/reactor": "6.3.13" } }, "sha512-rCCzoxMgVpxGnhU/NSGcTLb1Idi4YF8RKaXkPl6d9EgcGPV3FcsfjR2oA4NFrBETwoJGW9uOmRjn2GNFnCVxHQ=="],
 
@@ -4278,8 +4278,6 @@
 
     "@powerhousedao/knowledge-note/@noble/hashes": ["@noble/hashes@2.5.1", "", {}, "sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g=="],
 
-    "@powerhousedao/knowledge-note/@powerhousedao/reactor-attachments": ["@powerhousedao/reactor-attachments@6.3.12", "https://registry.vetra.io/@powerhousedao/reactor-attachments/-/reactor-attachments-6.3.12.tgz", { "dependencies": { "@aws-sdk/client-s3": "3.1087.0", "@aws-sdk/s3-request-presigner": "3.1087.0", "@noble/hashes": "^1.8.0", "@powerhousedao/reactor": "6.3.12", "@powerhousedao/shared": "6.3.12", "change-case": "5.4.4", "document-model": "6.3.12", "graphql": "^16", "kysely": "0.28.16" } }, "sha512-Bgpwz1muTSNiLELDkOD7x1grBF2H/EiMrhYQnJLAzeEXuf5j3jluhPhTF+JKZqoV+FuFh3woqgOHwYICCN0XzQ=="],
-
     "@powerhousedao/pieces-framework/nanoid": ["nanoid@3.3.17", "", { "bin": { "nanoid": "bin/nanoid.cjs" } }, "sha512-xQLf0A3HOMlgHq0n247/LRuAOYmB7dXJ/DvAxGvsSBij45XtBSmQycu+F8ODbHwns/XyFZagyL1+J0Offw1E0g=="],
 
     "@powerhousedao/reactor-browser/lucide-react": ["lucide-react@1.94.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-24k8ZpNKUwjFWDVjNwywaE6Do7tWZNidqAk2oRWxvRd8u6xVOnmrcqUHpnwAJey76Kv3HHGZb0F/doLvuunJSQ=="],
@@ -4875,14 +4873,6 @@
     "@powerhousedao/builder-tools/@tailwindcss/vite/tailwindcss": ["tailwindcss@4.2.2", "", {}, "sha512-KWBIxs1Xb6NoLdMVqhbhgwZf2PGBpPEiwOqgI4pFIYbNTfBXiKYyWoTsXgBQ9WFg/OlhnvHaY+AEpW7wSmFo2Q=="],
 
     "@powerhousedao/codegen/@types/node/undici-types": ["undici-types@7.16.0", "", {}, "sha512-Zz+aZWSj8LE6zoxD+xrjh4VfkIG8Ya6LvYkZqtUQGJPZjYl53ypCaUwWqo7eI0x66KBGeRo+mlBEkMSeSZ38Nw=="],
-
-    "@powerhousedao/knowledge-note/@powerhousedao/reactor-attachments/@noble/hashes": ["@noble/hashes@1.8.0", "", {}, "sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A=="],
-
-    "@powerhousedao/knowledge-note/@powerhousedao/reactor-attachments/@powerhousedao/reactor": ["@powerhousedao/reactor@6.3.12", "https://registry.vetra.io/@powerhousedao/reactor/-/reactor-6.3.12.tgz", { "dependencies": { "@electric-sql/pglite": "0.3.15", "@powerhousedao/shared": "6.3.12", "@sindresorhus/fnv1a": "3.1.0", "document-model": "6.3.12", "kysely": "0.28.16", "kysely-pglite-dialect": "1.2.0", "pg": "8.18.0", "uuid": "^14.0.0" } }, "sha512-RvHKX3HsLDmoABo6OOlSLG3hc9rHpnAXY36CnAPkCk54sRa+wLetDVxjB/gVpaNMY6w4qO8Y8wf9lI+xTrI+kw=="],
-
-    "@powerhousedao/knowledge-note/@powerhousedao/reactor-attachments/@powerhousedao/shared": ["@powerhousedao/shared@6.3.12", "https://registry.vetra.io/@powerhousedao/shared/-/shared-6.3.12.tgz", { "dependencies": { "@noble/hashes": "^1.8.0", "@sindresorhus/fnv1a": "3.1.0", "chalk": "5.6.2", "change-case": "5.4.4", "cmd-ts": "0.15.0", "cross-spawn": "7.0.6", "dotenv": "16.4.7", "enquirer": "2.4.1", "fflate": "^0.8.2", "kysely": "0.28.16", "kysely-pglite-dialect": "1.2.0", "luxon": "3.7.2", "mutative": "1.3.0", "npm-package-arg": "13.0.2", "package-directory": "^8.1.0", "package-manager-detector": "1.6.0", "remeda": "2.33.7", "safe-stable-stringify": "^2.4.3", "semver": "7.7.4", "sha1-uint8array": "^0.10.7", "write-package": "7.2.0", "zocker": "3.0.0", "zod": "^4.3.6" }, "peerDependencies": { "@electric-sql/pglite": "^0.3.15", "@sentry/node-core": "^10.52.0", "rolldown": "1.2.19" }, "optionalPeers": ["@electric-sql/pglite", "@sentry/node-core", "rolldown"] }, "sha512-t+SlqJecLMUBIHV3SxxwRUdFv/jySHPyuNFeMjWLZ4nPQhsLYvt3XH6GB7qGRZ2oEnkr3edcrrh7AdK1lPzvxA=="],
-
-    "@powerhousedao/knowledge-note/@powerhousedao/reactor-attachments/document-model": ["document-model@6.3.12", "", { "dependencies": { "@powerhousedao/shared": "6.3.12", "change-case": "5.4.4", "zod": "^4.3.6" }, "peerDependencies": { "graphql": "^16" }, "optionalPeers": ["graphql"] }, "sha512-Ya2eKMrNlxsaOgNJ5nvfi6oI/tIwzilim4XZt58AWa+Kye0vAnyJnPr6UIvR6DWhhZ75LvKdROOPgDF72TaR5g=="],
 
     "@privy-io/are-addresses-equal/viem/ox": ["ox@0.14.27", "", { "dependencies": { "@adraffy/ens-normalize": "^1.11.0", "@noble/ciphers": "^1.3.0", "@noble/curves": "1.9.1", "@noble/hashes": "^1.8.0", "@scure/bip32": "^1.7.0", "@scure/bip39": "^1.6.0", "abitype": "^1.2.3", "eventemitter3": "5.0.1" }, "peerDependencies": { "typescript": ">=5.4.0" }, "optionalPeers": ["typescript"] }, "sha512-+xhLHo/f+f4BH121/1Pomm/1vgBBda1wYiFpTvjSo8o5OcEj76Pf1hGPJiepoYMTQoTm2SKdSBvWkFWk5l07PA=="],
 
