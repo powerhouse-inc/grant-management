@@ -504,6 +504,20 @@ describe("having a call read", () => {
     );
   });
 
+  it("calls one without a title what its link called it, as the app does", async () => {
+    const { todo } = await plan("add_call", { link: LINK });
+    const { documents } = await run("add_call", todo);
+    const [{ id, title }] = documents;
+    expect(title).toContain(" · ");
+    const added = await plan("add_to_call", { callId: id, text: PASTED });
+    expect(added.title).toBe(`Add to the call “${title}”`);
+    const corrected = await plan("update_call", {
+      callId: id,
+      funder: "Trust",
+    });
+    expect(corrected.title).toBe(`Correct the call “${title}”`);
+  });
+
   it("says when the text couldn't be kept, and adds nothing", async () => {
     const id = failed("NEEDS_BROWSER");
     const { todo } = await plan("add_to_call", { callId: id, text: PASTED });

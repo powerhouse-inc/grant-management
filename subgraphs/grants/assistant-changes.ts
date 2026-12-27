@@ -134,6 +134,9 @@ const short = (name: string) =>
   name.length > 80 ? `${name.slice(0, 79).trimEnd()}…` : name;
 const quoted = (name: string | null | undefined) =>
   name?.trim() ? `“${short(name.trim())}”` : "without a title";
+/** What a call goes by: until it has a title, the name that its link gave it. */
+const nameOf = ({ title, url }: Pick<CallState, "title" | "url">) =>
+  title?.trim() || nameOfNewCall({ link: url ?? null, files: [] }) || null;
 /** A line holds at most 2,000 letters. */
 const cut = (value: string) =>
   value.length > MOST_LINE ? `${value.slice(0, MOST_LINE - 1)}…` : value;
@@ -729,7 +732,7 @@ export function grantChanges({ readable, stored }: Reading) {
           "The call has this page already. To have it opened and read again, use read_call.",
         );
       return {
-        title: `Add to the call ${quoted(state.title)}`,
+        title: `Add to the call ${quoted(nameOf(state))}`,
         lines: [
           ...(link ? [{ label: text.fieldLink, after: link }] : []),
           ...textLines(words ?? ""),
@@ -742,7 +745,7 @@ export function grantChanges({ readable, stored }: Reading) {
           id,
           link,
           text: words,
-          title: state.title ?? text.untitledCall,
+          title: nameOf(state) ?? text.untitledCall,
         },
       };
     },
@@ -789,7 +792,7 @@ export function grantChanges({ readable, stored }: Reading) {
           "The call's page shows its text only in a browser, so reading it again finds nothing. Ask for its text and add it with add_to_call.",
         );
       return {
-        title: `Read the call ${quoted(state.title)} again`,
+        title: `Read the call ${quoted(nameOf(state))} again`,
         lines: [
           {
             label: "What happens",
@@ -802,7 +805,7 @@ export function grantChanges({ readable, stored }: Reading) {
         todo: {
           id,
           isLinked: files.some(({ url }) => url),
-          title: state.title ?? text.untitledCall,
+          title: nameOf(state) ?? text.untitledCall,
         },
       };
     },
@@ -870,7 +873,7 @@ export function grantChanges({ readable, stored }: Reading) {
           link,
         );
       return {
-        title: `Correct the call ${quoted(state.title)}`,
+        title: `Correct the call ${quoted(nameOf(state))}`,
         lines: [
           ...lines,
           ...(link ? [AFTER] : []),
@@ -889,7 +892,7 @@ export function grantChanges({ readable, stored }: Reading) {
         todo: {
           id,
           revision,
-          title: details?.title ?? state.title ?? text.untitledCall,
+          title: details?.title ?? nameOf(state) ?? text.untitledCall,
           details,
           date,
           link,
