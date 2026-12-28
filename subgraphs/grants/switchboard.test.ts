@@ -5,10 +5,7 @@ import {
   planFingerprint,
   WORKFLOWS,
 } from "../../pieces/grants/lib/workflows.js";
-import {
-  ForbiddenError,
-  type ReadableFilter,
-} from "@powerhousedao/reactor-api";
+import { ForbiddenError } from "@powerhousedao/reactor-api";
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import {
   createTestRelationalDb,
@@ -123,7 +120,11 @@ async function createSwitchboard() {
 
   const stored = new Map<string, ReturnType<typeof document>>();
   const denied = new Set<string>();
-  const access = new Map<string, ReadableFilter>();
+  /** Who asks: an admin of the server, or somebody with these grants. */
+  const caller = { address: "0xben", admin: true };
+  const grants = new Set<string>();
+  /** The documents anybody may read. */
+  const open = new Set<string>();
   const slugs = new Map([
     ["northwind", NORTHWIND],
     ["harbour", HARBOUR],
@@ -132,7 +133,7 @@ async function createSwitchboard() {
   const deleted = new Set<string>();
   const relationships = new Map<
     string,
-    Array<{ metadata?: Record<string, unknown> }>
+    Array<{ targetId?: string; metadata?: Record<string, unknown> }>
   >();
   const nodesOf = (each: ReturnType<typeof document>) =>
     (each.state.global as { nodes: { id: string }[] }).nodes;
@@ -171,6 +172,17 @@ async function createSwitchboard() {
       Promise.resolve({ results: relationships.get(id) ?? [] }),
     ),
   };
+  /** As the server does it: a grant on a drive holds for what is really in it. */
+  const mayRead = (id: string) =>
+    Promise.resolve(
+      caller.admin ||
+        open.has(id) ||
+        grants.has(id) ||
+        [...relationships].some(
+          ([parent, edges]) =>
+            grants.has(parent) && edges.some(({ targetId }) => targetId === id),
+        ),
+    );
   const subgraph = {
     relationalDb,
     assertCanRead: vi.fn((identifier: string) =>
@@ -184,14 +196,26 @@ async function createSwitchboard() {
         ? Promise.resolve(id)
         : Promise.reject(new ForbiddenError("to read the document"));
     }),
-    indexAccess: vi.fn((_request: unknown, driveId: string) =>
-      Promise.resolve(access.get(driveId) ?? { kind: "all" }),
+    // On Powerhouse 6.3 its list never starts, so it serves only admins.
+    indexAccess: vi.fn(() =>
+      Promise.resolve({ kind: caller.admin ? "all" : "none" }),
     ),
+    authorizationService: { isSupremeAdmin: () => caller.admin },
+    documentPermissionService: {
+      getUserPermission: vi.fn((id: string) =>
+        Promise.resolve(grants.has(id) ? "WRITE" : null),
+      ),
+    },
+    canReadDocument: vi.fn(mayRead),
+    readableByHost: vi.fn(async (items: { id: string }[]) => {
+      const may = await Promise.all(items.map(({ id }) => mayRead(id)));
+      return items.filter((_, at) => may[at]);
+    }),
     filterReadableDocumentIds: vi.fn((ids: string[]) =>
       Promise.resolve(ids.filter((id) => !denied.has(id))),
     ),
   };
-  const request = { clients: { read } };
+  const request = { clients: { read }, user: { address: caller.address } };
 
   stored.set(NORTHWIND, drive(NORTHWIND, team(1)));
   stored.set(HARBOUR, drive(HARBOUR, team(2)));
@@ -366,7 +390,9 @@ async function createSwitchboard() {
     read,
     stored,
     denied,
-    access,
+    caller,
+    grants,
+    open,
     deleted,
     relationships,
   };
@@ -425,7 +451,7 @@ describe("switchboardHost", () => {
   });
 
   it("reads the index of the drive it is asked about, narrowed to its files and the caller's filter", async () => {
-    const { host, access, subgraph } = await createSwitchboard();
+    const { host, caller, subgraph, read } = await createSwitchboard();
     const query = vi.spyOn(GrantsIndex, "query");
 
     const open = host();
@@ -442,14 +468,10 @@ describe("switchboardHost", () => {
     expect(await open.ruledOutRows(NORTHWIND, [])).toEqual([]);
     expect(ids(await open.sourceRows(NORTHWIND))).toEqual(["source-1"]);
     // One lookup of the drive serves the whole request.
-    expect(subgraph.indexAccess).toHaveBeenCalledTimes(1);
-    expect(subgraph.indexAccess).toHaveBeenCalledWith(
-      expect.anything(),
-      NORTHWIND,
-    );
+    expect(read.get).toHaveBeenCalledTimes(1);
     expect(query).toHaveBeenCalledWith(NORTHWIND, subgraph.relationalDb);
 
-    access.set(NORTHWIND, { kind: "none" });
+    caller.admin = false;
     const closed = host();
     expect(await closed.callRows(NORTHWIND)).toEqual([]);
     expect(await closed.ruledOutRows(NORTHWIND, ["company-1"])).toEqual([]);
@@ -475,7 +497,7 @@ describe("switchboardHost", () => {
   });
 
   it("serves nothing of a drive that isn't a grants drive", async () => {
-    const { host, subgraph } = await createSwitchboard();
+    const { host } = await createSwitchboard();
     const each = host();
 
     expect(await each.callRows(PLAIN)).toEqual([]);
@@ -483,11 +505,80 @@ describe("switchboardHost", () => {
     expect(await each.sourceRows(PLAIN)).toEqual([]);
     expect(await each.ruledOutRows(PLAIN, ["company-1"])).toEqual([]);
     expect(await each.undoRows(PLAIN, ["call-9"])).toEqual([]);
-    expect(subgraph.indexAccess).not.toHaveBeenCalled();
+  });
+
+  it("serves somebody with a grant on the drive all that is in it, after one check", async () => {
+    const { host, caller, grants, relationships, subgraph } =
+      await createSwitchboard();
+    caller.admin = false;
+    grants.add(NORTHWIND);
+    relationships.set(
+      NORTHWIND,
+      team(1).map(([targetId]) => ({ targetId })),
+    );
+
+    const ben = host();
+    expect(ids(await ben.callRows(NORTHWIND))).toEqual(["call-1"]);
+    expect(ids(await ben.sourceRows(NORTHWIND))).toEqual(["source-1"]);
+    expect(ids(await ben.ruledOutRows(NORTHWIND, ["company-1"]))).toEqual([
+      "call-1",
+    ]);
+    expect(ids(await ben.undoRows(NORTHWIND, ["application-1"]))).toEqual([
+      "application-1",
+    ]);
+    expect(
+      subgraph.documentPermissionService.getUserPermission,
+    ).toHaveBeenCalledTimes(1);
+    expect(subgraph.canReadDocument).toHaveBeenCalledTimes(1);
+    // No document is asked about by itself.
+    expect(subgraph.readableByHost).toHaveBeenCalledWith([], expect.anything());
+
+    // The other team's drive stays shut.
+    expect(await ben.callRows(HARBOUR)).toEqual([]);
+    expect(await ben.sourceRows(HARBOUR)).toEqual([]);
+  });
+
+  it("serves nothing of a document that somebody only wrote into the drive's list", async () => {
+    const { host, caller, grants, relationships, stored } =
+      await createSwitchboard();
+    caller.admin = false;
+    grants.add(NORTHWIND);
+    relationships.set(
+      NORTHWIND,
+      team(1).map(([targetId]) => ({ targetId })),
+    );
+    // Harbour's files, by their ids, in Northwind's list.
+    stored.set(NORTHWIND, drive(NORTHWIND, [...team(1), ...team(2)]));
+
+    // The index of Northwind also holds Harbour's rows: it gets every drive's documents.
+    const ben = host();
+    expect(ids(await ben.callRows(NORTHWIND))).toEqual(["call-1"]);
+    expect(ids(await ben.sourceRows(NORTHWIND))).toEqual(["source-1"]);
+    expect(await ben.ruledOutRows(NORTHWIND, ["company-2"])).toEqual([]);
+    expect(await ben.undoRows(NORTHWIND, ["application-2"])).toEqual([]);
+  });
+
+  it("serves only the documents somebody may read, where they may not read all", async () => {
+    const { host, caller, open, grants } = await createSwitchboard();
+    caller.admin = false;
+    // A drive anybody may read, with documents of its own rights.
+    open.add(NORTHWIND);
+    grants.add("call-1");
+
+    const guest = host();
+    expect(ids(await guest.callRows(NORTHWIND))).toEqual(["call-1"]);
+    expect(await guest.sourceRows(NORTHWIND)).toEqual([]);
+    // Why a call rules a company out names a company they can't read.
+    expect(await guest.ruledOutRows(NORTHWIND, ["company-1"])).toEqual([]);
+    expect(await guest.undoRows(NORTHWIND, ["application-1"])).toEqual([]);
+
+    // A document doesn't open the drive it is in.
+    open.delete(NORTHWIND);
+    expect(await host().callRows(NORTHWIND)).toEqual([]);
   });
 
   it("narrows undos to what the caller may read in the drive", async () => {
-    const { host, access } = await createSwitchboard();
+    const { host, caller } = await createSwitchboard();
 
     expect(await host().undoRows(NORTHWIND, ["application-1"])).toEqual([
       expect.objectContaining({
@@ -498,7 +589,7 @@ describe("switchboardHost", () => {
     ]);
     expect(await host().undoRows(NORTHWIND, [])).toEqual([]);
 
-    access.set(NORTHWIND, { kind: "none" });
+    caller.admin = false;
     expect(await host().undoRows(NORTHWIND, ["application-1"])).toEqual([]);
   });
 

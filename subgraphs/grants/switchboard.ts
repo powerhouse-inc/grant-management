@@ -5,13 +5,13 @@
  * Every check goes through Switchboard's authorization policy, so the same
  * code is right on an open local server and on a protected one. A query reads
  * the tables of the grants drive it names, and keeps only the rows of that
- * drive's own files: every processor receives the documents of every drive,
- * and under the open policy the caller's filter matches every row (ADR 0023).
+ * drive's own files that the caller may read: every processor receives the
+ * documents of every drive (ADR 0023).
  */
-import {
-  applyReadableFilter,
-  type Context,
-  type Subgraph,
+import type {
+  CanonicalDocumentId,
+  Context,
+  Subgraph,
 } from "@powerhousedao/reactor-api";
 import type { DocumentDriveDocument } from "@powerhousedao/shared/document-drive";
 import type { PHDocument } from "document-model";
@@ -156,7 +156,9 @@ async function lookAtRuntime(
       ...(user ? { user } : {}),
     });
     const data = answer.data?.workflowRuntime as
-      Record<string, unknown> | null | undefined;
+      | Record<string, unknown>
+      | null
+      | undefined;
     if (!data || (answer.errors?.length ?? 0) > 0) {
       return { runtime: "RUNNING", problems: [] };
     }
@@ -329,6 +331,45 @@ function once<Value>(load: (key: string) => Promise<Value>) {
   };
 }
 
+/**
+ * The files among a drive's that the caller may read. It asks the server's own
+ * checks and not `indexAccess`: on Powerhouse 6.3 the list behind that never
+ * starts, and then it finds nothing for anybody but the server's admins.
+ *
+ * Who holds a grant on the drive reads what is in it, so one look answers for
+ * all. Only what the server itself has in the drive counts: anybody who may
+ * edit a drive can write any document's id into its list of files.
+ */
+async function readableFiles(
+  subgraph: Subgraph,
+  request: Context,
+  driveId: string,
+  files: DriveFile[],
+): Promise<DriveFile[]> {
+  const caller = request.user?.address;
+  if (subgraph.authorizationService.isSupremeAdmin(caller)) return files;
+  // The id comes from the drive as it was read, not from the caller.
+  const drive = driveId as CanonicalDocumentId;
+  if (!(await subgraph.canReadDocument(drive, request))) return [];
+
+  const inDrive = new Set<string>();
+  const permissions = subgraph.documentPermissionService;
+  if (caller && (await permissions?.getUserPermission(driveId, caller))) {
+    const { read } = request.clients;
+    let edges = await read.getOutgoingRelationshipEdges(driveId, "child");
+    for (;;) {
+      for (const { targetId } of edges.results) inDrive.add(targetId);
+      if (edges.next === undefined) break;
+      edges = await edges.next();
+    }
+  }
+  const others = files.filter(({ id }) => !inDrive.has(id));
+  const readable = new Set(
+    (await subgraph.readableByHost(others, request)).map(({ id }) => id),
+  );
+  return files.filter(({ id }) => inDrive.has(id) || readable.has(id));
+}
+
 export function switchboardHost(
   subgraph: Subgraph,
   request: Context,
@@ -337,17 +378,21 @@ export function switchboardHost(
   const read = request.clients.read;
 
   /**
-   * A grants drive's files, its index and the caller's filter for it, narrowed
-   * to its files. Null for a drive with no files, or that isn't a grants drive.
-   * One read of the drive and one policy check serve the whole request.
+   * A grants drive's files, its index and the filter that keeps the rows of the
+   * files the caller may read. Null for a drive with no such files, or that
+   * isn't a grants drive. One read of the drive and one check serve the whole
+   * request.
    */
   const drive = once(async (driveId: string) => {
-    const files = filesOf(await read.get(driveId));
+    const found = await read.get(driveId);
+    const files = filesOf(found);
     if (files.length === 0) return null;
-    const ids = files.map((file) => file.id);
-    const access = await subgraph.indexAccess(request, driveId);
+    const ids = (
+      await readableFiles(subgraph, request, found.header.id, files)
+    ).map((file) => file.id);
+    if (ids.length === 0) return null;
     const readable: Readable = (query, column) =>
-      applyReadableFilter(query.where(column, "in", ids), column, access);
+      query.where(column, "in", ids);
     return {
       files,
       ids: new Set(ids),

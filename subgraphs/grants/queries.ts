@@ -1,7 +1,7 @@
 /**
  * The SQL of the queries, over the tables of the two processors. Each takes
  * `readable`, which narrows a query to the rows whose document the caller
- * may read. The server's host passes Switchboard's filter, and the tests
+ * may read. The server's host passes its own filter, and the tests
  * pass their own, so both run the same statements.
  */
 import type { IRelationalQueryBuilder } from "@powerhousedao/shared/processors";
