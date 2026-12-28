@@ -1,5 +1,6 @@
 import { renderToStaticMarkup as render } from "react-dom/server";
 import { expect, it, vi } from "vitest";
+import { NOTHING_BLOCKS } from "../../lib/call/requests.js";
 import type { ComponentProps } from "react";
 import { aCall, date, NOW, condition } from "../../lib/call/tests/fixtures.js";
 import {
@@ -82,6 +83,7 @@ function context(): ScreenContext {
     liveFindings: null,
     lessons: [],
     now: NOW,
+    blocking: NOTHING_BLOCKS,
     run: () => Promise.resolve({ ok: true, message: null }),
     busy: false,
     openCall: null,

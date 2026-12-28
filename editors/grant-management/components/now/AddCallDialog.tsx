@@ -32,6 +32,8 @@ type AddCallDialogProps = {
   /** The people of the settings who have an address. */
   people: AddCallPerson[];
   signedIn: boolean;
+  /** Something stops readings, so the call won't be read soon. */
+  readingBlocked: boolean;
   /** Opens the call once it exists, with its application when there is one. */
   onOpenCall: (callId: string, applicationId: string | null) => void;
   close: () => void;
@@ -49,6 +51,7 @@ export function AddCallDialog({
   companyId,
   people,
   signedIn,
+  readingBlocked,
   onOpenCall,
   close,
 }: AddCallDialogProps) {
@@ -142,7 +145,9 @@ export function AddCallDialog({
     if (!mounted.current) return;
     setStep(null);
     if (result.ok) {
-      toast?.(text.done, { type: "success" });
+      toast?.(readingBlocked ? text.doneNotRead : text.done, {
+        type: "success",
+      });
       close();
       onOpenCall(result.callId, result.applicationId);
       return;

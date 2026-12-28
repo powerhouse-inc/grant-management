@@ -17,6 +17,7 @@ import {
   ShieldOff,
   Sparkles,
   Trash2,
+  OctagonAlert,
   TriangleAlert,
 } from "lucide-react";
 import { checkApplication } from "../../kit/rules/index.js";
@@ -101,6 +102,12 @@ import { BriefPanel } from "./BriefPanel.js";
 import type { EarlierBrief } from "./BriefPanel.js";
 import { BudgetPanel } from "./BudgetPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
+import {
+  blockedBy,
+  NOTHING_BLOCKS,
+  type Blocking,
+} from "../../lib/call/requests.js";
+import { blockText } from "../../lib/now/wording.js";
 import type { ScreenContext } from "./context.js";
 import { itemLine, signerName } from "./labels.js";
 import { PackagePanel } from "./PackagePanel.js";
@@ -129,6 +136,8 @@ type Props = {
     focus?: CallFocus,
   ) => void;
   onBack: () => void;
+  /** What can stop the jobs, from Now: the update to the latest call may never run. */
+  blocking?: Blocking;
 };
 
 /**
@@ -136,17 +145,7 @@ type Props = {
  * the budget, the checks, the package and what came after. The application
  * is read from the company's drive, and its call from the server.
  */
-export function ApplicationScreen(props: {
-  driveId: string;
-  applicationId: string;
-  /** Opens the call, on the part named: the decision, or the part of the call a blocking finding rests on. */
-  onOpenCall: (
-    callId: string,
-    applicationId: string,
-    focus?: CallFocus,
-  ) => void;
-  onBack: () => void;
-}) {
+export function ApplicationScreen(props: Props) {
   const documents = useDriveDocuments();
   const found = (documents ?? [])
     .filter(GrantApplication.utils.isDocumentOfType)
@@ -180,6 +179,7 @@ function ApplicationView({
   applicationId,
   onOpenCall,
   onBack,
+  blocking = NOTHING_BLOCKS,
   document,
 }: Props & { document: ApplicationDocument }) {
   const [live] = useEditorRecord<ApplicationDocument, ApplicationAction>(
@@ -304,6 +304,7 @@ function ApplicationView({
     liveFindings,
     lessons,
     now,
+    blocking,
     run,
     busy,
     openCall:
@@ -842,11 +843,12 @@ function CallChanges({
   );
 }
 
-/** A refresh that runs, one that didn't finish, and a call that changed since the rows were matched. */
-function Waiting({ ctx }: { ctx: ScreenContext }) {
+/** A refresh that runs, one that can't or didn't finish, and a call that changed since the rows were matched. */
+export function Waiting({ ctx }: { ctx: ScreenContext }) {
   const { state, call } = ctx;
   const [problem, setProblem] = useState<string | null>(null);
   const refreshing = requestState(state.refreshAskedAt, Date.parse(ctx.now));
+  const blocked = blockedBy("REFRESH", ctx.blocking);
   const open =
     state.stage === "CONSIDERING" ||
     state.stage === "PREPARING" ||
@@ -876,7 +878,17 @@ function Waiting({ ctx }: { ctx: ScreenContext }) {
 
   return (
     <>
-      {refreshing === "WAITING" && (
+      {refreshing !== "NONE" && blocked && (
+        <Callout
+          tone="red"
+          role="alert"
+          icon={<OctagonAlert size={18} aria-hidden />}
+          title={strings.call.requestBlocked.REFRESH}
+        >
+          {blockText(blocked)}
+        </Callout>
+      )}
+      {refreshing === "WAITING" && !blocked && (
         <Callout
           tone="blue"
           role="status"
@@ -885,7 +897,7 @@ function Waiting({ ctx }: { ctx: ScreenContext }) {
           {t.refreshWorking}
         </Callout>
       )}
-      {refreshing === "LATE" && (
+      {refreshing === "LATE" && !blocked && (
         <Callout
           tone="amber"
           icon={<RefreshCw size={18} aria-hidden />}

@@ -24,7 +24,7 @@ import {
   setUpStateNow,
   type SetUpState,
 } from "../kit/init-drive.js";
-import { blockingOf } from "../lib/call/requests.js";
+import { blockedBy, blockingOf } from "../lib/call/requests.js";
 import { countOpen } from "../lib/calls/applications.js";
 import type { NowCall } from "../lib/now/suggestion.js";
 import { lastScan } from "../lib/now/scan.js";
@@ -522,6 +522,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
           <ApplicationScreen
             driveId={driveId}
             applicationId={route.applicationId}
+            blocking={blocking}
             onOpenCall={openCall}
             onBack={() => back({ screen: "applications" })}
           />
@@ -654,6 +655,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
                 : [],
             )}
             signedIn={actor.signedIn}
+            readingBlocked={blockedBy("READING", blocking) !== null}
             onOpenCall={(callId, applicationId) => {
               now.reload();
               openCall(callId, applicationId);

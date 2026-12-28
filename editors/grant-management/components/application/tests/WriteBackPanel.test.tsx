@@ -12,6 +12,7 @@ import {
   row,
   statement,
 } from "../../../lib/application/tests/fixtures.js";
+import { NOTHING_BLOCKS } from "../../../lib/call/requests.js";
 import type { ApplicationState } from "../../../lib/application/types.js";
 import type { ScreenContext } from "../context.js";
 import { WriteBackPanel } from "../WriteBackPanel.js";
@@ -101,6 +102,7 @@ function render(
     liveFindings: null,
     lessons: [],
     now: NOW,
+    blocking: NOTHING_BLOCKS,
     run: () => Promise.resolve({ ok: true, message: null }),
     busy: false,
     openCall: null,

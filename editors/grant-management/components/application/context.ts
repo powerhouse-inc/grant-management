@@ -16,6 +16,7 @@ import type {
   ApplicationState,
   CallView,
 } from "../../lib/application/types.js";
+import type { Blocking } from "../../lib/call/requests.js";
 import type { GrantsLesson } from "../../lib/grants-types.js";
 import type { CallFocus } from "../../lib/routes.js";
 import type { SettingsPerson } from "../../lib/settings.js";
@@ -52,6 +53,8 @@ export type ScreenContext = {
   /** Lessons from other applications to this funder. */
   lessons: GrantsLesson[];
   now: string;
+  /** What can stop the jobs, from Now. */
+  blocking: Blocking;
   run: Run;
   /** True while a change is on its way. */
   busy: boolean;

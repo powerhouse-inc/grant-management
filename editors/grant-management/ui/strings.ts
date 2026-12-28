@@ -1097,6 +1097,7 @@ export const strings = {
       },
       openCallAnyway: "Open the call",
       done: "The call is added. Its reading is on the way.",
+      doneNotRead: "The call is added. It can't be read right now.",
     },
   },
   calls: {
