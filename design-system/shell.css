@@ -290,7 +290,10 @@
   background: var(--gm-hover);
   color: var(--gm-on-primary);
 }
+/* Positioned, so that the hidden texts for screen readers scroll with it.
+   Otherwise they make Connect's own page as long as this one, and it slides away. */
 .gs-scroll {
+  position: relative;
   flex: 1;
   min-width: 0;
   overflow: auto;
