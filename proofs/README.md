@@ -11,7 +11,7 @@ The runners for the spec's acceptance proofs 2 to 5 (ADR 0045). Beside them, the
 
 ## What CI checks
 
-`npm run test` runs `*.test.ts` here with the rest. Proof 5 is complete in CI: its ten faults are invented and planted with the same stand-ins the jobs' own tests use.
+`bun run test` runs `*.test.ts` here with the rest. Proof 5 is complete in CI: its ten faults are invented and planted with the same stand-ins the jobs' own tests use.
 
 Proofs 2, 3 and 4 run in CI on **invented** cases with a **stand-in model**. That checks the harness and the scoring rules. It proves nothing about the app's judgement: a real pass needs the owner's cases and a real model, run as below.
 

@@ -18,7 +18,7 @@ Read that path directly with your file tool; searches skip `node_modules`. If th
 - Reducers can't read other documents or the clock. Every id and every time comes in the input.
 - Keep every model prompt short, in the jobs and in the chat. Say a rule once, and leave out what code already enforces.
 - Never show undo controls or call `write.undo` in this app, and never show a call's fit score.
-- After a model change run `ph model check`, `npm run tsc`, `npm run lint` and `npm run test:coverage`. Reducer coverage stays at 95% or more.
+- After a model change run `ph model check`, `bun run tsc`, `bun run lint` and `bun run test:coverage`. Reducer coverage stays at 95% or more.
 
 ## OpenRouter agents
 

@@ -24,11 +24,11 @@ The Powerhouse docs that match this project's version are installed with it. Sta
 
 ## Run it
 
-Use Node 24 or later.
+Install and start scripts with [Bun](https://bun.com) 1.4.5 or later. The scripts themselves run on Node.js 24 or later.
 
 ```bash
 bun install
-npm run vetra
+bun run vetra
 ```
 
 This runs Vetra Studio and a Switchboard. Everything lives in the Grant Management drive that Switchboard creates; a deployment can hold several such drives, each with its own slug (ADR 0023). For the full local and deployment setup, including sign-in, access grants and workflow publishing, see [SETUP.md](SETUP.md).
@@ -40,7 +40,7 @@ This runs Vetra Studio and a Switchboard. Everything lives in the Grant Manageme
 
 ### Background jobs locally
 
-Copy `.env.example` to `.env` and uncomment its LOCAL ONLY lines before starting. With sign-in off and `GRANTS_OPEN_MODE=1`, `npm run vetra` creates the Grants connection, a reactor connection that may write, the SMTP mail connection and the 15 workflows from `pieces/grants/lib/workflows.ts` in the Switchboard's Workflows drive, switched on, while that drive holds none of them yet. Remind is skipped when the SMTP piece hasn't loaded within 15 seconds. The local host plugin seeds without force. It adds a workflow to an existing installation if its `since` version is newer than all the existing Grants pins. If the run stops after moving pins but before adding workflows, or to restore a deleted workflow, run `node scripts/seed-workflows.mjs --force`. With `GRANTS_PUBLISHER_KEY` set, the grants subgraph handles startup instead and forces on every start. Every write is checked, so a rejected action stops the seed with the reducer's message.
+Copy `.env.example` to `.env` and uncomment its LOCAL ONLY lines before starting. With sign-in off and `GRANTS_OPEN_MODE=1`, `bun run vetra` creates the Grants connection, a reactor connection that may write, the SMTP mail connection and the 15 workflows from `pieces/grants/lib/workflows.ts` in the Switchboard's Workflows drive, switched on, while that drive holds none of them yet. Remind is skipped when the SMTP piece hasn't loaded within 15 seconds. The local host plugin seeds without force. It adds a workflow to an existing installation if its `since` version is newer than all the existing Grants pins. If the run stops after moving pins but before adding workflows, or to restore a deleted workflow, run `node scripts/seed-workflows.mjs --force`. With `GRANTS_PUBLISHER_KEY` set, the grants subgraph handles startup instead and forces on every start. Every write is checked, so a rejected action stops the seed with the reducer's message.
 
 With sign-in on, the workflows are published **signed** by a separate publisher: a Renown account of its own, not an admin, with its own keypair (`GRANTS_PUBLISHER_TOKEN` and `GRANTS_PUBLISHER_KEYPAIR`). The publisher is never the Switchboard: a job's writes are signed by the Switchboard's own key (`.ph/.keypair.json` or `PH_RENOWN_PRIVATE_KEY`), so the seed never reads that key and refuses to sign with it. Signed, the seed uses no local default, needs `GRANTS_APP_URL`, and creates the workflows switched off unless `GRANTS_SEED_TURN_ON=1`. See [SETUP.md](SETUP.md#the-workflow-publisher).
 
@@ -58,10 +58,10 @@ See [the local server checks](docs/adr/0019-five-checks-on-a-running-server.md) 
 
 ```bash
 ph model check          # every document model loads and is valid
-npm run tsc             # types
-npm run lint            # lint rules, with type information
-npm run test:coverage   # every test; reducers and rules stay at 95% or more
-npm run design          # the design system: types, contrast in both themes, the offline preview
+bun run tsc             # types
+bun run lint            # lint rules, with type information
+bun run test:coverage   # every test; reducers and rules stay at 95% or more
+bun run design          # the design system: types, contrast in both themes, the offline preview
 ```
 
 The spec's acceptance proofs 2 to 5 have runners in `proofs/` ([README](proofs/README.md)). CI runs them on invented cases. A real pass needs the product owner's cases and a model key.

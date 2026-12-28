@@ -46,7 +46,7 @@ Use this to try the app quickly with no account or wallet.
 2. Start the stack:
 
    ```bash
-   npm run vetra
+   bun run vetra
    ```
 
 3. Open the address printed by Vetra, normally
@@ -568,7 +568,7 @@ The knowledge vault is optional. It is provided by
 | `GRANTS_PRICE_IN_EUR_PER_MILLION` / `GRANTS_PRICE_OUT_EUR_PER_MILLION`                   | The main model's prices, for the monthly AI spending limit. OpenRouter tells each request's cost, and the higher of the two counts. Any other provider needs prices, or nothing counts toward the limit. |
 | `GRANTS_REVIEWER_PRICE_IN_EUR_PER_MILLION` / `GRANTS_REVIEWER_PRICE_OUT_EUR_PER_MILLION` | The reviewer model's prices; unset, the main model's count.                                                                                                                                              |
 | `GRANTS_MAX_OUTPUT_TOKENS`                                                               | Sent as `max_tokens` when set.                                                                                                                                                                           |
-| `GRANTS_MODEL_KEY` / `GRANTS_PROOF_TOKEN`                                                | Only for `npm run proof` with the owner's data (`proofs/README.md`): the model key, and a bearer that may read the applications. The app never reads them.                                               |
+| `GRANTS_MODEL_KEY` / `GRANTS_PROOF_TOKEN`                                                | Only for `bun run proof` with the owner's data (`proofs/README.md`): the model key, and a bearer that may read the applications. The app never reads them.                                               |
 | `GRANTS_VAULT_URL`                                                                       | Only for a knowledge vault on another Switchboard: its GraphQL route. Leave unset for the vault on this Switchboard.                                                                                     |
 | `GRANTS_MAIL_FROM`                                                                       | The reminder's sender.                                                                                                                                                                                   |
 | `GRANTS_SMTP_HOST` / `GRANTS_SMTP_PORT` / `GRANTS_SMTP_TLS` / `GRANTS_SMTP_EMAIL`        | The mail server Remind sends through. Signed, no host means no mail connection and a Remind that sends no mail.                                                                                          |
@@ -578,10 +578,10 @@ The knowledge vault is optional. It is provided by
 
 ```bash
 ph model check
-npm run tsc
-npm run lint
-npm run test:coverage
-npm run design
+bun run tsc
+bun run lint
+bun run test:coverage
+bun run design
 ```
 
 Health and smoke checks:
