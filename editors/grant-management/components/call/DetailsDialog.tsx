@@ -42,7 +42,10 @@ export function DetailsDialog({
   onSave: (correction: DetailsCorrection) => Promise<boolean>;
   onClose: () => void;
 }) {
-  const [held] = useState<DetailsForm>(() => detailsFormOf(call));
+  // The call as this form was opened on. It may change behind the form, and
+  // what somebody else corrected meanwhile isn't this person's to put back.
+  const [opened] = useState(call);
+  const [held] = useState<DetailsForm>(() => detailsFormOf(opened));
   const [form, setForm] = useState<DetailsForm>(held);
   const [problem, setProblem] = useState<string>();
 
@@ -71,7 +74,7 @@ export function DetailsDialog({
     event.preventDefault();
     setProblem(undefined);
     const correction = detailsCorrection(
-      call,
+      opened,
       form,
       settle === undefined ? [] : [settle],
     );
