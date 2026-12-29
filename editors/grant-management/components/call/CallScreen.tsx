@@ -95,11 +95,13 @@ import { focusedRequirement, type CallFocus } from "../../lib/routes.js";
 import { grantsQuery } from "../../lib/server.js";
 import { shortAddress } from "../../lib/settings.js";
 import { useGrantsQuery } from "../../lib/use-grants.js";
+import { useReloadOnChange } from "../../lib/use-reload-on-change.js";
 import {
   useDriveCreate,
   useDriveDocuments,
   useDriveNodes,
   useDriveWrite,
+  useRecordRevision,
 } from "../data/driveData.js";
 import {
   Button,
@@ -197,6 +199,8 @@ export function CallScreen(props: CallScreenProps) {
     { driveId, callId },
     { refreshMs: waiting ? WAITING_REFRESH_MS : IDLE_REFRESH_MS },
   );
+  // What somebody else changes shows at once, not when the clock says so.
+  useReloadOnChange(useRecordRevision(callId), query.reload);
   const found = query.data?.grantsCall ?? null;
   const call = useMemo(
     () => (found ? readCallState(found.state) : null),

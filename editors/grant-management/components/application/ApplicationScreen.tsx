@@ -73,6 +73,7 @@ import type {
   GrantsLessonsData,
 } from "../../lib/grants-types.js";
 import { useGrantsQuery } from "../../lib/use-grants.js";
+import { useReloadOnChange } from "../../lib/use-reload-on-change.js";
 import type { CallFocus } from "../../lib/routes.js";
 import {
   AiRuleBanner,
@@ -93,6 +94,7 @@ import {
   useDriveNodes,
   useDriveWrite,
   useEditorRecord,
+  useRecordRevision,
 } from "../data/driveData.js";
 import { AfterPanel, SubmissionActions } from "./AfterPanel.js";
 import { WriteBackPanel } from "./WriteBackPanel.js";
@@ -205,6 +207,7 @@ function ApplicationView({
     { driveId, callId: callId ?? "" },
     { skip: callId === null, refreshMs: CALL_REFRESH_MS },
   );
+  useReloadOnChange(useRecordRevision(callId ?? undefined), callQuery.reload);
   const served = callQuery.data?.grantsCall ?? null;
   const call = useMemo(
     () => (served === null ? null : readCall(served.id, served.state)),

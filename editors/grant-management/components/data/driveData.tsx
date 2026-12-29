@@ -87,12 +87,18 @@ function serverBackend(base: string, driveId: string): DriveBackend {
   return backend;
 }
 
+/** The live copies that were on the screen before: they missed what changed while they weren't. */
+const opened = new WeakSet<LiveDrive>();
+
 /** Keeps a server drive's live copy current: the change feed while the page is looked at, and a slow safety net. */
 function useKeptCurrent(backend: DriveBackend | undefined) {
   useEffect(() => {
     if (!backend) return;
     const { base, driveId, live } = backend;
+    const left = opened.has(live);
+    opened.add(live);
     return keepCurrent({
+      left,
       listen: ({ onEvent, onDown }) =>
         startLiveFeed(base, driveId, live, {
           onEvent,
@@ -238,6 +244,11 @@ export function useRefreshDrive(): () => void {
 export function useRecordSafe(id: string | undefined): PHDocument | undefined {
   const snapshot = useLiveSnapshot(useDriveBackend());
   return id ? snapshot?.byId.get(id) : undefined;
+}
+
+/** How far a record has come, to tell that it changed; undefined until it is held. */
+export function useRecordRevision(id: string | undefined): number | undefined {
+  return useRecordSafe(id)?.header.revision.global;
 }
 
 /** The drive's slug, as its server keeps it; undefined until read. */

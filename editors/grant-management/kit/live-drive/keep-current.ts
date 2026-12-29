@@ -8,6 +8,8 @@
  *   the tab reconnects and catches up once.
  * - Brief tab switches inside the grace window keep the feed open and trigger
  *   no refresh on return.
+ * - The same when the person leaves for another app of Connect and comes back:
+ *   nobody listened meanwhile, so the copy that was kept is read again at once.
  */
 
 /** How often the server is checked while visible and the change feed is down. */
@@ -29,6 +31,8 @@ export interface KeepCurrentDeps {
     onDown: (error: unknown) => void;
   }) => () => void;
   refresh: () => void;
+  /** Whether the copy was read earlier and nothing has kept it current since. */
+  left?: boolean;
   visible: () => boolean;
   onVisibility: (listener: () => void) => () => void;
   now?: () => number;
@@ -41,6 +45,7 @@ export interface KeepCurrentDeps {
 export function keepCurrent({
   listen,
   refresh,
+  left = false,
   visible,
   onVisibility,
   now = Date.now,
@@ -105,6 +110,7 @@ export function keepCurrent({
   if (visible()) {
     openFeed();
     startPoll();
+    if (left) read();
   }
 
   const stopVisibility = onVisibility(() => {

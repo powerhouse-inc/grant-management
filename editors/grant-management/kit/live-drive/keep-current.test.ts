@@ -6,7 +6,7 @@ import {
   SAFETY_NET_MS,
 } from "./keep-current.js";
 
-function harness(initiallyVisible = true) {
+function harness(initiallyVisible = true, left = false) {
   let isVisible = initiallyVisible;
   let listeners: (() => void)[] = [];
   let opened = 0;
@@ -28,6 +28,7 @@ function harness(initiallyVisible = true) {
       };
     },
     refresh,
+    left,
     visible: () => isVisible,
     onVisibility: (fn) => {
       listeners.push(fn);
@@ -63,6 +64,22 @@ function harness(initiallyVisible = true) {
 describe("keepCurrent", () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("reads a copy again at once that was left and is opened again", () => {
+    vi.useFakeTimers();
+    const again = harness(true, true);
+    expect(again.active).toBe(1);
+    expect(again.refresh).toHaveBeenCalledTimes(1);
+
+    // Opened in a tab nobody looks at: when somebody does, and once.
+    const unseen = harness(false, true);
+    expect(unseen.refresh).toHaveBeenCalledTimes(0);
+    unseen.setVisible(true);
+    expect(unseen.refresh).toHaveBeenCalledTimes(1);
+
+    // The first time, whoever made the copy reads it.
+    expect(harness(true).refresh).toHaveBeenCalledTimes(0);
   });
 
   it("closes the change feed and stops polling while the tab stays hidden, then catches up on return", () => {
