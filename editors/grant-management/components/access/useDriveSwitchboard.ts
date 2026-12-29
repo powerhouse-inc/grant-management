@@ -1,5 +1,5 @@
-import { useSwitchboards } from "@powerhousedao/reactor-browser";
 import { useEffect, useState } from "react";
+import { useSwitchboards } from "../../lib/switchboards.js";
 
 /** Where a drive is kept, as the host's directory places it. */
 export type DriveHome =

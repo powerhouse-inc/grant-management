@@ -33,6 +33,7 @@ import {
 import { strings } from "../ui/strings.js";
 import { inOrder } from "../kit/live-drive/in-order.js";
 import { formatRefusals, refusalSentence } from "./errors.js";
+import { switchboardsNow } from "./switchboards.js";
 
 export type ServerProblem = {
   kind: "NOT_SIGNED_IN" | "FORBIDDEN" | "OFFLINE" | "REJECTED" | "OTHER";
@@ -242,7 +243,7 @@ export const browserPorts: ServerPorts = {
     const store = getPHStore();
     try {
       // Before the drive is placed: the server that holds the selected drive.
-      const found = await resolveSwitchboard(store?.switchboards, {
+      const found = await resolveSwitchboard(switchboardsNow(), {
         documentId: store?.selectedDriveId,
       });
       return found.graphqlUrl;
@@ -287,7 +288,7 @@ export const browserPorts: ServerPorts = {
   vaultGraphqlUrl: async (driveId, route) => {
     // The vault's own drive comes from Connect's directory, so a vault on
     // another of the app's servers is found without a job's key.
-    const found = await resolveSwitchboard(getPHStore()?.switchboards, {
+    const found = await resolveSwitchboard(switchboardsNow(), {
       documentId: driveId,
     });
     return subgraphUrlFromGraphqlUrl(found.graphqlUrl, route);

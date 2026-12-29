@@ -2,7 +2,6 @@ import type { DriveHeaderLike } from "../../kit/drive/grants-drive.js";
 import {
   ambientRenownSigner,
   useRenownAuth,
-  useSwitchboards,
 } from "@powerhousedao/reactor-browser";
 import type { Action, DocumentDispatch, PHDocument } from "document-model";
 import {
@@ -38,6 +37,7 @@ import {
   serverDriveSource,
   startLiveFeed,
 } from "../serverWrites.js";
+import { useSwitchboards } from "../../lib/switchboards.js";
 
 /**
  * Where the open drive's data comes from, for every view and record.

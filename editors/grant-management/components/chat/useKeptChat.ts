@@ -1,4 +1,4 @@
-import { useReactorHalves, useSwitchboards } from "@powerhousedao/reactor-browser";
+import { useReactorHalves } from "@powerhousedao/reactor-browser";
 import {
   getAiSettings,
   ReactorChatAgent,
@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "r
 import { alwaysAsks, type KeptConversation } from "../../kit/chat/index.js";
 import { fill } from "../../lib/call/text.js";
 import { strings } from "../../ui/strings.js";
+import { useSwitchboards } from "../../lib/switchboards.js";
 
 /**
  * The stack's `useReactorChat`, on a kept conversation: the same agent, the

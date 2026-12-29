@@ -1,4 +1,4 @@
-import { useSwitchboards, useUser } from "@powerhousedao/reactor-browser";
+import { useUser } from "@powerhousedao/reactor-browser";
 import {
   AI_GATEWAY_PATH,
   gatewayConnection,
@@ -11,6 +11,7 @@ import {
   type UseAiGatewayResult,
 } from "@powerhousedao/reactor-browser/ai";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSwitchboards } from "../../lib/switchboards.js";
 
 /**
  * The agent's service on the server that holds this drive, as the signed-in
