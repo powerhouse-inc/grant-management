@@ -610,6 +610,54 @@ it("hears what changed, and loads only what is shown", async () => {
   expect(heard.mock.calls[0][0].type).toBe("updated");
 });
 
+it("a document that came with a change counted but missing is loaded once more", async () => {
+  serveFromServer("grant-management");
+  await open("office");
+  const [socket] = sockets;
+  socket.onopen();
+  socket.say({ type: "connection_ack" });
+  const cache = store.documentCache;
+  const plan = (title: string) => ({
+    header: { id: "plan", name: "Plan", revision: { global: 4 } },
+    state: { global: { title } },
+  });
+  cache.documents.set("plan", { value: plan("old") });
+  const told = () =>
+    socket.say({
+      type: "next",
+      payload: {
+        data: {
+          documentChanges: {
+            type: "UPDATED",
+            documents: [
+              {
+                id: "plan",
+                documentType: "a/plan",
+                revisionsList: [{ scope: "global", revision: 4 }],
+              },
+            ],
+          },
+        },
+      },
+    });
+  server.get.mockClear();
+  server.get.mockResolvedValue(plan("new"));
+  told();
+  told();
+  expect(cache.get).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(server.get).toHaveBeenCalledExactlyOnceWith("plan");
+  expect(cache.get).toHaveBeenCalledExactlyOnceWith("plan", true);
+
+  // The page has it now: one look for a change of its own, and nothing loads.
+  cache.documents.set("plan", { value: plan("new") });
+  cache.get.mockClear();
+  told();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(server.get).toHaveBeenCalledTimes(2);
+  expect(cache.get).not.toHaveBeenCalled();
+});
+
 it("compares with the server when the page is seen again, and rests while hidden", async () => {
   serveFromServer("grant-management");
   await open("office");

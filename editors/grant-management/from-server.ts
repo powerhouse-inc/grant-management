@@ -39,6 +39,7 @@ type Part = Record<string, unknown>;
 type Revisions = Record<string, number>;
 interface Header {
   id: string;
+  name?: string;
   slug?: string;
   documentType?: string;
   revision?: Revisions;
@@ -120,6 +121,9 @@ const graphqlOf = ({ meta }: Remote) =>
 const isUpToDate = (here: Revisions = {}, there: Revisions = {}) =>
   Object.entries(there).every(([scope, n]) => (here[scope] ?? 0) >= n);
 
+const contentOf = ({ header: { name, meta }, state }: Doc) =>
+  JSON.stringify([name, meta, state]);
+
 const isMissing = (error: unknown) => /not found|purged/i.test(String(error));
 
 const PULL_AGAIN_MS = 400;
@@ -130,6 +134,7 @@ const QUIET_MS = 20_000;
 const LOOK_AGAIN_MS = 2_000;
 const LOOK_SOON_MS = 100;
 const COMPARE_MS = 60_000;
+const SURE_MS = 700;
 const MOST_AT_ONCE = 50;
 /** So many documents of closed drives are remembered. */
 const MOST_LEFT = 100;
@@ -306,6 +311,8 @@ class Page {
   private known = new Map<string, Doc>();
   private askedAgain = 0;
   private readonly pulling = new Map<string, boolean>();
+  /** Documents whose content is looked at once more in a moment. */
+  private readonly unsure = new Set<string>();
   private mine: { client: Part; cache: DocumentCache } | undefined;
   /** All that was ever put into Connect's slots here. */
   private readonly ours = new WeakSet<object>();
@@ -941,7 +948,8 @@ class Page {
     const stop = hear(
       server.url,
       (change) => {
-        if (!this.has(change)) this.tell(change);
+        if (this.has(change)) this.makeSure(change);
+        else this.tell(change);
       },
       () => void this.compare(),
     );
@@ -971,6 +979,37 @@ class Page {
       const here = known.find((d) => d.header.id === header.id);
       return !!here && isUpToDate(here.header.revision, header.revision);
     });
+  }
+
+  /**
+   * A document can be here with its newest revision and without the change that
+   * made it: the Switchboard (6.3.19) reads the content first and asks for the
+   * revision after, so a change that lands in between is counted but missing.
+   * Once a change is told of, its content can be read. So what seems to be up
+   * to date then is looked at once more.
+   */
+  private makeSure({ documents }: Change) {
+    for (const { header } of documents) {
+      const { id } = header;
+      if (this.unsure.has(id)) continue;
+      this.unsure.add(id);
+      setTimeout(() => {
+        this.unsure.delete(id);
+        void this.lookAgain(id);
+      }, SURE_MS);
+    }
+  }
+
+  private async lookAgain(id: string): Promise<void> {
+    const shown = () => this.held().find(({ header }) => header.id === id);
+    const before = shown();
+    const server = this.openServer();
+    if (!before || !server) return;
+    const there = await server.light.get(id).catch(() => undefined);
+    // Loaded anew meanwhile: the change that did it is told of as well.
+    if (!there || shown() !== before) return;
+    if (contentOf(there as unknown as Doc) !== contentOf(before))
+      this.renew(id);
   }
 
   /** Loads anew what changed on the server while nobody told us. */
