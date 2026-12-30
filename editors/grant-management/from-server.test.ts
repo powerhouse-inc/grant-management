@@ -228,6 +228,69 @@ it("what was changed here reaches the server before the sync is narrowed", async
   expect(store.reactorClient).not.toBe(own);
 });
 
+/** Connect's own account of what it has looked through for changes to send. */
+const looking = (then: () => void = () => {}) => {
+  const derivedThrough = new Map<string, number>();
+  const backfillAbortControllers = new Map<string, unknown>();
+  const enqueueSettled = vi.fn(() => {
+    for (const { meta } of remotes) derivedThrough.set(meta.name, 1);
+    then();
+    return Promise.resolve();
+  });
+  Object.assign(sync, {
+    ...{ derivedThrough, backfillAbortControllers },
+    batchAggregator: { enqueueSettled },
+  });
+  return { derivedThrough, backfillAbortControllers, enqueueSettled };
+};
+
+it("a change that Connect forgot to send is sent before the sync is narrowed", async () => {
+  const waiting: unknown[] = [];
+  remotes[0] = remote("office", waiting);
+  const { enqueueSettled } = looking(() => waiting.push("made offline"));
+  serveFromServer("grant-management");
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(enqueueSettled).toHaveBeenCalledOnce();
+  expect(sync.remove).not.toHaveBeenCalled();
+  waiting.pop();
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(sync.remove).toHaveBeenCalledOnce();
+});
+
+it("a change to any other drive is sent after a load too", async () => {
+  place.apps = {};
+  remotes = [remote("private")];
+  store.drives = [drive("private", "billing", ["draft"])];
+  const { enqueueSettled } = looking();
+  serveFromServer("grant-management");
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(enqueueSettled).toHaveBeenCalledOnce();
+});
+
+it("leaves Connect alone while it is looking itself", async () => {
+  const { derivedThrough, backfillAbortControllers, enqueueSettled } =
+    looking();
+  backfillAbortControllers.set("to-office", {});
+  serveFromServer("grant-management");
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(enqueueSettled).not.toHaveBeenCalled();
+  expect(sync.remove).not.toHaveBeenCalled();
+  derivedThrough.set("to-office", 1).set("to-private", 1);
+  backfillAbortControllers.clear();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(enqueueSettled).not.toHaveBeenCalled();
+  expect(sync.remove).toHaveBeenCalledOnce();
+});
+
+it("a drive that can't be looked through goes on syncing", async () => {
+  const { enqueueSettled } = looking();
+  enqueueSettled.mockImplementation(() => Promise.reject(new Error("no")));
+  serveFromServer("grant-management");
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(sync.remove).not.toHaveBeenCalled();
+  expect(enqueueSettled.mock.calls.length).toBeLessThan(35);
+});
+
 it("a drive that can't be narrowed goes on syncing as before", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const add = sync.add.getMockImplementation();

@@ -72,6 +72,10 @@ interface Sync {
   add(name: string, collection: unknown, ...rest: unknown[]): Promise<unknown>;
   remove(name: string): Promise<void>;
   triggerPull(name: string): void;
+  // Connect's own account of what it has looked through for changes to send.
+  derivedThrough?: Map<string, number>;
+  backfillAbortControllers?: Map<string, unknown>;
+  batchAggregator?: { enqueueSettled?: () => Promise<void> };
 }
 interface Module {
   client: Part;
@@ -95,6 +99,9 @@ const store = () =>
     | undefined;
 const sync = () =>
   store()?.reactorClientModule?.reactorModule?.syncModule?.syncManager;
+/** Another Connect may keep no such account: then what waits is all there is. */
+const isLookedThrough = (remote: Remote) =>
+  sync()?.derivedThrough?.has(remote.meta.name) ?? true;
 const remoteOf = (driveId: string) =>
   sync()
     ?.list()
@@ -121,6 +128,7 @@ const MEET_MS = 250;
 const MEET_FOR_MS = 120_000;
 const QUIET_MS = 20_000;
 const LOOK_AGAIN_MS = 2_000;
+const LOOK_SOON_MS = 100;
 const COMPARE_MS = 60_000;
 const MOST_AT_ONCE = 50;
 /** So many documents of closed drives are remembered. */
@@ -281,6 +289,9 @@ class Page {
   private readonly kept = new Set<string>();
   private readonly finishing = new WeakSet<Remote>();
   readonly narrowing = new Set<string>();
+  /** Until Connect has looked through all drives for changes to send. */
+  private looking: ReturnType<typeof setTimeout> | undefined;
+  private lookIn = LOOK_AGAIN_MS;
   private readonly pulled = new Set<string>();
   /** The drives that Connect fetches, and whether they are ours. */
   private readonly met = new Map<string, boolean>();
@@ -442,6 +453,7 @@ class Page {
     if (this.settling || !ph || !own || !sync()) return;
     this.settling = true;
     try {
+      this.lookThrough();
       this.meet();
       for (const { header } of ph.drives ?? [])
         if (this.apps.has(header.meta?.preferredEditor ?? ""))
@@ -472,6 +484,34 @@ class Page {
     return remote !== undefined && isNarrow(remote);
   }
 
+  /**
+   * What was changed without a network, in any drive, before the page was
+   * closed: Connect (6.3.18) looks for it only when the next change arrives,
+   * which may take days. So it is asked to look now.
+   */
+  private lookThrough() {
+    const { derivedThrough, backfillAbortControllers, batchAggregator } =
+      sync()!;
+    if (this.looking !== undefined || !derivedThrough) return;
+    if (sync()!.list().every(isLookedThrough)) return;
+    const again = () => {
+      clearTimeout(this.looking);
+      this.looking = undefined;
+      this.settle();
+    };
+    // Asked while it is looking itself, it would send the same twice.
+    if (backfillAbortControllers?.size) {
+      this.looking = setTimeout(again, LOOK_SOON_MS);
+      return;
+    }
+    this.looking = setTimeout(again, this.lookIn);
+    this.lookIn = Math.min(this.lookIn * 2, LATEST_MS);
+    batchAggregator?.enqueueSettled?.().then(
+      () => sync()?.list().every(isLookedThrough) && again(),
+      () => undefined,
+    );
+  }
+
   /** From now on the sync of this drive brings only the drive itself. */
   private narrow(driveId: string) {
     const remote = remoteOf(driveId);
@@ -487,8 +527,10 @@ class Page {
       this.finish(remote);
       return;
     }
+    // What a person changed here must reach the server first: the smaller sync
+    // would pass it over.
+    if (!isLookedThrough(remote)) return;
     this.narrowing.add(driveId);
-    // What a person changed here must reach the server first.
     if (remote.channel.outbox.items.length > 0) {
       setTimeout(() => {
         this.narrowing.delete(driveId);
