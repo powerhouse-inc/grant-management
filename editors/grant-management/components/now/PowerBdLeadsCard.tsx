@@ -21,26 +21,34 @@ export function PowerBdLeadsCard({
   /** Opens a call a lead already became. */
   onOpenCall: (callId: string) => void;
 }) {
-  const data = usePowerBdLeadsData();
   const [open, setOpen] = useState(false);
-  const count = data.unimported.length;
-  if (count === 0) return null;
+  const [opened, setOpened] = useState(false);
+  const data = usePowerBdLeadsData(opened);
+  const count = data.unimportedCount;
   return (
     <>
-      <Callout
-        tone="blue"
-        icon={<Inbox size={18} aria-hidden />}
-        title={text.powerBdLeadsTitle}
-        action={
-          <Button kind="primary" onClick={() => setOpen(true)}>
-            {text.powerBdLeadsAction}
-          </Button>
-        }
-      >
-        {count === 1
-          ? text.powerBdLeadsOne
-          : fill(text.powerBdLeadsMany, { count: String(count) })}
-      </Callout>
+      {count > 0 && (
+        <Callout
+          tone="blue"
+          icon={<Inbox size={18} aria-hidden />}
+          title={text.powerBdLeadsTitle}
+          action={
+            <Button
+              kind="primary"
+              onClick={() => {
+                setOpened(true);
+                setOpen(true);
+              }}
+            >
+              {text.powerBdLeadsAction}
+            </Button>
+          }
+        >
+          {count === 1
+            ? text.powerBdLeadsOne
+            : fill(text.powerBdLeadsMany, { count: String(count) })}
+        </Callout>
+      )}
       {open && (
         <Dialog
           title={strings.settings.powerBdDialogTitle}
