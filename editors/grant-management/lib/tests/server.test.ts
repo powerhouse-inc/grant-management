@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   plainError,
   grantsQuery,
+  listPowerBdLeadIds,
   listPowerBdLeads,
   listVaultsOnServer,
   problemOf,
@@ -801,6 +802,36 @@ describe("Power BD leads on the same server", () => {
     expect(result.value[1]?.powerBdUrl).toBe(
       "https://connect.example/d/drive-power-bd/opp-2",
     );
+  });
+
+  it("lists the ids alone over every page, without state, funders or drives", async () => {
+    const asked: Array<{ query: string; variables?: Record<string, unknown> }> =
+      [];
+    standIn({
+      client: {
+        request: <T>(query: string, variables?: Record<string, unknown>) => {
+          asked.push({ query, variables });
+          const first = asked.length === 1;
+          return Promise.resolve({
+            findDocuments: {
+              items: [{ id: first ? "opp-1" : "opp-2" }],
+              hasNextPage: first,
+              cursor: first ? "next-page" : null,
+            },
+          } as T);
+        },
+      },
+    });
+
+    expect(await listPowerBdLeadIds()).toEqual({
+      ok: true,
+      value: ["opp-1", "opp-2"],
+    });
+    expect(asked.map((each) => each.variables)).toEqual([
+      { type: "powerbd/opportunity", limit: 200 },
+      { type: "powerbd/opportunity", limit: 200, cursor: "next-page" },
+    ]);
+    expect(asked.some((each) => /\bstate\b/.test(each.query))).toBe(false);
   });
 
   it("answers empty when there are no Power BD documents, and a problem when refused", async () => {
