@@ -14,6 +14,7 @@ import {
   type ServerClient,
   type ServerPorts,
 } from "../server.js";
+import { strings } from "../../ui/strings.js";
 
 const URL = "https://switchboard.example/graphql";
 const VAULT_URL = "https://vault.example/graphql";
@@ -554,86 +555,76 @@ describe("readSwitchboardAddress", () => {
 });
 
 describe("listVaultsOnServer", () => {
-  const driveItem = (id: string, name: string) => ({ id, name });
-  const drivesAnswer = (items: ReturnType<typeof driveItem>[]) => ({
-    findDocuments: { items },
-  });
-  const documentAnswer = (
+  const driveItem = (
     id: string,
-    name: string,
+    name: string | null,
     preferredEditor: string | null,
-  ) => ({
-    document: { document: { id, name, preferredEditor } },
-  });
-
-  it("lists only the knowledge vault drives running on the server", async () => {
-    const asked: unknown[][] = [];
+  ) => ({ id, name, preferredEditor });
+  const listing = (items: ReturnType<typeof driveItem>[]) => {
+    const asked: { query: string; variables?: object }[] = [];
     standIn({
       client: {
-        request: <T>(query: string, variables?: Record<string, unknown>) => {
-          asked.push([query, variables]);
-          if (query.includes("findDocuments")) {
-            return Promise.resolve(
-              drivesAnswer([
-                driveItem("grants", "grant-management"),
-                driveItem("vault-1", "Team Notes"),
-                driveItem("vault-2", "Unnamed"),
-              ]) as T,
-            );
-          }
-          if (variables?.id === "grants")
-            return Promise.resolve(
-              documentAnswer(
-                "grants",
-                "grant-management",
-                "grant-management",
-              ) as T,
-            );
-          if (variables?.id === "vault-1")
-            return Promise.resolve(
-              documentAnswer("vault-1", "Team Notes", "knowledge-vault") as T,
-            );
-          return Promise.resolve(
-            documentAnswer("vault-2", "", "knowledge-vault") as T,
-          );
+        request: <T>(query: string, variables?: object) => {
+          asked.push({ query, variables });
+          return Promise.resolve({ findDocuments: { items } } as T);
         },
       },
     });
+    return asked;
+  };
+
+  it("lists only the knowledge vault drives, in the server's order, with one request", async () => {
+    const asked = listing([
+      driveItem("vault-2", "Second Notes", "knowledge-vault"),
+      driveItem("grants", "grant-management", "grant-management"),
+      driveItem("plain", "Plain drive", null),
+      driveItem("vault-1", " Team Notes ", "knowledge-vault"),
+    ]);
+    const found = await listVaultsOnServer();
+    expect(asked).toHaveLength(1);
+    expect(found).toEqual({
+      ok: true,
+      value: [
+        { id: "vault-2", name: "Second Notes" },
+        { id: "vault-1", name: "Team Notes" },
+      ],
+    });
+    expect(asked[0]?.variables).toEqual({ type: "powerhouse/document-drive" });
+    expect(asked[0]?.query).toContain("preferredEditor");
+  });
+
+  it("names a vault without a name", async () => {
+    listing([
+      driveItem("vault-1", "", "knowledge-vault"),
+      driveItem("vault-2", "   ", "knowledge-vault"),
+      driveItem("vault-3", null, "knowledge-vault"),
+    ]);
+    const name = strings.settings.vaultUnnamed;
     expect(await listVaultsOnServer()).toEqual({
       ok: true,
       value: [
-        { id: "vault-1", name: "Team Notes" },
-        { id: "vault-2", name: "Unnamed" },
+        { id: "vault-1", name },
+        { id: "vault-2", name },
+        { id: "vault-3", name },
       ],
     });
-    expect(asked).toHaveLength(4);
-    expect(asked[0]?.[1]).toEqual({ type: "powerhouse/document-drive" });
   });
 
-  it("falls back to the listed drive name and skips a drive it can't read", async () => {
-    standIn({
-      client: {
-        request: <T>(query: string, variables?: Record<string, unknown>) => {
-          if (query.includes("findDocuments")) {
-            return Promise.resolve(
-              drivesAnswer([
-                driveItem("vault-1", "Listed name"),
-                driveItem("hidden", "Hidden"),
-              ]) as T,
-            );
-          }
-          if (variables?.id === "vault-1")
-            return Promise.resolve(
-              documentAnswer("vault-1", "", "knowledge-vault") as T,
-            );
-          return Promise.reject(new Error("Forbidden"));
-        },
-      },
+  it("asks again each time, and drops a drive the server no longer lists", async () => {
+    const items = [
+      driveItem("vault-1", "Team Notes", "knowledge-vault"),
+      driveItem("vault-2", "Second Notes", "knowledge-vault"),
+    ];
+    const asked = listing(items);
+    expect(await listVaultsOnServer()).toMatchObject({
+      value: [{ id: "vault-1" }, { id: "vault-2" }],
     });
+    items.pop();
     expect(await listVaultsOnServer()).toEqual({
       ok: true,
-      value: [{ id: "vault-1", name: "Listed name" }],
+      value: [{ id: "vault-1", name: "Team Notes" }],
     });
+    expect(asked).toHaveLength(2);
   });
 
   it("handles a server answer without a document list", async () => {

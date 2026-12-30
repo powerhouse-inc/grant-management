@@ -332,11 +332,7 @@ export async function grantsQuery<T>(
 export type ServerVault = { id: string; name: string };
 
 const SWITCHBOARD_DRIVES_QUERY = `query SwitchboardDrives($type: String!) {
-  findDocuments(search: { type: $type }) { items { id name } }
-}`;
-
-const SWITCHBOARD_DRIVE_QUERY = `query SwitchboardDrive($id: String!) {
-  document(idOrSlug: $id) { document { id preferredEditor name } }
+  findDocuments(search: { type: $type }) { items { id name preferredEditor } }
 }`;
 
 const SWITCHBOARD_IDENTITY_QUERY = `query { workflowRuntime { reactorIdentity { address key } } }`;
@@ -374,36 +370,21 @@ export async function listVaultsOnServer(): Promise<
     const client = ports.client(await ports.graphqlUrl());
     const found = await client.request<{
       findDocuments?: {
-        items?: { id: string; name?: string | null }[] | null;
+        items?:
+          | {
+              id: string;
+              name?: string | null;
+              preferredEditor?: string | null;
+            }[]
+          | null;
       } | null;
     }>(SWITCHBOARD_DRIVES_QUERY, { type: DRIVE_TYPE });
-    const items = found.findDocuments?.items ?? [];
-    const checked = await Promise.all(
-      items.map(async (item) => {
-        try {
-          const answer = await client.request<{
-            document?: {
-              document?: {
-                id?: string | null;
-                name?: string | null;
-                preferredEditor?: string | null;
-              } | null;
-            } | null;
-          }>(SWITCHBOARD_DRIVE_QUERY, { id: item.id });
-          const drive = answer.document?.document;
-          if (drive?.preferredEditor !== "knowledge-vault") return null;
-          const id = drive.id ?? item.id;
-          const name =
-            (drive.name ?? "").trim() ||
-            (item.name ?? "").trim() ||
-            strings.settings.vaultUnnamed;
-          return { id, name };
-        } catch {
-          return null;
-        }
-      }),
-    );
-    return checked.filter((vault): vault is ServerVault => vault !== null);
+    return (found.findDocuments?.items ?? [])
+      .filter((drive) => drive.preferredEditor === "knowledge-vault")
+      .map((drive) => ({
+        id: drive.id,
+        name: (drive.name ?? "").trim() || strings.settings.vaultUnnamed,
+      }));
   });
 }
 
