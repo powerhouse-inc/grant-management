@@ -421,9 +421,8 @@ export function switchboardHost(
     }
   });
 
-  const documents = async (ids: string[]): Promise<HostDocument[]> => {
-    if (ids.length === 0) return [];
-    const readable = await subgraph.filterReadableDocumentIds(ids, request);
+  /** Reads documents without a check: only for ids the caller may read. */
+  const load = async (readable: string[]): Promise<HostDocument[]> => {
     if (readable.length === 0) return [];
     try {
       return (await read.getMany(readable)).map(asHostDocument);
@@ -434,6 +433,22 @@ export function switchboardHost(
         result.status === "fulfilled" ? [asHostDocument(result.value)] : [],
       );
     }
+  };
+
+  const documents = async (ids: string[]): Promise<HostDocument[]> =>
+    ids.length === 0
+      ? []
+      : load(await subgraph.filterReadableDocumentIds(ids, request));
+
+  const documentsIn = async (
+    driveId: string,
+    ids: string[],
+  ): Promise<HostDocument[]> => {
+    const scope = await drive(driveId);
+    if (scope === null) return [];
+    const found = await load(ids.filter((id) => scope.ids.has(id)));
+    // A drive's list can hold a slug, which the read follows to a document nobody checked.
+    return found.filter(({ id }) => scope.ids.has(id));
   };
 
   const jobs = () => {
@@ -514,6 +529,7 @@ export function switchboardHost(
     },
     driveFiles: async (driveId) => (await drive(driveId))?.files ?? [],
     documents,
+    documentsIn,
     callRows: async (driveId, ids) => {
       const scope = await drive(driveId);
       return scope ? callRows(scope.index, scope.readable, ids) : [];
