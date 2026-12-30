@@ -468,9 +468,11 @@ type FindDocumentsAnswer = {
   } | null;
 };
 
-const FIND_DOCUMENTS_QUERY = `query GrantsFindDocuments($type: String!, $limit: Int!, $cursor: String) {
+const findDocumentsQuery = (
+  fields: string,
+) => `query GrantsFindDocuments($type: String!, $limit: Int!, $cursor: String) {
   findDocuments(search: { type: $type }, paging: { limit: $limit, cursor: $cursor }) {
-    items { id state }
+    items { ${fields} }
     hasNextPage
     cursor
   }
@@ -486,13 +488,14 @@ const PARENT_DRIVE_QUERY = `query GrantsParentDrive($id: String!) {
 async function findAllDocuments(
   client: ServerClient,
   type: string,
+  fields = "id state",
 ): Promise<FoundDocument[]> {
   const all: FoundDocument[] = [];
   const seenCursors = new Set<string>();
   let cursor: string | undefined;
   for (;;) {
     const answer = await client.request<FindDocumentsAnswer>(
-      FIND_DOCUMENTS_QUERY,
+      findDocumentsQuery(fields),
       { type, limit: 200, ...(cursor === undefined ? {} : { cursor }) },
     );
     const page = answer.findDocuments;
@@ -544,6 +547,19 @@ async function parentDriveOf(
   } catch {
     return null;
   }
+}
+
+/** The ids of the leads `listPowerBdLeads` would return: enough to count them. */
+export async function listPowerBdLeadIds(): Promise<ServerResult<string[]>> {
+  return attempt(async () => {
+    const client = ports.client(await ports.graphqlUrl());
+    const found = await findAllDocuments(
+      client,
+      POWERBD_OPPORTUNITY_TYPE,
+      "id",
+    );
+    return found.map((opportunity) => opportunity.id);
+  });
 }
 
 /**

@@ -34,10 +34,13 @@ import {
 
 const text = strings.settings;
 
-/** The Power BD leads and the calls already made from them in this drive. */
-export function usePowerBdLeadsData() {
+/**
+ * The Power BD leads and the calls already made from them in this drive.
+ * Until `full`, only how many leads are not imported yet.
+ */
+export function usePowerBdLeadsData(full: boolean) {
   const [appOrigin] = useState(() => window.location.origin);
-  const source = usePowerBdLeads(appOrigin);
+  const source = usePowerBdLeads(appOrigin, full);
   const documents = useDriveDocuments();
   const [imported, setImported] = useState<ReadonlyMap<string, string>>(
     () => new Map(),
@@ -70,6 +73,10 @@ export function usePowerBdLeadsData() {
     [ordered, existing],
   );
 
+  const unimportedCount = ordered
+    ? unimported.length
+    : (source.leadIds ?? []).filter((id) => !existing.has(id)).length;
+
   const markImported = (sourceId: string, callId: string) =>
     setImported((before) => new Map(before).set(sourceId, callId));
 
@@ -84,6 +91,7 @@ export function usePowerBdLeadsData() {
     existing,
     ordered,
     unimported,
+    unimportedCount,
     markImported,
     unfinished,
     setUnfinished,

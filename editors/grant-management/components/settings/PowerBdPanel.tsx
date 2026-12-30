@@ -18,7 +18,7 @@ export function PowerBdPanel({
   /** Opens the call an imported lead became. */
   onOpenCall?: (callId: string) => void;
 } = {}) {
-  const data = usePowerBdLeadsData();
+  const data = usePowerBdLeadsData(true);
   return (
     <Panel className="gm-stack">
       <div>
