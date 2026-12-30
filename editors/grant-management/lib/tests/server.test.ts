@@ -1,6 +1,7 @@
 import type { Action } from "document-model";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  plainError,
   grantsQuery,
   listPowerBdLeads,
   listVaultsOnServer,
@@ -944,4 +945,31 @@ describe("the server of the open drive", () => {
       setOpenDriveServer(undefined);
     }
   });
+});
+
+const LOST = "Failed to fetch";
+
+it("sends a write through the open drive's copy, with the same checks and words", async () => {
+  const { clientUrls } = standIn({});
+  const through = vi.fn(() => Promise.resolve(answered()));
+  expect((await writeOnServer(URL, [action(URL)], through)).ok).toBe(true);
+  expect(through).toHaveBeenCalledWith(URL, [action(URL)]);
+  expect(clientUrls).toEqual([]);
+
+  through.mockRejectedValueOnce(new TypeError(LOST));
+  const lost = await writeOnServer(URL, [action(URL)], through);
+  expect(!lost.ok && lost.problem.message).toBe(strings.server.offline);
+
+  // One that nobody signed goes nowhere.
+  restore?.();
+  standIn({ signedIn: false });
+  expect((await writeOnServer(URL, [action(URL)], through)).ok).toBe(false);
+  expect(through).toHaveBeenCalledTimes(2);
+});
+
+it("says a lost connection in plain words, and leaves any other error as it is", () => {
+  standIn({});
+  expect(plainError(new TypeError(LOST)).message).toBe(strings.server.offline);
+  const other = new Error(URL);
+  expect(plainError(other)).toBe(other);
 });

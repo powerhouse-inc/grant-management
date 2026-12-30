@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isMoving } from "../../from-server.js";
 import { useSwitchboards } from "../../lib/switchboards.js";
 
 /** Where a drive is kept, as the host's directory places it. */
@@ -10,19 +11,43 @@ export type DriveHome =
 
 type Directory = ReturnType<typeof useSwitchboards>;
 
-/** Asks the host's directory where a drive is kept. */
+const NOWHERE: DriveHome = Object.freeze({
+  kind: "unknown",
+});
+
+/** Waits before each look for a drive, in milliseconds: three seconds in all, and longer while its sync is replaced. */
+const WAITS_MS = [0, 100, 200, 400, 800, 1500];
+
+/**
+ * Asks the directory of the host where a drive is kept. A host that knows a
+ * server only by its sync loses the drive for a moment while that sync is set
+ * up anew, as when the page stops keeping copies: it is asked again before the
+ * drive counts as unknown.
+ */
 export async function placeDrive(
   directory: Directory,
   driveId: string,
   signal?: AbortSignal,
 ): Promise<DriveHome> {
-  if (!directory) return { kind: "unknown" };
+  if (!directory) return NOWHERE;
   try {
-    const entry = await directory.locate(driveId, signal);
-    return entry ? { kind: "server", base: entry.base } : { kind: "unknown" };
+    for (let look = 0; look < WAITS_MS.length || isMoving(driveId); look++) {
+      const wait = WAITS_MS[look] ?? 1500;
+      if (wait > 0) await new Promise((done) => setTimeout(done, wait));
+      if (signal?.aborted) return NOWHERE;
+      const entry = await directory.locate(driveId, signal);
+      if (entry)
+        return {
+          kind: "server",
+          base: entry.base,
+        };
+      // With servers named in its settings, the host has asked each of them.
+      if (directory.list().some((each) => each.via === "backend")) break;
+    }
   } catch {
-    return { kind: "unknown" };
+    // It could not be asked: the drive counts as unknown.
   }
+  return NOWHERE;
 }
 
 /** Where this drive is kept, or undefined while it is being looked up. */

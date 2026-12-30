@@ -44,6 +44,7 @@ import { formatDay, formatDayHere, todayHere } from "../lib/dates.js";
 import { formatDispatchErrors } from "../lib/errors.js";
 import { usedByNames } from "../lib/evidence.js";
 import type { ApplicationUse } from "../lib/evidence.js";
+import { dialogOf, thingOf, useOnce } from "../lib/once.js";
 import type { SettingsPerson } from "../lib/settings.js";
 import { displayActor } from "../lib/settings.js";
 import {
@@ -338,6 +339,7 @@ function CompanyDetail({
 
   const factsChanged = () => onFactsChanged?.(entry.company.header.id);
 
+  const once = useOnce();
   function runCompanyAction(
     actionOrActions: CompanyAction | CompanyAction[],
     onApplied?: () => void,
@@ -345,20 +347,26 @@ function CompanyDetail({
   ) {
     setError(undefined);
     setDialogError(undefined);
-    dispatch(
-      actionOrActions,
-      (errors) => {
-        const message = formatDispatchErrors(errors, { signedIn });
-        setError(message);
-        onRejected?.(message);
-        toast?.(message, { type: "error" });
-      },
-      (_nextDoc, { rejected }) => {
-        if (rejected.length === 0) {
-          toast?.(strings.settings.savedToast, { type: "success" });
-          onApplied?.();
-        }
-      },
+    // Only a dialog hears of its own refusal.
+    const thing = onRejected ? dialogOf : thingOf;
+    once(thing(actionOrActions), (over) =>
+      dispatch(
+        actionOrActions,
+        (errors) => {
+          over();
+          const message = formatDispatchErrors(errors, { signedIn });
+          setError(message);
+          onRejected?.(message);
+          toast?.(message, { type: "error" });
+        },
+        (_nextDoc, { rejected }) => {
+          over();
+          if (rejected.length === 0) {
+            toast?.(strings.settings.savedToast, { type: "success" });
+            onApplied?.();
+          }
+        },
+      ),
     );
   }
 

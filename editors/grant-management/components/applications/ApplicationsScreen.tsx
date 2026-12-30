@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { DocumentOf } from "document-model";
 import type { GrantApplication } from "document-models/grant-application";
+import { GrantCall } from "document-models/grant-call";
 import { ChevronRight, Clock3, ListChecks, Sparkles } from "lucide-react";
 import {
   groupByStage,
@@ -17,6 +18,11 @@ import {
 import { daysText } from "../../lib/now/wording.js";
 import { routeOfApplication, type Route } from "../../lib/routes.js";
 import { useGrantsQuery } from "../../lib/use-grants.js";
+import {
+  GATHER_LIST_MS,
+  useReloadOnChange,
+} from "../../lib/use-reload-on-change.js";
+import { useRecordsProgress } from "../data/driveData.js";
 import { daysBetween } from "../../kit/rules/zones.js";
 import { Panel, RoleBadge, StageBadge } from "../../ui/components.js";
 import { ListDeadlineDisplay } from "../calls/ListDeadlineDisplay.js";
@@ -63,6 +69,8 @@ export function ApplicationsScreen({
     driveId,
     limit: 200,
   });
+  const progress = useRecordsProgress(GrantCall.documentModel.global.id);
+  useReloadOnChange(progress, calls.reload, GATHER_LIST_MS);
   const titles = useMemo(
     () =>
       new Map(

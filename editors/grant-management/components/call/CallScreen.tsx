@@ -101,7 +101,9 @@ import {
   useDriveDocuments,
   useDriveNodes,
   useDriveWrite,
+  useHeldCall,
   useRecordRevision,
+  useWriteThrough,
 } from "../data/driveData.js";
 import {
   Button,
@@ -202,10 +204,9 @@ export function CallScreen(props: CallScreenProps) {
   // What somebody else changes shows at once, not when the clock says so.
   useReloadOnChange(useRecordRevision(callId), query.reload);
   const found = query.data?.grantsCall ?? null;
-  const call = useMemo(
-    () => (found ? readCallState(found.state) : null),
-    [found],
-  );
+  // The open drive hears of a change first, and shows a write at once.
+  const state: unknown = useHeldCall(callId) ?? found?.state;
+  const call = useMemo(() => readCallState(state), [state]);
 
   const back = (
     <Button kind="quiet" onClick={onBack}>
@@ -231,7 +232,7 @@ export function CallScreen(props: CallScreenProps) {
   return (
     <div className="gm-stack">
       <div>{back}</div>
-      <h1 className="ds-title">{text.title}</h1>
+      <h1 className="ds-title">{call?.title ?? text.title}</h1>
       {query.problem ? (
         <Callout
           tone="red"
@@ -297,6 +298,9 @@ function CallView({
 }) {
   const auth = useRenownAuth();
   const write = useDriveWrite();
+  const through = useWriteThrough();
+  // What goes through the drive's copy changes its revision, which asks again.
+  const held = useHeldCall(callId) !== undefined;
   const { createDocument } = useDriveCreate();
   const rawDocuments = useDriveDocuments();
   const rawNodes = useDriveNodes();
@@ -553,8 +557,9 @@ function CallView({
   async function toCall(make: () => Action): Promise<Refusal> {
     const built = build(make);
     if (!built.ok) return built.message;
-    const refused = await sendToCall(callId, [built.action]);
-    reload();
+    const way = held ? through : undefined;
+    const refused = await sendToCall(callId, [built.action], way);
+    if (!way) reload();
     return refused;
   }
 

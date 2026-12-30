@@ -16,8 +16,8 @@
 export const FEED_DOWN_MS = 60_000;
 /**
  * How often the server is checked while visible and the change feed is up. The
- * feed reconnects by itself after a dropped network or a server restart and
- * says nothing of it, nor of the changes it missed: this is what finds them.
+ * feed says each time it is connected again, and what it missed is looked up
+ * then; this finds what still got lost.
  */
 export const SAFETY_NET_MS = 5 * 60_000;
 /** How long a hidden tab keeps its change feed open before disconnecting. */
@@ -26,15 +26,15 @@ export const HIDE_CLOSE_MS = 30_000;
 export const CHECK_MS = 15_000;
 
 export interface KeepCurrentDeps {
-  listen: (callbacks: {
-    onEvent: () => void;
-    onDown: (error: unknown) => void;
-  }) => () => void;
+  /** Opens the change feed. It reconnects by itself, and says each time it is connected. */
+  listen: (onUp: () => void) => () => void;
   refresh: () => void;
   /** Whether the copy was read earlier and nothing has kept it current since. */
   left?: boolean;
   visible: () => boolean;
   onVisibility: (listener: () => void) => () => void;
+  /** Tells when the network is back. */
+  onOnline?: (listener: () => void) => () => void;
   now?: () => number;
   setInterval?: (fn: () => void, ms: number) => unknown;
   clearInterval?: (handle: unknown) => void;
@@ -48,6 +48,7 @@ export function keepCurrent({
   left = false,
   visible,
   onVisibility,
+  onOnline = () => () => undefined,
   now = Date.now,
   setInterval: scheduleInterval = (fn, ms) => globalThis.setInterval(fn, ms),
   clearInterval: cancelInterval = (h) =>
@@ -56,7 +57,7 @@ export function keepCurrent({
   clearTimeout: cancelTimeout = (h) =>
     globalThis.clearTimeout(h as ReturnType<typeof setTimeout>),
 }: KeepCurrentDeps): () => void {
-  let down = false;
+  let up = false;
   let lastRead = now();
   let stopFeed: (() => void) | undefined;
   let hideTimer: unknown;
@@ -71,14 +72,11 @@ export function keepCurrent({
 
   const openFeed = () => {
     stopFeed?.();
-    down = false;
-    stopFeed = listen({
-      onEvent: () => {
-        down = false;
-      },
-      onDown: () => {
-        down = true;
-      },
+    up = false;
+    stopFeed = listen(() => {
+      up = true;
+      // Whatever changed while nobody listened was never announced.
+      read();
     });
   };
 
@@ -91,7 +89,7 @@ export function keepCurrent({
     if (pollTimer !== undefined) return;
     pollTimer = scheduleInterval(() => {
       if (!visible()) return;
-      if (now() - lastRead >= (down ? FEED_DOWN_MS : SAFETY_NET_MS)) read();
+      if (now() - lastRead >= (up ? SAFETY_NET_MS : FEED_DOWN_MS)) read();
     }, CHECK_MS);
   };
 
@@ -121,7 +119,7 @@ export function keepCurrent({
       // A sleeping computer runs no timers, so the feed may look open still.
       const slept = hiddenAt !== undefined && now() - hiddenAt >= HIDE_CLOSE_MS;
       hiddenAt = undefined;
-      if (!stopFeed || down || slept) {
+      if (!stopFeed || !up || slept) {
         openFeed();
         read();
       }
@@ -137,11 +135,19 @@ export function keepCurrent({
     }
   });
 
+  // A socket of the old network may look open for minutes.
+  const stopOnline = onOnline(() => {
+    if (disposed || !visible()) return;
+    openFeed();
+    read();
+  });
+
   return () => {
     disposed = true;
     cancelHide();
     stopPoll();
     stopVisibility();
+    stopOnline();
     closeFeed();
   };
 }

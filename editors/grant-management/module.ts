@@ -15,3 +15,9 @@ export const GrantManagement: EditorModule = {
     name: "Grant Management",
   },
 };
+
+// Documents of this app stay on the Switchboard: no copies in the browser.
+if (typeof document !== "undefined")
+  void import("./from-server.js").then(({ serveFromServer }) =>
+    serveFromServer("grant-management"),
+  );

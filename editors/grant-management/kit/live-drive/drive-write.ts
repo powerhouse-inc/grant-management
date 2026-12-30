@@ -45,12 +45,17 @@ export interface DriveWritePorts {
   canSign: () => boolean;
   renameOnServer: (documentId: string, name: string) => Promise<void>;
   deleteOnServer: (documentId: string) => Promise<void>;
+  /** An error of the server or the network, in words a person can use. */
+  plainly?: (error: unknown) => Error;
   /** The sentences for each refusal. */
   say: { viewOnly: string; noServer: string; signIn: string };
 }
 
 export function makeDriveWrite(ports: DriveWritePorts): DriveWrite {
   const { live, writable, say } = ports;
+  const plainly =
+    ports.plainly ??
+    ((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
 
   /** Why nothing may be written now, or undefined when it may. */
   const refusal = (signed: boolean): string | undefined => {
@@ -78,17 +83,22 @@ export function makeDriveWrite(ports: DriveWritePorts): DriveWrite {
         if (rejected.length > 0) onErrors?.(rejected);
         onSuccess?.(document, { rejected });
       } catch (e) {
-        onErrors?.([e instanceof Error ? e : new Error(String(e))]);
+        onErrors?.([plainly(e)]);
       }
     };
 
   const dispatchTo = sender(true);
   const dispatchers = new Map<string, DocumentDispatch<Action>>();
 
-  /** Throws the reason a drive change is refused, signed or not. */
-  const mayChangeDrive = () => {
+  /** Makes a change to the drive and reads its tree again; throws the reason, signed or not. */
+  const changeDrive = async (change: () => Promise<void>) => {
     const why = refusal(false);
     if (why !== undefined) throw new Error(why);
+    await change().catch((e: unknown) => {
+      throw plainly(e);
+    });
+    // It is done. If the tree cannot be read now, the live copy brings it later.
+    await live?.syncTree().catch(() => undefined);
   };
 
   return {
@@ -105,15 +115,8 @@ export function makeDriveWrite(ports: DriveWritePorts): DriveWrite {
       }
       return d;
     },
-    rename: async (documentId, name) => {
-      mayChangeDrive();
-      await ports.renameOnServer(documentId, name);
-      await live?.syncTree();
-    },
-    remove: async (documentId) => {
-      mayChangeDrive();
-      await ports.deleteOnServer(documentId);
-      await live?.syncTree();
-    },
+    rename: (documentId, name) =>
+      changeDrive(() => ports.renameOnServer(documentId, name)),
+    remove: (documentId) => changeDrive(() => ports.deleteOnServer(documentId)),
   };
 }

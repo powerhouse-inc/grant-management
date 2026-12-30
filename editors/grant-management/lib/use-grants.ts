@@ -36,6 +36,24 @@ type Settled<T> = {
 };
 
 /**
+ * The last answers of this page, so a screen that opens again shows what it
+ * had while it asks anew. Kept by person, and dropped when the server refuses.
+ */
+const answers = new Map<string, unknown>();
+const MOST_ANSWERS = 40;
+
+export const keptAnswer = (key: string) => answers.get(key);
+
+export function keepAnswer(key: string, result: ServerResult<unknown>) {
+  if (result.ok) {
+    answers.delete(key);
+    answers.set(key, result.value);
+    const [oldest] = answers.keys();
+    if (answers.size > MOST_ANSWERS) answers.delete(oldest);
+  } else if (result.problem.kind !== "OFFLINE") answers.delete(key);
+}
+
+/**
  * Runs a query as the signed-in person, and again when the query, its
  * variables or the person changes. An answer that arrives after a newer
  * question was asked is dropped.
@@ -63,6 +81,7 @@ export function useGrantsQuery<T>(
       query,
       JSON.parse(variablesKey) as Record<string, unknown>,
     ).then((result: ServerResult<T>) => {
+      keepAnswer(key, result);
       if (!alive || mine !== latest.current) return;
       setSettled((before) => ({
         key,
@@ -72,7 +91,7 @@ export function useGrantsQuery<T>(
           ? result.value
           : before?.key === key
             ? before.data
-            : undefined,
+            : (answers.get(key) as T | undefined),
         problem: result.ok ? undefined : result.problem,
       }));
     });
@@ -88,9 +107,17 @@ export function useGrantsQuery<T>(
 
   const reload = useCallback(() => setTurn((n) => n + 1), []);
   const current = settled?.key === key ? settled : undefined;
+  const failed = !skip && current?.problem !== undefined;
+  // What got no answer is asked again once the network is back.
+  useEffect(() => {
+    if (!failed) return;
+    window.addEventListener("online", reload);
+    return () => window.removeEventListener("online", reload);
+  }, [failed, reload]);
 
+  const kept = skip ? undefined : (answers.get(key) as T | undefined);
   return {
-    data: current?.data,
+    data: current ? current.data : kept,
     problem: skip ? undefined : current?.problem,
     loading: !skip && (current === undefined || current.turn !== turn),
     reload,

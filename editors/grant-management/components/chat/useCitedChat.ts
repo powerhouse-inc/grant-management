@@ -16,7 +16,6 @@
  * conversation is kept, so Back finds it as it was.
  */
 import {
-  isFileNodeKind,
   isPlainClick,
   openTarget,
   useDrives,
@@ -29,15 +28,13 @@ import {
   type CitationSource,
   type CitedDocument,
 } from "../../kit/chat/index.js";
-import { documentHref, inAppTarget } from "../vault/links.js";
+import { documentHref, filesIn, inAppTarget } from "../vault/links.js";
 
 type Drive = NonNullable<ReturnType<typeof useDrives>>[number];
 
 /** The file entry for a document in a drive, if the drive lists it. */
 function entryIn(drive: Drive | undefined, documentId: string) {
-  return drive?.state.global.nodes
-    .filter(isFileNodeKind)
-    .find((n) => n.id === documentId);
+  return filesIn(drive).find((n) => n.id === documentId);
 }
 
 /**

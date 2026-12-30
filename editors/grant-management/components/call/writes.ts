@@ -52,14 +52,16 @@ export async function sendToApplication(
 /**
  * Applies actions to a call on the server, one write for each action. The
  * server orders the actions of one write by time and id, not by their
- * place, so actions that depend on each other go one after the other.
+ * place, so actions that depend on each other go one after the other. A call
+ * the open drive holds goes `through` its live copy.
  */
 export async function sendToCall(
   callId: string,
   actions: readonly Action[],
+  through?: Parameters<typeof writeOnServer>[2],
 ): Promise<Refusal> {
   for (const action of actions) {
-    const written = await writeOnServer(callId, [action]);
+    const written = await writeOnServer(callId, [action], through);
     if (!written.ok) return written.problem.message;
   }
   return null;

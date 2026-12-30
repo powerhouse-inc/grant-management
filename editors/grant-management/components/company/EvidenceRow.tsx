@@ -34,6 +34,7 @@ import {
   toMidnightUtc,
 } from "../../lib/dates.js";
 import { formatDispatchErrors } from "../../lib/errors.js";
+import { thingOf, useOnce } from "../../lib/once.js";
 import {
   classifyEvidenceExpiry,
   deletionNote,
@@ -204,6 +205,7 @@ export function EvidenceRow({
     ActionOf<typeof GrantEvidence>
   >(doc);
   const write = useDriveWrite();
+  const once = useOnce();
   const current = liveDoc;
   const evState = current.state.global;
   const [contractDay, setContractDay] = useState("");
@@ -225,32 +227,38 @@ export function EvidenceRow({
     applications.find((each) => each.id === id)?.name ??
     text.untitledApplication;
 
-  function refused(errors: readonly Error[]) {
-    onError(formatDispatchErrors(errors, { signedIn }));
+  /** Sends one change of this file: a double click sends it once. */
+  function change(action: ActionOf<typeof GrantEvidence>, toast: string) {
+    once(thingOf(action), (over) =>
+      dispatch(
+        action,
+        (errors) => {
+          over();
+          onError(formatDispatchErrors(errors, { signedIn }));
+        },
+        (_next, { rejected }) => {
+          over();
+          if (rejected.length === 0) onSaved(toast);
+        },
+      ),
+    );
   }
 
   function askForReading() {
-    dispatch(
-      GrantEvidence.actions.requestFileReading({
-        at: new Date().toISOString(),
-      }),
-      refused,
-      (_next, { rejected }) => {
-        if (rejected.length === 0) onSaved(text.readingAskedToast);
-      },
+    const at = new Date().toISOString();
+    change(
+      GrantEvidence.actions.requestFileReading({ at }),
+      text.readingAskedToast,
     );
   }
 
   function confirmDetails() {
     // Setting a proposed value as a person keeps it, and a job no longer changes it.
-    dispatch(
+    change(
       GrantEvidence.actions.setDetails(
         Object.fromEntries(proposed.map(({ field, value }) => [field, value])),
       ),
-      refused,
-      (_next, { rejected }) => {
-        if (rejected.length === 0) onSaved(strings.settings.savedToast);
-      },
+      strings.settings.savedToast,
     );
   }
 
@@ -261,22 +269,28 @@ export function EvidenceRow({
       setContractError(text.contractDateRequired);
       return;
     }
-    void write.dispatchTo(
-      GrantApplication.actions.setKeepFilesUntil({
-        date: toMidnightUtc(contractDay),
-      }),
-      applicationId,
-      (errors) => {
-        const message = formatDispatchErrors(errors, { signedIn });
-        setContractError(message);
-        onError(message);
-      },
-      (_next, { rejected }) => {
-        if (rejected.length === 0) {
-          setContractDay("");
-          onSaved(strings.settings.savedToast);
-        }
-      },
+    const action = GrantApplication.actions.setKeepFilesUntil({
+      date: toMidnightUtc(contractDay),
+    });
+    once(
+      thingOf(action),
+      (over) =>
+        void write.dispatchTo(
+          action,
+          applicationId,
+          (errors) => {
+            over();
+            const message = formatDispatchErrors(errors, { signedIn });
+            setContractError(message);
+            onError(message);
+          },
+          (_next, { rejected }) => {
+            over();
+            if (rejected.length > 0) return;
+            setContractDay("");
+            onSaved(strings.settings.savedToast);
+          },
+        ),
     );
   }
 

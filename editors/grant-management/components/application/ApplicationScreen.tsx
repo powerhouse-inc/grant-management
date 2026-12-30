@@ -73,7 +73,6 @@ import type {
   GrantsLessonsData,
 } from "../../lib/grants-types.js";
 import { useGrantsQuery } from "../../lib/use-grants.js";
-import { useReloadOnChange } from "../../lib/use-reload-on-change.js";
 import type { CallFocus } from "../../lib/routes.js";
 import {
   AiRuleBanner,
@@ -94,7 +93,7 @@ import {
   useDriveNodes,
   useDriveWrite,
   useEditorRecord,
-  useRecordRevision,
+  useHeldCall,
 } from "../data/driveData.js";
 import { AfterPanel, SubmissionActions } from "./AfterPanel.js";
 import { WriteBackPanel } from "./WriteBackPanel.js";
@@ -202,13 +201,24 @@ function ApplicationView({
   const now = useMemo(() => new Date(nowMs).toISOString(), [nowMs]);
 
   const callId = state.callId ?? null;
+  // The open drive holds its calls, up to date. Only one it does not hold is asked for.
+  const heldCall = useHeldCall(callId);
   const callQuery = useGrantsQuery<GrantsCallData>(
     GRANTS_CALL_QUERY,
     { driveId, callId: callId ?? "" },
-    { skip: callId === null, refreshMs: CALL_REFRESH_MS },
+    {
+      skip: callId === null || heldCall !== undefined,
+      refreshMs: CALL_REFRESH_MS,
+    },
   );
-  useReloadOnChange(useRecordRevision(callId ?? undefined), callQuery.reload);
-  const served = callQuery.data?.grantsCall ?? null;
+  const answered = callQuery.data?.grantsCall ?? null;
+  const served = useMemo(
+    () =>
+      callId !== null && heldCall !== undefined
+        ? { id: callId, state: heldCall }
+        : answered,
+    [callId, heldCall, answered],
+  );
   const call = useMemo(
     () => (served === null ? null : readCall(served.id, served.state)),
     [served],

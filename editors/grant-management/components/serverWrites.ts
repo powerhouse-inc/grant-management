@@ -1,13 +1,10 @@
 import {
+  DEFAULT_REQUEST_TIMEOUT_MS,
   GET_MANY_CHUNK_SIZE,
   GraphQLReactorClient,
   ambientRenownSigner,
   ambientRenownTokenProvider,
   baseDocumentModels,
-  makeAuthConnectionParams,
-  phDocumentFromGetDocument,
-  startDocumentChangesSubscription,
-  subscriptionsUrlFromGraphqlUrl,
 } from "@powerhousedao/reactor-browser";
 import {
   addFolder,
@@ -15,12 +12,23 @@ import {
   setDriveIcon,
   updateNode,
 } from "@powerhousedao/shared/document-drive";
-import { generateId, setName, type PHDocument } from "document-model";
+import {
+  actionSignerIdentity,
+  generateId,
+  resolveBaseReducerVersion,
+  setName,
+  type Action,
+  type PHDocument,
+} from "document-model";
+import { hear } from "../from-server.js";
 import { documentModels } from "../../../document-models/document-models.js";
 import { graphqlUrlOf } from "../lib/server.js";
-import type {
-  DriveSource,
-  LiveDrive,
+import {
+  rejectedActions,
+  type DriveSource,
+  type LiveDrive,
+  type Predict,
+  type Revisions,
 } from "../kit/live-drive/live-drive.js";
 
 /**
@@ -105,7 +113,9 @@ export async function addFoldersOnServer(
   await client.execute(
     driveId,
     "main",
-    names.map((name) => addFolder({ id: generateId(), name, parentFolder: null })),
+    names.map((name) =>
+      addFolder({ id: generateId(), name, parentFolder: null }),
+    ),
   );
 }
 
@@ -119,6 +129,46 @@ export async function setIconOnServer(
   await client.execute(driveId, "main", [setDriveIcon({ icon })]);
 }
 
+type RevisionAnswers = Record<
+  string,
+  {
+    document?: { revisionsList?: { scope: string; revision: number }[] };
+  } | null
+>;
+
+/** How far these documents have come: one small question for each batch of them. */
+async function revisionsOnServer(
+  client: GraphQLReactorClient,
+  ids: readonly string[],
+): Promise<Map<string, Revisions>> {
+  const out = new Map<string, Revisions>();
+  for (let from = 0; from < ids.length; from += GET_MANY_CHUNK_SIZE) {
+    const some = ids.slice(from, from + GET_MANY_CHUNK_SIZE);
+    const asked = client.request<RevisionAnswers>(
+      `query WhatIsNewer(${some.map((_, i) => `$i${i}: String!`).join(", ")}) { ${some
+        .map(
+          (_, i) =>
+            `d${i}: document(idOrSlug: $i${i}) { document { revisionsList { scope revision } } }`,
+        )
+        .join(" ")} }`,
+      Object.fromEntries(some.map((id, i) => ["i" + String(i), id])),
+    );
+    // One refused record fails the question, but the answer on the others is with it.
+    const answers = await asked.catch((error: unknown) => {
+      const { response } = error as { response?: { data?: unknown } };
+      if (!response?.data) throw error;
+      return response.data as RevisionAnswers;
+    });
+    const told = some.map((id, i) => [id, answers["d" + String(i)]] as const);
+    for (const [id, answer] of told) {
+      const list = answer?.document?.revisionsList;
+      if (list)
+        out.set(id, Object.fromEntries(list.map((r) => [r.scope, r.revision])));
+    }
+  }
+  return out;
+}
+
 /** The drive's server as the live copy reads and writes it. */
 export function serverDriveSource(
   base: string,
@@ -126,25 +176,80 @@ export function serverDriveSource(
   client: GraphQLReactorClient = serverClient(base),
 ): DriveSource {
   const one = (id: string) => client.get<PHDocument>(id);
+  const revisions = (ids: readonly string[]) => revisionsOnServer(client, ids);
+  const some = async (ids: readonly string[]): Promise<PHDocument[]> => {
+    try {
+      return await client.getMany<PHDocument>([...ids]);
+    } catch {
+      // One refused or missing record fails a batch: ask which there are, and read those.
+      const there = await revisions(ids);
+      const rest = ids.filter((id) => there.has(id));
+      if (rest.length === 0) return [];
+      if (rest.length < ids.length) return some(rest);
+      const settled = await Promise.allSettled(rest.map(one));
+      return settled.flatMap((s) =>
+        s.status === "fulfilled" ? [s.value] : [],
+      );
+    }
+  };
   return {
     getDrive: () => one(driveId),
     getMany: async (ids) => {
       const out: PHDocument[] = [];
-      for (let i = 0; i < ids.length; i += GET_MANY_CHUNK_SIZE) {
-        const chunk = ids.slice(i, i + GET_MANY_CHUNK_SIZE);
-        try {
-          out.push(...(await client.getMany<PHDocument>([...chunk])));
-        } catch {
-          // One refused or missing record fails a batch: ask one by one and keep the rest.
-          const settled = await Promise.allSettled(chunk.map(one));
-          for (const s of settled) if (s.status === "fulfilled") out.push(s.value);
-        }
-      }
+      for (let i = 0; i < ids.length; i += GET_MANY_CHUNK_SIZE)
+        out.push(...(await some(ids.slice(i, i + GET_MANY_CHUNK_SIZE))));
       return out;
     },
-    execute: (id, actions) => client.execute<PHDocument>(id, "main", [...actions]),
+    revisions,
+    // Nothing waits in the page for a lost connection: after a while it has failed.
+    execute: (id, actions) =>
+      client.execute<PHDocument>(
+        id,
+        "main",
+        [...actions],
+        AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MS),
+      ),
   };
 }
+
+/**
+ * What a document becomes with these actions of the person who is signed in,
+ * told by the reducer of its model, as the server will run it. The revision
+ * stays: only the server counts.
+ */
+export const predicted: Predict = (document, actions) => {
+  const model = documentModels.find(
+    (each) => each.documentModel.global.id === document.header.documentType,
+  );
+  const signer = ambientRenownSigner();
+  if (!model || !signer?.user) return undefined;
+  const reducer = model.reducer as unknown as (
+    document: PHDocument,
+    action: Action,
+    dispatch: undefined,
+    options: { protocolVersion: number },
+  ) => PHDocument;
+  const { protocolVersions, revision } = document.header;
+  const protocolVersion = resolveBaseReducerVersion(protocolVersions) ?? 2;
+  const context = {
+    signer: { ...actionSignerIdentity(signer), signatures: [] },
+  };
+  try {
+    let next = document;
+    for (const action of actions)
+      next = reducer(next, { ...action, context }, undefined, {
+        protocolVersion,
+      });
+    if (rejectedActions(next, actions).length > 0) return undefined;
+    return {
+      ...next,
+      header: { ...next.header, revision },
+      operations: document.operations,
+    };
+  } catch {
+    return undefined;
+  }
+};
 
 /** Renames a record and its entry in the drive, on the server. */
 export async function renameOnServer(
@@ -159,31 +264,27 @@ export async function renameOnServer(
 }
 
 /**
- * Listens to the server's change feed and hands this drive's changes to its
- * live copy. The feed carries every document the server changes, whole, so
- * only this drive and its records are taken. `onEvent` hears every event (the
- * feed is alive); `onDown` hears when it gave up.
+ * Listens to what changes on the server and hands it to the drive's live copy:
+ * ids and revisions only, whatever the document. It connects again by itself;
+ * `onUp` runs each time it is connected.
  */
 export function startLiveFeed(
   base: string,
-  driveId: string,
   live: LiveDrive,
-  { onEvent, onDown }: { onEvent: () => void; onDown: (error: unknown) => void },
+  onUp: () => void,
 ): () => void {
-  return startDocumentChangesSubscription({
-    wsUrl: subscriptionsUrlFromGraphqlUrl(`${base}/graphql`),
-    connectionParams: makeAuthConnectionParams(ambientRenownTokenProvider),
-    onEvent: (event) => {
-      onEvent();
-      const parentId = event.context?.parentId ?? null;
-      const mine = event.documents.filter((d) => live.holds(d.id));
-      if (mine.length === 0 && parentId !== driveId) return;
+  return hear(
+    graphqlUrlOf(base),
+    ({ type, documents, context }) => {
       void live.change({
-        type: event.type,
-        documents: mine.map((d) => phDocumentFromGetDocument(d)),
-        parentId,
+        type,
+        documents: documents.map(({ header }) => ({
+          id: header.id,
+          revision: header.revision,
+        })),
+        parentId: context?.parentId,
       });
     },
-    onError: onDown,
-  });
+    onUp,
+  );
 }

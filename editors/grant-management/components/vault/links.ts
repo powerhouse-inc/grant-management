@@ -43,6 +43,17 @@ export function inAppTarget(href: string): PHNavigationTarget | undefined {
   }
 }
 
+/**
+ * The files a drive lists. Connect's list also holds drives of other kinds,
+ * such as an account, which have no nodes at all.
+ */
+export function filesIn(drive: Drive | undefined) {
+  const nodes = drive?.state.global.nodes as
+    | Drive["state"]["global"]["nodes"]
+    | undefined;
+  return (nodes ?? []).filter(isFileNodeKind);
+}
+
 /** The address of a document in a drive, by the drive's id or slug, for a link in text. */
 export function documentHref(
   drives: readonly Drive[] | undefined,
@@ -52,9 +63,7 @@ export function documentHref(
   const drive = drives?.find(
     (each) => each.header.id === driveRef || each.header.slug === driveRef,
   );
-  const entry = drive?.state.global.nodes
-    .filter(isFileNodeKind)
-    .find((node) => node.id === documentId);
+  const entry = filesIn(drive).find((node) => node.id === documentId);
   const target: PHNavigationTarget = (drive &&
     entry &&
     getNodeTarget(entry, drive)) || {

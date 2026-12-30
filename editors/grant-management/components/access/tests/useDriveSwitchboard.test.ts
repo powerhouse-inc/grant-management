@@ -37,3 +37,36 @@ describe("placeDrive", () => {
     expect(locate).toHaveBeenCalledWith("drive-1", signal);
   });
 });
+
+const [SERVER, UNKNOWN, BACKEND] = ["server", "unknown", "backend"];
+
+it("looks again for a drive that is lost for a moment, as while its sync is set up anew", async () => {
+  vi.useFakeTimers();
+  const [ID, base] = [String(1), String(2)];
+  let known = false;
+  const locate = vi.fn(async () => (known ? { base } : undefined));
+  const list = () => [];
+  const host = { locate, list } as unknown as Parameters<typeof placeDrive>[0];
+  const placed = placeDrive(host, ID);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(locate).toHaveBeenCalledTimes(2);
+  known = true;
+  await vi.runAllTimersAsync();
+  expect((await placed).kind).toBe(SERVER);
+  expect(locate).toHaveBeenCalledTimes(3);
+
+  // One that stays away is given up after a few seconds.
+  known = false;
+  const lost = placeDrive(host, ID);
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect((await lost).kind).toBe(UNKNOWN);
+  vi.useRealTimers();
+});
+
+it("asks once when the host names its servers: it has asked each of them", async () => {
+  const locate = vi.fn(async () => undefined);
+  const list = () => [{ via: BACKEND }];
+  const host = { locate, list } as unknown as Parameters<typeof placeDrive>[0];
+  expect((await placeDrive(host, SERVER)).kind).toBe(UNKNOWN);
+  expect(locate).toHaveBeenCalledTimes(1);
+});

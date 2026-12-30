@@ -4,6 +4,7 @@ import {
   useRenownAuth,
 } from "@powerhousedao/reactor-browser";
 import type { Action, DocumentDispatch, PHDocument } from "document-model";
+import { GrantCall } from "document-models/grant-call";
 import {
   createContext,
   use,
@@ -27,12 +28,13 @@ import {
 } from "../../kit/live-drive/drive-write.js";
 import { strings } from "../../ui/strings.js";
 import { askMayChange } from "../access/accessApi.js";
-import { setOpenDriveServer } from "../../lib/server.js";
+import { plainError, setOpenDriveServer } from "../../lib/server.js";
 import { placeDrive, type DriveHome } from "../access/useDriveSwitchboard.js";
 import {
   addFolderOnServer,
   createOnServer,
   deleteOnServer,
+  predicted,
   renameOnServer,
   serverDriveSource,
   startLiveFeed,
@@ -80,7 +82,8 @@ function serverBackend(base: string, driveId: string): DriveBackend {
   const key = `${base}\n${driveId}`;
   let backend = lives.get(key);
   if (!backend) {
-    const live = createLiveDrive(driveId, serverDriveSource(base, driveId));
+    const source = serverDriveSource(base, driveId);
+    const live = createLiveDrive(driveId, source, predicted);
     backend = { kind: "server", base, driveId, live, ready: live.refresh() };
     lives.set(key, backend);
   }
@@ -92,24 +95,16 @@ const opened = new WeakSet<LiveDrive>();
 
 /** Keeps a server drive's live copy current: the change feed while the page is looked at, and a slow safety net. */
 function useKeptCurrent(backend: DriveBackend | undefined) {
+  // The feed tells what the person signed in may read, so another one opens it anew.
+  const me = useRenownAuth().address;
   useEffect(() => {
     if (!backend) return;
-    const { base, driveId, live } = backend;
+    const { base, live } = backend;
     const left = opened.has(live);
     opened.add(live);
     return keepCurrent({
       left,
-      listen: ({ onEvent, onDown }) =>
-        startLiveFeed(base, driveId, live, {
-          onEvent,
-          onDown: (error) => {
-            onDown(error);
-            console.warn(
-              "Grant Management: live updates paused; checking the server every minute.",
-              error,
-            );
-          },
-        }),
+      listen: (onUp) => startLiveFeed(base, live, onUp),
       refresh: () => {
         void live.refresh();
       },
@@ -118,8 +113,12 @@ function useKeptCurrent(backend: DriveBackend | undefined) {
         document.addEventListener("visibilitychange", listener);
         return () => document.removeEventListener("visibilitychange", listener);
       },
+      onOnline: (listener) => {
+        window.addEventListener("online", listener);
+        return () => window.removeEventListener("online", listener);
+      },
     });
-  }, [backend]);
+  }, [backend, me]);
 }
 
 /** Decides where the drive's data comes from and keeps its live copy current. */
@@ -141,6 +140,13 @@ export function DriveDataProvider({
   // while rendering, so the screens' first queries already go there.
   setOpenDriveServer(backend?.base);
   useKeptCurrent(backend);
+  // A drive that no server was found for is looked for again when it opens again.
+  useEffect(() => {
+    if (backend) return;
+    return () => {
+      homes.get(directory ?? NO_DIRECTORY)?.delete(driveId);
+    };
+  }, [backend, directory, driveId]);
   const writable = useMayChange(backend);
   if (!backend) {
     return (
@@ -246,9 +252,51 @@ export function useRecordSafe(id: string | undefined): PHDocument | undefined {
   return id ? snapshot?.byId.get(id) : undefined;
 }
 
+/**
+ * The state of a call that the open drive holds: up to date, with the writes
+ * on their way. Undefined for one it does not hold.
+ */
+export function useHeldCall(id: string | null) {
+  const record = useRecordSafe(id ?? undefined);
+  return useMemo(
+    () =>
+      record && GrantCall.utils.isDocumentOfType(record)
+        ? record.state.global
+        : undefined,
+    [record],
+  );
+}
+
 /** How far a record has come, to tell that it changed; undefined until it is held. */
 export function useRecordRevision(id: string | undefined): number | undefined {
   return useRecordSafe(id)?.header.revision.global;
+}
+
+/**
+ * How far all records of one type have come together, to tell that one of them
+ * changed, came or went; undefined until they are held.
+ */
+export function useRecordsProgress(documentType: string): number | undefined {
+  const documents = useLiveSnapshot(useDriveBackend())?.documents;
+  return useMemo(
+    () =>
+      documents
+        ?.filter((each) => each.header.documentType === documentType)
+        .reduce((sum, each) => sum + 1 + (each.header.revision.global ?? 0), 0),
+    [documents, documentType],
+  );
+}
+
+/** Writes to a record of the open drive through its live copy; undefined outside the app. */
+export function useWriteThrough() {
+  const live = useDriveBackend()?.live;
+  return useMemo(
+    () =>
+      live &&
+      (async (documentId: string, actions: readonly Action[]) =>
+        (await live.write(documentId, actions)).document),
+    [live],
+  );
 }
 
 /** The drive's slug, as its server keeps it; undefined until read. */
@@ -285,6 +333,7 @@ function writesFor(
       ),
     deleteOnServer: (documentId) =>
       deleteOnServer(backend?.base ?? "", documentId),
+    plainly: plainError,
     say: {
       viewOnly: VIEW_ONLY,
       noServer: strings.drive.noServer,
@@ -299,6 +348,10 @@ export function useDriveWrite(): DriveWrite {
   const writable = useDriveWritable();
   return useMemo(() => writesFor(backend, writable), [backend, writable]);
 }
+
+const throwPlainly = (error: unknown): never => {
+  throw plainError(error);
+};
 
 /** Creates records and folders directly on the drive's server. */
 export function useDriveCreate() {
@@ -319,8 +372,9 @@ export function useDriveCreate() {
         name,
         documentType,
         folderId ?? undefined,
-      );
-      await backend.live.syncTree();
+      ).catch(throwPlainly);
+      // It is made. If the tree can't be read now, the live copy brings it later.
+      await backend.live.syncTree().catch(() => undefined);
       return id;
     },
     [backend, writable],
@@ -330,8 +384,10 @@ export function useDriveCreate() {
     async (name: string): Promise<string> => {
       if (!writable) throw new Error(VIEW_ONLY);
       if (!backend) throw new Error(strings.drive.noServer);
-      const id = await addFolderOnServer(backend.base, backend.driveId, name);
-      await backend.live.syncTree();
+      const { base, driveId, live } = backend;
+      const made = addFolderOnServer(base, driveId, name);
+      const id = await made.catch(throwPlainly);
+      await live.syncTree().catch(() => undefined);
       return id;
     },
     [backend, writable],

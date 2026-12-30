@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { GATHER_MS, reloadOnChange } from "../use-reload-on-change.js";
+import {
+  GATHER_LIST_MS,
+  GATHER_MS,
+  reloadOnChange,
+} from "../use-reload-on-change.js";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -40,4 +44,15 @@ it("asks nothing once the screen is closed", () => {
   stop();
   vi.advanceTimersByTime(GATHER_MS * 2);
   expect(reload).not.toHaveBeenCalled();
+});
+
+it("gathers for longer behind a list", () => {
+  const reload = vi.fn();
+  const { see } = reloadOnChange(reload, GATHER_LIST_MS);
+  see(1);
+  see(2);
+  vi.advanceTimersByTime(GATHER_LIST_MS - 1);
+  expect(reload).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(reload).toHaveBeenCalledTimes(1);
 });

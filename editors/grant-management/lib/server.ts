@@ -41,7 +41,8 @@ export type ServerProblem = {
 };
 
 export type ServerResult<T> =
-  { ok: true; value: T } | { ok: false; problem: ServerProblem };
+  | { ok: true; value: T }
+  | { ok: false; problem: ServerProblem };
 
 const DRIVE_TYPE = "powerhouse/document-drive";
 
@@ -195,6 +196,17 @@ export function problemOf(error: unknown, signedIn: boolean): ServerProblem {
   const refusal = said ? refusalSentence(said, { signedIn }) : undefined;
   if (refusal !== undefined) return { kind: "REJECTED", message: refusal };
   return { kind: "OTHER", message: said || text.other };
+}
+
+/**
+ * The error of a write that did not get through, in the words of the app when
+ * the server could not be reached or did not let the person in. Any other
+ * error stays as it is.
+ */
+export function plainError(error: unknown): Error {
+  const { kind, message } = problemOf(error, ports.signedIn());
+  if (kind !== "OTHER" && kind !== "REJECTED") return new Error(message);
+  return error instanceof Error ? error : new Error(String(error));
 }
 
 const clients = new Map<string, GraphQLReactorClient>();
@@ -640,16 +652,25 @@ function refusalsOf(
   return [...new Set(reasons)];
 }
 
-/** Applies actions to a document on the server, signed by the person. */
+/**
+ * Applies actions to a document on the server, signed by the person. A
+ * document the open drive holds goes `through` its live copy, so the change
+ * shows at once.
+ */
 export async function writeOnServer(
   documentId: string,
   actions: readonly Action[],
+  through?: (
+    documentId: string,
+    actions: readonly Action[],
+  ) => Promise<ServerDocument>,
 ): Promise<ServerResult<void>> {
   if (actions.length === 0) return ok(undefined);
   // The server signs an action that arrives unsigned, and a reducer would then
   // take a person's change for a job's. So an unsigned change never leaves.
   if (!ports.signedIn()) return fail("NOT_SIGNED_IN", strings.server.signIn);
   const written = await attempt(async () => {
+    if (through) return through(documentId, actions);
     const client = ports.client(await ports.graphqlUrl());
     // Keep the caller's order: the server sorts one write's actions by time.
     return client.execute(documentId, "main", inOrder(actions));

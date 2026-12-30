@@ -119,3 +119,21 @@ describe("makeDriveWrite", () => {
     await expect(nowhere.remove("d-1")).rejects.toThrow("No server.");
   });
 });
+
+it("says a lost connection in the words of the app, for a record and for the drive", async () => {
+  const plain = new Error(say.noServer);
+  const lost = () => Promise.reject(new TypeError(say.signIn));
+  const live = { write: lost, syncTree: lost };
+  const { all } = ports({
+    live,
+    plainly: () => plain,
+    renameOnServer: lost,
+  });
+  const write = makeDriveWrite(all);
+  const onErrors = vi.fn();
+  await write.dispatchTo(action(say.signIn), say.signIn, onErrors);
+  expect(onErrors).toHaveBeenCalledWith([plain]);
+  await expect(write.rename(say.signIn, say.signIn)).rejects.toBe(plain);
+  // The delete went through: that the tree cannot be read now is no failure of it.
+  await expect(write.remove(say.signIn)).resolves.toBeUndefined();
+});

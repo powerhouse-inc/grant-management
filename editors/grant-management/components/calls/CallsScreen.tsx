@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { DocumentOf } from "document-model";
 import type { GrantApplication } from "document-models/grant-application";
+import { GrantCall } from "document-models/grant-call";
 import {
   Ban,
   BookOpen,
@@ -26,6 +27,10 @@ import {
 } from "../../lib/grants-types.js";
 import { useGrantsQuery } from "../../lib/use-grants.js";
 import {
+  GATHER_LIST_MS,
+  useReloadOnChange,
+} from "../../lib/use-reload-on-change.js";
+import {
   Badge,
   Button,
   CallStatusBadge,
@@ -37,6 +42,7 @@ import { strings } from "../../ui/strings.js";
 import { aiRules, callStatuses } from "../../ui/vocabulary.js";
 import type { AiRule, CallStatus } from "../../ui/vocabulary.js";
 import { ListDeadlineDisplay } from "./ListDeadlineDisplay.js";
+import { useRecordsProgress } from "../data/driveData.js";
 import { ServerNotice } from "./ServerNotice.js";
 
 type ApplicationDocument = DocumentOf<typeof GrantApplication>;
@@ -104,6 +110,9 @@ export function CallsScreen({
           : "OPEN",
     limit: LIMIT,
   });
+  // A call added or changed by anyone shows without waiting for the clock.
+  const progress = useRecordsProgress(GrantCall.documentModel.global.id);
+  useReloadOnChange(progress, query.reload, GATHER_LIST_MS);
   const rows = query.data?.grantsCalls;
 
   const listed = useMemo(

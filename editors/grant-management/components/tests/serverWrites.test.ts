@@ -14,10 +14,7 @@ import {
 const BASE = "https://switchboard.example";
 const DRIVE = "drive-1";
 
-function callOf(
-  raw: { execute: { mock: { calls: unknown[][] } } },
-  index = 0,
-) {
+function callOf(raw: { execute: { mock: { calls: unknown[][] } } }, index = 0) {
   return raw.execute.mock.calls[index] as [string, string, Action[]];
 }
 
@@ -63,7 +60,11 @@ function fakeClient(overrides: Record<string, unknown> = {}) {
     }),
     ...overrides,
   };
-  return { client: client as unknown as GraphQLReactorClient, calls, raw: client };
+  return {
+    client: client as unknown as GraphQLReactorClient,
+    calls,
+    raw: client,
+  };
 }
 
 describe("server writes", () => {
@@ -78,10 +79,9 @@ describe("server writes", () => {
       client,
     );
     expect(id).toBe("new-1");
-    expect(raw.newDocument).toHaveBeenCalledWith(
-      "grant-management/company",
-      { parentIdentifier: DRIVE },
-    );
+    expect(raw.newDocument).toHaveBeenCalledWith("grant-management/company", {
+      parentIdentifier: DRIVE,
+    });
     expect(raw.create.mock.calls[0]?.[0]?.header.name).toBe("Acme");
     expect(raw.create.mock.calls[0]?.[1]).toBe(DRIVE);
     expect(raw.execute).not.toHaveBeenCalled();
@@ -195,26 +195,21 @@ describe("serverDriveSource", () => {
       "b",
     ]);
     await source.execute("a", []);
-    expect(raw.execute).toHaveBeenCalledWith("a", "main", []);
+    const signal: unknown = expect.any(AbortSignal);
+    expect(raw.execute).toHaveBeenCalledWith("a", "main", [], signal);
   });
 
-  it("falls back to asking for each record when a batch fails", async () => {
+  it("reads the records it may when a batch fails, one by one as a last resort", async () => {
+    const document = { revisionsList: [] };
     const raw = {
-      getMany: vi.fn(async () => {
-        throw new Error("one refused");
-      }),
-      get: vi.fn(async (id: string) => {
-        if (id === "bad") throw new Error("nope");
-        return documentOf(id);
-      }),
+      getMany: vi.fn(() => Promise.reject(new Error(BASE))),
+      get: vi.fn((id: string) => Promise.resolve(documentOf(id))),
+      request: vi.fn(() => Promise.resolve({ d0: { document }, d1: null })),
     };
-    const source = serverDriveSource(
-      BASE,
-      DRIVE,
-      raw as unknown as GraphQLReactorClient,
-    );
-    expect((await source.getMany(["ok", "bad"])).map((d) => d.header.id)).toEqual([
-      "ok",
-    ]);
+    const client = raw as unknown as GraphQLReactorClient;
+    const source = serverDriveSource(BASE, DRIVE, client);
+    const read = await source.getMany([DRIVE, BASE]);
+    expect(read.map((d) => d.header.id)).toEqual([DRIVE]);
+    expect(raw.get).toHaveBeenCalledTimes(1);
   });
 });

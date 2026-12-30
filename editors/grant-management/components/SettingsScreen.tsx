@@ -48,6 +48,7 @@ import {
   spendingState,
   takesRightsAway,
 } from "../lib/settings.js";
+import { dialogOf, thingOf, useOnce } from "../lib/once.js";
 import type { PeopleChange, PeoplePlan } from "../lib/settings.js";
 import {
   VAULT_APP_ID,
@@ -237,26 +238,33 @@ export function SettingsScreen({
 
   const [allowingItem, setAllowingItem] = useState<KeptItem | null>(null);
 
+  const once = useOnce();
   function runAction(
     action: SettingsAction | SettingsAction[],
     onApplied?: () => void,
     onRejected?: (message: string) => void,
   ) {
     setError(undefined);
-    dispatch(
-      action,
-      (errors) => {
-        const message = formatDispatchErrors(errors, { signedIn });
-        setError(message);
-        onRejected?.(message);
-        toast?.(message, { type: "error" });
-      },
-      (_nextDoc, { rejected }) => {
-        if (rejected.length === 0) {
-          toast?.(strings.settings.savedToast, { type: "success" });
-          onApplied?.();
-        }
-      },
+    // Only a dialog hears of its own refusal.
+    const thing = onRejected ? dialogOf : thingOf;
+    once(thing(action), (over) =>
+      dispatch(
+        action,
+        (errors) => {
+          over();
+          const message = formatDispatchErrors(errors, { signedIn });
+          setError(message);
+          onRejected?.(message);
+          toast?.(message, { type: "error" });
+        },
+        (_nextDoc, { rejected }) => {
+          over();
+          if (rejected.length === 0) {
+            toast?.(strings.settings.savedToast, { type: "success" });
+            onApplied?.();
+          }
+        },
+      ),
     );
   }
 

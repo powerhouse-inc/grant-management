@@ -46,6 +46,10 @@ import type {
 } from "../../lib/sources/status.js";
 import { useGrantsQuery } from "../../lib/use-grants.js";
 import {
+  GATHER_LIST_MS,
+  useReloadOnChange,
+} from "../../lib/use-reload-on-change.js";
+import {
   Button,
   Callout,
   Dialog,
@@ -53,7 +57,11 @@ import {
   SourceProblemBadge,
 } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
-import { useDriveCreate, useDriveWrite } from "../data/driveData.js";
+import {
+  useDriveCreate,
+  useDriveWrite,
+  useRecordsProgress,
+} from "../data/driveData.js";
 import { SourceDialog } from "./SourceDialog.js";
 
 const text = strings.settings;
@@ -210,6 +218,8 @@ export function SourcesPanel({ driveId, active, onOpen }: SourcesPanelProps) {
     { driveId },
     { refreshMs: edits.length > 0 ? CATCH_UP_MS : undefined },
   );
+  const progress = useRecordsProgress(SOURCE_TYPE);
+  useReloadOnChange(progress, sources.reload, GATHER_LIST_MS);
   const [dialog, setDialog] = useState<
     { mode: "add" } | { mode: "edit"; row: SourceRow } | null
   >(null);
