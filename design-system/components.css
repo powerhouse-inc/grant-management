@@ -2567,7 +2567,9 @@
   overflow-wrap: anywhere;
   text-align: left;
 }
-.grant-management .gm-flow-panel > * + * {
+/* Not `* + *`: with one such rule in any app, the browser goes over everything
+   beside an element that comes or goes, in every app that is on the page. */
+.grant-management .gm-flow-panel > :where(:not(:first-child)) {
   margin-top: var(--gm-2);
 }
 .grant-management .gm-flow-panel__title {
