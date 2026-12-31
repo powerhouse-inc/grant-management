@@ -186,7 +186,10 @@ export async function grantsNow(
 ): Promise<{ now: string; jobs: JobsSummary; items: NowItem[] }> {
   const { driveId, idsOf, ownOnly } = await driveOf(host, args.driveId);
   const watched = idsOf(APPLICATION_TYPE, EVIDENCE_TYPE, SETTINGS_TYPE);
-  const documents = await host.documents([...watched, ...idsOf(COMPANY_TYPE)]);
+  const documents = await host.documentsIn(driveId, [
+    ...watched,
+    ...idsOf(COMPANY_TYPE),
+  ]);
   const ofType = <State>(type: string) =>
     documents
       .filter((document) => document.documentType === type)
@@ -198,7 +201,7 @@ export async function grantsNow(
   );
   const [calls, sources, undos, missingJobs, outdatedJobs, jobs] =
     await Promise.all([
-      host.documents(callIds),
+      host.documentsIn(driveId, callIds),
       host.sourceRows(driveId),
       host.undoRows(driveId, watched),
       host.missingJobs(),
@@ -257,7 +260,7 @@ export async function grantsCalls(
   const [rows, reasons, applications] = await Promise.all([
     host.callRows(driveId),
     host.ruledOutRows(driveId, companyIds),
-    host.documents(idsOf(APPLICATION_TYPE)),
+    host.documentsIn(driveId, idsOf(APPLICATION_TYPE)),
   ]);
 
   const ruledOutFor = new Map<string, Set<string>>();
@@ -323,14 +326,14 @@ export async function grantsCall(
   const callId = await host.assertCanRead(args.callId);
   // A call of another drive is not this drive's to show.
   if (!idsOf(CALL_TYPE).includes(callId)) return null;
-  const document = (await host.documents([callId])).at(0);
+  const document = (await host.documentsIn(driveId, [callId])).at(0);
   if (document?.documentType !== CALL_TYPE) return null;
   const state = document.state as CallState;
   const companyIds = idsOf(COMPANY_TYPE);
 
   const [reasons, applicationDocuments, powerBdUrl] = await Promise.all([
     host.ruledOutRows(driveId, companyIds, callId),
-    host.documents(idsOf(APPLICATION_TYPE)),
+    host.documentsIn(driveId, idsOf(APPLICATION_TYPE)),
     host.powerBdUrl(callId),
   ]);
   const applications = applicationDocuments.map((each) =>
@@ -450,14 +453,15 @@ export async function grantsLessons(
   host: GrantsHost,
   args: { driveId: string; funder?: string | null },
 ) {
-  const { idsOf, ownOnly } = await driveOf(host, args.driveId);
-  const applications = (await host.documents(idsOf(APPLICATION_TYPE))).map(
-    (document) => withId<EarlierApplication>(document),
-  );
+  const { driveId, idsOf, ownOnly } = await driveOf(host, args.driveId);
+  const applications = (
+    await host.documentsIn(driveId, idsOf(APPLICATION_TYPE))
+  ).map((document) => withId<EarlierApplication>(document));
   const withLessons = applications.filter(
     (each) => (each.lessons ?? []).length > 0,
   );
-  const calls = await host.documents(
+  const calls = await host.documentsIn(
+    driveId,
     ownOnly(withLessons.flatMap((each) => each.callId ?? [])),
   );
   return lessonsOf({
