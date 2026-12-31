@@ -154,7 +154,7 @@ export const TOOL_REFUSALS = {
   applicationKept:
     "Refused: an application is deleted only while it is being considered or after a no-go. Past that it is a record of what we did; Clean up removes what is due.",
   personalFileKept:
-    "Refused: a personal file is deleted on the Company screen, which records that the server must erase it. Ask the person to delete it there.",
+    "Refused: a personal file is deleted on the Company screen, which records that it must be erased for good. Ask the person to delete it there.",
   companyKept:
     "Refused: a company is deleted on the Company screen, which first checks that no application applies as it.",
   noTarget: "Refused: say which record, by its documentId.",

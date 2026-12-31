@@ -386,7 +386,7 @@ describe("grantChatTools: deleteDocument", () => {
       "being considered or after a no-go",
     );
     expect(errorText(await tool.callback({ id: "ev-cv" }))).toContain(
-      "records that the server must erase it",
+      "records that it must be erased for good",
     );
     expect(errorText(await tool.callback({ id: "company-1" }))).toContain(
       "no application applies as it",
