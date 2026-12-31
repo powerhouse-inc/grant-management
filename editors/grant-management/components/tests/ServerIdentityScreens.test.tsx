@@ -119,7 +119,7 @@ describe("the Switchboard identity warning on Settings", () => {
     const html = renderSettings(ALICE.toUpperCase());
     expect(html).toContain("A job could then act as Alice.");
     expect(html).toContain(
-      "Give the Switchboard its own identity, or take that address off the people list.",
+      "Ask whoever looks after your workspace to give the automatic tasks an address of their own, or take that address off the people list.",
     );
     expect(html).toContain('data-tone="amber"');
     expect(html).toContain('role="status"');
@@ -136,7 +136,7 @@ describe("the Switchboard identity warning on Settings", () => {
 describe("the Switchboard identity warning on Now", () => {
   it("shows the calm notice with a way to Settings when a person matches", () => {
     const html = renderNow(ALICE);
-    expect(html).toContain("The Switchboard uses Alice&#x27;s address");
+    expect(html).toContain("Automatic tasks use Alice&#x27;s address");
     expect(html).toContain("A job could then act as Alice.");
     expect(html).toContain("Open Settings");
     expect(html).toContain('data-tone="amber"');

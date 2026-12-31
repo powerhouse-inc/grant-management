@@ -74,13 +74,13 @@ export function intakeProblem(
     case "NOT_SET_UP":
       return "The jobs have no access to the vault's intake. An admin sets the vault intake address and key in the grants connection.";
     case "REFUSED":
-      return `The vault refused it: ${answer.message ?? "no reason given"}. Nothing was written.`;
+      return `${answer.message ? `The vault refused it: ${answer.message}.` : "The vault refused it."} Nothing was written.`;
     case "NO_ACCESS":
       return "The vault refused the jobs' access. An admin checks the vault intake key and its write access to the vault drive.";
     case "UNREACHABLE":
       return "The vault couldn't be reached. Approve again to try again.";
     case "FAILED":
-      return `The vault couldn't take it${answer.status === null ? "" : ` (it answered ${answer.status})`}${answer.message ? `: ${answer.message}` : ""}. Approve again to try again.`;
+      return "The vault couldn't take it. Approve again to try again.";
   }
 }
 
@@ -140,7 +140,10 @@ export async function writeBack(
     author: input.companyName,
     publishedAt: approved.approvedAt,
   });
-  if (!answer.ok) return fail(intakeProblem(answer));
+  if (!answer.ok) {
+    console.error("The knowledge vault didn't take a write-back:", answer);
+    return fail(intakeProblem(answer));
+  }
   await write(ports, {
     do: "RUN",
     on,

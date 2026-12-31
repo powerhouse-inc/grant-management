@@ -27,7 +27,7 @@ import { serverClient, serverDriveSource } from "../serverWrites.js";
 function connectClient<T extends object>(needs: readonly (keyof T)[]): T {
   const client = getPHStore()?.reactorClient as Partial<T> | undefined;
   if (!client || needs.some((name) => typeof client[name] !== "function"))
-    throw new Error(strings.chat.reactorUnavailable);
+    throw new Error(strings.chat.notReady);
   return client as T;
 }
 

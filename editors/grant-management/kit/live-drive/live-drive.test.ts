@@ -9,7 +9,7 @@ import { type LiveDrive, type Revisions } from "./live-drive.js";
 
 const [A, B, C, GONE, DRIVE] = ["a", "b", "c", "gone", "drive"];
 const [UPDATED, DELETED, CHILD_ADDED] = ["updated", "deleted", "child_added"];
-const OFFLINE = new Error("offline");
+const OFFLINE = new Error("You're offline.");
 
 type Node = {
   id: string;
@@ -135,7 +135,7 @@ describe("a drive's live copy", () => {
     await live.refresh();
     expect(live.getSnapshot()).toMatchObject({
       status: "failed",
-      error: "Forbidden",
+      error: "We couldn't load this drive. You don't have access to it.",
     });
   });
 

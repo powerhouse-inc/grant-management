@@ -96,6 +96,10 @@ afterEach(() => {
   restore = undefined;
 });
 
+const LOST = "Failed to fetch";
+const NOT_SAVED =
+  "We couldn't save this change. Check your connection and try again.";
+
 describe("problemOf", () => {
   const http = (status: number) =>
     Object.assign(new Error(`HTTP ${status}`), { response: { status } });
@@ -166,7 +170,7 @@ describe("problemOf", () => {
     expect(problemOf(named("SwitchboardLookupError"), true)).toEqual({
       kind: "OTHER",
       message:
-        "This app can't tell which server holds the calls. Open the drive from its server, then try again.",
+        "We couldn't find where this drive is kept. Reload the page and try again.",
     });
   });
 
@@ -183,21 +187,32 @@ describe("problemOf", () => {
     });
   });
 
-  it("passes on any other error in its own words", () => {
+  it("keeps a text for people, and says anything else in plain words", () => {
     expect(
       problemOf(graphql("BAD_USER_INPUT", "Unknown field."), true),
-    ).toEqual({ kind: "OTHER", message: "Unknown field." });
-    expect(problemOf(new Error("Broken."), true)).toEqual({
+    ).toMatchObject({ kind: "OTHER", message: "Unknown field." });
+    expect(problemOf("plain text", true, "load this")).toEqual({
       kind: "OTHER",
-      message: "Broken.",
+      message: "We couldn't load this. Please try again.",
+      said: "plain text",
     });
-    expect(problemOf("plain text", true)).toEqual({
+    expect(problemOf(new Error(""), true)).toMatchObject({
       kind: "OTHER",
-      message: "plain text",
+      message: "We couldn't complete your request. Please try again.",
     });
-    expect(problemOf(new Error(""), true)).toEqual({
-      kind: "OTHER",
-      message: "Something went wrong on the server.",
+  });
+
+  it("tells a lost connection from an update that is under way", () => {
+    expect(problemOf(new TypeError(LOST), true, "load this")).toEqual({
+      kind: "OFFLINE",
+      message: "We couldn't load this. Check your connection and try again.",
+    });
+    const away = Object.assign(new Error("HTTP 503"), {
+      response: { status: 503 },
+    });
+    expect(problemOf(away, true, "load this")).toEqual({
+      kind: "OFFLINE",
+      message: "We couldn't load this. Please try again in a moment.",
     });
   });
 });
@@ -343,7 +358,7 @@ describe("vaultQuery", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.problem.kind).toBe("OTHER");
-      expect(result.problem.message).toContain("no knowledge vault");
+      expect(result.problem.message).toContain("isn't available here yet");
     }
   });
 
@@ -361,7 +376,7 @@ describe("vaultQuery", () => {
     if (!result.ok) {
       expect(result.problem.kind).toBe("OTHER");
       expect(result.problem.message).toContain(
-        "server holds the knowledge vault",
+        "couldn't find the knowledge vault",
       );
     }
   });
@@ -373,7 +388,12 @@ describe("vaultQuery", () => {
     });
     expect(await vaultQuery("vault-drive", "query V")).toEqual({
       ok: false,
-      problem: { kind: "OTHER", message: "Broken." },
+      problem: {
+        kind: "OTHER",
+        message:
+          "We couldn't load this from the knowledge vault. Please try again.",
+        said: "Broken.",
+      },
     });
   });
 
@@ -944,7 +964,7 @@ describe("uploadToServer", () => {
     standIn({
       upload: () => Promise.reject(new Error("The file is too large.")),
     });
-    expect(await uploadToServer(file, "call-1")).toEqual({
+    expect(await uploadToServer(file, "call-1")).toMatchObject({
       ok: false,
       problem: { kind: "OTHER", message: "The file is too large." },
     });
@@ -978,8 +998,6 @@ describe("the server of the open drive", () => {
   });
 });
 
-const LOST = "Failed to fetch";
-
 it("sends a write through the open drive's copy, with the same checks and words", async () => {
   const { clientUrls } = standIn({});
   const through = vi.fn(() => Promise.resolve(answered()));
@@ -989,7 +1007,7 @@ it("sends a write through the open drive's copy, with the same checks and words"
 
   through.mockRejectedValueOnce(new TypeError(LOST));
   const lost = await writeOnServer(URL, [action(URL)], through);
-  expect(!lost.ok && lost.problem.message).toBe(strings.server.offline);
+  expect(!lost.ok && lost.problem.message).toBe(NOT_SAVED);
 
   // One that nobody signed goes nowhere.
   restore?.();
@@ -1000,7 +1018,7 @@ it("sends a write through the open drive's copy, with the same checks and words"
 
 it("says a lost connection in plain words, and leaves any other error as it is", () => {
   standIn({});
-  expect(plainError(new TypeError(LOST)).message).toBe(strings.server.offline);
+  expect(plainError(new TypeError(LOST)).message).toBe(NOT_SAVED);
   const other = new Error(URL);
   expect(plainError(other)).toBe(other);
 });

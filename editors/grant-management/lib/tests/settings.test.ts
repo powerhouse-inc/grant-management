@@ -224,7 +224,7 @@ describe("settings helpers", () => {
     );
     expect(
       erasureReason("The server did not confirm the erasure request."),
-    ).toBe("The server did not confirm the erasure request.");
+    ).toBe("The erasure request was not confirmed.");
     expect(erasureReason("Something else.")).toBe("Something else.");
   });
 });

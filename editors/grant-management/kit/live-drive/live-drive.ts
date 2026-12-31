@@ -8,6 +8,7 @@
 import type { Action, PHDocument } from "document-model";
 import { asNode } from "../drive/server-drive.js";
 import type { NodeLike } from "../drive-plan.js";
+import { plainError } from "../plain-words/plain-error.js";
 import { inOrder } from "./in-order.js";
 
 /** How far a document has come, by scope. */
@@ -131,7 +132,7 @@ function treeOf(drive: PHDocument): NodeLike[] {
 
 const fileIds = (nodes: readonly NodeLike[]) =>
   nodes.filter((n) => n.kind.toLowerCase() === "file").map((n) => n.id);
-const say = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const say = (e: unknown) => plainError(e, "load this drive");
 
 /** Between two loads of what changed: a job writes many changes in a row. */
 export const LOAD_AGAIN_MS = 400;

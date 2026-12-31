@@ -16,6 +16,7 @@ import {
 import type { PreviewKind } from "../lib/file-preview.js";
 import { Button, Dialog } from "../ui/components.js";
 import { strings } from "../ui/strings.js";
+import { plainError } from "../kit/plain-words/plain-error.js";
 import { ZoomableImage } from "../ui/ZoomableImage.js";
 import { DocxView } from "./DocxView.js";
 
@@ -77,10 +78,6 @@ function shownText(text: string): string {
     : text;
 }
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * Turns bytes into something to show. An address is made here, where the
  * bytes arrive, and `made` keeps it so its owner revokes it on close.
@@ -112,7 +109,7 @@ async function toShown(
       }
       return { kind, name, layout: laidOut.layout, pictureUrls };
     } catch (error) {
-      return { kind, name, problem: errorText(error) || t.notShown };
+      return { kind, name, problem: plainError(error, "open this file") };
     }
   }
   if (kind !== "PDF" && kind !== "IMAGE" && kind !== "PAGE") return null;
@@ -172,7 +169,7 @@ export function FilePreviewDialog({
         if (alive()) {
           setLoaded({
             state: "FAILED",
-            reason: error instanceof Error ? error.message : String(error),
+            reason: plainError(error, "open this file"),
           });
         }
       }
@@ -199,7 +196,7 @@ export function FilePreviewDialog({
           </p>
         ) : loaded.state === "FAILED" ? (
           <p className="gm-note" role="alert">
-            {fill(t.failed, { reason: loaded.reason })}
+            {loaded.reason}
           </p>
         ) : loaded.state === "TOO_LARGE" ? (
           <p className="gm-note">{t.tooLarge}</p>
@@ -302,7 +299,7 @@ function ZipView({ blob }: { blob: Blob }) {
         setShown({
           kind,
           name: entry.path,
-          problem: errorText(error) || t.notShown,
+          problem: plainError(error, "open this file"),
         });
       },
     );

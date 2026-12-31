@@ -1,3 +1,4 @@
+export { agentFault } from "./agent-fault.js";
 export {
   browserKeyStore,
   DEFAULT_MODEL,

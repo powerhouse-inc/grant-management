@@ -18,7 +18,6 @@ import {
   serverDriveFrom,
 } from "../../kit/drive/server-drive.js";
 import type { DriveSnapshot } from "../../kit/init-drive.js";
-import { strings } from "../../ui/strings.js";
 
 type Reply = { status: number; body: unknown } | { failed: string };
 
@@ -50,7 +49,7 @@ async function post(
 }
 
 const unreachable = (failed: string) =>
-  strings.server.offline.replace("{detail}", failed);
+  `The drive could not be reached (${failed}).`;
 
 /**
  * Asks to read the drive: allowed, signed out, refused, or unreachable. It asks

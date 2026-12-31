@@ -247,7 +247,7 @@ describe("Give back to the vault", () => {
         status: 502,
         message: "Creating the source failed",
       },
-      "it answered 502",
+      "The vault couldn't take it. Approve again",
     ],
     [
       { ok: false, why: "NOT_SET_UP", status: null, message: null },
@@ -369,7 +369,7 @@ describe("Give back: the words and the input", () => {
   it("says what the vault answered, also without a reason or a status", () => {
     expect(
       intakeProblem({ ok: false, why: "REFUSED", status: 400, message: null }),
-    ).toBe("The vault refused it: no reason given. Nothing was written.");
+    ).toBe("The vault refused it. Nothing was written.");
     expect(
       intakeProblem({ ok: false, why: "FAILED", status: null, message: null }),
     ).toBe("The vault couldn't take it. Approve again to try again.");

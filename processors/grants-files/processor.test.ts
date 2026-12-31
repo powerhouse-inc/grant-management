@@ -301,14 +301,17 @@ describe("GrantsFiles: a call's files", () => {
     expect(fileOf(world, call.header.id)).toMatchObject({
       copy: null,
       pages: null,
-      problem: "The server answered with an error (404).",
+      problem: "There is nothing at this link any more. Check the link.",
     });
     expect(world.fetched).toHaveLength(1);
     expect(await pagesOf(store, call.header.id)).toEqual([]);
     expect(
       await store.selectFrom("files").select(["ref", "problem"]).execute(),
     ).toEqual([
-      { ref: null, problem: "The server answered with an error (404)." },
+      {
+        ref: null,
+        problem: "There is nothing at this link any more. Check the link.",
+      },
     ]);
   });
 
@@ -443,7 +446,7 @@ describe("GrantsFiles: a call's files", () => {
         ?.state.global.files.map((file) => file.problem),
     ).toEqual([
       "The upload didn't finish, so the file couldn't be read. Add it again.",
-      "The file couldn't be found in storage.",
+      "The file is no longer there. Add it again.",
     ]);
   });
 
@@ -485,7 +488,7 @@ describe("GrantsFiles: a call's files", () => {
     const last = world.calls.get(call.header.id) as typeof call;
     expect(last.state.global.files[0]).toMatchObject({
       copy: refOf(bytesOf("Second edition\fWith an annex")),
-      problem: "The server answered with an error (503).",
+      problem: "The website couldn't give us this file. Try again later.",
     });
     expect(last.state.global.fetchWaitsFor).toEqual([]);
     expect(await pagesOf(store, call.header.id)).toHaveLength(2);
@@ -851,7 +854,7 @@ describe("GrantsFiles: a report that didn't arrive", () => {
 
     expect(fileOf(world, call.header.id)).toMatchObject({
       copy: null,
-      problem: "The server answered with an error (404).",
+      problem: "There is nothing at this link any more. Check the link.",
     });
     expect(world.fetched).toHaveLength(1);
   });
@@ -1007,7 +1010,7 @@ describe("GrantsFiles: evidence", () => {
     await processor.onOperations(delivery(document));
 
     expect(world.evidence.get(document.header.id)?.state.global.problem).toBe(
-      "The file couldn't be read: boom",
+      "We couldn't read this file. Please try again.",
     );
   });
 
@@ -1484,11 +1487,11 @@ describe("safeFetch", () => {
       "https://user:secret@northwind.example/",
       "The link carries a user name or a password, so it wasn't fetched.",
     ],
-    ["https://nowhere.example/", "The server in the link couldn't be found."],
-    ["https://empty.example/", "The server in the link couldn't be found."],
+    ["https://nowhere.example/", "The website in the link couldn't be found."],
+    ["https://empty.example/", "The website in the link couldn't be found."],
     [
       "https://northwind.example/unknown",
-      "The file couldn't be fetched: no route",
+      "We couldn't fetch this file. Please try again.",
     ],
   ])("refuses %s", async (link, problem) => {
     expect(await safeFetch(link, ports({}))).toEqual({ ok: false, problem });
@@ -1528,7 +1531,7 @@ describe("safeFetch", () => {
     );
     expect(result).toEqual({
       ok: false,
-      problem: "The server didn't answer within 0 seconds.",
+      problem: "The website didn't answer within 0 seconds.",
     });
   });
 
@@ -1567,17 +1570,17 @@ describe("safeFetch", () => {
       await safeFetch("https://northwind.example/nowhere", ports(answers)),
     ).toEqual({
       ok: false,
-      problem: "The server answered with a redirect that leads nowhere (302).",
+      problem: "The link leads nowhere.",
     });
     expect(
       await safeFetch("https://northwind.example/bad", ports(answers)),
     ).toEqual({
       ok: false,
-      problem: "The server redirected to something that isn't a link.",
+      problem: "The link leads nowhere.",
     });
     expect(
       await safeFetch("https://northwind.example/empty", ports(answers)),
-    ).toEqual({ ok: false, problem: "The server sent an empty file." });
+    ).toEqual({ ok: false, problem: "The website sent an empty file." });
   });
 
   it.each([
@@ -1656,7 +1659,7 @@ describe("fetchCallFile", () => {
     expect(stored).toEqual({
       ref: null,
       pages: 0,
-      problem: "The file couldn't be stored: the disk is full",
+      problem: "We couldn't store this file. Please try again.",
       reported: true,
     });
     expect(saved).toHaveLength(1);
@@ -1667,7 +1670,7 @@ describe("fetchCallFile", () => {
       { callId: call.header.id, file: guide, askedAt: NOW },
     );
     expect(lost.reported).toBe(false);
-    expect(error).toHaveBeenCalledTimes(2);
+    expect(error).toHaveBeenCalledTimes(4);
   });
 
   it("fetches a link to an EU topic's page from the topic's JSON, reads its text and adds no linked file", async () => {
@@ -1816,7 +1819,7 @@ describe("fetchCallFile", () => {
     );
     expect(unkept).toMatchObject({
       pages: 0,
-      problem: "The file's pages couldn't be kept: no table",
+      problem: "We couldn't keep this file's pages. Please try again.",
       reported: true,
     });
   });

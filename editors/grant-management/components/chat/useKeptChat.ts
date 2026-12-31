@@ -11,8 +11,8 @@ import {
 } from "@powerhousedao/reactor-browser/ai";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { alwaysAsks, type KeptConversation } from "../../kit/chat/index.js";
-import { fill } from "../../lib/call/text.js";
 import { strings } from "../../ui/strings.js";
+import { plainError } from "../../kit/plain-words/plain-error.js";
 import { useSwitchboards } from "../../lib/switchboards.js";
 
 /**
@@ -49,11 +49,9 @@ export function useKeptChat(
         try {
           descriptors = await tools();
         } catch (error) {
-          throw new Error(
-            fill(strings.chat.toolsLoadError, {
-              detail: error instanceof Error ? error.message : String(error),
-            }),
-          );
+          throw new Error(plainError(error, "start the agent"), {
+            cause: error,
+          });
         }
         if (descriptors.length === 0) throw new Error(strings.chat.noTools);
         return new ReactorChatAgent({

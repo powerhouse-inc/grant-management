@@ -31,6 +31,7 @@ import type {
   ReactorChatAgent,
 } from "@powerhousedao/reactor-browser/ai";
 import { hasAiNotice } from "./ai-reads.js";
+import { agentFault } from "./agent-fault.js";
 import { documentsIn } from "./citations.js";
 import type { ChoiceStorage } from "./person-choice.js";
 
@@ -354,7 +355,7 @@ function conversation(
           }),
         });
       case "error":
-        return show({ error: event.error });
+        return show({ error: agentFault(event.error, ANSWER) });
     }
   }
 
@@ -401,7 +402,7 @@ function conversation(
       } catch (error) {
         if (turn === epoch) {
           busy = false;
-          show({ error: messageOf(error) }, false);
+          show({ error: agentFault(error, ANSWER) }, false);
         }
         return;
       }
@@ -431,7 +432,7 @@ function conversation(
       try {
         await current.send(trimmed, images);
       } catch (error) {
-        if (turn === epoch) show({ error: messageOf(error) }, false);
+        if (turn === epoch) show({ error: agentFault(error, ANSWER) }, false);
       } finally {
         if (turn === epoch) {
           busy = false;
@@ -464,8 +465,8 @@ function conversation(
   };
 }
 
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+/** What the agent was doing when it failed. */
+const ANSWER = "finish the answer";
 
 /** The conversation a kept copy holds; an answer it cut off comes back stopped, and says so. */
 function restore(copy: Copy | undefined): {

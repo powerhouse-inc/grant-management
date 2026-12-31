@@ -18,6 +18,7 @@ import { formatDayHere } from "../../lib/dates.js";
 import type { SettingsPerson } from "../../lib/settings.js";
 import { Button, Callout, Dialog, Panel } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
+import { plainError } from "../../kit/plain-words/plain-error.js";
 import { askGrants, grantAccess, revokeAccess } from "../access/accessApi.js";
 import { useDriveBackend } from "../data/driveData.js";
 
@@ -77,7 +78,11 @@ export function AccessPanel({
   const applyAnswer = useCallback(
     (answer: Answer<{ documentAccess: { permissions: Grant[] } }>) => {
       if (answer.error !== undefined) {
-        setProblem(answer.forbidden ? undefined : answer.error);
+        setProblem(
+          answer.forbidden
+            ? undefined
+            : plainError(answer.error, "load who has access to this drive"),
+        );
         setState(answer.forbidden ? "forbidden" : "error");
         return;
       }
@@ -116,8 +121,9 @@ export function AccessPanel({
     const answer = await grantAccess(base, driveId, address, "WRITE");
     setBusy(false);
     if (answer.error !== undefined) {
-      setProblem(answer.error);
-      toast?.(answer.error, { type: "error" });
+      const why = plainError(answer.error, "change who has access");
+      setProblem(why);
+      toast?.(why, { type: "error" });
       return;
     }
     toast?.(text.accessSaved, { type: "success" });
@@ -137,7 +143,7 @@ export function AccessPanel({
     const answer = await grantAccess(base, driveId, parsed.address, levelInput);
     setBusy(false);
     if (answer.error !== undefined) {
-      setFormError(answer.error);
+      setFormError(plainError(answer.error, "change who has access"));
       return;
     }
     setAdding(false);
@@ -153,8 +159,9 @@ export function AccessPanel({
     const answer = await grantAccess(base, driveId, row.address, next);
     setBusy(false);
     if (answer.error !== undefined) {
-      setProblem(answer.error);
-      toast?.(answer.error, { type: "error" });
+      const why = plainError(answer.error, "change who has access");
+      setProblem(why);
+      toast?.(why, { type: "error" });
       return;
     }
     toast?.(text.accessSaved, { type: "success" });
@@ -168,7 +175,7 @@ export function AccessPanel({
     const answer = await revokeAccess(base, driveId, removing.address);
     setBusy(false);
     if (answer.error !== undefined) {
-      setRemoveError(answer.error);
+      setRemoveError(plainError(answer.error, "change who has access"));
       return;
     }
     setRemoving(null);

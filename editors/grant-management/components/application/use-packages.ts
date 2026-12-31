@@ -33,6 +33,7 @@ import type {
   PackagePurpose,
 } from "../../lib/application/types.js";
 import { strings } from "../../ui/strings.js";
+import { plainError } from "../../kit/plain-words/plain-error.js";
 import type { ScreenContext } from "./context.js";
 import { evidenceTitle } from "./labels.js";
 
@@ -265,9 +266,7 @@ export function usePackages(ctx: ScreenContext) {
     } catch (error) {
       say({
         ok: false,
-        message: fill(t.packageFailed, {
-          why: error instanceof Error ? error.message : String(error),
-        }),
+        message: plainError(error, "download this package"),
       });
     } finally {
       setWorking(null);

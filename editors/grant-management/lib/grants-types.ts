@@ -250,9 +250,9 @@ export const GRANTS_NOW_QUERY = nowQuery(
 export const GRANTS_NOW_QUERY_WITHOUT_HEALTH = nowQuery("");
 
 /** Whether a server refused the Now query for not knowing the runtime's health. */
-export const lacksJobHealth = (message: string | undefined): boolean =>
-  message !== undefined &&
-  /Cannot query field "(runtime|problems)" on type "GrantsJobs"/.test(message);
+export const lacksJobHealth = (said: string | undefined): boolean =>
+  said !== undefined &&
+  /Cannot query field "(runtime|problems)" on type "GrantsJobs"/.test(said);
 export type GrantsNowData = { grantsNow: GrantsNow };
 
 /** Variables: `{ driveId, text?, show?, limit? }`. Answers `{ grantsCalls: GrantsCallRow[] }`. */

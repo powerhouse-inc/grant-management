@@ -21,6 +21,7 @@ import { uploadToServer, writeOnServer } from "../../lib/server.js";
 import { Button, Callout, Dialog } from "../../ui/components.js";
 import { FileDrop } from "../../ui/FileDrop.js";
 import { strings } from "../../ui/strings.js";
+import { plainError } from "../../kit/plain-words/plain-error.js";
 import { useDriveCreate, useDriveWrite } from "../data/driveData.js";
 import { dispatchTo } from "./dispatch.js";
 
@@ -124,7 +125,7 @@ export function AddCallDialog({
               ok: false,
               problem: {
                 kind: "OTHER",
-                message: error instanceof Error ? error.message : String(error),
+                message: plainError(error, "add the call"),
               },
             };
           }

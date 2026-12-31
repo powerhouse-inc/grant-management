@@ -678,7 +678,7 @@ describe("saidAboutPackage", () => {
       { outcome: "FAILED", why: "The form reader stopped." },
       {
         ok: false,
-        message: fill(t.packageFailed, { why: "The form reader stopped." }),
+        message: "The form reader stopped.",
       },
     ],
   ];

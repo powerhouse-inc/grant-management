@@ -23,6 +23,7 @@ import { GrantApplication } from "document-models/grant-application";
 import { formatUploadTrouble } from "../errors.js";
 import type { UploadTrouble } from "../evidence.js";
 import { strings } from "../../ui/strings.js";
+import { plainError } from "../../kit/plain-words/plain-error.js";
 import { blockers } from "./findings.js";
 import type { CheckFindingInput } from "./findings.js";
 import {
@@ -165,7 +166,7 @@ export async function makePackage(
   } catch (error) {
     return {
       outcome: "FAILED",
-      why: error instanceof Error ? error.message : String(error),
+      why: plainError(error, "build the package"),
     };
   }
 }
@@ -218,6 +219,6 @@ export function saidAboutPackage(
     case "UPLOAD_FAILED":
       return { ok: false, message: formatUploadTrouble(made.trouble) };
     case "FAILED":
-      return { ok: false, message: fill(t.packageFailed, { why: made.why }) };
+      return { ok: false, message: made.why };
   }
 }

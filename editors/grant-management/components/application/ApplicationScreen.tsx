@@ -88,6 +88,7 @@ import {
 } from "../../ui/components.js";
 import type { ExpandableTableHandle } from "../../ui/ExpandableTable.js";
 import { strings } from "../../ui/strings.js";
+import { plainError } from "../../kit/plain-words/plain-error.js";
 import {
   useDriveDocuments,
   useDriveNodes,
@@ -643,11 +644,7 @@ function DeleteApplication({
       setAsking(false);
       onDeleted();
     } catch (error) {
-      setProblem(
-        fill(t.deleteFailed, {
-          why: error instanceof Error ? error.message : String(error),
-        }),
-      );
+      setProblem(plainError(error, "delete this application"));
     } finally {
       setDeleting(false);
     }

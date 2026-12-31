@@ -155,15 +155,11 @@ describe("a server older than the runtime's health (ADR 0036)", () => {
     });
 
   it("is told apart from other problems, so Now asks again without those fields", () => {
-    expect(lacksJobHealth(problemOf(refused("runtime"), true).message)).toBe(
+    expect(lacksJobHealth(problemOf(refused("runtime"), true).said)).toBe(true);
+    expect(lacksJobHealth(problemOf(refused("problems"), true).said)).toBe(
       true,
     );
-    expect(lacksJobHealth(problemOf(refused("problems"), true).message)).toBe(
-      true,
-    );
-    expect(lacksJobHealth(problemOf(refused("items"), true).message)).toBe(
-      false,
-    );
+    expect(lacksJobHealth(problemOf(refused("items"), true).said)).toBe(false);
     expect(lacksJobHealth(undefined)).toBe(false);
     expect(GRANTS_NOW_QUERY).toContain("runtime problems");
     expect(GRANTS_NOW_QUERY_WITHOUT_HEALTH).not.toMatch(/runtime|problems/);

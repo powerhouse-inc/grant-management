@@ -13,6 +13,7 @@
 import { OperationRejectedError } from "@powerhousedao/reactor-browser";
 import { strings } from "../ui/strings.js";
 import type { UploadTrouble } from "./evidence.js";
+import { plainError } from "../kit/plain-words/plain-error.js";
 
 export type ErrorFormatContext = {
   signedIn?: boolean;
@@ -276,7 +277,7 @@ export function formatDispatchError(
   }
 
   return message
-    ? `${strings.errors.notSavedPrefix}${message}`
+    ? plainError(error, "save this change")
     : strings.errors.notSaved;
 }
 
@@ -322,7 +323,7 @@ export function formatUploadTrouble(trouble: UploadTrouble): string {
       return strings.errors.uploadCancelled;
     case "OTHER":
       return trouble.message
-        ? `${strings.errors.uploadFailedPrefix}${trouble.message}`
+        ? plainError(new Error(trouble.message), "upload this file")
         : strings.errors.notSaved;
     default:
       // Bytes the server already holds are no trouble at all.

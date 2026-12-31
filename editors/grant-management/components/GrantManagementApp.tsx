@@ -305,7 +305,7 @@ export function GrantManagementApp({ driveId }: GrantManagementAppProps) {
     { driveId },
     { skip: !ready, refreshMs: NOW_REFRESH_MS },
   );
-  if (!olderServer && lacksJobHealth(now.problem?.message)) {
+  if (!olderServer && lacksJobHealth(now.problem?.said)) {
     setOlderServer(true);
   }
   /** What can stop the jobs, so a screen waiting on one can say why. */

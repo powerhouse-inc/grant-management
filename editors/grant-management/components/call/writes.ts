@@ -13,6 +13,7 @@ import type { Action } from "document-model";
 import { formatDispatchErrors } from "../../lib/errors.js";
 import { writeOnServer } from "../../lib/server.js";
 import { strings } from "../../ui/strings.js";
+import { plainError } from "../../kit/plain-words/plain-error.js";
 import type { DriveWrite } from "../data/driveData.js";
 
 export type Refusal = string | null;
@@ -74,7 +75,6 @@ export function build<T extends Action>(
   try {
     return { ok: true, action: make() };
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    return { ok: false, message: `${strings.errors.notSavedPrefix}${reason}` };
+    return { ok: false, message: plainError(error, "save this change") };
   }
 }

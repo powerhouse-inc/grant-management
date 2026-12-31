@@ -335,7 +335,7 @@ describe("uploading the same file twice", () => {
       new Error("Reservation create failed: 409 Conflict"),
     );
     expect(trouble).toEqual({ kind: "CONFLICT" });
-    expect(formatUploadTrouble(trouble)).toMatch(/unfinished upload/);
+    expect(formatUploadTrouble(trouble)).toMatch(/isn't finished yet/);
   });
 
   it("tells the other failures apart", () => {
@@ -373,7 +373,7 @@ describe("uploading the same file twice", () => {
     );
     expect(formatUploadTrouble({ kind: "CANCELLED" })).toMatch(/stopped/);
     expect(formatUploadTrouble({ kind: "OTHER", message: "No route" })).toBe(
-      "The file was not uploaded: No route",
+      "We couldn't upload this file. Please try again.",
     );
     expect(formatUploadTrouble({ kind: "OTHER", message: "" })).toBe(
       "The change was not saved.",

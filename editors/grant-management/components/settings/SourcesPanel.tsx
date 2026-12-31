@@ -57,6 +57,7 @@ import {
   SourceProblemBadge,
 } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
+import { plainError } from "../../kit/plain-words/plain-error.js";
 import {
   useDriveCreate,
   useDriveWrite,
@@ -273,7 +274,7 @@ export function SourcesPanel({ driveId, active, onOpen }: SourcesPanelProps) {
         id = await createDocument(draft.title, SOURCE_TYPE);
       } catch (error) {
         setBusy(null);
-        fail(error instanceof Error ? error.message : String(error));
+        fail(plainError(error, "add this source"));
         return false;
       }
       created.current.set(key, id);
@@ -356,7 +357,7 @@ export function SourcesPanel({ driveId, active, onOpen }: SourcesPanelProps) {
       await write.remove(deleting.id);
     } catch (error) {
       setBusy(null);
-      setDeleteError(error instanceof Error ? error.message : String(error));
+      setDeleteError(plainError(error, "delete this source"));
       return;
     }
     setBusy(null);

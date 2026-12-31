@@ -116,6 +116,7 @@ import { stageLabel } from "../../ui/vocabulary.js";
 import { callSteps, type CallStepId } from "../../lib/call/steps.js";
 import type { ExpandableTableHandle } from "../../ui/ExpandableTable.js";
 import { strings } from "../../ui/strings.js";
+import { plainError } from "../../kit/plain-words/plain-error.js";
 import { CALL_FILE_TYPES } from "../../lib/call/add-file.js";
 import { FilePreviewDialog } from "../FilePreviewDialog.js";
 import { AddFileDialog } from "./AddFileDialog.js";
@@ -668,7 +669,7 @@ function CallView({
             } catch (error) {
               return {
                 ok: false,
-                message: `${strings.errors.notSavedPrefix}${error instanceof Error ? error.message : String(error)}`,
+                message: plainError(error, "start the application"),
               };
             }
           },
@@ -787,12 +788,7 @@ function CallView({
         { fileName: file.name, mimeType: "application/octet-stream" },
       );
     } catch (error) {
-      toast?.(
-        fill(text.downloadFailed, {
-          reason: error instanceof Error ? error.message : String(error),
-        }),
-        { type: "error" },
-      );
+      toast?.(plainError(error, "download our copy"), { type: "error" });
     }
   }
 

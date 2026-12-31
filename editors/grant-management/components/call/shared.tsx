@@ -14,6 +14,7 @@ import { isPowerBdNote } from "../../lib/powerbd/convert.js";
 import type { CallFile, CallQuote } from "../../lib/call/types.js";
 import { Button, Callout } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
+import { plainError } from "../../kit/plain-words/plain-error.js";
 import type { Refusal } from "./writes.js";
 
 const text = strings.call;
@@ -49,7 +50,7 @@ export function useRun(): Run {
     try {
       refusal = await work();
     } catch (problem) {
-      refusal = problem instanceof Error ? problem.message : String(problem);
+      refusal = plainError(problem, "save this change");
     }
     setBusy(false);
     if (refusal !== null) {

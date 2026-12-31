@@ -35,7 +35,7 @@ export const strings = {
       "Open the connection in Workflow Studio, fill it in, then press “Test connection”. The app sees the change within a minute.",
     openStudio: "Open {name}",
     noStudio:
-      "This server has no Workflow Studio drive yet. An admin sets the workflows up as SETUP.md describes.",
+      "Workflow Studio isn't set up here yet. An admin sets the workflows up as SETUP.md describes.",
     runtimeOff:
       "Automatic tasks are paused, including reading calls and sending reminders. Ask an admin to restart them.",
     automatic: "automatic grant tasks",
@@ -113,45 +113,46 @@ export const strings = {
   },
   server: {
     signIn: "Sign in to do this.",
-    notSignedIn: "Sign in to see this. The server did not recognise you.",
+    notSignedIn: "Please sign in to see this.",
     forbidden:
-      "You are signed in, but the server does not let you do this. Ask an administrator for access.",
-    offline:
-      "The server can't be reached. Check your connection, then try again.",
+      "You are signed in, but you don't have access to do this. Ask an admin for access.",
+    // {what} says what we couldn't do: "load this", "save this change".
+    offline: "We couldn't {what}. Check your connection and try again.",
+    busy: "We couldn't {what}. Please try again in a moment.",
     rejected: "The change was refused.",
-    other: "Something went wrong on the server.",
     noServer:
-      "This app can't tell which server holds the calls. Open the drive from its server, then try again.",
+      "We couldn't find where this drive is kept. Reload the page and try again.",
     noVaultServer:
-      "This app can't tell which server holds the knowledge vault. Open the vault drive from its server, then try again.",
-    noVaultRoute: "The server has no knowledge vault at its graph address.",
+      "We couldn't find the knowledge vault. Open the vault's drive once, then try again.",
+    noVaultRoute: "The knowledge vault isn't available here yet.",
     noFileStore:
-      "This app has nowhere to send files. It needs a server that stores attachments.",
+      "Files can't be stored here yet. Ask whoever looks after your workspace.",
   },
   drive: {
-    noContents: "The server did not hand over the drive's contents.",
-    unavailableTitle: "This drive's server could not be found",
+    noContents:
+      "We couldn't load what is in this drive. Reload the page and try again.",
+    unavailableTitle: "We couldn't find this drive",
     unavailableBody:
-      "Grant Management keeps every document on a Switchboard server. Open this drive from its server, then try again.",
+      "Grant Management works only in a drive that is kept online. Check your connection and reload the page. If this drive is kept only in this browser, open one that you share with your team.",
     problemTitle: "This drive could not be loaded",
     readOnly:
       "You can view this drive but not change it. Ask an admin for edit access.",
     loading: "Loading this drive…",
-    noServer: "This drive is not on a server.",
+    noServer: "This drive isn't kept online, so nothing can be saved in it.",
     setUpFailed:
       "Some of the drive's setup could not be finished. Reload to try again.",
-    notIndexedTitle: "The server does not work for this drive",
+    notIndexedTitle: "Calls and daily jobs don't work in this drive",
     notIndexedBody:
-      "Now, Calls and the daily jobs come from the server, which works only for drives made for Grant Management. This drive was made for another app, so here you can keep companies, evidence and applications, but no call is watched, read or suggested. Make a drive for Grant Management, or ask an admin.",
+      "Now, Calls and the daily jobs work only in drives made for Grant Management. This drive was made for another app, so here you can keep companies, evidence and applications, but no call is watched, read or suggested. Make a drive for Grant Management, or ask an admin.",
   },
   access: {
     addressRequired: "Type a wallet address.",
     addressInvalid:
       "A wallet address starts with 0x, followed by 40 letters a–f and digits.",
-    notSignedIn: "Not signed in, or the session has ended.",
-    httpStatus: "The server answered HTTP {status}.",
-    unsaid: "The server refused without saying why.",
-    notFound: "The space was not found on this server.",
+    notSignedIn: "You are signed out. Sign in and try again.",
+    httpStatus: "The drive answered {status}.",
+    unsaid: "Refused without a reason",
+    notFound: "This drive was not found.",
     viewOnly:
       "You can view this space but not change it. Ask an admin of the space for access to edit.",
     you: "you",
@@ -177,7 +178,6 @@ export const strings = {
     view: "View",
     viewNamed: "View {name}",
     loading: "Opening the file…",
-    failed: "The file couldn't be opened: {reason}",
     notShown:
       "This kind of file can't be shown here. Download it to open it on your computer.",
     tooLarge:
@@ -660,7 +660,6 @@ export const strings = {
   },
   errors: {
     notSaved: "The change was not saved.",
-    notSavedPrefix: "The change was not saved: ",
     rejectedFallback: "The change was rejected.",
     signInRequired: "Sign in to do this.",
     deciderOnly: "Only a person who may decide can do this.",
@@ -670,12 +669,11 @@ export const strings = {
       "At least one person must have an address and be allowed to decide.",
     expiresBeforeIssue: "Expiry date cannot be earlier than the issue date.",
     uploadConflict:
-      "The server holds an unfinished upload of this same file. Wait a minute, then upload it again.",
-    uploadTooLarge: "The file is too large for the server to store.",
+      "An earlier upload of this same file isn't finished yet. Wait a minute, then upload it again.",
+    uploadTooLarge: "The file is too large to be stored here.",
     uploadChanged:
       "The file changed while it was being sent. Choose it again, then upload it once more.",
     uploadCancelled: "The upload was stopped. Nothing was saved.",
-    uploadFailedPrefix: "The file was not uploaded: ",
     // One sentence for every error the six models declare, by the error's name.
     refusals: {
       NotAllowed: "Only a person who may decide can do this.",
@@ -849,9 +847,9 @@ export const strings = {
     retries: "Unfinished requests",
     inProgress: "In progress",
     inProgressSlow:
-      "Taking longer than usual. The server hasn't said why; open it to ask again.",
+      "Taking longer than usual. We don't know why yet; open it to ask again.",
     nothingWorkingBody:
-      "No decision, question or deadline is waiting. The server is still working on what was asked, under In progress.",
+      "No decision, question or deadline is waiting. What was asked is still being worked on, under In progress.",
     waitingStoppedMany: "{count} requests can't run right now",
     waitingOnThis: "Waiting because of this:",
     lastNoGo: "Last time, on {day}, we said no: “{reason}”",
@@ -1417,10 +1415,11 @@ export const strings = {
 
     // Loading the call
     loadingCall: "Loading the call…",
-    callNotLoaded: "The call could not be loaded",
-    callNotFound: "This call was not found on the server.",
-    callUnreadable: "The server's answer for this call could not be read.",
-    staleTitle: "This may be out of date: the last reload failed",
+    callNotLoaded: "We couldn't load the call",
+    callNotFound: "This call was not found. It may have been deleted.",
+    callUnreadable:
+      "We couldn't read this call. Reload the page and try again.",
+    staleTitle: "This may be out of date",
     untitledCall: "Call without a title",
     unknownFunder: "Funder not read yet",
     unknownCompany: "Unknown company",
@@ -1464,7 +1463,7 @@ export const strings = {
       MODEL_REFUSED:
         "The AI service refused the key, the credit or the model name. An admin checks the Grants connection in Settings, then asks for a new reading.",
       JOB_FAILED:
-        "The reading stopped on an error on the server. Ask for a new reading. If it stops again, an admin checks the runs of the reading workflow.",
+        "The reading stopped before it was done. Ask for a new reading. If it stops again, an admin checks the runs of the reading workflow.",
     },
     /** A new reading failed, and the one before it still holds. */
     readingAttemptFailed:
@@ -1692,7 +1691,7 @@ export const strings = {
     addFileUpload: "Or upload them",
     addFilePaste: "Or paste the text",
     addFilePasteNote:
-      "For a page our server can’t read: open it in your browser, select everything and paste it here.",
+      "For a page we can’t read: open it in your browser, select everything and paste it here.",
     addFilePasteName: "Pasted call text",
     pointsHeading: "What this funder wants",
     pointsNote:
@@ -1721,7 +1720,6 @@ export const strings = {
     fileAdded: "The file was added to the call.",
     downloadCopy: "Download",
     downloadCopyOf: "Download our copy of {name}",
-    downloadFailed: "Our copy could not be downloaded: {reason}",
 
     // Requests
     requestReadingRunning: "Reading the call",
@@ -1782,7 +1780,7 @@ export const strings = {
     seePageOf: "See page {page}",
     pageTitle: "Page {page}",
     pageLoading: "Loading the page…",
-    pageMissing: "The server has no text for this page.",
+    pageMissing: "There is no text for this page.",
     pageQuoteFound: "The quoted words are on this page.",
     pageQuoteNotFound:
       "The quoted words were not found on this page. Check the pages around it.",
@@ -2280,7 +2278,7 @@ export const strings = {
     callNone: "This application has no call.",
     callProblem: "The call didn't load",
     callMissing:
-      "The call can't be read from the server. The items show without the funder's text, and the checks can't run.",
+      "We couldn't load the call. The items show without the funder's text, and the checks can't run.",
     callFile: "Call document",
     showPage: "Show the page",
     hidePage: "Hide the page",
@@ -2344,7 +2342,6 @@ export const strings = {
       "Only an application that is still being considered, or was turned down, can be deleted: anything later has a history that matters. The drive deletes it, so the application keeps no record of it.",
     deleteWhyStage:
       "Only an application that is still being considered, or was turned down, can be deleted.",
-    deleteFailed: "The application was not deleted: {why}",
     deleting: "Deleting…",
     aiUsesHeading: "Uses of AI on this application",
     aiUsesCount: "Uses of AI on this application: {count}",
@@ -2666,7 +2663,6 @@ export const strings = {
       "The package was not built. Blocking findings: {blocking}. Items not settled: {waiting}. The findings are stored, so you can see what to fix.",
     packageFileNotFetched:
       "The file “{file}” could not be fetched, so the package was not built.",
-    packageFailed: "That didn't work: {why}",
     packagesBuilt: "Packages built",
     packagesNone: "No package yet.",
     packageBuiltAt: "Built {at} · {file}",
@@ -3016,7 +3012,7 @@ export const strings = {
     uploadingStageUploading: "Uploading file…",
     uploadingStageSaving: "Saving evidence document…",
     attachmentsUnavailable:
-      "File upload is not available because Connect has no attachment service configured.",
+      "Files can't be uploaded here yet. Ask whoever looks after your workspace.",
     chooseFileRequired: "Choose a file to upload.",
     chooseKind: "Choose what this file is",
     chooseKindRequired: "Say what kind of file this is.",
@@ -3214,7 +3210,7 @@ export const strings = {
     deleteEvidenceUsed:
       "These applications use it, and would point at a file that is gone: {applications}.",
     deletePersonalNote:
-      "The server keeps a personal file's stored bytes until an admin has them erased. Deleting lists it in Settings for an admin to erase.",
+      "A personal file stays stored until an admin has it erased. Deleting lists it in Settings for an admin to erase.",
     deletePersonalNotListed:
       "The file was deleted, but it could not be listed for erasure. Tell an admin to erase it: {name}.",
     erasureWhyPerson: "A person deleted it on the Company screen.",
@@ -3350,8 +3346,7 @@ export const strings = {
     accessLoading: "Reading who has access…",
     accessAdminOnly:
       "Only an admin of this drive can see and change who has access.",
-    accessUnavailable:
-      "The server did not hand over who has access to this drive.",
+    accessUnavailable: "We couldn't load who has access to this drive.",
     accessEmpty:
       "Only admins can open this drive. Add a wallet address to let someone else in.",
     accessAdd: "Add access",
@@ -3402,9 +3397,9 @@ export const strings = {
     peopleHeading: "People and who may decide",
     peopleNote:
       "Only a decider can change the people list, choose the vault, allow kept items again, confirm an erasure, turn suggestions on or change the monthly AI limit.",
-    serverIdentityTitle: "The Switchboard uses {name}'s address",
+    serverIdentityTitle: "Automatic tasks use {name}'s address",
     serverIdentityNote:
-      "A job could then act as {name}. Give the Switchboard its own identity, or take that address off the people list.",
+      "A job could then act as {name}. Ask whoever looks after your workspace to give the automatic tasks an address of their own, or take that address off the people list.",
     mayDecide: "May decide",
     preparesOnly: "Prepares only",
     addPerson: "Add person",
@@ -3424,17 +3419,16 @@ export const strings = {
       "The vault holding the team's shared notes. The chat reads it with each person's own access, and the jobs read it to find facts and draft. Only what someone keeps from models stays out.",
     vaultFieldLabel: "Vault",
     vaultDrivePlaceholder: "Choose a vault",
-    vaultDriveSearching: "Looking for vaults on this switchboard…",
+    vaultDriveSearching: "Looking for vaults…",
     vaultDriveSearchingHelp:
-      "Reading the knowledge vault drives running on this switchboard.",
-    vaultDriveNoVault: "No vault running on this switchboard",
-    vaultDriveEarlier:
-      "The vault chosen earlier (not found on this switchboard)",
+      "Looking for the knowledge vaults of this workspace.",
+    vaultDriveNoVault: "No vault found",
+    vaultDriveEarlier: "The vault chosen earlier (not found here)",
     vaultUnnamed: "Unnamed vault",
     vaultDriveHelp:
-      "Find facts, drafts and refreshes look up notes in this vault. Knowledge vaults running on this switchboard are listed here.",
+      "Find facts, drafts and refreshes look up notes in this vault. The knowledge vaults of this workspace are listed here.",
     vaultDriveNoVaultHelp:
-      "No knowledge vault is running on this switchboard yet. Start one on the switchboard, then choose it here.",
+      "There is no knowledge vault in this workspace yet. Create one, then choose it here.",
     vaultReassure:
       "Choosing a vault changes nothing in it. Everything else works without one, and a decider can change it here at any time.",
     clearVaultDrive: "Clear",
@@ -3507,7 +3501,7 @@ export const strings = {
     addSourceTitle: "Add a source",
     editSourceTitle: "Change source",
     sourcesOnServerNote:
-      "Sources are kept on the server, in this drive. Changing one needs you to be signed in and online.",
+      "Sources are kept in this drive, for everyone. Changing one needs you to be signed in and online.",
     sourcesLoading: "Loading the sources…",
     sourcesEmpty:
       "No sources yet. Add one, so the daily Watch job has something to check.",
@@ -3594,7 +3588,7 @@ export const strings = {
     erasureConfirmBody:
       "Confirm only after an admin has verified that this document is erased for good. It then leaves this list, and that can't be undone.",
     erasureWhyNoConnection: "No erasure connection is configured.",
-    erasureWhyNotConfirmed: "The server did not confirm the erasure request.",
+    erasureWhyNotConfirmed: "The erasure request was not confirmed.",
     keptDocumentLabel: "Document (optional)",
     keptDocumentNone: "No document",
     keptDocumentGone: "A document no longer in this drive",
@@ -3635,7 +3629,7 @@ export const strings = {
     aiWithheld:
       "Some records stayed closed to AI: an application opens to AI once a decider allows it, and a call whose funder bans AI stays closed.",
     connecting: "Connecting to the agent…",
-    unreachableTitle: "The agent cannot be reached",
+    unreachableTitle: "The agent isn't available right now",
     unreachableRetry: "Trying again by itself…",
     autoOn:
       "Auto-approve is on: ordinary changes run without asking; your decisions and deletes still ask. Turn it off in Set-up.",
@@ -3676,14 +3670,14 @@ export const strings = {
       openSettings: "Open Settings",
     },
     states: {
-      onServer: "On for you on this server",
+      onServer: "On for you in this workspace",
       notHere: "Not here",
       ownKey: "Your own key",
       addInSetup: "Add it in Set-up",
       addBelow: "Add it below",
       ownKeyTitle: "Use your own key in this browser",
       ownKeyBody:
-        "This server doesn't run the agent for you. With your own key from OpenRouter, it runs here in this browser, for you only.",
+        "The agent isn't set up for you here. With your own key from OpenRouter, it runs in this browser, for you only.",
       addKey: "Add your key",
       noKeyTitle: "No key yet",
       noKeyBody:
@@ -3697,8 +3691,8 @@ export const strings = {
       notSet: "Not set",
       setOn: "set {day}",
       model: "model {model}",
-      text: "The agent runs on your server with a key from OpenRouter. An admin adds it once, for the server's admins.",
-      demoKey: "Use the key included with your server",
+      text: "The agent needs a key from OpenRouter. An admin adds it once, for all admins of this workspace.",
+      demoKey: "Use the included key",
       orAddOwn: "or add your own below",
       newKey: "New key",
       keyLabel: "Key",
@@ -3708,10 +3702,10 @@ export const strings = {
       testing: "Testing…",
       cancel: "Cancel",
       reassure:
-        "Stored encrypted on your server and never shown again. The agent never sees it.",
+        "Stored encrypted in your workspace and never shown again. The agent never sees it.",
       removeQuestion: "Remove the key?",
       removeBody:
-        "The agent stops for everyone on this server until a new key is set.",
+        "The agent stops for everyone in this workspace until a new key is set.",
       removeKey: "Remove key",
       keepIt: "Keep it",
       replaceKey: "Replace key",
@@ -3725,7 +3719,7 @@ export const strings = {
       set: "Set",
       notSet: "Not set",
       inThisBrowser: "in this browser",
-      text: "This server doesn't run the agent for you. With your own key from OpenRouter, it runs here in this browser instead.",
+      text: "The agent isn't set up for you here. With your own key from OpenRouter, it runs in this browser instead.",
       newKey: "New key",
       keyLabel: "Key",
       placeholder: "sk-or-v1-…",
@@ -3747,10 +3741,11 @@ export const strings = {
       changeModel: "Change model",
       reassure:
         "Your key stays in this browser, for you only, and goes only to OpenRouter. The agent never sees it.",
-      adminNote: "An admin can set a server key instead, which is safer.",
+      adminNote:
+        "An admin can set a key for the workspace instead, which is safer.",
       refused: "OpenRouter didn't accept this key. Check it and try again.",
       unreachable:
-        "OpenRouter couldn't be reached. Check your connection and try again.",
+        "We couldn't reach OpenRouter. Check your connection and try again.",
     },
     view: {
       clear: "Clear",
@@ -3850,10 +3845,18 @@ export const strings = {
       toolName: "getDocumentModels",
       toolArgs: '{"driveId":"power-grants"}',
     },
-    toolsLoadError: "The agent's tools could not load: {detail}",
-    noTools: "The agent has no tools to work with.",
-    reactorUnavailable:
-      "The reactor client is not available yet. Try again shortly.",
+    noTools: "We couldn't start the agent. Please try again.",
+    faults: {
+      keyOver:
+        "OpenRouter doesn't accept this key any more. Replace it in Set-up.",
+      noKey: "The agent has no key yet. Add one in Set-up.",
+      noIncludedKey: "There is no included key any more. Add your own.",
+      providerAway:
+        "We couldn't reach OpenRouter. Please try again in a moment.",
+      notHere: "The agent isn't available here yet.",
+      adminsOnly: "Only admins can use the agent here.",
+    },
+    notReady: "This drive is still loading. Try again in a moment.",
   },
   showcase: {
     skip: "Skip to content",

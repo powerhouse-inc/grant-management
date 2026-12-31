@@ -13,6 +13,7 @@
  * so a name server that changes its answer in between can still point the
  * request inward. The server's own egress rules are the second barrier.
  */
+import { plainError } from "../../editors/grant-management/kit/plain-words/plain-error.js";
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const FETCH_TIMEOUT_MS = 30_000;
@@ -152,11 +153,20 @@ async function refusal(
   try {
     addresses = await lookup(host);
   } catch {
-    return "The server in the link couldn't be found.";
+    return "The website in the link couldn't be found.";
   }
   if (addresses.length === 0)
-    return "The server in the link couldn't be found.";
+    return "The website in the link couldn't be found.";
   return addresses.some(isPrivateAddress) ? inward : null;
+}
+
+/** Why a website gave no file, for the person who added its link. */
+function refusedBy(status: number): string {
+  if (status === 401 || status === 403)
+    return "The website doesn't let us fetch this file. Download it yourself and add it here.";
+  if (status === 404 || status === 410)
+    return "There is nothing at this link any more. Check the link.";
+  return "The website couldn't give us this file. Try again later.";
 }
 
 /** Reads the answer's body, and stops once it is larger than allowed. */
@@ -226,7 +236,7 @@ export async function safeFetch(
         if (location === null) {
           return {
             ok: false,
-            problem: `The server answered with a redirect that leads nowhere (${response.status}).`,
+            problem: "The link leads nowhere.",
           };
         }
         try {
@@ -234,16 +244,19 @@ export async function safeFetch(
         } catch {
           return {
             ok: false,
-            problem: "The server redirected to something that isn't a link.",
+            problem: "The link leads nowhere.",
           };
         }
         continue;
       }
       if (!response.ok) {
         await response.body?.cancel();
+        console.warn(
+          `[grants-files] ${url.hostname} answered ${response.status}`,
+        );
         return {
           ok: false,
-          problem: `The server answered with an error (${response.status}).`,
+          problem: refusedBy(response.status),
         };
       }
       const bytes = await readCapped(response, maxBytes);
@@ -254,7 +267,7 @@ export async function safeFetch(
         };
       }
       if (bytes.byteLength === 0) {
-        return { ok: false, problem: "The server sent an empty file." };
+        return { ok: false, problem: "The website sent an empty file." };
       }
       const type = response.headers.get("content-type");
       return {
@@ -272,12 +285,12 @@ export async function safeFetch(
     if (controller.signal.aborted) {
       return {
         ok: false,
-        problem: `The server didn't answer within ${Math.round(timeoutMs / 1000)} seconds.`,
+        problem: `The website didn't answer within ${Math.round(timeoutMs / 1000)} seconds.`,
       };
     }
     return {
       ok: false,
-      problem: `The file couldn't be fetched: ${error instanceof Error ? error.message : String(error)}`,
+      problem: plainError(error, "fetch this file"),
     };
   } finally {
     clearTimeout(timer);

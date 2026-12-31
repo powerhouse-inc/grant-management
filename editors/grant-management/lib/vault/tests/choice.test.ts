@@ -31,7 +31,7 @@ describe("vault choice", () => {
     expect(choice.value).toBe("far-away");
     expect(choice.options[0]).toEqual({
       value: "far-away",
-      label: "The vault chosen earlier (not found on this switchboard)",
+      label: "The vault chosen earlier (not found here)",
     });
     expect(choice.options).toHaveLength(3);
     expect(choice.placeholder).toBeNull();
@@ -54,9 +54,9 @@ describe("vault choice", () => {
     expect(vaultChoice(undefined, "company", undefined)).toEqual({
       value: "",
       options: [],
-      placeholder: "No vault running on this switchboard",
+      placeholder: "No vault found",
       disabled: true,
-      help: "No knowledge vault is running on this switchboard yet. Start one on the switchboard, then choose it here.",
+      help: "There is no knowledge vault in this workspace yet. Create one, then choose it here.",
     });
     const kept = vaultChoice([], "company", "far-away");
     expect(kept).toMatchObject({
@@ -65,7 +65,7 @@ describe("vault choice", () => {
       options: [
         {
           value: "far-away",
-          label: "The vault chosen earlier (not found on this switchboard)",
+          label: "The vault chosen earlier (not found here)",
         },
       ],
     });

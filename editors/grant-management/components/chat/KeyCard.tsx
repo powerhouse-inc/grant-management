@@ -4,6 +4,7 @@ import type {
 } from "@powerhousedao/reactor-browser/ai";
 import { Lock, Shield } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { agentFault } from "../../kit/chat/index.js";
 import { fill } from "../../lib/call/text.js";
 import { Button } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
@@ -39,7 +40,7 @@ export function KeyCard({ status, gateway, onDone }: Props) {
   const [error, setError] = useState<string>();
   const showForm = !status.configured || replacing;
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => Promise<void>, what: string) => {
     setBusy(true);
     setError(undefined);
     try {
@@ -49,16 +50,14 @@ export function KeyCard({ status, gateway, onDone }: Props) {
       setRemoving(false);
       onDone?.();
     } catch (failure) {
-      setError(
-        failure instanceof Error ? failure.message : String(failure),
-      );
+      setError(agentFault(failure, what));
     } finally {
       setBusy(false);
     }
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void run(() => gateway.setKey(value.trim()));
+    void run(() => gateway.setKey(value.trim()), "save the key");
   };
 
   return (
@@ -94,7 +93,7 @@ export function KeyCard({ status, gateway, onDone }: Props) {
           <Button
             kind="primary"
             disabled={busy}
-            onClick={() => void run(gateway.setDemoKey)}
+            onClick={() => void run(gateway.setDemoKey, "save the key")}
           >
             {busy ? text.testing : text.demoKey}
           </Button>
@@ -163,7 +162,7 @@ export function KeyCard({ status, gateway, onDone }: Props) {
             <Button
               kind="danger"
               disabled={busy}
-              onClick={() => void run(gateway.resetKey)}
+              onClick={() => void run(gateway.resetKey, "remove the key")}
             >
               {text.removeKey}
             </Button>

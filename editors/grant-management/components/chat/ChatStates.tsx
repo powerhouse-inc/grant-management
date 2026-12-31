@@ -3,6 +3,8 @@ import type {
   UseAiGatewayResult,
 } from "@powerhousedao/reactor-browser/ai";
 import { AlertCircle, CheckCircle2, Clock, Lock, Shield } from "lucide-react";
+import { useMemo } from "react";
+import { agentFault } from "../../kit/chat/index.js";
 import { Button } from "../../ui/components.js";
 import { strings } from "../../ui/strings.js";
 import { KeyCard } from "./KeyCard.js";
@@ -72,10 +74,11 @@ export function OwnKeyNeeded({ ownKey }: { ownKey: OwnKey }) {
 /** The server answered with a fault; asking again happens by itself. */
 export function ChatUnreachable({ message }: { message: string }) {
   const text = strings.chat;
+  const why = useMemo(() => agentFault(message, "reach the agent"), [message]);
   return (
     <div className="gm-chat__state">
       <p className="gm-chat__state-title">{text.unreachableTitle}</p>
-      <p className="gm-chat__state-text">{message}</p>
+      <p className="gm-chat__state-text">{why}</p>
       <p className="gm-chat__waiting" role="status">
         <Clock size={15} aria-hidden />
         {text.unreachableRetry}

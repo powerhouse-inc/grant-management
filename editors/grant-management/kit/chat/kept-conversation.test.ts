@@ -749,10 +749,11 @@ describe("keptConversations", () => {
     });
     // A rejection that is not an Error, as a library may give one.
     const notAnError = {
-      then: (_: unknown, reject: (reason: unknown) => void) => reject("plain"),
+      then: (_: unknown, reject: (reason: unknown) => void) =>
+        reject("The agent is busy."),
     } as unknown as Promise<TurnAgent>;
     await chat.send("Go", [], () => notAnError);
-    expect(chat.view().error).toBe("plain");
+    expect(chat.view().error).toBe("The agent is busy.");
   });
 
   it("says why when the answer fails", async () => {
@@ -769,7 +770,7 @@ describe("keptConversations", () => {
         }));
     await chat.send("Go", [], failing);
     expect(chat.view()).toMatchObject({
-      error: "401 from the model",
+      error: "We couldn't finish the answer. Please sign in again.",
       isStreaming: false,
     });
   });

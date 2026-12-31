@@ -31,13 +31,18 @@ import {
   type ConvertedPowerBdLead,
 } from "./powerbd/convert.js";
 import { strings } from "../ui/strings.js";
+import { plainError as inPlainWords } from "../kit/plain-words/plain-error.js";
 import { inOrder } from "../kit/live-drive/in-order.js";
+import { fill } from "./application/text.js";
 import { formatRefusals, refusalSentence } from "./errors.js";
 import { switchboardsNow } from "./switchboards.js";
 
 export type ServerProblem = {
   kind: "NOT_SIGNED_IN" | "FORBIDDEN" | "OFFLINE" | "REJECTED" | "OTHER";
+  /** What a person reads. */
   message: string;
+  /** What the server said, for code that decides by it. Never shown. */
+  said?: string;
 };
 
 export type ServerResult<T> =
@@ -104,6 +109,8 @@ export type ServerPorts = {
  * answered is remembered.
  */
 const VAULT_ROUTES = ["knowledge-graph", "knowledgeGraph"] as const;
+/** What a person couldn't do when the vault doesn't answer. */
+const READ_VAULT = "load this from the knowledge vault";
 
 const ok = <T>(value: T): ServerResult<T> => ({ ok: true, value });
 const fail = (
@@ -142,8 +149,13 @@ function graphqlErrorsOf(error: unknown): { message: string; code: string }[] {
 /**
  * Says what went wrong, in the app's own words. `signedIn` tells a refusal
  * of a stranger ("sign in") from a refusal of a known person ("not allowed").
+ * `what` is what we couldn't do, such as "load this".
  */
-export function problemOf(error: unknown, signedIn: boolean): ServerProblem {
+export function problemOf(
+  error: unknown,
+  signedIn: boolean,
+  what = "complete your request",
+): ServerProblem {
   const text = strings.server;
   const status = statusOf(error);
   const errors = graphqlErrorsOf(error);
@@ -177,14 +189,20 @@ export function problemOf(error: unknown, signedIn: boolean): ServerProblem {
     };
   }
 
+  const busy = status !== undefined && status >= 502 && status <= 504;
   const unreachable =
+    busy ||
     name === "TimeoutError" ||
     name === "AbortError" ||
     name === "SwitchboardUnreachableError" ||
     (name === "TypeError" && status === undefined) ||
-    (status !== undefined && status >= 502 && status <= 504) ||
     /failed to fetch|networkerror|load failed|econnrefused/i.test(message);
-  if (unreachable) return { kind: "OFFLINE", message: text.offline };
+  if (unreachable) {
+    return {
+      kind: "OFFLINE",
+      message: fill(busy ? text.busy : text.offline, { what }),
+    };
+  }
 
   if (name === "SwitchboardLookupError") {
     return { kind: "OTHER", message: text.noServer };
@@ -195,7 +213,14 @@ export function problemOf(error: unknown, signedIn: boolean): ServerProblem {
   // A reducer's refusal that came without its code is still said in plain words.
   const refusal = said ? refusalSentence(said, { signedIn }) : undefined;
   if (refusal !== undefined) return { kind: "REJECTED", message: refusal };
-  return { kind: "OTHER", message: said || text.other };
+  return {
+    kind: "OTHER",
+    message: inPlainWords(
+      first === undefined ? error : { message: first, status },
+      what,
+    ),
+    said,
+  };
 }
 
 /**
@@ -203,9 +228,10 @@ export function problemOf(error: unknown, signedIn: boolean): ServerProblem {
  * the server could not be reached or did not let the person in. Any other
  * error stays as it is.
  */
-export function plainError(error: unknown): Error {
-  const { kind, message } = problemOf(error, ports.signedIn());
-  if (kind !== "OTHER" && kind !== "REJECTED") return new Error(message);
+export function plainError(error: unknown, what = "save this change"): Error {
+  const { kind, message } = problemOf(error, ports.signedIn(), what);
+  if (kind !== "OTHER" && kind !== "REJECTED")
+    return new Error(message, { cause: error });
   return error instanceof Error ? error : new Error(String(error));
 }
 
@@ -322,11 +348,14 @@ export function setServerPorts(next: ServerPorts): () => void {
 }
 
 /** Runs `work`, and turns whatever it throws into a problem. */
-async function attempt<T>(work: () => Promise<T>): Promise<ServerResult<T>> {
+async function attempt<T>(
+  what: string,
+  work: () => Promise<T>,
+): Promise<ServerResult<T>> {
   try {
     return ok(await work());
   } catch (error) {
-    return { ok: false, problem: problemOf(error, ports.signedIn()) };
+    return { ok: false, problem: problemOf(error, ports.signedIn(), what) };
   }
 }
 
@@ -335,7 +364,7 @@ export async function grantsQuery<T>(
   query: string,
   variables?: Record<string, unknown>,
 ): Promise<ServerResult<T>> {
-  return attempt(async () => {
+  return attempt("load this", async () => {
     const client = ports.client(await ports.graphqlUrl());
     return client.request<T>(query, variables);
   });
@@ -358,7 +387,7 @@ const SWITCHBOARD_IDENTITY_QUERY = `query { workflowRuntime { reactorIdentity { 
 export async function readSwitchboardAddress(): Promise<
   ServerResult<string | null>
 > {
-  return attempt(async () => {
+  return attempt("load this", async () => {
     const client = ports.client(await ports.graphqlUrl());
     const found = await client.request<{
       workflowRuntime?: {
@@ -379,7 +408,7 @@ export async function readSwitchboardAddress(): Promise<
 export async function listVaultsOnServer(): Promise<
   ServerResult<ServerVault[]>
 > {
-  return attempt(async () => {
+  return attempt("load the vaults", async () => {
     const client = ports.client(await ports.graphqlUrl());
     const found = await client.request<{
       findDocuments?: {
@@ -428,7 +457,7 @@ export async function vaultQuery<T>(
     try {
       url = await ports.vaultGraphqlUrl(trimmed, route);
     } catch (error) {
-      const problem = problemOf(error, ports.signedIn());
+      const problem = problemOf(error, ports.signedIn(), READ_VAULT);
       const lookup =
         problem.kind === "OTHER" &&
         (error as { name?: unknown } | null)?.name === "SwitchboardLookupError";
@@ -448,9 +477,13 @@ export async function vaultQuery<T>(
       // tried at the other. Any other refusal is the vault's own answer.
       if (statusOf(error) === 404 && at < routes.length - 1) continue;
       if (statusOf(error) === 404) {
-        return fail("OTHER", `${strings.server.noVaultRoute} (${route})`);
+        console.error(`No knowledge vault answered at ${url}.`);
+        return fail("OTHER", strings.server.noVaultRoute);
       }
-      return { ok: false, problem: problemOf(error, ports.signedIn()) };
+      return {
+        ok: false,
+        problem: problemOf(error, ports.signedIn(), READ_VAULT),
+      };
     }
   }
   return fail("OTHER", strings.server.noVaultRoute);
@@ -564,7 +597,7 @@ async function parentDriveOf(
 
 /** The ids of the leads `listPowerBdLeads` would return: enough to count them. */
 export async function listPowerBdLeadIds(): Promise<ServerResult<string[]>> {
-  return attempt(async () => {
+  return attempt("load the leads from Power BD", async () => {
     const client = ports.client(await ports.graphqlUrl());
     const found = await findAllDocuments(
       client,
@@ -584,7 +617,7 @@ export async function listPowerBdLeadIds(): Promise<ServerResult<string[]>> {
 export async function listPowerBdLeads(
   appOrigin: string,
 ): Promise<ServerResult<ServerPowerBdLead[]>> {
-  return attempt(async () => {
+  return attempt("load the leads from Power BD", async () => {
     const client = ports.client(await ports.graphqlUrl());
     const [opportunities, contacts] = await Promise.all([
       findAllDocuments(client, POWERBD_OPPORTUNITY_TYPE),
@@ -628,7 +661,7 @@ export async function relateToPowerBdOnServer(
   powerBdUrl: string,
 ): Promise<ServerResult<void>> {
   if (!ports.signedIn()) return fail("NOT_SIGNED_IN", strings.server.signIn);
-  return attempt(async () => {
+  return attempt("link the lead in Power BD", async () => {
     const client = ports.client(await ports.graphqlUrl());
     await client.request(
       `mutation GrantsLinkPowerBd($source: String!, $target: String!, $type: String!, $metadata: JSONObject) {
@@ -685,7 +718,7 @@ export async function writeOnServer(
   // The server signs an action that arrives unsigned, and a reducer would then
   // take a person's change for a job's. So an unsigned change never leaves.
   if (!ports.signedIn()) return fail("NOT_SIGNED_IN", strings.server.signIn);
-  const written = await attempt(async () => {
+  const written = await attempt("save this change", async () => {
     if (through) return through(documentId, actions);
     const client = ports.client(await ports.graphqlUrl());
     // Keep the caller's order: the server sorts one write's actions by time.
@@ -710,7 +743,7 @@ export async function uploadToServer(
   const typed = file.type
     ? file
     : new File([file], file.name, { type: "application/octet-stream" });
-  return attempt(async () => ({
+  return attempt("upload this file", async () => ({
     ref: await ports.upload(typed, forDocumentId, onProgress),
     mimeType: typed.type,
   }));

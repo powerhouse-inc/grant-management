@@ -29,6 +29,7 @@ import {
   type FileKind,
   type FileText,
 } from "../../editors/grant-management/kit/files/index.js";
+import { plainError } from "../../editors/grant-management/kit/plain-words/plain-error.js";
 import { safeFetch, type FetchLimits, type FetchPorts } from "./safe-fetch.js";
 
 /** A stored file larger than this isn't read into memory. */
@@ -149,9 +150,9 @@ async function readStored(
         };
       }
       if (name === "AttachmentNotFound") {
-        return { problem: "The file couldn't be found in storage." };
+        return { problem: "The file is no longer there. Add it again." };
       }
-      return { problem: `The file couldn't be read: ${said(error)}` };
+      return { problem: plainError(error, "read this file") };
     }
   }
 }
@@ -174,7 +175,7 @@ async function readBytes(
     return {
       kind: "UNKNOWN",
       pages: [],
-      problem: `The file couldn't be read: ${said(error)}`,
+      problem: plainError(error, "read this file"),
     };
   }
 }
@@ -206,7 +207,7 @@ async function keep(
     });
   } catch (error) {
     pages = [];
-    problem = `The file's pages couldn't be kept: ${said(error)}`;
+    problem = plainError(error, "keep this file's pages");
   }
   return { pages: pages.length, problem };
 }
@@ -529,7 +530,7 @@ export async function fetchCallFile(
         mimeType: fetched.mimeType,
       });
     } catch (error) {
-      return await fail(`The file couldn't be stored: ${said(error)}`);
+      return await fail(plainError(error, "store this file"));
     }
 
     const read = await keep(ports, { ...record, ref }, text);
@@ -546,7 +547,7 @@ export async function fetchCallFile(
     return { ref, ...read, reported };
   } catch (error) {
     /* v8 ignore next 2 -- every step above catches its own failure */
-    return await fail(`The file couldn't be fetched: ${said(error)}`);
+    return await fail(plainError(error, "fetch this file"));
   }
 }
 

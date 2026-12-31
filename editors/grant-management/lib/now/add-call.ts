@@ -15,6 +15,7 @@ import { GrantApplication } from "document-models/grant-application";
 import { GrantCall } from "document-models/grant-call";
 import { addFiles, NO_FILE_PROGRESS } from "../call/add-file.js";
 import type { FileProgress } from "../call/add-file.js";
+import { plainError } from "../../kit/plain-words/plain-error.js";
 import type { ServerProblem, ServerResult } from "../server.js";
 
 export const CALL_TYPE = "grant-management/call";
@@ -219,7 +220,7 @@ export async function addCall(
     } catch (error) {
       return stop("CREATE_APPLICATION", {
         kind: "OTHER",
-        message: error instanceof Error ? error.message : String(error),
+        message: plainError(error, "start the application"),
       });
     }
   }
