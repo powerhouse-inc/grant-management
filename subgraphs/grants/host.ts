@@ -34,6 +34,11 @@ export type GrantsHost = {
   driveFiles(driveId: string): Promise<{ id: string; documentType: string }[]>;
   /** The documents among these ids that exist and that the caller may read. */
   documents(ids: string[]): Promise<HostDocument[]>;
+  /**
+   * The same among a grants drive's own files. One look at the caller's rights
+   * serves the whole request, so ask this wherever the drive is known.
+   */
+  documentsIn(driveId: string, ids: string[]): Promise<HostDocument[]>;
   /** Rows of the drive's calls the caller may read. With ids, only those. */
   callRows(driveId: string, ids?: string[]): Promise<CallsTable[]>;
   /** Why the drive's calls are ruled out for these companies of the drive. */

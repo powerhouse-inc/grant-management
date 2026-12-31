@@ -156,7 +156,7 @@ export function probeVerdict(status: number, body: unknown): Probe {
       detail: strings.access.httpStatus.replace("{status}", String(status)),
     };
   const json = body as GraphQLBody & {
-    data?: { document?: { document?: { id?: string } | null } | null };
+    data?: { documentOutgoingRelationships?: { items?: unknown } | null };
   };
   const first = json.errors?.[0];
   if (first) {
@@ -168,7 +168,7 @@ export function probeVerdict(status: number, body: unknown): Probe {
       detail: first.message ?? strings.access.unsaid,
     };
   }
-  return json.data?.document?.document?.id
+  return Array.isArray(json.data?.documentOutgoingRelationships?.items)
     ? { kind: "allowed" }
     : { kind: "unreachable", detail: strings.access.notFound };
 }

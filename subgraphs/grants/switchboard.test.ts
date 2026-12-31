@@ -21,6 +21,7 @@ import { GrantsSubgraph } from "./index.js";
 import {
   grantsCall,
   grantsCalls,
+  grantsLessons,
   grantsNow,
   grantsPage,
   grantsSources,
@@ -575,6 +576,184 @@ describe("switchboardHost", () => {
     // A document doesn't open the drive it is in.
     open.delete(NORTHWIND);
     expect(await host().callRows(NORTHWIND)).toEqual([]);
+  });
+
+  it("reads a drive's documents after one check of the drive, in every query that names it", async () => {
+    const { host, caller, grants, relationships, stored, subgraph } =
+      await createSwitchboard();
+    caller.admin = false;
+    grants.add(NORTHWIND);
+    relationships.set(
+      NORTHWIND,
+      team(1).map(([targetId]) => ({ targetId })),
+    );
+    stored.set(
+      "application-1",
+      document("application-1", "grant-management/application", {
+        callId: "call-1",
+        companyId: "company-1",
+        stage: "CONSIDERING",
+        decideBy: "2027-03-01T00:00:00.000Z",
+        lessons: [{ id: "lesson-1", text: "Start with the budget." }],
+      }),
+    );
+
+    const queries = {
+      now: async () =>
+        (await grantsNow(host(), { driveId: "northwind" })).items.length,
+      calls: async () =>
+        (
+          await grantsCalls(host(), { driveId: "northwind", show: "RULED_OUT" })
+        ).flatMap((call) => call.applicationIds),
+      call: async () =>
+        (await grantsCall(host(), { driveId: "northwind", callId: "call-1" }))
+          ?.row.applicationIds,
+      lessons: async () =>
+        (await grantsLessons(host(), { driveId: "northwind" })).length,
+    };
+    const answers = {
+      now: 3,
+      calls: ["application-1"],
+      call: ["application-1"],
+      lessons: 1,
+    };
+    for (const name of ["now", "calls", "call", "lessons"] as const) {
+      subgraph.canReadDocument.mockClear();
+      subgraph.readableByHost.mockClear();
+      subgraph.filterReadableDocumentIds.mockClear();
+      expect(await queries[name](), name).toEqual(answers[name]);
+      // The ids checked one by one, over all the reads of the request.
+      expect(
+        subgraph.filterReadableDocumentIds.mock.calls.flatMap(([ids]) => ids),
+        name,
+      ).toEqual([]);
+      expect(
+        subgraph.readableByHost.mock.calls.flatMap(([items]) => items),
+        name,
+      ).toEqual([]);
+      expect(
+        subgraph.canReadDocument.mock.calls.map(([id]) => id),
+        name,
+      ).toEqual([NORTHWIND]);
+    }
+  });
+
+  it("decides again in the next request, so a grant taken away counts at once", async () => {
+    const { host, caller, grants, relationships } = await createSwitchboard();
+    caller.admin = false;
+    grants.add(NORTHWIND);
+    relationships.set(
+      NORTHWIND,
+      team(1).map(([targetId]) => ({ targetId })),
+    );
+    const read = async () =>
+      (await host().documentsIn(NORTHWIND, ["application-1"])).length;
+
+    expect(await read()).toBe(1);
+    grants.delete(NORTHWIND);
+    expect(await read()).toBe(0);
+    expect((await grantsNow(host(), { driveId: NORTHWIND })).items).toEqual([]);
+  });
+
+  it("reads only the drive's own documents the caller may read", async () => {
+    const {
+      host,
+      caller,
+      grants,
+      open,
+      relationships,
+      stored,
+      deleted,
+      denied,
+    } = await createSwitchboard();
+    const read = async (driveId: string, wanted: string[]) =>
+      (await host().documentsIn(driveId, wanted)).map(({ id }) => id);
+
+    // Another drive's file, a drive of another app, and nothing asked.
+    expect(await read(NORTHWIND, ["call-1", "call-2"])).toEqual(["call-1"]);
+    expect(await read(PLAIN, ["call-9"])).toEqual([]);
+    expect(await read(NORTHWIND, [])).toEqual([]);
+
+    // Harbour's files, only written into Northwind's list.
+    caller.admin = false;
+    grants.add(NORTHWIND);
+    relationships.set(
+      NORTHWIND,
+      team(1).map(([targetId]) => ({ targetId })),
+    );
+    stored.set(NORTHWIND, drive(NORTHWIND, [...team(1), ...team(2)]));
+    expect(await read(NORTHWIND, ["call-1", "call-2"])).toEqual(["call-1"]);
+
+    // The entry of a deleted document doesn't hide the rest.
+    deleted.add("settings-1");
+    expect(await read(NORTHWIND, ["settings-1", "application-1"])).toEqual([
+      "application-1",
+    ]);
+
+    // An open drive, with documents of their own rights, and then with none to read.
+    grants.clear();
+    open.add(NORTHWIND);
+    grants.add("call-1");
+    expect(await read(NORTHWIND, ["call-1", "application-1"])).toEqual([
+      "call-1",
+    ]);
+    grants.clear();
+    expect(await read(NORTHWIND, ["call-1", "application-1"])).toEqual([]);
+
+    // A call the caller may not read is refused as before.
+    denied.add("call-1");
+    await expect(
+      grantsCall(host(), { driveId: NORTHWIND, callId: "call-1" }),
+    ).rejects.toThrow(/Forbidden/);
+  });
+
+  it("doesn't follow a slug in the drive's list to a document the caller may not read", async () => {
+    const { host, caller, open, stored, deleted, read } =
+      await createSwitchboard();
+    caller.admin = false;
+    stored.set(
+      NORTHWIND,
+      drive(NORTHWIND, [
+        ...team(1),
+        ["board-minutes", "grant-management/evidence"],
+      ]),
+    );
+    stored.set(
+      "board-minutes",
+      document("evidence-secret", "grant-management/evidence", {}),
+    );
+    // Nobody protects the slug itself, since no document has it as its id.
+    for (const id of [NORTHWIND, "board-minutes", "call-1", "settings-1"]) {
+      open.add(id);
+    }
+    const found = async () =>
+      (
+        await host().documentsIn(NORTHWIND, [
+          "board-minutes",
+          "settings-1",
+          "call-1",
+        ])
+      ).map(({ id }) => id);
+
+    expect(await found()).toEqual(["settings-1", "call-1"]);
+    // The same when the documents are read one by one.
+    deleted.add("settings-1");
+    read.get.mockClear();
+    expect(await found()).toEqual(["call-1"]);
+    expect(read.get).toHaveBeenCalledWith("board-minutes");
+  });
+
+  it("still checks each document where no drive is named", async () => {
+    const { host, subgraph } = await createSwitchboard();
+
+    await grantsPage(host(), {
+      documentId: "evidence-2",
+      page: 1,
+      forModel: true,
+    });
+    expect(
+      subgraph.filterReadableDocumentIds.mock.calls.map(([ids]) => ids),
+    ).toEqual([["evidence-2"], ["settings-2"]]);
   });
 
   it("narrows undos to what the caller may read in the drive", async () => {

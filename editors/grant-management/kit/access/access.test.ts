@@ -130,11 +130,12 @@ describe("probeVerdict", () => {
     );
     expect(probeVerdict(200, { errors: [{}] }).kind).toBe("unreachable");
     expect(
-      probeVerdict(200, { data: { document: { document: { id: "d" } } } }),
+      probeVerdict(200, {
+        data: { documentOutgoingRelationships: { items: [] } },
+      }),
     ).toEqual({ kind: "allowed" });
-    expect(probeVerdict(200, { data: { document: null } })).toMatchObject({
-      kind: "unreachable",
-    });
+    for (const data of [{ documentOutgoingRelationships: null }, {}, null])
+      expect(probeVerdict(200, { data }).kind).toBe("unreachable");
   });
 });
 

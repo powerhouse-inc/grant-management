@@ -52,11 +52,17 @@ async function post(
 const unreachable = (failed: string) =>
   strings.server.offline.replace("{detail}", failed);
 
-/** Reads the drive itself: allowed, signed out, refused, or unreachable. */
+/**
+ * Asks to read the drive: allowed, signed out, refused, or unreachable. It asks
+ * for relations of a type no document has: the server checks the same right as
+ * for the drive itself, but `document` would load every child whole.
+ */
 export async function probeDrive(base: string, driveId: string): Promise<Probe> {
   const reply = await post(
     `${base}/graphql`,
-    `query Probe($id: String!) { document(idOrSlug: $id) { document { id } } }`,
+    `query Probe($id: String!) {
+       documentOutgoingRelationships(sourceIdOrSlug: $id, relationshipType: "grant-management/access-probe") {
+         items { id } } }`,
     { id: driveId },
   );
   return "failed" in reply

@@ -114,6 +114,12 @@ async function createWorld() {
           return found !== undefined && canRead(id) ? [found] : [];
         }),
       ),
+    documentsIn: (driveId, ids) =>
+      host.documents(
+        ids.filter((id) =>
+          (drives.get(driveId) ?? []).some((file) => file.id === id),
+        ),
+      ),
     callRows: async (driveId, ids) => {
       const scoped = inDrive(driveId);
       return scoped ? callRows(indexOf(driveId), scoped, ids) : [];
