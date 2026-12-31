@@ -308,17 +308,21 @@ describe("two apps on one page", () => {
 
 describe("stayPut", () => {
   const made = (scrollRestoration?: boolean | (() => boolean)) => {
-    let load: ((event: never) => void) | undefined;
+    const heard = new Map<string, (event: never) => void>();
     const options: Parameters<typeof stayPut>[0]["options"] = {
       scrollRestoration,
     };
-    stayPut({ options, subscribe: (_, listener) => (load = listener) });
+    stayPut({
+      options,
+      subscribe: (event, listener) => heard.set(event, listener),
+    });
     /** Whether the router brings back old places after this step. */
     return (from: object, to: object, href = "/a") => {
-      load?.({
+      heard.get("onBeforeLoad")?.({
         fromLocation: { href: "/a", state: from },
         toLocation: { href, state: to },
       } as never);
+      heard.get("onRendered")?.(undefined as never);
       const { scrollRestoration: restores } = options;
       return typeof restores === "function"
         ? restores({ location: undefined as never })
@@ -338,5 +342,22 @@ describe("stayPut", () => {
     expect(made(() => true)({}, {}, "/b")).toBe(true);
     expect(made(() => false)({}, {}, "/b")).toBe(false);
     expect(made()({}, {}, "/b")).toBe(false);
+  });
+  it("tells the router again what was scrolled, until somebody leaves the page", () => {
+    // One target for all: here no list stands inside a document.
+    const page = new EventTarget();
+    vi.stubGlobal("document", page);
+    const step = made(true);
+    vi.unstubAllGlobals();
+    let told = 0;
+    step({}, { appOpen: 1 });
+    page.dispatchEvent(new Event("scroll"));
+    page.addEventListener("scroll", () => told++);
+    step({}, { appOpen: 1 });
+    step({ appOpen: 1 }, {});
+    expect(told).toBe(2);
+    step({}, {}, "/b");
+    step({}, { appOpen: 1 });
+    expect(told).toBe(2);
   });
 });

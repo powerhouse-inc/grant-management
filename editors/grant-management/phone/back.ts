@@ -176,7 +176,7 @@ type Restores = (to: { location: never }) => boolean;
 type Steps = {
   options: { scrollRestoration?: boolean | Restores };
   subscribe(
-    event: "onBeforeLoad",
+    event: "onBeforeLoad" | "onRendered",
     listener: (event: { fromLocation?: Place; toLocation: Place }) => void,
   ): unknown;
 };
@@ -185,9 +185,24 @@ type Steps = {
  * Connect's router remembers for each entry how far everything was scrolled,
  * and brings that back after a step. Our entries never leave the page, so
  * there everything has to stay where it is by now.
+ *
+ * After a step it also forgets what was scrolled, and writes only that down
+ * when somebody leaves the page: a list picked in the sidebar came back as far
+ * down as the one before it. So after ours it hears of all that again.
  */
 export function stayPut(router: Steps): void {
   let stays = false;
+  const scrolled = new Set<EventTarget>();
+  if (typeof document !== "undefined")
+    document.addEventListener(
+      "scroll",
+      ({ target }) => void (target && scrolled.add(target)),
+      { capture: true, passive: true },
+    );
+  router.subscribe("onRendered", () => {
+    if (!stays) return scrolled.clear();
+    for (const target of scrolled) target.dispatchEvent(new Event("scroll"));
+  });
   const isOurs = ({ state }: Place) => OPEN in state && Number(state[OPEN]) > 0;
   router.subscribe("onBeforeLoad", ({ fromLocation: from, toLocation: to }) => {
     stays = from?.href === to.href && (isOurs(from) || isOurs(to));
