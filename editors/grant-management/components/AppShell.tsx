@@ -123,7 +123,7 @@ export function AppShell({
   const drawerOpen = band === "drawer" && drawerOn === routeKey;
   const openDrawer = () => setDrawerOn(routeKey);
   const closeDrawer = () => setDrawerOn(null);
-  const { stage, page, drawer } = usePhoneSidebar({
+  const { stage, page, drawer, behind } = usePhoneSidebar({
     on: band === "drawer",
     open: drawerOpen,
     onOpen: openDrawer,
@@ -259,7 +259,13 @@ export function AppShell({
         </aside>
       )}
 
-      <div ref={page} inert={drawerOpen} className="gs-page">
+      <div
+        ref={page}
+        // Only once the drawer has come: it holds up the slide. Free again from
+        // the moment it leaves, as the next screen's heading takes the focus.
+        inert={behind && drawerOpen}
+        className="gs-page"
+      >
         <div className="gs-body">
           <header className="gs-bar">
             <div className="gs-crumb gm-row">
@@ -296,38 +302,44 @@ export function AppShell({
         {chat}
       </div>
 
-      {stage && (
-        <div ref={drawer} inert={stage === "leaving"} data-app-sidebar={stage}>
-          <button
-            type="button"
-            data-app-dim
-            tabIndex={-1}
-            aria-hidden
-            onClick={closeDrawer}
-          />
-          <aside
-            ref={drawerRef}
-            id={drawerId}
-            data-app-drawer
-            className="gs-side gs-side-drawer"
-            aria-label={strings.shell.menuLabel}
+      <div data-app-place="">
+        {stage && (
+          <div
+            ref={drawer}
+            inert={stage === "leaving"}
+            data-app-sidebar={stage}
           >
-            <div className="gs-brand">
-              <BrandMark />
-              <strong>{strings.shell.brandShort}</strong>
-              <button
-                type="button"
-                title={strings.shell.closeMenu}
-                aria-label={strings.shell.closeMenu}
-                onClick={closeDrawer}
-              >
-                <X aria-hidden />
-              </button>
-            </div>
-            {navContent}
-          </aside>
-        </div>
-      )}
+            <button
+              type="button"
+              data-app-dim
+              tabIndex={-1}
+              aria-hidden
+              onClick={closeDrawer}
+            />
+            <aside
+              ref={drawerRef}
+              id={drawerId}
+              data-app-drawer
+              className="gs-side gs-side-drawer"
+              aria-label={strings.shell.menuLabel}
+            >
+              <div className="gs-brand">
+                <BrandMark />
+                <strong>{strings.shell.brandShort}</strong>
+                <button
+                  type="button"
+                  title={strings.shell.closeMenu}
+                  aria-label={strings.shell.closeMenu}
+                  onClick={closeDrawer}
+                >
+                  <X aria-hidden />
+                </button>
+              </div>
+              {navContent}
+            </aside>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
