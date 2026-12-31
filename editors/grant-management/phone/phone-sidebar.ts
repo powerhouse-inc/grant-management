@@ -6,7 +6,7 @@
  *
  * The app draws the sidebar while `stage` isn't null:
  *
- *   <div ref={page}>…</div>
+ *   <div ref={page} inert={behind}>…</div>
  *   {stage && (
  *     <div ref={drawer} inert={stage === "leaving"} data-app-sidebar={stage}>
  *       <button data-app-dim aria-label="Close the menu" onClick={onClose} />
@@ -130,7 +130,10 @@ const STYLES = `
   [data-app-nav] [data-connect-sidebar][data-phone="top"] {
     padding-top: 0 !important; border-width: 1px 0 0 !important;
   }
-  [data-app-nav] [data-connect-sidebar][data-phone] {
+  /* How the bar is arranged stands under data-app-full, which stays. Rules for
+     any element under data-app-nav would have the browser go over the styles of
+     the whole page each time it changes, and that holds up the slide. */
+  [data-app-full] [data-connect-sidebar][data-phone] {
     /* The name of the open app, what the dock folds up to. */
     > :has(> button[aria-expanded]):not(:last-child), > button { display: none !important; }
     /* The way home, which goes when the dock folds up. */
@@ -142,7 +145,7 @@ const STYLES = `
     }
     > * > nav { display: flex !important; flex-direction: row !important; width: max-content; }
   }
-  [data-app-nav] [data-connect-sidebar][data-phone="top"] > * > nav > * { width: 4.25rem; flex: none; }
+  [data-app-full] [data-connect-sidebar][data-phone="top"] > * > nav > * { width: 4.25rem; flex: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-app-full] [data-connect-sidebar], [data-app-dim], [data-app-drawer],
@@ -172,6 +175,22 @@ function useMark(name: string, value: string | null): void {
 }
 
 /**
+ * What lies behind gets inert once the sidebar has come, and is free again when
+ * it has gone. That has the browser go over the styles of all of it, which
+ * during the slide would hold it up.
+ */
+function useBehind(stage: Stage): boolean {
+  const [isBehind, setBehind] = useState(false);
+  if (stage === null && isBehind) setBehind(false);
+  useEffect(() => {
+    if (stage !== "open") return;
+    const timer = setTimeout(() => setBehind(true), SLIDE_MS);
+    return () => clearTimeout(timer);
+  }, [stage]);
+  return isBehind;
+}
+
+/**
  * How much of the page Connect's bar covers, below or on the left, for the
  * sidebar to end there. Called after the marks it goes by.
  */
@@ -180,7 +199,10 @@ function useBarRoom(on: boolean): void {
     const bar =
       on && document.querySelector<HTMLElement>("[data-connect-sidebar]");
     if (!bar) return;
-    const { style } = document.documentElement;
+    // Said to the sidebar alone: at the top of the page all of it would listen.
+    const { style } =
+      document.querySelector<HTMLElement>("[data-app-sidebar]") ??
+      document.documentElement;
     const measure = () => {
       const covers = getComputedStyle(bar).position === "fixed";
       const isBelow = bar.offsetWidth > bar.offsetHeight;
@@ -228,5 +250,6 @@ export function usePhoneSidebar({
   useBack(on && open && !hasOwnBack, onClose);
   const page = useSwipe(on && !open, "right", onOpen);
   const drawer = useSwipe(on && open, "left", onClose);
-  return { stage: on ? stage : null, page, drawer };
+  const behind = useBehind(on ? stage : null);
+  return { stage: on ? stage : null, page, drawer, behind };
 }

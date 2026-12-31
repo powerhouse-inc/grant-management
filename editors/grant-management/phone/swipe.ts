@@ -49,12 +49,15 @@ export function followFinger() {
   };
 }
 
-/** What uses a sideways finger itself. */
+/**
+ * What uses a sideways finger itself. Not what is `draggable`: a finger has to
+ * rest on that before it moves, and then it is no swipe.
+ */
 const OWN_TOUCH = [
-  "input[type=range], select, audio, video[controls], canvas",
+  "input[type=range], audio, video[controls], canvas",
   "dialog, [role=dialog], [role=alertdialog], [popover]",
   "[role=menu], [role=listbox], [role=slider]",
-  "[draggable=true], [data-own-touch]",
+  "[data-own-touch]",
 ].join(", ");
 
 /** Whether a finger moving `to` a side scrolls `element`. */
