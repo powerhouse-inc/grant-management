@@ -14,6 +14,7 @@ import type { LucideIcon } from "lucide-react";
 import type { NavId } from "../lib/routes.js";
 import { frameBand, sidebarMode, toggleSidebar } from "../lib/sidebar.js";
 import type { SidebarBand, SidebarChoice } from "../lib/sidebar.js";
+import { usePhone, usePhoneSidebar } from "../phone/phone-sidebar.js";
 import { strings } from "../ui/strings.js";
 
 const NAV_ICONS: Record<NavId, LucideIcon> = {
@@ -84,9 +85,13 @@ type AppShellProps = {
  * screens and the top bar. Connect owns the outer rail, so none is drawn here.
  *
  * The sidebar follows the frame's own width, not the window's: the whole
- * sidebar from a tablet up, a labelled icon rail on a tablet, and on a phone
- * a drawer opened from the menu button (lib/sidebar.ts). A press of the
- * collapse button wins while the frame stays that wide.
+ * sidebar from a tablet up, a labelled icon rail on a tablet, and a drawer
+ * where it is narrower (lib/sidebar.ts). A press of the collapse button wins
+ * while the frame stays that wide.
+ *
+ * A phone always has the drawer, by its window: there the app has the whole
+ * screen, and Connect's bar comes and goes with the drawer, which would change
+ * the frame's width (phone/phone-sidebar.ts).
  */
 export function AppShell({
   nav,
@@ -101,41 +106,60 @@ export function AppShell({
 }: AppShellProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLButtonElement>(null);
   const drawerId = useId();
-  const menuId = useId();
+  const isPhone = usePhone();
   // Unmeasured, the frame keeps the whole sidebar; it is measured before the first paint.
-  const [band, setBand] = useState<SidebarBand>("full");
+  const [frame, setFrame] = useState<SidebarBand>("full");
   const [choice, setChoice] = useState<SidebarChoice>();
   // The screen the drawer was opened on: it stays open only there.
   const [drawerOn, setDrawerOn] = useState<string | null>(null);
 
+  const band = isPhone ? "drawer" : frame;
   const mode = sidebarMode(band, choice);
-  const drawerOpen = mode === "drawer" && drawerOn === routeKey;
+  // Without a drawer nothing is open, also when the frame narrows again.
+  if (band !== "drawer" && drawerOn !== null) setDrawerOn(null);
+  const drawerOpen = band === "drawer" && drawerOn === routeKey;
+  const openDrawer = () => setDrawerOn(routeKey);
+  const closeDrawer = () => setDrawerOn(null);
+  const { stage, page, drawer } = usePhoneSidebar({
+    on: band === "drawer",
+    open: drawerOpen,
+    onOpen: openDrawer,
+    onClose: closeDrawer,
+  });
   const CurrentIcon = NAV_ICONS[nav];
 
   function go(dest: NavId) {
-    setDrawerOn(null);
+    closeDrawer();
     onNavigate(dest);
   }
 
   useLayoutEffect(() => {
-    const frame = frameRef.current;
-    if (!frame) return;
+    const box = frameRef.current;
+    if (!box) return;
     // Only a change of band re-renders, not every pixel of a resize.
-    const measure = (width: number) => {
-      const next = frameBand(width);
-      setBand(next);
-      // A frame wider than a phone has no drawer, and it doesn't reopen when the frame narrows again.
-      if (next !== "drawer") setDrawerOn(null);
-    };
-    measure(frame.getBoundingClientRect().width);
+    const measure = (width: number) => setFrame(frameBand(width));
+    measure(box.getBoundingClientRect().width);
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) measure(entry.contentRect.width);
     });
-    observer.observe(frame);
+    observer.observe(box);
     return () => observer.disconnect();
   }, []);
+
+  // The focus goes into the drawer, and back to the menu button. A screen picked
+  // there takes it after that, in the effect below.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const menu = menuRef.current;
+    drawerRef.current
+      ?.querySelector<HTMLElement>('[aria-current="page"]')
+      ?.focus({ preventScroll: true });
+    return () => menu?.focus({ preventScroll: true });
+  }, [drawerOpen]);
 
   useEffect(() => {
     // A new screen starts at its top, with its heading in focus for a screen reader.
@@ -154,10 +178,14 @@ export function AppShell({
         if (band === "drawer") setDrawerOn(routeKey);
         else setChoice((current) => toggleSidebar(band, current));
       }
+      if (e.key === "Escape" && drawerOpen) {
+        e.preventDefault();
+        setDrawerOn(null);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [band, routeKey]);
+  }, [band, drawerOpen, routeKey]);
 
   function renderNavItem(id: NavId) {
     const Icon = NAV_ICONS[id];
@@ -231,150 +259,75 @@ export function AppShell({
         </aside>
       )}
 
-      {drawerOpen && (
-        <SidebarDrawer
-          id={drawerId}
-          menuId={menuId}
-          close={() => setDrawerOn(null)}
-        >
-          {navContent}
-        </SidebarDrawer>
-      )}
+      <div ref={page} inert={drawerOpen} className="gs-page">
+        <div className="gs-body">
+          <header className="gs-bar">
+            <div className="gs-crumb gm-row">
+              {mode === "drawer" ? (
+                <button
+                  ref={menuRef}
+                  type="button"
+                  aria-label={strings.shell.openMenu}
+                  title={strings.shell.openMenu}
+                  aria-expanded={drawerOpen}
+                  aria-controls={drawerOpen ? drawerId : undefined}
+                  onClick={openDrawer}
+                >
+                  <Menu aria-hidden />
+                </button>
+              ) : (
+                <CurrentIcon aria-hidden />
+              )}
+              <span>{NAV_LABELS[nav]}</span>
+            </div>
+            <div className="gs-bar-company gm-note">
+              {companyName ?? strings.shell.noCompanyYet}
+            </div>
+            <div className="gs-actions">{actions}</div>
+          </header>
 
-      <div className="gs-body">
-        <header className="gs-bar">
-          <div className="gs-crumb gm-row">
-            {mode === "drawer" ? (
-              <button
-                id={menuId}
-                type="button"
-                aria-label={strings.shell.openMenu}
-                title={strings.shell.openMenu}
-                aria-haspopup="dialog"
-                aria-expanded={drawerOpen}
-                aria-controls={drawerOpen ? drawerId : undefined}
-                onClick={() => setDrawerOn(routeKey)}
-              >
-                <Menu aria-hidden />
-              </button>
-            ) : (
-              <CurrentIcon aria-hidden />
-            )}
-            <span>{NAV_LABELS[nav]}</span>
+          <div
+            className={"gs-scroll" + (fullView ? " gs-scroll--fill" : "")}
+            ref={scrollRef}
+          >
+            {fullView ?? <section className="ds-content">{children}</section>}
           </div>
-          <div className="gs-bar-company gm-note">
-            {companyName ?? strings.shell.noCompanyYet}
-          </div>
-          <div className="gs-actions">{actions}</div>
-        </header>
-
-        <div
-          className={"gs-scroll" + (fullView ? " gs-scroll--fill" : "")}
-          ref={scrollRef}
-        >
-          {fullView ?? <section className="ds-content">{children}</section>}
         </div>
+        {chat}
       </div>
-      {chat}
-    </div>
-  );
-}
 
-/** Whether a press at this point fell outside the box, on the backdrop. */
-function outside(
-  box: HTMLElement,
-  event: { clientX: number; clientY: number },
-): boolean {
-  const rect = box.getBoundingClientRect();
-  return (
-    event.clientX < rect.left ||
-    event.clientX > rect.right ||
-    event.clientY < rect.top ||
-    event.clientY > rect.bottom
-  );
-}
-
-/**
- * The phone's sidebar: a native modal dialog from the left edge, so the page
- * behind can't be reached while it is open. Focus moves to the screen that is
- * lit; Escape, the close button or a press outside closes it, and focus goes
- * back to the menu button (picking a screen moves it to that screen's heading).
- */
-function SidebarDrawer({
-  id,
-  menuId,
-  close,
-  children,
-}: {
-  id: string;
-  /** The menu button that opened it, which takes focus back. */
-  menuId: string;
-  close: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const pressedOutside = useRef(false);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (!dialog.open) dialog.showModal();
-    dialog.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
-    return () => {
-      if (dialog.open) dialog.close();
-      // Gone when a wider frame closed it: the screen's heading takes focus instead.
-      const back =
-        document.getElementById(menuId) ??
-        document.querySelector<HTMLElement>(".gs-scroll h1");
-      back?.focus({ preventScroll: true });
-    };
-  }, [menuId]);
-
-  return (
-    <dialog
-      ref={ref}
-      id={id}
-      className="gs-side-drawer"
-      aria-label={strings.shell.menuLabel}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      // A browser may close it without asking first (Escape pressed twice): keep up.
-      // The event comes a moment later, so a dialog shown again since then stays.
-      onClose={(event) => {
-        if (!event.currentTarget.open) close();
-      }}
-      onMouseDown={(event) => {
-        pressedOutside.current =
-          event.target === event.currentTarget &&
-          outside(event.currentTarget, event);
-      }}
-      onClick={(event) => {
-        if (
-          pressedOutside.current &&
-          event.target === event.currentTarget &&
-          outside(event.currentTarget, event)
-        )
-          close();
-        pressedOutside.current = false;
-      }}
-    >
-      <div className="gs-side">
-        <div className="gs-brand">
-          <BrandMark />
-          <strong>{strings.shell.brandShort}</strong>
+      {stage && (
+        <div ref={drawer} inert={stage === "leaving"} data-app-sidebar={stage}>
           <button
             type="button"
-            title={strings.shell.closeMenu}
-            aria-label={strings.shell.closeMenu}
-            onClick={close}
+            data-app-dim
+            tabIndex={-1}
+            aria-hidden
+            onClick={closeDrawer}
+          />
+          <aside
+            ref={drawerRef}
+            id={drawerId}
+            data-app-drawer
+            className="gs-side gs-side-drawer"
+            aria-label={strings.shell.menuLabel}
           >
-            <X aria-hidden />
-          </button>
+            <div className="gs-brand">
+              <BrandMark />
+              <strong>{strings.shell.brandShort}</strong>
+              <button
+                type="button"
+                title={strings.shell.closeMenu}
+                aria-label={strings.shell.closeMenu}
+                onClick={closeDrawer}
+              >
+                <X aria-hidden />
+              </button>
+            </div>
+            {navContent}
+          </aside>
         </div>
-        {children}
-      </div>
-    </dialog>
+      )}
+    </div>
   );
 }
