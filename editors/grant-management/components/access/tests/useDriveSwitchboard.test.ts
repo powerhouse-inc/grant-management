@@ -70,3 +70,20 @@ it("asks once when the host names its servers: it has asked each of them", async
   expect((await placeDrive(host, SERVER)).kind).toBe(UNKNOWN);
   expect(locate).toHaveBeenCalledTimes(1);
 });
+
+it("keeps to the server of a drive when the host has lost it, as after a refused sign-in", async () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => kept.set(key, value),
+  });
+  const base = "https://sb.example.org";
+  const host = (found: boolean) =>
+    ({
+      locate: async () => (found ? { base } : undefined),
+      list: () => [],
+    }) as unknown as Parameters<typeof placeDrive>[0];
+  expect(await placeDrive(host(true), "team")).toEqual({ kind: SERVER, base });
+  expect(await placeDrive(host(false), "team")).toEqual({ kind: SERVER, base });
+  vi.unstubAllGlobals();
+});

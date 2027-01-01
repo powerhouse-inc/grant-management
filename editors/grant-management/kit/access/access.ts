@@ -184,19 +184,25 @@ export function refusesReading(probe: Probe): boolean {
 export type Verdict =
   | { kind: "allowed" }
   | { kind: "anonymous" }
+  /** Shown as signed in, but the server no longer takes the sign-in. */
+  | { kind: "ended" }
   | { kind: "unauthorized"; address: string }
   | { kind: "unreachable"; detail: string };
 
 /**
- * The gate's verdict. Signed out, any refusal means "sign in". Signed in, any
- * refusal means "ask an admin", with the address that needs the grant.
+ * The gate's verdict. Signed out, any refusal means "sign in". Signed in, a
+ * sign-in that no longer counts means "sign in again", and only a real refusal
+ * means "ask an admin", with the address that needs the grant.
  */
 export function gateVerdict(
   probe: Probe,
   address: string | undefined,
 ): Verdict {
   if (probe.kind === "allowed" || probe.kind === "unreachable") return probe;
-  return address ? { kind: "unauthorized", address } : { kind: "anonymous" };
+  if (!address) return { kind: "anonymous" };
+  return probe.kind === "anonymous"
+    ? { kind: "ended" }
+    : { kind: "unauthorized", address };
 }
 
 /** Whether the person may change the drive, from the server's own answer. */

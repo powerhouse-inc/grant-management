@@ -168,6 +168,12 @@ describe("gateVerdict", () => {
     });
   });
 
+  it("asks somebody whose sign-in no longer counts to sign in again, not to ask an admin", () => {
+    expect(gateVerdict({ kind: "anonymous" }, ADDRESS)).toEqual({
+      kind: "ended",
+    });
+  });
+
   it("names the address when signed in", () => {
     expect(gateVerdict({ kind: "unauthorized" }, ADDRESS)).toEqual({
       kind: "unauthorized",

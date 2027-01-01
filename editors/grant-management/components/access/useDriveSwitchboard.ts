@@ -15,6 +15,23 @@ const NOWHERE: DriveHome = Object.freeze({
   kind: "unknown",
 });
 
+const KEPT = "grant-management:drive-server:";
+/** The server a drive was found on before, kept in this browser. */
+function lastServer(driveId: string): string | undefined {
+  try {
+    return localStorage.getItem(KEPT + driveId) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+function keepServer(driveId: string, base: string): void {
+  try {
+    localStorage.setItem(KEPT + driveId, base);
+  } catch {
+    // Without it, the next visit asks the directory alone.
+  }
+}
+
 /** Waits before each look for a drive, in milliseconds: three seconds in all, and longer while its sync is replaced. */
 const WAITS_MS = [0, 100, 200, 400, 800, 1500];
 
@@ -22,7 +39,8 @@ const WAITS_MS = [0, 100, 200, 400, 800, 1500];
  * Asks the directory of the host where a drive is kept. A host that knows a
  * server only by its sync loses the drive for a moment while that sync is set
  * up anew, as when the page stops keeping copies: it is asked again before the
- * drive counts as unknown.
+ * drive counts as unknown. The sync is missing, too, when the server refused or
+ * could not be reached as the page loaded: then the server it was last on counts.
  */
 export async function placeDrive(
   directory: Directory,
@@ -36,11 +54,12 @@ export async function placeDrive(
       if (wait > 0) await new Promise((done) => setTimeout(done, wait));
       if (signal?.aborted) return NOWHERE;
       const entry = await directory.locate(driveId, signal);
-      if (entry)
-        return {
-          kind: "server",
-          base: entry.base,
-        };
+      if (entry) {
+        keepServer(driveId, entry.base);
+        return { kind: "server", base: entry.base };
+      }
+      const base = lastServer(driveId);
+      if (base) return { kind: "server", base };
       // With servers named in its settings, the host has asked each of them.
       if (directory.list().some((each) => each.via === "backend")) break;
     }
