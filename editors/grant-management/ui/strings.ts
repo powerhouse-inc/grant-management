@@ -164,7 +164,8 @@ export const strings = {
     signInTitle: "Sign in to open this space",
     signInBody:
       "This space is protected, so it needs to know who you are. Signing in uses your Renown identity: no password, and only your wallet address is shared.",
-    endedTitle: "Your sign-in has run out",
+    // A hyphen that keeps "sign-in" on one line.
+    endedTitle: "Your sign\u2011in has run out",
     endedBody:
       "Sign in again to go on. Nothing is lost: everything is as you left it.",
     signInAgain: "Sign in again",
