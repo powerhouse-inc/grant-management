@@ -2868,3 +2868,23 @@
     padding-inline: 0;
   }
 }
+
+/* iOS enlarges the page for a field whose letters are smaller than 16px, and
+   doesn't go back by itself. Only iPhones and iPads know
+   -webkit-touch-callout. */
+@supports (-webkit-touch-callout: none) {
+  .grant-management
+    :is(
+      input:not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="range"],
+        [type="color"],
+        [type="file"]
+      ),
+      textarea,
+      select
+    ) {
+    font-size: 16px !important;
+  }
+}
