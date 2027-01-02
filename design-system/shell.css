@@ -263,6 +263,16 @@
   font-size: var(--gm-small);
   color: var(--gm-text);
 }
+/* iOS blurs what lies at the upper edge of a page, unless it is sticky and has
+   a colour, which iOS then also puts behind the clock. Nothing moves by it. Only
+   iPhones and iPads know -webkit-touch-callout. */
+@supports (-webkit-touch-callout: none) {
+  .gs-bar {
+    position: sticky;
+    top: 0;
+    background: var(--gm-canvas);
+  }
+}
 .gs-crumb {
   font-size: var(--gm-body);
   font-weight: 540;
